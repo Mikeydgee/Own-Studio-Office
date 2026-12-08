@@ -156,6 +156,23 @@ export function migrateMissions(missions: ScheduledMission[]): { missions: Sched
   return { missions: out, changed };
 }
 
+/** A stored job whose name or prompt is not text gets an empty one. The app
+ *  always writes both, but config.json can be edited by hand or by an agent,
+ *  and one such row took down the whole Schedules screen (issue 779). Runs on
+ *  every load and on every list the screen reads. A row that is not an object
+ *  holds nothing to keep and is dropped. */
+export function repairMissionText(missions: unknown): { missions: ScheduledMission[]; changed: boolean } {
+  if (!Array.isArray(missions)) return { missions: [], changed: missions !== undefined };
+  const rows = missions.filter((m): m is ScheduledMission => !!m && typeof m === 'object' && !Array.isArray(m));
+  let changed = rows.length !== missions.length;
+  const out = rows.map((m) => {
+    if (typeof m.body === 'string' && typeof m.label === 'string') return m;
+    changed = true;
+    return { ...m, label: typeof m.label === 'string' ? m.label : '', body: typeof m.body === 'string' ? m.body : '' };
+  });
+  return { missions: out, changed };
+}
+
 /** Saved before the 24 day ceiling: the timer can't wait longer, so the stored
  *  value, the Schedules tab and the timer all say 24 days. Runs on every load,
  *  not once (review, 2026-09-25). */

@@ -63,7 +63,7 @@ import { normalizeWeekly, weeklyDelayMs } from '../shared/weeklySchedule';
 import { normalizeTimes, timesDelayMs } from '../shared/scheduleTimes';
 import {
   armPlan, catchUpFloor, firePayload, upsertMission, deleteMission, setMissionEnabled, pauseMissionsOf, runNowCheck,
-  migrateMissions, clampIntervals, foldScheduleRequests, cleanFocus, scheduledJobsBlock,
+  migrateMissions, clampIntervals, repairMissionText, foldScheduleRequests, cleanFocus, scheduledJobsBlock,
   heartbeatDelayMs, heartbeatFirstDelayMs
 } from '../shared/missions';
 import { MICHAEL_WORK_STYLE } from '../shared/michaelWorkStyle';
@@ -2206,7 +2206,10 @@ function standupOnOfficeOpen(): void {
  *  paused: `archived` is set for every agent without a terminal at boot, so it
  *  says nothing about what the owner wants (eng review R1). */
 function migrateMissionOwners(): void {
-  // Every load, before the one-time part: cap intervals the timer can't hold.
+  // Every load, before the one-time part: a job's name and prompt are text
+  // (issue 779), and intervals the timer can't hold are capped.
+  const repaired = repairMissionText(readConfig().missions);
+  if (repaired.changed) writeConfig({ missions: repaired.missions });
   const clamped = clampIntervals(readConfig().missions ?? []);
   if (clamped.changed) writeConfig({ missions: clamped.missions });
   const cfg = readConfig();
@@ -6717,7 +6720,8 @@ function applyMissions(change: (list: ScheduledMission[]) => ScheduledMission[] 
 const isMission = (m: unknown): m is ScheduledMission =>
   !!m && typeof m === 'object' && typeof (m as ScheduledMission).id === 'string' && typeof (m as ScheduledMission).label === 'string'
   && typeof (m as ScheduledMission).to === 'string' && typeof (m as ScheduledMission).enabled === 'boolean';
-ipcMain.handle('missions:list', () => readConfig().missions ?? []);
+// Repaired here too, so a row edited in while the app runs can't break the screen.
+ipcMain.handle('missions:list', () => repairMissionText(readConfig().missions).missions);
 ipcMain.handle('missions:upsert', (_evt, mission: unknown): MissionOpResult => {
   if (!isMission(mission)) return { ok: false, error: 'invalid schedule' };
   // Research answers asks only; a schedule's text would skip the privacy
