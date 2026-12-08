@@ -1,0 +1,38 @@
+'use client';
+
+import { useState, useTransition, type FormEvent } from 'react';
+import { beginFactor, verifyFactor } from '../auth-actions';
+
+export function AuthenticatorForm({ existing }: { existing?: string }) {
+  const [factor, setFactor] = useState(existing);
+  const [secret, setSecret] = useState('');
+  const [message, setMessage] = useState('');
+  const [pending, start] = useTransition();
+  if (!factor) return <>
+    <p>Add Own. Studio Desk to your authenticator app with a setup key.</p>
+    <button className="button" disabled={pending} onClick={() => start(async () => {
+      setMessage('');
+      const next = await beginFactor();
+      if (next.secret) {
+        setSecret(next.secret);
+        setFactor(next.factor);
+      } else setMessage(next.message ?? 'Could not start setup.');
+    })}>{pending ? 'Preparing…' : 'Get setup key'}</button>
+    {message && <p role="alert" className="notice">{message}</p>}
+  </>;
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    start(async () => { setMessage((await verifyFactor(fields)).message); });
+  };
+  return <>
+    {secret ? <p>Choose a time-based account in your authenticator and enter this key. <code className="setup-key">{secret}</code></p>
+      : <p>Enter the current code from your authenticator app.</p>}
+    <form className="stack" onSubmit={submit}>
+      <input type="hidden" name="factor" value={factor} />
+      <label>Authenticator code<input name="code" required inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code" /></label>
+      <button className="button" disabled={pending}>{pending ? 'Verifying…' : 'Open Studio Desk'}</button>
+    </form>
+    {message && <p role="alert" className="notice">{message}</p>}
+  </>;
+}

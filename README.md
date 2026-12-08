@@ -20,6 +20,10 @@ npm run build
 
 The app uses the 2 December 2026 Own. web brand guide at desktop scale, with locally bundled fonts and the published Own. wordmark. The underlying desktop app is forked from [Don’t Be Michael](https://github.com/agentvivekkumar/dontbemichael). Its MIT notices remain in [LICENSE](./LICENSE).
 
+## Web edition
+
+[Own. Studio Desk for the web](./web/README.md) runs on Vercel with Supabase-backed storage and staff sign-in. It includes a read-only bridge to the existing Own. project database and integrations for email, brief intake and review drafts.
+
 ## Upstream documentation
 
 <div align="center">

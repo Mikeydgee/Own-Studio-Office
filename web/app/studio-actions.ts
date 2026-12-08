@@ -1,0 +1,63 @@
+'use server';
+
+import { redirect } from 'next/navigation';
+import { requireMember } from '../lib/access';
+import { modelConfigured, outboundConfigured } from '../lib/config';
+import { isEmail, lanes, studioDate, team, type Agent, type Lane } from '../lib/studio';
+
+function value(form: FormData, key: string) {
+  return String(form.get(key) ?? '').trim();
+}
+
+function taskId(form: FormData) {
+  const id = value(form, 'task');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) redirect('/?notice=invalid');
+  return id;
+}
+
+export async function createTask(form: FormData) {
+  const { db, owner } = await requireMember();
+  const title = value(form, 'title');
+  const detail = value(form, 'detail');
+  const lane = value(form, 'lane') as Lane;
+  const agent = value(form, 'agent') as Agent;
+  const reference = value(form, 'reference');
+  const due = value(form, 'due');
+  const deadline = studioDate(due);
+  if (!title || title.length > 160 || !detail || detail.length > 8000 || !lanes.includes(lane) ||
+      !Object.hasOwn(team, agent) || (agent === 'oscar' && !owner) || reference.length > 200 ||
+      (due && !deadline)) {
+    redirect('/?notice=invalid');
+  }
+  const { error } = await db.from('studio_tasks').insert({
+    title, detail, lane, agent, due_at: deadline, source_ref: reference || null
+  });
+  redirect(error ? '/?notice=failed' : '/?notice=created');
+}
+
+export async function changeTask(form: FormData) {
+  const { db } = await requireMember();
+  const transition = value(form, 'transition');
+  if (!['close', 'manual', 'draft'].includes(transition) || (transition === 'draft' && !modelConfigured())) {
+    redirect('/?notice=invalid');
+  }
+  const { data, error } = await db.rpc('studio_review_task', { task: taskId(form), transition });
+  redirect(error || !data ? '/?notice=failed' : '/?notice=updated');
+}
+
+export async function approveEmail(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner || !outboundConfigured()) redirect('/?notice=denied');
+  const recipient = value(form, 'recipient').toLowerCase();
+  const subject = value(form, 'subject');
+  const body = value(form, 'body');
+  if (!isEmail(recipient) || !subject || subject.length > 160 || /[\u0000-\u001f\u007f]/.test(subject) ||
+      !body || body.length > 10000 || value(form, 'confirmed') !== 'yes') {
+    redirect('/?notice=invalid');
+  }
+  const { error } = await db.from('studio_outbox').insert({
+    task_id: taskId(form), recipient, subject, body
+  });
+  if (error?.code === '23505') redirect('/?notice=duplicate');
+  redirect(error ? '/?notice=failed' : '/?notice=approved');
+}

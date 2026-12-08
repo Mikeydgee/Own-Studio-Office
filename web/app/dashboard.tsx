@@ -1,0 +1,158 @@
+import Link from 'next/link';
+import { ArrowRight, CalendarClock, Check, CircleAlert, Clock3, Inbox, Plus, Sparkles } from 'lucide-react';
+import { approveEmail, changeTask, createTask } from './studio-actions';
+import { lanes, team, ukDate, type Mail, type Task } from '../lib/studio';
+
+const notices: Record<string, string> = {
+  created: 'Work added to the queue.',
+  updated: 'Task updated.',
+  approved: 'Email approved and queued for sending.',
+  duplicate: 'This task already has an approved email.',
+  failed: 'The change could not be saved. Refresh and try again.',
+  denied: 'This action requires the studio owner and a configured integration.',
+  invalid: 'Check the required fields and their lengths.'
+};
+
+const statusLabel = { queued: 'In queue', running: 'In progress', review: 'Needs review', done: 'Complete', failed: 'Check needed' };
+
+export interface DashboardParams {
+  task?: string;
+  view?: string;
+  filter?: string;
+  agent?: string;
+  new?: string;
+  project?: string;
+  lane?: string;
+  notice?: string;
+}
+
+function TaskReview({ task, mail, model, outbound, preview }: {
+  task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean;
+}) {
+  return <section className="review panel" aria-labelledby="review-title" id="review">
+    <div className="panel-heading">
+      <div><p className="eyebrow">{task.lane} · {team[task.agent].name}</p><h2 id="review-title">{task.title}</h2></div>
+      <span className="status" data-status={task.status}>{statusLabel[task.status]}</span>
+    </div>
+    <div className="review-columns">
+      <div><h3>Original brief</h3>{task.source_ref && <p className="muted">Project {task.source_ref}</p>}<p className="prose">{task.detail}</p></div>
+      <div><h3>Studio review</h3>{task.result ? <p className="prose">{task.result}</p> :
+        <p className="muted">{task.status === 'failed' ? 'Automatic drafting failed. Open the task for manual review.' : 'The draft will appear here when it is ready.'}</p>}</div>
+    </div>
+    {!preview && <div className="review-actions">
+      {(['queued', 'failed', 'review'].includes(task.status) && mail?.status !== 'queued' && mail?.status !== 'sending') && <form action={changeTask}>
+        <input type="hidden" name="task" value={task.id} />
+        <button className="button secondary" name="transition" value={task.status === 'review' ? 'close' : 'manual'}>
+          {task.status === 'review' ? 'Mark complete' : 'Review manually'}
+        </button>
+        {model && task.status === 'review' && (task.source_email || task.source_ref) && !task.result && !mail &&
+          <button className="button secondary" name="transition" value="draft">Ask for a draft</button>}
+      </form>}
+      {mail ? <details className="mail">
+        <summary>Email {mail.status === 'attention' ? 'needs attention' : mail.status}</summary>
+        <p><strong>{mail.recipient}</strong> · {mail.subject}</p><p className="prose">{mail.body}</p>
+        {mail.status === 'attention' && <p className="muted">Check the sending provider before trying again.</p>}
+      </details> : outbound && task.status === 'review' &&
+        <details className="mail">
+          <summary>Prepare an email</summary>
+          <form action={approveEmail} className="stack">
+            <input type="hidden" name="task" value={task.id} />
+            <label>Recipient<input name="recipient" type="email" required maxLength={254} defaultValue={task.source_email ?? ''} /></label>
+            <label>Subject<input name="subject" required maxLength={160} defaultValue={task.title} /></label>
+            <label>Message<textarea name="body" required maxLength={10000} rows={7} placeholder="Write the exact message to send" /></label>
+            <label className="checkbox"><input name="confirmed" type="checkbox" value="yes" required /> I approve this exact message and recipient.</label>
+            <button className="button">Approve and queue send</button>
+          </form>
+        </details>}
+    </div>}
+  </section>;
+}
+
+function WorkForm({ params, owner }: { params: DashboardParams; owner: boolean }) {
+  const lane = lanes.find((l) => l === params.lane) ?? 'eDesign';
+  return <section className="panel work-form" id="new-task">
+    <div className="panel-heading"><div><p className="eyebrow">Studio work</p><h2>New task</h2></div></div>
+    <form className="stack" action={createTask}>
+      <label>Title<input name="title" required maxLength={160} placeholder="Review the brief for the main bedroom" /></label>
+      <div className="form-grid">
+        <label>Service<select name="lane" defaultValue={lane}>{lanes.map((item) => <option key={item}>{item}</option>)}</select></label>
+        <label>Assign to<select name="agent" defaultValue={params.project ? 'pam' : 'michael'}>
+          {Object.entries(team).filter(([id]) => owner || id !== 'oscar').map(([id, person]) =>
+            <option value={id} key={id}>{person.name} · {person.role}</option>)}
+        </select></label>
+        <label>Project reference<input name="reference" maxLength={200} defaultValue={params.project?.slice(0, 200) ?? ''} /></label>
+        <label>Review by<input name="due" type="date" /></label>
+      </div>
+      <label>Brief<textarea name="detail" required maxLength={8000} rows={5} placeholder="Add the relevant brief, measurements or decisions." /></label>
+      <button className="button">Add to queue</button>
+    </form>
+  </section>;
+}
+
+export function Dashboard({ tasks, mail, params, owner, model, outbound, preview, unavailable }: {
+  tasks: Task[]; mail: Mail[]; params: DashboardParams; owner: boolean; model: boolean; outbound: boolean; preview?: boolean; unavailable?: boolean;
+}) {
+  const open = tasks.filter((t) => t.status !== 'done');
+  const decisions = open.filter((t) => t.status === 'review' || t.status === 'failed');
+  const due = open.filter((t) => t.due_at).sort((a, b) => a.due_at!.localeCompare(b.due_at!));
+  const queued = open.filter((t) => t.status === 'queued' || t.status === 'running');
+  const selected = tasks.find((task) => task.id === params.task);
+  const root = preview ? '/preview' : '/';
+  const filter = params.filter === 'review' || params.filter === 'due' || params.filter === 'queue' ? params.filter : 'all';
+  const shown = filter === 'review' ? decisions : filter === 'due' ? due : filter === 'queue' ? queued : open;
+  const filtered = Object.hasOwn(team, params.agent ?? '') ? shown.filter((t) => t.agent === params.agent) : shown;
+  const today = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London'
+  }).format(preview ? new Date('2026-12-08T10:00:00Z') : new Date());
+  const metrics = [
+    { id: 'review', label: 'Needs a decision', count: decisions.length, icon: CircleAlert, note: decisions[0]?.title ?? 'Awaiting a studio decision' },
+    { id: 'due', label: 'Due next', count: due.length, icon: CalendarClock, note: due[0]?.due_at ? ukDate.format(new Date(due[0].due_at)) : 'No review deadlines' },
+    { id: 'queue', label: 'In the queue', count: queued.length, icon: Clock3, note: queued[0] ? team[queued[0].agent].role : 'No tasks in progress' }
+  ];
+  return <>
+    <header className="page-heading">
+      <div><p className="eyebrow">{today}</p><h1>Today<span className="period">.</span></h1><p>Decisions, deadlines and work across the studio.</p></div>
+      {!preview && <Link href="/?new=1#new-task" className="button"><Plus size={16} aria-hidden /> New task</Link>}
+    </header>
+    {params.notice && Object.hasOwn(notices, params.notice) && <p role="status" className="notice">{notices[params.notice]}</p>}
+    {unavailable && <p role="alert" className="notice">Studio records could not be loaded. Refresh to try again.</p>}
+    {!preview && params.new === '1' && <WorkForm params={params} owner={owner} />}
+    <div className="metrics">
+      {metrics.map(({ id, label, count, icon: Icon, note }) =>
+        <Link href={`${root}?filter=${id}#work-queue`} className="metric" key={id} data-tone={id}>
+          <span className="metric-label"><Icon size={18} strokeWidth={1.6} aria-hidden /> {label} <ArrowRight size={15} className="metric-arrow" aria-hidden /></span>
+          <span className="metric-count">{unavailable ? '—' : count}</span>
+          <small>{note}</small>
+        </Link>
+      )}
+    </div>
+    {selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} />}
+    <div className="dashboard-grid">
+      <section className="panel queue" id="work-queue" aria-labelledby="work-title">
+        <div className="panel-heading"><div><p className="eyebrow">Studio work</p><h2 id="work-title">Work queue</h2></div><Inbox size={19} strokeWidth={1.5} aria-hidden /></div>
+        <nav className="filters" aria-label="Filter tasks">
+          {[['all', 'All work'], ['review', 'Decisions'], ['due', 'Due next'], ['queue', 'In progress']].map(([id, label]) =>
+            <Link key={id} href={`${root}?filter=${id}#work-queue`} aria-current={id === filter ? 'page' : undefined}>{label}</Link>)}
+        </nav>
+        {filtered.length ? <ul className="task-list">{filtered.map((t) => (
+          <li key={t.id}>
+            <Link className="task-row" href={`${root}?filter=${filter}&task=${t.id}#review`} prefetch={false}>
+              <div className="task-text"><small>{t.lane} · {team[t.agent].name}</small><strong>{t.title}</strong>
+                {t.due_at && <small>Review by {ukDate.format(new Date(t.due_at))}</small>}</div>
+              <span className="status" data-status={t.status}>{statusLabel[t.status]}</span><ArrowRight size={15} aria-hidden />
+            </Link>
+          </li>
+        ))}</ul> : <p className="empty">{unavailable ? 'Records unavailable.' : 'Nothing in this view.'}</p>}
+      </section>
+      <section className="panel team" aria-labelledby="team-title">
+        <div className="panel-heading"><div><p className="eyebrow">Studio roles</p><h2 id="team-title">Your team</h2></div><Sparkles size={19} strokeWidth={1.5} aria-hidden /></div>
+        <ul>{Object.entries(team).filter(([id]) => owner || id !== 'oscar').map(([id, p]) =>
+          <li key={id}><Link href={`${root}?agent=${id}#work-queue`}>
+            <span className="initial" aria-hidden>{p.name[0]}</span>
+            <span><strong>{p.name}</strong><small>{p.role}</small></span>
+            {params.agent === id && <Check className="selected-agent" size={15} aria-hidden />}
+          </Link></li>)}</ul>
+      </section>
+    </div>
+  </>;
+}

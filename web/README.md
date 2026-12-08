@@ -1,0 +1,61 @@
+# Own. Studio Desk for the web
+
+A private web adaptation of the Own. desktop fork. Michael coordinates Client & Briefs, Project Delivery & Sourcing, Finance & Bookkeeping and Digital & IT. Staff can open a task from Today or create one from a linked project reference. Model output appears in a review next to the original brief. The owner can approve the exact recipient, subject and message for sending.
+
+## Run locally
+
+```sh
+npm ci
+npm test
+npm run typecheck
+npm run build
+STUDIO_DEMO_ENABLED=true npm run dev
+```
+
+Open `/preview` for a sample-only walkthrough. The real routes require a configured Supabase project and staff account. The fixture never reads the database and turns off when the studio Auth settings are present.
+
+## Set up Supabase and Vercel
+
+1. Create or select a **dedicated Studio Desk** Supabase project. Apply the migration in [supabase/migrations](supabase/migrations) to that project. It creates three prefixed tables, explicit Data API grants, row policies, and queue functions. It does not alter any existing Own. website tables.
+2. In Supabase Auth disable public signup, configure custom SMTP, and set the email sign-in template to include `{{ .Token }}`. Add named users from the Auth dashboard. Grant membership in the SQL editor using their verified Auth user IDs:
+
+   ```sql
+   insert into public.studio_members (user_id, role)
+   values ('00000000-0000-0000-0000-000000000000', 'owner');
+   ```
+
+   Replace the UUID with the actual Auth user ID. Use `staff` for workspace access without Finance or sending privileges. The first sign-in prompts for an authenticator. To withdraw access, set that user's `enabled` flag to `false` and revoke their Auth sessions. Configure a short Auth access-token lifetime appropriate for staff use.
+3. Import this fork into Vercel as a **separate project**, with **Root Directory `web`**, Node.js **24.x**, and a plan that permits commercial use and five-minute Cron Jobs. Configure the intended branch and domain. Verify the setup with staging credentials before pointing the domain at the live deployment.
+4. Set the variables from [.env.example](.env.example) in Vercel. The dedicated project's URL and publishable key are used by the server to act as the signed-in user. Put `SUPABASE_SECRET_KEY`, model and connector credentials, and webhook secrets in Vercel's sensitive variables. Keep them out of source, browser variables and logs. Assign production credentials to Production only. Generate a separate random secret of at least 32 characters for each webhook or cron purpose.
+
+`SUPABASE_SECRET_KEY` permits background jobs to update Desk state. It is a high-privilege credential for the **dedicated Desk project**. Provide the existing Own. database through the read-only connection below.
+
+## Connect the current Own. database
+
+Apply [integrations/source-bridge.sql](integrations/source-bridge.sql) in the **source** Own. Supabase project. It creates a small projection and a reader role with only the projection's four columns granted. Map the source app's actual project table to that projection in the source repository. For a project changed by the source service, write the approved reference, service lane, stage and changed time into the projection from trusted source-side code. Use an upsert on `reference` and remove projection rows when the source records are removed. The source project remains authoritative.
+
+Create a unique password for `own_studio_reader` using the database administration channel and enable LOGIN. Pass a TLS PostgreSQL connection URL for **that role** as `OWN_SOURCE_DATABASE_URL`. When using the Supabase pooler, use the project's pooler host and port, with the pooler username for that role. Add the project CA certificate via `OWN_SOURCE_CA_CERT` if required for hostname verification. The web app performs a fixed SELECT against the projection and lists the latest 50 records. It can prefill a task with a project's reference and lane.
+
+Alternatively, map the same four columns through a dedicated database view on the source side, owned by a role granted just the source columns needed for the projection. Grant the reader SELECT on that view and verify from a reader session that source tables and writes remain inaccessible. Keep the bridge schema outside the source project's exposed Data API schemas. The source website's schema and integration code must be mapped there before live projects appear.
+
+## Email, brief intake and AI
+
+| Connection | Setup |
+| --- | --- |
+| **Email intake** | Give Resend a separate receiving address, and forward only the mail you want the studio to process. Configure an `email.received` webhook to `/api/mail/inbound`, its signing secret, the exact receiving address, and a server key that can retrieve received mail. Plain text becomes a review item. Forwarding rules and mailbox access remain in your mail provider. |
+| **Approved email** | Verify the sender in Resend. Configure a sending-only key and `STUDIO_FROM_ADDRESS`. An MFA-verified owner enters or edits the exact email, confirms it, and queues it. The worker reads that immutable approval and uses a stable provider idempotency key. If the outcome is uncertain past the retry window, check Resend before sending again. |
+| **eDesign brief intake** | The source website can POST approved brief summaries to `/api/brief`. Set matching `STUDIO_BRIEF_WEBHOOK_SECRET` values in the two services, and follow the event contract below. Both brief and email intake await staff review before entering the AI queue. |
+| **Model** | Set `ANTHROPIC_API_KEY` and an available `ANTHROPIC_MODEL`. Queued tasks send the task title, service lane and supplied brief text to the model. The agents produce text for review. Staff can move tasks to manual review from Today. |
+| **Scheduler** | Set `CRON_SECRET` with at least 32 random characters. Vercel calls `/api/cron` every five minutes in production. A staging run can call the endpoint with `Authorization: Bearer <staging cron secret>`. Jobs are leased, checked against their lease token, and retried within bounded limits. Check the Vercel run logs if queue items are delayed. |
+
+### Brief event contract
+
+POST a JSON object with `eventId` (stable per brief submission), `reference` (Own. project reference), `title`, and `summary`. Optional `reviewBy` is a UK calendar date in `YYYY-MM-DD` format. Sign the exact body bytes with HMAC-SHA256 over `<unix-seconds>.<body>`, and send the lowercase hex signature as `X-Own-Signature` and the timestamp as `X-Own-Timestamp`. A successful or duplicate submission returns `204`. Reuse the event ID and sign again on transport retries. The signed request expires after five minutes.
+
+## Verify before connecting studio data
+
+- Create test owner, staff and customer identities. Verify an unauthorised identity fails to open Today or read task rows. Verify a staff account cannot access Finance or queue email, and that a disabled member loses access.
+- Try a sample brief, a sample email and a verified test recipient. Confirm each intake event yields one task and only the owner's approved message is eligible to send.
+- Confirm the source reader sees only the project feed and the staff account sees no credentials. Keep home photos, plans, attachments and card information in the source systems. Review client-data processing with your providers before using real inputs.
+
+The automated SQL tests exercise row policies, lease recovery, approval permissions and the source reader in local Postgres via PGlite. The fixture preview covers navigation and review layout with synthetic data.
