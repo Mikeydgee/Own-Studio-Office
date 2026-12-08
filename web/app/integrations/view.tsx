@@ -3,7 +3,7 @@ import { inboundConfigured, linkConfigured, modelConfigured, outboundConfigured,
 
 export function Integrations({ preview }: { preview?: boolean }) {
   const entries = [
-    { label: 'Own. project feed', status: !preview && linkConfigured(), icon: Database, detail: 'Reads project references, service lanes and stages from a restricted view.' },
+    { label: 'Own. enquiry feed', status: !preview && linkConfigured(), icon: Database, detail: 'Reads website enquiries, briefs and matching account details from a restricted view.' },
     { label: 'Agent drafts', status: !preview && modelConfigured(), icon: Sparkles, detail: 'Produces a review draft from the details supplied in a queued task.' },
     { label: 'eDesign brief intake', status: !preview && workerConfigured() && (process.env.STUDIO_BRIEF_WEBHOOK_SECRET?.length ?? 0) >= 32, icon: Inbox, detail: 'Accepts signed brief events from the Own. website.' },
     { label: 'Email intake', status: !preview && inboundConfigured(), icon: Inbox, detail: 'Routes plain-text mail to Client & Briefs from the verified Resend webhook.' },

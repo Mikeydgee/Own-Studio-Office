@@ -1,6 +1,6 @@
 # Own. Studio Desk for the web
 
-A private web adaptation of the Own. desktop fork. Michael coordinates Client & Briefs, Project Delivery & Sourcing, Finance & Bookkeeping and Digital & IT. Staff can open a task from Today or create one from a linked project reference. Model output appears in a review next to the original brief. The owner can approve the exact recipient, subject and message for sending.
+A private web adaptation of the Own. desktop fork. Michael coordinates Client & Briefs, Project Delivery & Sourcing, Finance & Bookkeeping and Digital & IT. Staff can open a task from Today or create one from a website enquiry reference. Model output appears in a review next to the original brief. The owner can approve the exact recipient, subject and message for sending.
 
 ## Run locally
 
@@ -30,13 +30,15 @@ Open `/preview` for a sample-only walkthrough. The real routes require a configu
 
 `SUPABASE_SECRET_KEY` permits background jobs to update Desk state. It is a high-privilege credential for the **dedicated Desk project**. Provide the existing Own. database through the read-only connection below.
 
-## Connect the current Own. database
+## Connect the Own. website enquiry database
 
-Apply [integrations/source-bridge.sql](integrations/source-bridge.sql) in the **source** Own. Supabase project. It creates a small projection and a reader role with only the projection's four columns granted. Map the source app's actual project table to that projection in the source repository. For a project changed by the source service, write the approved reference, service lane, stage and changed time into the projection from trusted source-side code. Use an upsert on `reference` and remove projection rows when the source records are removed. The source project remains authoritative.
+Apply [integrations/source-bridge.sql](integrations/source-bridge.sql) in the **source** Own. Supabase project. The private view reads the live `public.enquiries` fields for reference, name, email, phone, enquiry type, brief, status and received time. It matches the submitted email against `public.profiles` to show the company and account status when there is one match. An enquiry without a unique match still appears. This setup preserves the website's existing enquiry and profile records as the source of truth.
 
-Create a unique password for `own_studio_reader` using the database administration channel and enable LOGIN. Pass a TLS PostgreSQL connection URL for **that role** as `OWN_SOURCE_DATABASE_URL`. When using the Supabase pooler, use the project's pooler host and port, with the pooler username for that role. Add the project CA certificate via `OWN_SOURCE_CA_CERT` if required for hostname verification. The web app performs a fixed SELECT against the projection and lists the latest 50 records. It can prefill a task with a project's reference and lane.
+The bridge grants column-level reads to a dedicated no-login view owner and grants the Desk reader access only to the view. The source tables keep their existing RLS and gain policies scoped to that view owner. Keep the bridge schema outside the source project's exposed Data API schemas.
 
-Alternatively, map the same four columns through a dedicated database view on the source side, owned by a role granted just the source columns needed for the projection. Grant the reader SELECT on that view and verify from a reader session that source tables and writes remain inaccessible. Keep the bridge schema outside the source project's exposed Data API schemas. The source website's schema and integration code must be mapped there before live projects appear.
+Create a unique password for `own_studio_enquiry_reader` using the database administration channel and enable LOGIN. Pass a TLS PostgreSQL connection URL for **that role** as `OWN_SOURCE_DATABASE_URL`. When using the Supabase pooler, use the project's pooler host and port, with the pooler username for that role. Add the project CA certificate via `OWN_SOURCE_CA_CERT` if required for hostname verification.
+
+The Enquiries page lists the latest 50 submissions. Contact details, the brief and any matching account details are available when staff open an enquiry. Starting a task from an enquiry prefills the reference and service lane and selects Client & Briefs. Staff enter the context the agent needs. Customer account status is informational and staff sign-in uses the separate Desk membership.
 
 ## Email, brief intake and AI
 
@@ -50,12 +52,12 @@ Alternatively, map the same four columns through a dedicated database view on th
 
 ### Brief event contract
 
-POST a JSON object with `eventId` (stable per brief submission), `reference` (Own. project reference), `title`, and `summary`. Optional `reviewBy` is a UK calendar date in `YYYY-MM-DD` format. Sign the exact body bytes with HMAC-SHA256 over `<unix-seconds>.<body>`, and send the lowercase hex signature as `X-Own-Signature` and the timestamp as `X-Own-Timestamp`. A successful or duplicate submission returns `204`. Reuse the event ID and sign again on transport retries. The signed request expires after five minutes.
+POST a JSON object with `eventId` (stable per brief submission), `reference` (Own. enquiry or related work reference), `title`, and `summary`. Optional `reviewBy` is a UK calendar date in `YYYY-MM-DD` format. Sign the exact body bytes with HMAC-SHA256 over `<unix-seconds>.<body>`, and send the lowercase hex signature as `X-Own-Signature` and the timestamp as `X-Own-Timestamp`. A successful or duplicate submission returns `204`. Reuse the event ID and sign again on transport retries. The signed request expires after five minutes.
 
 ## Verify before connecting studio data
 
 - Create test owner, staff and customer identities. Verify an unauthorised identity fails to open Today or read task rows. Verify a staff account cannot access Finance or queue email, and that a disabled member loses access.
 - Try a sample brief, a sample email and a verified test recipient. Confirm each intake event yields one task and only the owner's approved message is eligible to send.
-- Confirm the source reader sees only the project feed and the staff account sees no credentials. Keep home photos, plans, attachments and card information in the source systems. Review client-data processing with your providers before using real inputs.
+- Confirm the source reader sees only the enquiry view and the staff account sees no credentials. Keep home photos, plans, attachments and card information in the source systems. Review client-data processing with your providers before using real inputs.
 
 The automated SQL tests exercise row policies, lease recovery, approval permissions and the source reader in local Postgres via PGlite. The fixture preview covers navigation and review layout with synthetic data.

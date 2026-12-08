@@ -33,12 +33,34 @@ export interface Mail {
   status: 'queued' | 'sending' | 'sent' | 'attention';
 }
 
-export interface Project {
+export interface EnquirySummary {
+  id: string;
   reference: string;
-  lane: string;
-  stage: string;
-  updated_at: string;
+  contact_name: string | null;
+  enquiry_type: string | null;
+  status: string | null;
+  received_at: string | null;
 }
+
+export interface Enquiry extends EnquirySummary {
+  email: string | null;
+  phone: string | null;
+  brief: string | null;
+  company: string | null;
+  account_status: string | null;
+  account_match: 'matched' | 'unmatched' | 'unavailable' | 'ambiguous';
+}
+
+export function enquiryLane(value: string | null): Lane {
+  const type = (value ?? '').toLowerCase().trim().replace(/[-_]+/g, ' ');
+  if (/\be\s?design\b/.test(type)) return 'eDesign';
+  if (/\b(commercial|retail|hospitality|workplace)\b/.test(type)) return 'Commercial';
+  if (/\b(home|residential)\b/.test(type)) return 'Home';
+  return 'Studio';
+}
+
+export const isEnquiryId = (value: unknown): value is string => typeof value === 'string'
+  && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 export function isEmail(value: string): boolean {
   return value.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value);

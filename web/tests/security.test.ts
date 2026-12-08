@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
-import { studioDate } from '../lib/studio.ts';
+import { enquiryLane, isEnquiryId, studioDate } from '../lib/studio.ts';
 import { verifyBriefSignature } from '../lib/signed-event.ts';
 
 test('brief signatures authenticate the exact input and expire', () => {
@@ -132,20 +132,71 @@ test('the task worker leases work and replaces expired claims', async () => {
   }
 });
 
-test('the external project reader gets the projection and cannot edit it or read private source data', async () => {
+test('enquiry types route to the right work lane', () => {
+  assert.equal(enquiryLane('e-design'), 'eDesign');
+  assert.equal(enquiryLane('Hospitality fit-out'), 'Commercial');
+  assert.equal(enquiryLane('Residential'), 'Home');
+  assert.equal(enquiryLane('General enquiry'), 'Studio');
+  assert.equal(isEnquiryId(['10000000-0000-4000-8000-000000000001']), false);
+});
+
+test('the enquiry reader sees the live projection with one matching profile and no source-table privileges', async () => {
   const db = await install();
   try {
-    await db.exec(await readFile(new URL('../integrations/source-bridge.sql', import.meta.url), 'utf8'));
     await db.exec(`
-      create table public.private_clients (email text);
-      insert into public.private_clients values ('private@example.com');
-      insert into own_studio_bridge.project_feed values ('ED-007','eDesign','Brief review',now());
-      set role own_studio_reader;
+      create table public.enquiries (
+        id uuid primary key, name text, email text, phone text, project_type text,
+        message text, reference text, status text, created_at timestamptz
+      );
+      create table public.profiles (
+        email text, company text, account_status text, capability_overrides jsonb
+      );
+      alter table public.enquiries enable row level security;
+      alter table public.enquiries force row level security;
+      alter table public.profiles enable row level security;
+      alter table public.profiles force row level security;
+      insert into public.enquiries values
+        (gen_random_uuid(), 'Example person', 'ONE@example.com ', '01632 960000', 'Residential',
+          'A living room brief', 'EN-001', 'new', now()),
+        (gen_random_uuid(), 'Example shop', 'two@example.com', null, 'Commercial',
+          'A retail brief', 'EN-002', 'new', now()),
+        (gen_random_uuid(), 'Example enquirer', 'three@example.com', null, 'General',
+          'An initial question', 'EN-003', 'new', now());
+      insert into public.profiles values
+        ('one@example.com', 'Example Business', 'active', '{"private":true}'),
+        ('two@example.com', 'First Profile', 'active', null),
+        ('two@example.com', 'Second Profile', 'pending', null),
+        ('unrelated@example.com', 'Unrelated Business', 'active', null);
     `);
-    assert.deepEqual((await db.query('select reference, lane, stage from own_studio_bridge.project_feed')).rows,
-      [{ reference: 'ED-007', lane: 'eDesign', stage: 'Brief review' }]);
-    await assert.rejects(db.exec("update own_studio_bridge.project_feed set stage = 'Changed'"), /permission denied/);
-    await assert.rejects(db.exec('select * from public.private_clients'), /permission denied/);
+    await db.exec(`
+      create role source_operator createrole;
+      alter table public.enquiries owner to source_operator;
+      alter table public.profiles owner to source_operator;
+      grant usage, create on schema public to source_operator;
+      do $$ begin execute format('grant create on database %I to source_operator', current_database()); end $$;
+      set session authorization source_operator;
+    `);
+    const bridge = await readFile(new URL('../integrations/source-bridge.sql', import.meta.url), 'utf8');
+    await db.exec(bridge);
+    await db.exec(bridge);
+    await db.exec('reset session authorization; set session authorization own_studio_enquiry_reader');
+    assert.deepEqual((await db.query(`select reference, contact_name, phone, brief, company, account_match, account_status
+      from own_studio_bridge.enquiry_feed order by reference`)).rows, [
+      { reference: 'EN-001', contact_name: 'Example person', phone: '01632 960000', brief: 'A living room brief',
+        company: 'Example Business', account_match: 'matched', account_status: 'active' },
+      { reference: 'EN-002', contact_name: 'Example shop', phone: null, brief: 'A retail brief',
+        company: null, account_match: 'ambiguous', account_status: null },
+      { reference: 'EN-003', contact_name: 'Example enquirer', phone: null, brief: 'An initial question',
+        company: null, account_match: 'unmatched', account_status: null }
+    ]);
+    assert.deepEqual((await db.query("select has_table_privilege('own_studio_bridge.enquiry_feed', 'UPDATE') as can_update")).rows,
+      [{ can_update: false }]);
+    await assert.rejects(db.exec("update own_studio_bridge.enquiry_feed set status = 'changed'"), /permission denied|cannot update view/);
+    await assert.rejects(db.exec('select * from public.enquiries'), /permission denied/);
+    await assert.rejects(db.exec('select * from public.profiles'), /permission denied/);
+    await assert.rejects(db.exec('set role own_studio_enquiry_view_owner'), /permission denied/);
+    await db.exec('set session authorization authenticated');
+    await assert.rejects(db.exec('select * from own_studio_bridge.enquiry_feed'), /permission denied/);
   } finally {
     await db.close();
   }

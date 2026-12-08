@@ -22,7 +22,7 @@ The app uses the 2 December 2026 Own. web brand guide at desktop scale, with loc
 
 ## Web edition
 
-[Own. Studio Desk for the web](./web/README.md) runs on Vercel with Supabase-backed storage and staff sign-in. It includes a read-only bridge to the existing Own. project database and integrations for email, brief intake and review drafts.
+[Own. Studio Desk for the web](./web/README.md) runs on Vercel with Supabase-backed storage and staff sign-in. It includes a read-only bridge to the Own. website's enquiry and account data and integrations for email, brief intake and review drafts.
 
 ## Upstream documentation
 

@@ -21,7 +21,9 @@ export interface DashboardParams {
   filter?: string;
   agent?: string;
   new?: string;
-  project?: string;
+  reference?: string;
+  assignee?: string;
+  enquiry?: string;
   lane?: string;
   notice?: string;
 }
@@ -35,7 +37,7 @@ function TaskReview({ task, mail, model, outbound, preview }: {
       <span className="status" data-status={task.status}>{statusLabel[task.status]}</span>
     </div>
     <div className="review-columns">
-      <div><h3>Original brief</h3>{task.source_ref && <p className="muted">Project {task.source_ref}</p>}<p className="prose">{task.detail}</p></div>
+      <div><h3>Original brief</h3>{task.source_ref && <p className="muted">Reference {task.source_ref}</p>}<p className="prose">{task.detail}</p></div>
       <div><h3>Studio review</h3>{task.result ? <p className="prose">{task.result}</p> :
         <p className="muted">{task.status === 'failed' ? 'Automatic drafting failed. Open the task for manual review.' : 'The draft will appear here when it is ready.'}</p>}</div>
     </div>
@@ -70,17 +72,18 @@ function TaskReview({ task, mail, model, outbound, preview }: {
 
 function WorkForm({ params, owner }: { params: DashboardParams; owner: boolean }) {
   const lane = lanes.find((l) => l === params.lane) ?? 'eDesign';
+  const reference = typeof params.reference === 'string' ? params.reference.slice(0, 200) : '';
   return <section className="panel work-form" id="new-task">
     <div className="panel-heading"><div><p className="eyebrow">Studio work</p><h2>New task</h2></div></div>
     <form className="stack" action={createTask}>
       <label>Title<input name="title" required maxLength={160} placeholder="Review the brief for the main bedroom" /></label>
       <div className="form-grid">
         <label>Service<select name="lane" defaultValue={lane}>{lanes.map((item) => <option key={item}>{item}</option>)}</select></label>
-        <label>Assign to<select name="agent" defaultValue={params.project ? 'pam' : 'michael'}>
+        <label>Assign to<select name="agent" defaultValue={params.assignee === 'pam' ? 'pam' : 'michael'}>
           {Object.entries(team).filter(([id]) => owner || id !== 'oscar').map(([id, person]) =>
             <option value={id} key={id}>{person.name} · {person.role}</option>)}
         </select></label>
-        <label>Project reference<input name="reference" maxLength={200} defaultValue={params.project?.slice(0, 200) ?? ''} /></label>
+        <label>Enquiry or work reference<input name="reference" maxLength={200} defaultValue={reference} /></label>
         <label>Review by<input name="due" type="date" /></label>
       </div>
       <label>Brief<textarea name="detail" required maxLength={8000} rows={5} placeholder="Add the relevant brief, measurements or decisions." /></label>
