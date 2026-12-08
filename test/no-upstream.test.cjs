@@ -39,12 +39,12 @@ test('no file the app ships or builds from points upstream', () => {
 
 test('updates come from this repo, with installers named for this app', () => {
   const { REPO, installerUrl } = loadTs('src/shared/updateState.ts');
-  assert.equal(REPO, 'Mikeydgee/dontbemichael');
+  assert.equal(REPO, 'Mikeydgee/Own-Studio-Office');
   assert.equal(installerUrl('1.0.0', 'darwin', 'arm64'),
-    'https://github.com/Mikeydgee/dontbemichael/releases/download/v1.0.0/Own-Studio-Desk-1.0.0-mac-universal.dmg', 'Mac releases ship one universal dmg');
+    'https://github.com/Mikeydgee/Own-Studio-Office/releases/download/v1.0.0/Own-Studio-Desk-1.0.0-mac-universal.dmg', 'Mac releases ship one universal dmg');
   assert.match(read('src/main/updater.ts'), /import \{[^}]*\bREPO\b[^}]*\} from '\.\.\/shared\/updateState';/, 'one REPO, shared');
   const builder = read('electron-builder.yml');
-  assert.match(builder, /publish:\n\s+provider: github\n\s+owner: Mikeydgee\n\s+repo: dontbemichael/);
+  assert.match(builder, /publish:\n\s+provider: github\n\s+owner: Mikeydgee\n\s+repo: Own-Studio-Office/);
   // The file names the build produces are the ones installerUrl() links to.
   for (const name of ['Own-Studio-Desk-${version}-mac-${arch}.${ext}', 'Own-Studio-Desk-${version}-win-x64-setup.exe', 'Own-Studio-Desk-${version}-linux-x86_64.AppImage']) {
     assert.ok(builder.includes(`artifactName: ${name}`), name);

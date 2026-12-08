@@ -39,7 +39,7 @@ export type UpdateAction = 'none' | 'check' | 'download' | 'restart' | 'open-rel
 
 /** This app's own GitHub repo: releases (updates) and the links the app opens.
  *  Never the upstream munder-difflin project (owner, 2026-09-24). */
-export const REPO = 'Mikeydgee/dontbemichael';
+export const REPO = 'Mikeydgee/Own-Studio-Office';
 export const REPO_URL = `https://github.com/${REPO}`;
 
 /** The installer for THIS machine in the release tagged v{version}, by the

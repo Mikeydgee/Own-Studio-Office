@@ -76,14 +76,14 @@ async function checkLive() {
   // latest never points at a prerelease, so an rc's files (and its notes' links,
   // see release-assets.cjs) live under its own tag.
   const base = version.includes('-')
-    ? `https://github.com/Mikeydgee/dontbemichael/releases/download/v${version}/`
-    : 'https://github.com/Mikeydgee/dontbemichael/releases/latest/download/';
+    ? `https://github.com/Mikeydgee/Own-Studio-Office/releases/download/v${version}/`
+    : 'https://github.com/Mikeydgee/Own-Studio-Office/releases/latest/download/';
   for (const name of [...assets, 'SHA256SUMS.txt']) {
     if (windowsAssets.has(name)) {
       // An rc always carries Windows (R10); a clean release only once switched on.
       if (!version.includes('-') && process.env.WINDOWS_RELEASE !== 'on') continue;
       // Windows links are pinned to their tag, so a later release without Windows never breaks them.
-      await head(`https://github.com/Mikeydgee/dontbemichael/releases/download/v${version}/${name}`, name);
+      await head(`https://github.com/Mikeydgee/Own-Studio-Office/releases/download/v${version}/${name}`, name);
       continue;
     }
     await head(base + name, name);

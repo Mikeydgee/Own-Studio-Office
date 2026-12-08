@@ -10,7 +10,7 @@ copyright: Copyright © 2026 Vivek Kumar
 publish:
   provider: github
   owner: Mikeydgee
-  repo: dontbemichael
+  repo: Own-Studio-Office
 
 # Bake the update toast's "What's new" list straight into latest*.yml.
 #

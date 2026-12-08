@@ -14,15 +14,15 @@ Every feature, release by release: [docs/FEATURES.md](https://github.com/agentvi
 
 | Platform | Download |
 |---|---|
-| Mac (Apple Silicon and Intel) | [`Own-Studio-Desk-0.5.5-mac-universal.dmg`](https://github.com/Mikeydgee/dontbemichael/releases/latest/download/Own-Studio-Desk-0.5.5-mac-universal.dmg) |
+| Mac (Apple Silicon and Intel) | [`Own-Studio-Desk-0.5.5-mac-universal.dmg`](https://github.com/Mikeydgee/Own-Studio-Office/releases/latest/download/Own-Studio-Desk-0.5.5-mac-universal.dmg) |
 
 <!-- windows -->
-**Windows 11 (x64):** [`Own-Studio-Desk-0.5.5-win-x64-setup.exe`](https://github.com/Mikeydgee/dontbemichael/releases/download/v0.5.5/Own-Studio-Desk-0.5.5-win-x64-setup.exe). ARM PCs aren't supported. This build is not yet signed with a Microsoft certificate: when Windows says **Windows protected your PC**, click **More info**, then **Run anyway**.
+**Windows 11 (x64):** [`Own-Studio-Desk-0.5.5-win-x64-setup.exe`](https://github.com/Mikeydgee/Own-Studio-Office/releases/download/v0.5.5/Own-Studio-Desk-0.5.5-win-x64-setup.exe). ARM PCs aren't supported. This build is not yet signed with a Microsoft certificate: when Windows says **Windows protected your PC**, click **More info**, then **Run anyway**.
 <!-- /windows -->
 
 Linux will follow.
 
-[Source code (zip)](https://github.com/Mikeydgee/dontbemichael/archive/refs/tags/v0.5.5.zip) · [Source code (tar.gz)](https://github.com/Mikeydgee/dontbemichael/archive/refs/tags/v0.5.5.tar.gz)
+[Source code (zip)](https://github.com/Mikeydgee/Own-Studio-Office/archive/refs/tags/v0.5.5.zip) · [Source code (tar.gz)](https://github.com/Mikeydgee/Own-Studio-Office/archive/refs/tags/v0.5.5.tar.gz)
 
 ## Installing on your Mac
 

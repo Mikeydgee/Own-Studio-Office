@@ -8,10 +8,10 @@
     "node": ">=20"
   },
   "author": "Vivek Kumar",
-  "homepage": "https://github.com/agentvivekkumar/dontbemichael",
+  "homepage": "https://github.com/Mikeydgee/Own-Studio-Office",
   "repository": {
     "type": "git",
-    "url": "https://github.com/agentvivekkumar/dontbemichael.git"
+    "url": "https://github.com/Mikeydgee/Own-Studio-Office.git"
   },
   "scripts": {
     "predev": "node tools/name-dev-electron.cjs",
