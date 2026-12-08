@@ -348,12 +348,12 @@ export function localDay(ms: number): string {
 }
 
 /** The items a dictionary card shows (owner, 2026-12-08: a daily list of 15
- *  was a lot to face): the page it holds while any of it is still to decide,
- *  so the owner sees each outcome; then the next `size` still to decide, in
- *  the card's order. With nothing left, the last page stays. */
-export function cardPage(page: string[], pending: string[], size: number): string[] {
-  if (page.some((id) => pending.includes(id)) || !pending.length) return page;
-  return pending.slice(0, size);
+ *  was a lot to face): those on its page still to decide, in place, then the
+ *  next still to decide after the page, coming back round, up to `size`. A
+ *  decided item leaves at once: nothing more can be done with it. */
+export function cardPage(ids: string[], page: string[], pending: string[], size: number): string[] {
+  const kept = page.filter((id) => pending.includes(id));
+  return [...kept, ...skipAheadPage(ids, page, pending, size - kept.length)];
 }
 
 /** Next on a dictionary card: the following items still to decide, after the
