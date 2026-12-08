@@ -227,6 +227,17 @@ export function threadFrom(rec: SendRecord): ThreadHeaders {
   return { inReplyTo: rec.messageId, references: [...rec.references, rec.messageId].slice(-50) };
 }
 
+/** The thread an approved email joins when it names the email it answers
+ *  but has no thread of its own: a Send only member's answer to mail a
+ *  teammate read (owner, 2026-12-08). Built from the link's Message-ID alone,
+ *  so nothing is read from a mailbox, and only once the owner has approved
+ *  the card that showed that email. */
+export function approvedThread(p: Pick<MailProposal, 'thread' | 'replyTo' | 'answers'>): ThreadHeaders | undefined {
+  if (p.thread) return p.thread;
+  if (p.replyTo || !p.answers?.messageId) return undefined;
+  return { inReplyTo: p.answers.messageId, references: [p.answers.messageId] };
+}
+
 /** The one refusal for a reply_to under a grant that names anything but the
  *  member's own send, before any lookup (E1b): it never says whether an id exists. */
 export const OWN_SENDS_ONLY = 'Reply only to an email you sent from here (list_mailboxes lists them); send anything else as a new email.';

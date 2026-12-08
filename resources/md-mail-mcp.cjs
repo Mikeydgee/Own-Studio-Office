@@ -48,7 +48,7 @@ const promises = { type: 'array', items: { type: 'string' }, description: 'Each 
 
 // The email a proposal answers, by its link, so the owner can open it from
 // the card (owner, 2026-12-08: a Send only member's reply showed no context).
-const answers = { type: 'string', description: 'The email this one answers or follows up on: its email: link as your mail read or a teammate gave it, like [Dana Ortiz, 27 Oct](email:...), copied as written. The owner opens that email from the card before approving. Give it whenever there is one, above all from a mailbox you send only from, where reply_to can\'t name it; the app keeps it for the owner and never reads that email for you.' };
+const answers = { type: 'string', description: 'The email this one answers or follows up on: its email: link as your mail read or a teammate gave it, like [Dana Ortiz, 27 Oct](email:...), copied as written. The owner opens that email from the card before approving, and once approved your email goes out in that email\'s thread. Give it whenever there is one, above all from a mailbox you send only from, where reply_to can\'t name it; the app keeps it for the owner and never reads that email for you.' };
 
 const TOOLS = [
   {

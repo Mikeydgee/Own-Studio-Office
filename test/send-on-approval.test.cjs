@@ -372,3 +372,14 @@ test('each memory note from the owner\'s mail decisions carries a Why with the c
   for (const [, , why] of out.memory) assert.doesNotMatch(why, /Order 112|gopi|shop\.com|Shipped/i, 'never the email');
   assert.match(read('src/main/index.ts'), /remember: \(agentId, line, why\) => \{ hive\.rememberOwnerNote\(agentId, line, why\); \}/);
 });
+
+test('an approved card joins the thread of the email it names only when it has none of its own', () => {
+  // Value: protects=a reply read from the mailbox or a member's own send keeps its real thread, and a card that only names an email threads on it (owner 2026-12-08); fails_when=answers overrides a kept thread or a reply_to, or is ignored; why_new=approved sends used only the kept thread; seam=none
+  const { approvedThread } = loadTs('src/shared/mailProposals.ts');
+  const answers = { mailbox: 'ceo', messageId: '<q@x.com>' };
+  const kept = { inReplyTo: '<s@x.com>', references: ['<s@x.com>'] };
+  assert.deepEqual(approvedThread({ answers }), { inReplyTo: '<q@x.com>', references: ['<q@x.com>'] });
+  assert.equal(approvedThread({ thread: kept, answers }), kept);
+  assert.equal(approvedThread({ replyTo: { mailbox: 'ceo', id: 'INBOX:2' }, answers }), undefined, 'a reply id is read at the send, as before');
+  assert.equal(approvedThread({}), undefined);
+});

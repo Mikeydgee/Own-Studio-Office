@@ -302,15 +302,24 @@ test('a Send only member names the email it answers, and the owner\'s card keeps
   assert.equal(stored.replyTo, undefined);
   assert.equal(stored.thread, undefined);
   assert.equal(state.connects, undefined, 'nothing is read from the mailbox for the member');
+  // Approved, it goes out in the thread of the email it answers, from the link alone.
+  approvals.decide(p.body.proposal, 'approve', {}, '');
+  const sent = await call('dwight', 'send', { mailbox: 'ceo', proposal: p.body.proposal });
+  assert.equal(sent.status, 200);
+  assert.equal(state.sends[0].inReplyTo, '<m2@x.com>');
+  assert.deepEqual(state.sends[0].references, ['<m2@x.com>']);
+  assert.equal(state.fetched, undefined, 'nothing fetched to thread it');
+  assert.deepEqual(approvals.recentSends('dwight', 'ceo')[0].references, ['<m2@x.com>'], 'its record keeps the thread for a later follow up');
+  assert.equal(JSON.stringify(sent.body).includes('m2@x.com'), false, 'the member is told nothing about the email it named');
   // An id that names no email is kept the same way: the member learns nothing.
   const none = await call('dwight', 'propose', { mailbox: 'ceo', to: 'x@client.com', subject: 'Hello', body: 'b', answers: 'email:ceo/%3Cnobody%40x.com%3E' });
   assert.equal(none.status, 200);
-  assert.equal(state.connects, undefined);
+  assert.equal(state.fetched, undefined);
   const bad = await call('dwight', 'propose', { mailbox: 'ceo', to: 'y@client.com', subject: 'Hi', body: 'b', answers: 'the email Rob sent' });
   assert.equal(bad.status, 400);
   assert.match(bad.body.error, /"answers" takes the email: link/);
   assert.match(read('resources/md-mail-mcp.cjs'), /offer_standing: \{[^\n]*\}, answers, promises \}/);
-  assert.match(read('src/main/mail.ts'), /To answer an email a teammate passed you, give its email: link as answers on propose/);
+  assert.match(read('src/main/mail.ts'), /To answer an email a teammate passed you, give its email: link as answers on propose: the owner opens that email from the card, and once approved your reply goes out in its thread\./);
 });
 
 test('an owner approved reply still threads through the fetch (regression)', async (t) => {

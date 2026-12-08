@@ -55,7 +55,7 @@ import { ATTACHMENT_MAX_BYTES, AttachmentSaveError, saveAttachmentFile } from '.
 
 export { ATTACHMENT_MAX_BYTES };
 import { emailLinkFor, readEmailLink, type OriginalEmail } from '../shared/emailLink';
-import { OWN_SENDS_ONLY, approvedFiles, readPromises, proposalSendProblem, standingProblem, standingTooLong, threadFrom, STANDING_KIND_MAX, type MailProposal, type SendRecord, type StandingApproval, type StandingCheckEmail, type ThreadHeaders } from '../shared/mailProposals';
+import { OWN_SENDS_ONLY, approvedFiles, approvedThread, readPromises, proposalSendProblem, standingProblem, standingTooLong, threadFrom, STANDING_KIND_MAX, type MailProposal, type SendRecord, type StandingApproval, type StandingCheckEmail, type ThreadHeaders } from '../shared/mailProposals';
 import { unfoundedMoneyReason } from '../shared/standingFacts';
 import { OUTGOING_HELD_MAX, OutgoingFileError, contentTypeOf, parseAttachPaths, type OutgoingFile, type OutgoingFiles } from './outgoingFiles';
 
@@ -1653,7 +1653,7 @@ const KEEP_HOW = 'The owner chose to keep mail in this inbox (Settings, Connecti
 const KEPT_NOTE = 'Kept in the inbox, the owner\'s choice for this mailbox: labelled, marked read and recorded as dealt with, so inbox searches no longer show it.';
 
 /** What Send only means, for a grant's list_mailboxes entry. */
-const SEND_ONLY_HOW = 'You send only from this mailbox: draft, propose and send follow its sending, below; search, read, archive, mark_read, mark_junk, forward and attach_from do not. Its owner reads the replies, and Michael passes on what is yours. Need a file or a fact from an email in it: ask read_by, the teammate who reads it. To follow up in the same thread, reply_to with this mailbox and the message_id of one of your_recent_sends. To answer an email a teammate passed you, give its email: link as answers on propose, so the owner can open that email from the card.';
+const SEND_ONLY_HOW = 'You send only from this mailbox: draft, propose and send follow its sending, below; search, read, archive, mark_read, mark_junk, forward and attach_from do not. Its owner reads the replies, and Michael passes on what is yours. Need a file or a fact from an email in it: ask read_by, the teammate who reads it. To follow up in the same thread, reply_to with this mailbox and the message_id of one of your_recent_sends. To answer an email a teammate passed you, give its email: link as answers on propose: the owner opens that email from the card, and once approved your reply goes out in its thread.';
 
 /** Cuts a search or filter word to size, where a shorter one does no harm.
  *  Never for what an email carries: see COMPOSE_MAX. */
@@ -1949,7 +1949,7 @@ async function runMailRequest(
         deps.proposals.cancel({ id: p!.id }, refused);
         return { status: 403, body: { error: `${refused} The email was withdrawn; write it again without that.` } };
       }
-      const approved: ComposeInput = { to: p!.to, cc: p!.cc, subject: p!.approved?.subject ?? p!.subject, body: p!.approved?.body ?? p!.body, replyTo: p!.replyTo, forward: p!.forward, attachFrom: p!.attachFrom, thread: p!.thread };
+      const approved: ComposeInput = { to: p!.to, cc: p!.cc, subject: p!.approved?.subject ?? p!.subject, body: p!.approved?.body ?? p!.body, replyTo: p!.replyTo, forward: p!.forward, attachFrom: p!.attachFrom, thread: approvedThread(p!) };
       // The copies taken when it was proposed, the ones the owner left on it,
       // each checked against its hash. Gone or changed: withdrawn, never sent
       // without them.
@@ -1966,6 +1966,8 @@ async function runMailRequest(
       // A reply threads on the headers kept when it was proposed, so the email
       // it answers may since have been archived; a card from before that keeps
       // reading them through its reply id.
+      // One that only named the email it answers joins that email's thread,
+      // now the owner has approved it with that email on the card.
       if (approved.thread) approved.replyTo = undefined;
       // Recorded as sending first: if that can't be saved nothing goes out, and
       // a restart after the send never sends it again.
