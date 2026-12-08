@@ -3205,6 +3205,7 @@
       "unnamed": "This item",
       "loading": "Loading…",
       "allDone": "All decided.",
+      "progress": "{{done}} of {{total}} decided",
       "tellGod": "Tell {{godName}}",
       "sendFailed": "Could not tell {{godName}}. Try again.",
       "failed": "Not saved. Try again.",

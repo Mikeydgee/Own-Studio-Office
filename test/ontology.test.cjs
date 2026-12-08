@@ -599,3 +599,20 @@ test('approving a change with edits on its card keeps the fields the change left
   const after = w.read().approved[0].aliases;
   assert.ok(after.includes('Account') && after.includes('Patron'), after.join(', '));
 });
+
+test('a dictionary card asks three at a time: a page holds until decided, then the next three; Next comes back round', () => {
+  // Value: protects=the owner faces at most three dictionary items at once (owner 2026-12-08, a card of 15); fails_when=the page refills while one is still open, skips a pending item for good, or shows decided items as rows; why_new=the card listed every id; seam=none
+  const { cardPage, skipAheadPage } = loadTs('src/shared/ontology.ts');
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  assert.deepEqual(cardPage([], ids, 3), ['a', 'b', 'c'], 'the first three');
+  assert.deepEqual(cardPage(['a', 'b', 'c'], ['b', 'c', 'd', 'e', 'f', 'g'], 3), ['a', 'b', 'c'], 'one decided: the page holds, so its outcome shows');
+  assert.deepEqual(cardPage(['a', 'b', 'c'], ['d', 'e', 'f', 'g'], 3), ['d', 'e', 'f'], 'all three decided: the next three');
+  assert.deepEqual(cardPage([], ['c', 'f'], 3), ['c', 'f'], 'items decided before or elsewhere are left out');
+  assert.deepEqual(cardPage(['f', 'g'], [], 3), ['f', 'g'], 'nothing left: the last page stays');
+  assert.deepEqual(skipAheadPage(ids, ['a', 'b', 'c'], ids, 3), ['d', 'e', 'f']);
+  assert.deepEqual(skipAheadPage(ids, ['g'], ['a', 'b', 'g'], 3), ['a', 'b'], 'Next comes back round to the ones skipped');
+  const card = read('src/renderer/src/components/OntologyCard.tsx');
+  assert.match(card, /const shown = cardPage\(held, pending, QUESTIONS_PER_PAGE\);/);
+  assert.match(card, /\{loaded && shown\.map\(\(id\) => \{/, 'only the page is drawn');
+  assert.match(card, /t\('ontology\.card\.progress', \{ done: doneCount, total: ids\.length \}\)/);
+});
