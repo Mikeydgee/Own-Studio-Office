@@ -81,6 +81,11 @@ export interface MailProposal {
   /** A reply's thread headers: from the member's own send record under a Send
    *  only grant, or read from the email it answers when it was proposed. */
   thread?: ThreadHeaders;
+  /** The email this one answers, by the `email:` link the member gave, so the
+   *  owner can open it from the card. Kept as given and never looked up for
+   *  the member: a Send only member answering mail a teammate read has no
+   *  reply_to, and this is the owner's only way to the email it answers. */
+  answers?: { mailbox: string; messageId: string; label?: string };
   createdAt: number;
   state: ProposalState;
   decidedAt?: number;

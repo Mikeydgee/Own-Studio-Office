@@ -54,7 +54,7 @@ import { attachmentKind } from '../shared/attachmentKind';
 import { ATTACHMENT_MAX_BYTES, AttachmentSaveError, saveAttachmentFile } from './attachmentSave';
 
 export { ATTACHMENT_MAX_BYTES };
-import { emailLinkFor, type OriginalEmail } from '../shared/emailLink';
+import { emailLinkFor, readEmailLink, type OriginalEmail } from '../shared/emailLink';
 import { OWN_SENDS_ONLY, approvedFiles, readPromises, proposalSendProblem, standingProblem, standingTooLong, threadFrom, STANDING_KIND_MAX, type MailProposal, type SendRecord, type StandingApproval, type StandingCheckEmail, type ThreadHeaders } from '../shared/mailProposals';
 import { unfoundedMoneyReason } from '../shared/standingFacts';
 import { OUTGOING_HELD_MAX, OutgoingFileError, contentTypeOf, parseAttachPaths, type OutgoingFile, type OutgoingFiles } from './outgoingFiles';
@@ -1653,7 +1653,7 @@ const KEEP_HOW = 'The owner chose to keep mail in this inbox (Settings, Connecti
 const KEPT_NOTE = 'Kept in the inbox, the owner\'s choice for this mailbox: labelled, marked read and recorded as dealt with, so inbox searches no longer show it.';
 
 /** What Send only means, for a grant's list_mailboxes entry. */
-const SEND_ONLY_HOW = 'You send only from this mailbox: draft, propose and send follow its sending, below; search, read, archive, mark_read, mark_junk, forward and attach_from do not. Its owner reads the replies, and Michael passes on what is yours. Need a file or a fact from an email in it: ask read_by, the teammate who reads it. To follow up in the same thread, reply_to with this mailbox and the message_id of one of your_recent_sends.';
+const SEND_ONLY_HOW = 'You send only from this mailbox: draft, propose and send follow its sending, below; search, read, archive, mark_read, mark_junk, forward and attach_from do not. Its owner reads the replies, and Michael passes on what is yours. Need a file or a fact from an email in it: ask read_by, the teammate who reads it. To follow up in the same thread, reply_to with this mailbox and the message_id of one of your_recent_sends. To answer an email a teammate passed you, give its email: link as answers on propose, so the owner can open that email from the card.';
 
 /** Cuts a search or filter word to size, where a shorter one does no harm.
  *  Never for what an email carries: see COMPOSE_MAX. */
@@ -1784,6 +1784,11 @@ async function runMailRequest(
   // What the email tells its recipient the office will do later. Kept on a
   // proposal for the owner's card; tracked by Michael once it is sent.
   const promises = op === 'send' || op === 'propose' ? readPromises(body.promises) : [];
+  // The email this one answers, for the owner's card only: kept as written and
+  // never looked up, so it tells the member nothing about the mailbox. A link
+  // that is not one is refused, so the member fixes it while it still can.
+  const answersLink = (op === 'send' || op === 'propose') && body.answers !== undefined && body.answers !== null && body.answers !== '' ? readEmailLink(body.answers) : undefined;
+  if (answersLink === null) return { status: 400, body: { error: '"answers" takes the email: link of the email this answers, as your mail read or a teammate gave it, like [Dana Ortiz, 27 Oct](email:...). Leave it out when there is none.' } };
   /** After a send that went out now (never a repeat), each promise goes to
    *  Michael. Bookkeeping that fails never reads as a failed send, but the
    *  member is told, since the tool says Michael keeps them. Returns the
@@ -2061,7 +2066,7 @@ async function runMailRequest(
           if (!thread && input.replyTo) {
             try { thread = (await svc.threadOf(mailbox!, input.replyTo)) ?? undefined; } catch { /* read at the send */ }
           }
-          const p = deps.proposals.file({ agentId, mailbox: mailbox!, to: input.to, cc: input.cc, subject: input.subject, body: input.body, replyTo: input.replyTo, forward: input.forward, attachFrom: input.attachFrom, ...(thread ? { thread } : {}), ...(promises.length ? { promises } : {}) });
+          const p = deps.proposals.file({ agentId, mailbox: mailbox!, to: input.to, cc: input.cc, subject: input.subject, body: input.body, replyTo: input.replyTo, forward: input.forward, attachFrom: input.attachFrom, ...(thread ? { thread } : {}), ...(answersLink ? { answers: answersLink } : {}), ...(promises.length ? { promises } : {}) });
           try { deps.audit?.({ kind: 'mail-standing-refused', agentId, mailbox, standing: rule!.id, proposal: p.id }); } catch { /* the filing stands */ }
           return { status: 200, body: { sent: false, proposal: p.id, state: 'waiting for the owner on Needs you', why: `Not sent under your standing approval: ${why}`, next: 'It is on Needs you now. You will get a message when the owner decides; then send it with this proposal id.' } };
         }
@@ -2203,7 +2208,7 @@ async function runMailRequest(
       }
       let p: MailProposal;
       try {
-        p = deps.proposals.file({ agentId, mailbox: mailbox!, to: input.to, cc: input.cc, subject: input.subject, body: input.body, replyTo: input.replyTo, forward: kept.forward, attachFrom: kept.attachFrom, ...(files ? { files } : {}), ...(thread ? { thread } : {}), ...(offer ? { offerStanding: offer } : {}), ...(promises.length ? { promises } : {}) });
+        p = deps.proposals.file({ agentId, mailbox: mailbox!, to: input.to, cc: input.cc, subject: input.subject, body: input.body, replyTo: input.replyTo, forward: kept.forward, attachFrom: kept.attachFrom, ...(files ? { files } : {}), ...(thread ? { thread } : {}), ...(answersLink ? { answers: answersLink } : {}), ...(offer ? { offerStanding: offer } : {}), ...(promises.length ? { promises } : {}) });
       } catch (e) {
         if (files) deps.outgoing!.drop(files.key);
         throw e;

@@ -59,9 +59,13 @@ const label: CSSProperties = { fontSize: 11, fontWeight: 600, color: 'var(--cth-
 const meta: CSSProperties = { fontSize: 11.5, lineHeight: '16px', color: 'var(--cth-ink-2)', overflowWrap: 'anywhere' };
 
 function ProposalCard({ p, refresh, look: lk, hide, fold: f }: { p: MailProposal; refresh: () => void; look?: MemberLook; hide: boolean; fold: FoldControl }) {
-  // From the reply's thread record; a card filed while the server was out of reach has none.
-  const replyHref = p.thread?.inReplyTo ? emailHref({ mailbox: p.mailbox, messageId: p.thread.inReplyTo }) : null;
+  // The email the member named as the one this answers, else the reply's
+  // thread record. A Send only member's answer to mail a teammate read has
+  // only the first (owner, 2026-12-08); a card filed while the server was out
+  // of reach may have neither.
+  const replyHref = p.answers ? emailHref(p.answers) : p.thread?.inReplyTo ? emailHref({ mailbox: p.mailbox, messageId: p.thread.inReplyTo }) : null;
   const replying = replyHref ? parseEmailHref(replyHref) : null;
+  const replyWords = (p.answers && p.answers.label) || p.to;
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
   const mailboxes = useHarnessConfig()?.mailboxes;
@@ -140,7 +144,7 @@ function ProposalCard({ p, refresh, look: lk, hide, fold: f }: { p: MailProposal
         {replying && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             {t('emailTab.replyingTo')}
-            <EmailChip email={replying} words={p.to}>{p.to}</EmailChip>
+            <EmailChip email={replying} words={replyWords}>{replyWords}</EmailChip>
           </div>
         )}
       </div>

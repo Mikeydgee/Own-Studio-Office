@@ -89,6 +89,20 @@ export function parseEmailHref(href: string): EmailRef | null {
   return { mailbox, messageId };
 }
 
+/** An email link as a member writes it: the ready to paste `[words](email:...)`
+ *  a read gives, `<email:...>`, or the bare `email:...`. Null for anything
+ *  else. The words come back clipped, as a chip shows them. */
+export function readEmailLink(v: unknown): (EmailRef & { label?: string }) | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  const md = /^\[([^\]\r\n]*)\]\(\s*<?(email:[^\s<>()]+)>?\s*\)$/i.exec(s);
+  const href = md ? md[2] : s.replace(/^<(.*)>$/, '$1');
+  const ref = parseEmailHref(href);
+  if (!ref) return null;
+  const label = md ? clipUnits(md[1].replace(/\s+/g, ' ').trim(), EMAIL_LABEL_MAX).trim() : '';
+  return label ? { ...ref, label } : ref;
+}
+
 /** A tab's key for one email, the same however the link was spelled. */
 export function emailTabId(ref: EmailRef): string {
   return `${EMAIL_SCHEME}${ref.mailbox}/${ref.messageId.toLowerCase()}`;

@@ -10,7 +10,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
 
-const { emailHref, parseEmailHref, emailLinkFor, emailLabel, emailTabId, isSafeMessageId, gmailMessageUrl, senderName, EMAIL_IPC } = loadTs('src/shared/emailLink.ts');
+const { emailHref, parseEmailHref, readEmailLink, emailLinkFor, emailLabel, emailTabId, isSafeMessageId, gmailMessageUrl, senderName, EMAIL_IPC } = loadTs('src/shared/emailLink.ts');
 
 test('a link round trips its mailbox and Message-ID', () => {
   const ref = { mailbox: 'sales', messageId: '<CAF+x.y=z@mail.example.com>' };
@@ -65,4 +65,18 @@ test('the preload uses the same channel names main answers (R9)', () => {
   const path = require('node:path');
   const preload = fs.readFileSync(path.join(__dirname, '..', 'src/preload/index.ts'), 'utf8');
   for (const ch of Object.values(EMAIL_IPC)) assert.ok(preload.includes(`ipcRenderer.invoke('${ch}'`), ch);
+});
+
+test('a member\'s email link is read in each way it is written, and nothing else', () => {
+  // Value: protects=the owner's card links the email a proposal answers; fails_when=the pasted [words](email:...) form or a bare link is refused; why_new=links were only parsed as hrefs in card markdown; seam=none
+  const href = emailHref({ mailbox: 'hello-example-com', messageId: '<q1@mail.example>' });
+  const ref = { mailbox: 'hello-example-com', messageId: '<q1@mail.example>' };
+  assert.deepEqual(readEmailLink(`[Rob Lee, 8 Dec](${href})`), { ...ref, label: 'Rob Lee, 8 Dec' });
+  assert.deepEqual(readEmailLink(`  ${href} `), ref);
+  assert.deepEqual(readEmailLink(`<${href}>`), ref);
+  assert.deepEqual(readEmailLink(`[  ](${href})`), ref, 'no words, no label');
+  assert.ok(readEmailLink(`[${'x'.repeat(200)}](${href})`).label.length <= 60);
+  for (const bad of [undefined, null, 42, '', 'Rob Lee, 8 Dec', 'https://mail.example', `see ${href}`, `[a](${href}) and more`, '[a](mailto:a@b.com)', 'email:Hello/%3Ca%40b%3E']) {
+    assert.equal(readEmailLink(bad), null, String(bad));
+  }
 });
