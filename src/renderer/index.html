@@ -1,34 +1,33 @@
 <!doctype html>
-<html lang="en" dir="ltr">
+<html lang="en-GB" dir="ltr">
   <head>
     <meta charset="UTF-8" />
-    <title>Don't Be Michael</title>
+    <title>own. Studio Desk</title>
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.openai.com https://*.openai.com wss://api.openai.com wss://*.openai.com; media-src 'self' blob: mediastream:;" />
     <!-- Fonts are bundled (src/renderer/src/design/fonts.css), never fetched:
-         Google's font hosts are blocked in mainland China. The splash uses
-         the v2 tokens (branding/DESIGN.md 3) before the stylesheet loads. -->
+         The splash uses the Own. palette before the stylesheet loads. -->
     <style>
       #cth-splash {
         position: fixed; inset: 0; display: flex; flex-direction: column;
         align-items: center; justify-content: center; gap: 12px;
-        background: #F7F7FB; color: #1E1B2E;
-        font-family: "Sora", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        background: #F4F1EA; color: #27241F;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
       }
       @media (prefers-color-scheme: dark) {
-        #cth-splash { background: #14131C; color: #ECEAF4; }
-        #cth-splash .hint { color: #A5A2B8; }
+        #cth-splash { background: #1C1A16; color: #F4F1EA; }
+        #cth-splash .hint { color: #CFC6B8; }
       }
-      /* Holds the mark's place until main.tsx swaps in the brand kit's Struck M. */
-      #cth-splash .mk { width: 56px; height: 56px; }
+      /* Reserve room for the Own. wordmark while the renderer starts. */
+      #cth-splash .mk { width: 114px; height: 42px; }
       #cth-splash .title { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
-      #cth-splash .hint { font-size: 13px; color: #6C6884; }
+      #cth-splash .hint { font-size: 13px; color: #6B5A48; }
     </style>
   </head>
   <body>
     <div id="root">
       <div id="cth-splash">
         <div class="mk"></div>
-        <div class="title">Don't Be Michael</div>
+        <div class="title">own. Studio Desk</div>
         <div class="hint">Opening the office…</div>
       </div>
     </div>

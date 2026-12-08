@@ -14,14 +14,14 @@ const path = require('node:path');
 
 const read = (rel) => fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
 
-test('the office shows by default, and the choice is remembered', () => {
+test('Today shows by default, and the choice is remembered', () => {
   // freshRun (below) loads the store in its own process, so it really starts
   // from this saved state rather than a module cached by an earlier test.
   const r = freshRun({}, `
     const first = store.getState().floorView;
     store.getState().setFloorView('tasks');
     return { first, now: store.getState().floorView, saved: mem['cth.floorView'] };`);
-  assert.deepEqual(r, { first: 'office', now: 'tasks', saved: 'tasks' });
+  assert.deepEqual(r, { first: 'today', now: 'tasks', saved: 'tasks' });
 });
 
 // Design v2 (branding/DESIGN.md 7.2): the view switch is the tab group in the
@@ -117,16 +117,16 @@ test('Tasks and Who talks to whom take the whole window: the right column hides 
   const app = read('src/renderer/src/App.tsx');
   // A file tab keeps the column beside it (open-file-tab.md, F1); Tasks and the graph still hide it.
   // Pulse hides it like Tasks (owner, 2026-10-15).
-  assert.match(app, /const columnView = floorView === 'office' \|\| floorView === 'file';\s*const columnShown = columnOpen && columnView;/);
+  assert.match(app, /const columnView = floorView === 'office' \|\| floorView === 'file' \|\| \(floorView === 'today' && rightColumn === 'board'\);\s*const columnShown = columnOpen && columnView;/);
   assert.match(app, /\{columnFull && \(\n\s+<SidebarSplitter/);
   assert.match(app, /display: columnView && !minimized \? 'flex' : 'none', flexDirection: 'column'/);
   assert.match(app, /\{\(columnOpen \|\| exiting\) && \(/, 'the column stays mounted while hidden');
   const store = read('src/renderer/src/store/store.ts');
   assert.match(store, /function officeView\(view: FloorView\): \{ floorView\?: FloorView \} \{\n\s+if \(view === 'office' \|\| view === 'file'\) return \{\};\n\s+try \{ window\.localStorage\.setItem\(LS_FLOOR_VIEW, 'office'\); \}/);
-  assert.equal((store.match(/\.\.\.officeView\(s\.floorView\)/g) || []).length, 8, 'select, openAgentMemory, openAgentProfile (Pulse), openAgentWork (a stopped Michael), openAgentEmail (a member link in agent text), openNeedsYou and both Michael tab requests');
+  assert.equal((store.match(/\.\.\.officeView\(s\.floorView\)/g) || []).length, 7, 'select, openAgentMemory, openAgentProfile (Pulse), openAgentWork (a stopped Michael), openAgentEmail and both Michael tab requests');
   // Each also claims the center from the wide 1:1 (wide-dock.test.cjs, 8A).
   assert.match(store, /rightColumn: 'person', centerClaim: 'column', columnMinimized: false, \.\.\.officeView\(s\.floorView\) \};/);
-  assert.match(store, /rightColumn: 'board',\n\s+centerClaim: 'column', columnMinimized: false,\n\s+\.\.\.officeView\(s\.floorView\),/);
+  assert.match(store, /rightColumn: 'board',\n\s+centerClaim: 'column', columnMinimized: false,\n\s+\.\.\.\(s\.floorView === 'today' \? \{\} : officeView\(s\.floorView\)\),/);
 });
 
 test('the program mark is a link on the platform\'s right side, over the pods, opening the chamber\'s site in the browser', () => {

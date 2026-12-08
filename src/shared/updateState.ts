@@ -39,7 +39,7 @@ export type UpdateAction = 'none' | 'check' | 'download' | 'restart' | 'open-rel
 
 /** This app's own GitHub repo: releases (updates) and the links the app opens.
  *  Never the upstream munder-difflin project (owner, 2026-09-24). */
-export const REPO = 'agentvivekkumar/dontbemichael';
+export const REPO = 'Mikeydgee/dontbemichael';
 export const REPO_URL = `https://github.com/${REPO}`;
 
 /** The installer for THIS machine in the release tagged v{version}, by the
@@ -48,9 +48,9 @@ export const REPO_URL = `https://github.com/${REPO}`;
  *  are universal, so the Mac name never carries the machine's arch. */
 export function installerUrl(version: string, platform: string, _arch: string): string {
   const v = version.replace(/^v/, '');
-  const file = platform === 'darwin' ? `Dont-Be-Michael-${v}-mac-universal.dmg`
-    : platform === 'win32' ? `Dont-Be-Michael-${v}-win-x64-setup.exe`
-    : `Dont-Be-Michael-${v}-linux-x86_64.AppImage`;
+  const file = platform === 'darwin' ? `Own-Studio-Desk-${v}-mac-universal.dmg`
+    : platform === 'win32' ? `Own-Studio-Desk-${v}-win-x64-setup.exe`
+    : `Own-Studio-Desk-${v}-linux-x86_64.AppImage`;
   return `https://github.com/${REPO}/releases/download/v${v}/${file}`;
 }
 

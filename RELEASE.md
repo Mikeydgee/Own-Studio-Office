@@ -1,6 +1,6 @@
-# Don't Be Michael v0.5.5
+# own. Studio Desk v0.5.5
 
-**An AI office for your small business.** Pick your kind of business, pick your team, and Michael, your office manager, runs the floor while you run the business.
+**The desktop workspace for Own. Interior Design.** Michael coordinates Home, Commercial and eDesign work across briefs, delivery, finance and digital operations.
 
 ## What's new in 0.5.5
 
@@ -14,19 +14,19 @@ Every feature, release by release: [docs/FEATURES.md](https://github.com/agentvi
 
 | Platform | Download |
 |---|---|
-| Mac (Apple Silicon and Intel) | [`Dont-Be-Michael-0.5.5-mac-universal.dmg`](https://github.com/agentvivekkumar/dontbemichael/releases/latest/download/Dont-Be-Michael-0.5.5-mac-universal.dmg) |
+| Mac (Apple Silicon and Intel) | [`Own-Studio-Desk-0.5.5-mac-universal.dmg`](https://github.com/Mikeydgee/dontbemichael/releases/latest/download/Own-Studio-Desk-0.5.5-mac-universal.dmg) |
 
 <!-- windows -->
-**Windows 11 (x64):** [`Dont-Be-Michael-0.5.5-win-x64-setup.exe`](https://github.com/agentvivekkumar/dontbemichael/releases/download/v0.5.5/Dont-Be-Michael-0.5.5-win-x64-setup.exe). ARM PCs aren't supported. This build is not yet signed with a Microsoft certificate: when Windows says **Windows protected your PC**, click **More info**, then **Run anyway**.
+**Windows 11 (x64):** [`Own-Studio-Desk-0.5.5-win-x64-setup.exe`](https://github.com/Mikeydgee/dontbemichael/releases/download/v0.5.5/Own-Studio-Desk-0.5.5-win-x64-setup.exe). ARM PCs aren't supported. This build is not yet signed with a Microsoft certificate: when Windows says **Windows protected your PC**, click **More info**, then **Run anyway**.
 <!-- /windows -->
 
 Linux will follow.
 
-[Source code (zip)](https://github.com/agentvivekkumar/dontbemichael/archive/refs/tags/v0.5.5.zip) · [Source code (tar.gz)](https://github.com/agentvivekkumar/dontbemichael/archive/refs/tags/v0.5.5.tar.gz)
+[Source code (zip)](https://github.com/Mikeydgee/dontbemichael/archive/refs/tags/v0.5.5.zip) · [Source code (tar.gz)](https://github.com/Mikeydgee/dontbemichael/archive/refs/tags/v0.5.5.tar.gz)
 
 ## Installing on your Mac
 
-1. Open the downloaded `.dmg` and drag **Don't Be Michael** into your Applications folder.
+1. Open the downloaded `.dmg` and drag **own. Studio Desk** into your Applications folder.
 2. Open it from Applications. The first time, macOS asks if you're sure you want to open an app downloaded from the internet. Click **Open**.
 
 You only do this once. The app is signed with an Apple Developer ID and notarized by Apple.

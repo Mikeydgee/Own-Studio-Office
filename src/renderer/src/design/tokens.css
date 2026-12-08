@@ -13,7 +13,7 @@
   /* ── v2 neutrals (DESIGN.md 3.1) ─────────────────────────────────────────── */
   --cth-bg:           #F7F7FB;
   --cth-floor:        #E9E7F7;
-  --cth-card:         #FFFFFF;
+  --cth-card:         #FBF9F4;
   --cth-card-2:       #FAFAFD;
   --cth-rail:         #F8F7FC;
   --cth-chrome:       #F1F0F8;
@@ -150,7 +150,7 @@
 :root[data-cth-theme='dark'] {
   --cth-bg:           #14131C;
   --cth-floor:        #26223B;
-  --cth-card:         #1F1E2B;
+  --cth-card:         #27241F;
   --cth-card-2:       #24233A;
   --cth-rail:         #181722;
   --cth-chrome:       #1B1A26;

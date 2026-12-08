@@ -34,6 +34,8 @@ import { BottomBar } from '@/shell/BottomBar';
 import { NeedsYouBoard } from '@/shell/NeedsYouBoard';
 import { SidebarSplitter } from '@/components/SidebarSplitter';
 import { AgentDetailPanel } from '@/components/AgentDetailPanel';
+import { StudioToday } from '@/components/StudioToday';
+import { validateOfficePack } from '@shared/officePack';
 import { TasksKanban } from '@/components/TasksKanban';
 import { TaskDetailOverlay } from '@/components/TaskDetailOverlay';
 import { MemoryGraphPanel } from '@/components/MemoryGraphPanel';
@@ -44,9 +46,12 @@ import { SettingsModal } from '@/components/SettingsModal';
 import { renderIndex } from '@shared/memoryIndex';
 import pro from '../../resources/packs/pro-services.json';
 import core from '../../resources/packs/core.json';
+import own from '../../resources/packs/own-interior-design-uk.json';
 
 const params = new URLSearchParams(location.search);
 const shot = params.get('shot') ?? 'home';
+const ownShot = shot === 'own-today' || shot === 'own-team';
+const pack = ownShot ? own : pro;
 if (location.hash.includes('dark')) document.documentElement.dataset.cthTheme = 'dark';
 document.body.style.margin = '0';
 
@@ -56,7 +61,7 @@ const w = window as unknown as Record<string, any>;
 const hours = (h: number, m = 0) => h * 60 + m;
 const WEEKDAYS = [1, 2, 3, 4, 5];
 Object.assign(w.cth, {
-  packsList: async () => ({ packs: [{ pack: pro }], core, problems: [] }),
+  packsList: async () => ({ packs: [{ pack: validateOfficePack(pack, 'bundled').pack }], core, problems: [] }),
   getConfig: async () => config,
   // One schedule change Michael passed to the owner.
   listScheduleRequests: async () => [{
@@ -153,6 +158,7 @@ const SHOTS: Record<string, Record<string, unknown>> = {
   'kelly-access': { selectedId: 'kelly', needsYouOpen: false, sidebarTab: 'capabilities' },
   'kelly-work': { selectedId: 'kelly', needsYouOpen: false, sidebarTab: 'terminal' },
   'michael-office-schedule': { selectedId: 'god', needsYouOpen: false, ccTabRequest: { tab: 'triggers', seq: 1 } },
+  'own-today': { floorView: 'today' },
   'tasks-detail': { floorView: 'tasks', taskDetailId: 'T112' },
   'who-talks-to-whom': { floorView: 'graph' },
   'file-tab': { floorView: 'file', needsYouOpen: true, fileTabs: [{ id: REPORT_PATH, title: 'Pipeline report 2026-10-09', kind: 'markdown', who: { assignee: 'dwight' }, openedAt: 0 }], activeFileTab: REPORT_PATH },
@@ -161,7 +167,7 @@ const SHOTS: Record<string, Record<string, unknown>> = {
   'settings-autonomy': {},
   whatsapp: {}
 };
-const ONBOARDING: Record<string, 'business' | 'team' | 'ready'> = { 'onboarding-team': 'team', 'onboarding-business': 'business', 'onboarding-ready': 'ready' };
+const ONBOARDING: Record<string, 'business' | 'team' | 'ready'> = { 'own-team': 'team', 'onboarding-team': 'team', 'onboarding-business': 'business', 'onboarding-ready': 'ready' };
 // Kelly's WhatsApp suggestion on Needs you (branding/DESIGN.md 9.7, 9.24).
 // It comes first, so it is the card that shows open.
 if (shot === 'whatsapp') Object.assign(w.cth, { listScheduleRequests: async () => [] }), w.__proposals = [WA_PROPOSAL];
@@ -185,7 +191,24 @@ useStore.setState({
   ...SHOTS[shot]
 } as never);
 
-const config = { ...officeConfig, businessType: pro.businessType, businessName: 'Harbor & Pine Consulting', onboardingComplete: true, quickbooksClaude: true, registeredRepos: [], harnessHome: '/Users/owner/Harbor & Pine' } as never;
+if (shot === 'own-today') {
+  const hour = 3600_000;
+  const createdAt = new Date(Date.now() - 24 * hour).toISOString();
+  const due = (hours: number) => new Date(Date.now() + hours * hour).toISOString();
+  const task = { createdAt, priority: 2, dependsOn: [] };
+  Object.assign(w.cth, {
+    listScheduleRequests: async () => [],
+    listMissions: async () => [],
+    hiveTasks: async () => ({ tasks: [
+      { ...task, id: 'T101', title: 'Review an eDesign bedroom brief', status: 'todo', nextAt: due(-2) },
+      { ...task, id: 'T102', title: 'Review the supplier quote for a Home project', status: 'doing', nextAt: due(24) },
+      { ...task, id: 'T103', title: 'Confirm the measured plan before booking', status: 'waiting', waitingOn: 'Client', nextAt: due(48) },
+      { ...task, id: 'T104', title: 'Approve the draft project scope', status: 'blocked', humanQA: [{ q: 'Can we send the revised scope?' }] }
+    ] })
+  });
+}
+const businessName = ownShot ? 'Own. Interior Design' : 'Harbor & Pine Consulting';
+const config = { ...officeConfig, businessType: pack.businessType, businessName, onboardingComplete: true, quickbooksClaude: true, registeredRepos: [], harnessHome: '/Users/owner/Harbor & Pine' } as never;
 const SIDEBAR = 400;
 
 // The home shots show one idle line, fully in. The app's own first line comes
@@ -203,7 +226,7 @@ document.head.appendChild(still);
 /** The app window, as App.tsx lays it out (branding/DESIGN.md 5.2). */
 function Shell() {
   const floorView = useStore((s) => s.floorView);
-  const needsYouOpen = useStore((s) => s.needsYouOpen);
+  const needsYouOpen = useStore((s) => shot === 'own-today' ? s.rightColumn === 'board' : s.needsYouOpen);
   const agent = useStore((s) => s.agents.find((a) => a.id === s.selectedId));
   return (
     <div style={{ display: 'flex', flexDirection: 'column', width: '100vw', height: '100vh', overflow: 'hidden', background: 'var(--cth-bg)' }}>
@@ -213,6 +236,7 @@ function Shell() {
           <StudioStage config={config} bleed={SIDEBAR + 10} />
           {floorView !== 'office' && (
             <div style={{ position: 'absolute', inset: 0, zIndex: 50, display: 'flex', flexDirection: 'column', paddingBottom: 96, background: 'var(--cth-bg)' }}>
+              {floorView === 'today' && <StudioToday />}
               {floorView === 'tasks' && <TasksKanban />}
               {floorView === 'graph' && <MemoryGraphPanel godId="god" onJumpToMemory={() => {}} />}
               {floorView === 'file' && <FileTabView />}
@@ -222,7 +246,7 @@ function Shell() {
         </div>
         {/* As in the app: Tasks and Who talks to whom take the whole window. */}
         {(floorView === 'office' || floorView === 'file') && <SidebarSplitter width={SIDEBAR} onChange={() => {}} viewportWidth={1440} />}
-        <div style={{ width: SIDEBAR, flexShrink: 0, minHeight: 0, position: 'relative', zIndex: 60, display: floorView === 'office' || floorView === 'file' ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden', margin: '4px 6px 0 0' }}>
+        <div style={{ width: SIDEBAR, flexShrink: 0, minHeight: 0, position: 'relative', zIndex: 60, display: floorView === 'office' || floorView === 'file' || (floorView === 'today' && needsYouOpen) ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden', margin: '4px 6px 0 0' }}>
           {needsYouOpen || !agent ? <NeedsYouBoard config={config} /> : (
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '12px 12px 0' }}>
               <NeedsYouStrip />
@@ -263,7 +287,7 @@ class Boundary extends Component<{ children: ReactNode }, { error: unknown }> {
 createRoot(document.getElementById('root')!).render(
   <Boundary>
     {ONBOARDING[shot]
-      ? <OnboardingWizard onComplete={() => {}} preview={{ step: ONBOARDING[shot], businessType: pro.businessType, businessName: 'Harbor & Pine Consulting' }} />
+      ? <OnboardingWizard onComplete={() => {}} preview={{ step: ONBOARDING[shot], businessType: pack.businessType, businessName }} />
       : <Shell />}
     <TrafficLights />
   </Boundary>

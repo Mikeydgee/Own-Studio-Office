@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * The app is "Don't Be Michael" everywhere people see its name (owner,
+ * The app is "own. Studio Desk" everywhere people see its name (owner,
  * 2026-09-24): the macOS menu and its About / Hide / Quit items, window titles,
  * the packaged app, and the privacy prompts macOS shows. Its data folder is
  * pinned to its own name, so a later rename never moves it.
@@ -19,11 +19,11 @@ const builder = read('electron-builder.yml');
 const main = read('src/main/index.ts');
 
 test('the name', () => {
-  assert.equal(APP_NAME, "Don't Be Michael");
+  assert.equal(APP_NAME, "own. Studio Desk");
 });
 
 test('the packaged app carries the same name', () => {
-  assert.match(builder, /^productName: "Don't Be Michael"$/m);
+  assert.match(builder, /^productName: "own. Studio Desk"$/m);
 });
 
 test('the packaged app ships LICENSE, keeping the original MIT notice beside the owner\'s', () => {
@@ -35,7 +35,7 @@ test('the packaged app ships LICENSE, keeping the original MIT notice beside the
 });
 
 test('the data folder is pinned before the app is renamed, and before anything else runs', () => {
-  assert.equal(APP_DATA_DIR, 'dontbemichael');
+  assert.equal(APP_DATA_DIR, 'own-studio-desk');
   const pin = main.indexOf("app.setPath('userData', join(app.getPath('appData'), APP_DATA_DIR));");
   const rename = main.indexOf('app.setName(APP_NAME);');
   assert.ok(pin > 0 && rename > pin, 'pin first, then rename');
@@ -57,8 +57,7 @@ test('the privacy prompts macOS shows say the new name, with no dashes', () => {
 });
 
 /**
- * Quit reads "Close Office" (owner, 2026-09-24): "Quit Don't Be Michael" put
- * "Quit" and "Don't" together. It stays the quit role, so Cmd+Q and the quit
+ * Quit reads "Close Office" (owner, 2026-09-24): "Quit own. Studio Desk" in the menus. It stays the quit role, so Cmd+Q and the quit
  * guard are unchanged.
  */
 test('the quit item reads Close Office and is still the quit role', () => {

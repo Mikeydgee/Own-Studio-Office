@@ -6,7 +6,7 @@
  *
  * WHY THIS EXISTS. RELEASE.md is published verbatim as the GitHub release body,
  * and its download table links to
- * `/releases/latest/download/Dont-Be-Michael-<version>-<platform>.<ext>`. That URL
+ * `/releases/latest/download/Own-Studio-Desk-<version>-<platform>.<ext>`. That URL
  * form requires the EXACT filename present in whichever release is currently
  * "latest", and electron-builder bakes ${version} into every artifact name — so a
  * version string left behind in RELEASE.md turns all four download links into
@@ -37,13 +37,13 @@ const problems = [];
 
 // — 1. every pinned artifact name must carry the current version —
 // A release candidate carries its suffix (0.1.1-rc.1) in asset names and tags.
-const assetRe = /Dont-Be-Michael-(\d+\.\d+\.\d+(?:-(?:rc|beta|alpha)\.\d+)?)-([^\s`)]+)/g;
+const assetRe = /Own-Studio-Desk-(\d+\.\d+\.\d+(?:-(?:rc|beta|alpha)\.\d+)?)-([^\s`)]+)/g;
 const assets = new Set();
 for (const m of releaseMd.matchAll(assetRe)) {
   if (m[1] !== version) {
-    problems.push(`RELEASE.md advertises Dont-Be-Michael-${m[1]}-${m[2]} but package.json says ${version}`);
+    problems.push(`RELEASE.md advertises Own-Studio-Desk-${m[1]}-${m[2]} but package.json says ${version}`);
   }
-  assets.add(`Dont-Be-Michael-${m[1]}-${m[2]}`);
+  assets.add(`Own-Studio-Desk-${m[1]}-${m[2]}`);
 }
 if (assets.size === 0) problems.push('RELEASE.md advertises no download assets at all — did the table move?');
 
@@ -70,20 +70,20 @@ async function head(url, label) {
 // The Windows section ships only when the owner turns Windows on
 // (docs/designs/windows-11-installer.md, R10); until then its links are stripped
 // from the published notes and are not checked live.
-const windowsAssets = new Set([...windowsSection(releaseMd).matchAll(assetRe)].map((m) => `Dont-Be-Michael-${m[1]}-${m[2]}`));
+const windowsAssets = new Set([...windowsSection(releaseMd).matchAll(assetRe)].map((m) => `Own-Studio-Desk-${m[1]}-${m[2]}`));
 
 async function checkLive() {
   // latest never points at a prerelease, so an rc's files (and its notes' links,
   // see release-assets.cjs) live under its own tag.
   const base = version.includes('-')
-    ? `https://github.com/agentvivekkumar/dontbemichael/releases/download/v${version}/`
-    : 'https://github.com/agentvivekkumar/dontbemichael/releases/latest/download/';
+    ? `https://github.com/Mikeydgee/dontbemichael/releases/download/v${version}/`
+    : 'https://github.com/Mikeydgee/dontbemichael/releases/latest/download/';
   for (const name of [...assets, 'SHA256SUMS.txt']) {
     if (windowsAssets.has(name)) {
       // An rc always carries Windows (R10); a clean release only once switched on.
       if (!version.includes('-') && process.env.WINDOWS_RELEASE !== 'on') continue;
       // Windows links are pinned to their tag, so a later release without Windows never breaks them.
-      await head(`https://github.com/agentvivekkumar/dontbemichael/releases/download/v${version}/${name}`, name);
+      await head(`https://github.com/Mikeydgee/dontbemichael/releases/download/v${version}/${name}`, name);
       continue;
     }
     await head(base + name, name);

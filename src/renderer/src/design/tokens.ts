@@ -18,7 +18,7 @@ export type DepartmentName = keyof typeof departments;
 
 /** The `card` surface in each theme (tokens.css `--cth-card`), for colors code
  *  mixes into it, such as a department's card wash. Keep in step with tokens.css. */
-export const cardSurface = { light: '#FFFFFF', dark: '#1F1E2B' } as const;
+export const cardSurface = { light: '#FBF9F4', dark: '#27241F' } as const;
 
 /** The accent names a person can carry (Agent.accent). */
 export type AccentColorName =

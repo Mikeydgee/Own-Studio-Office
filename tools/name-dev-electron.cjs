@@ -25,7 +25,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const DEV_NAME = 'My Office';
+const DEV_NAME = 'own. Studio Desk';
 
 function electronApp() {
   const dist = path.join(path.dirname(require.resolve('electron/package.json')), 'dist');

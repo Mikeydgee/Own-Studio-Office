@@ -28,7 +28,7 @@ test('the pill hides exactly while the column shows', () => {
     assert.equal(pillHidden('board', view), false, `${view} hides the column, so the pill shows`);
   }
   // The same views as App's own rule for where the column shows.
-  assert.match(read('src/renderer/src/App.tsx'), /const columnView = floorView === 'office' \|\| floorView === 'file';/);
+  assert.match(read('src/renderer/src/App.tsx'), /const columnView = floorView === 'office' \|\| floorView === 'file' \|\| \(floorView === 'today' && rightColumn === 'board'\);/);
 });
 
 test('with nothing waiting, the pill shows on the office only', () => {

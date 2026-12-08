@@ -24,7 +24,7 @@ export interface FileTab {
   openedAt: number;
 }
 
-export type FixedView = 'office' | 'tasks' | 'pulse' | 'graph';
+export type FixedView = 'today' | 'office' | 'tasks' | 'pulse' | 'graph';
 
 export interface FileTabState {
   fileTabs: FileTab[];

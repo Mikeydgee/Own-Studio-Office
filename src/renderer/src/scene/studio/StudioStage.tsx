@@ -424,7 +424,7 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
         {/* The stage's light (DESIGN.md 3.8) and a faint dot grid toward the edges. */}
         <div aria-hidden="true" style={{
           position: 'absolute', inset: 0,
-          background: `radial-gradient(900px 520px at ${fitW / 2}px 48%, ${dark ? '#211F31' : '#FFFFFF'} 0%, transparent 70%)`
+          background: `radial-gradient(900px 520px at ${fitW / 2}px 48%, var(--cth-card) 0%, transparent 70%)`
         }} />
         <svg
           ref={svgRef}
@@ -965,7 +965,7 @@ function HubCard({ style, god, selected, onSelect, delegated, toYou, kept, board
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, borderTop: '1px solid var(--cth-line)', padding: '7px 11px 8px', fontSize: 10, color: 'var(--cth-ink-3)', background: 'var(--cth-card-2)' }}>
           {t('studio.context')}
           <span style={{ flex: 1, height: 5, borderRadius: 3, background: 'var(--cth-neutral-soft)', overflow: 'hidden' }}>
-            <i style={{ display: 'block', height: '100%', width: `${Math.min(100, ctx)}%`, borderRadius: 3, background: 'linear-gradient(90deg,#8E83F5,#6C5CE7)' }} />
+            <i style={{ display: 'block', height: '100%', width: `${Math.min(100, ctx)}%`, borderRadius: 3, background: 'linear-gradient(90deg,var(--own-clay-soft),var(--own-clay))' }} />
           </span>
           <span style={{ fontFamily: 'var(--cth-font-mono)', fontWeight: 600, color: 'var(--cth-ink-2)' }}>{ctx}%</span>
         </div>

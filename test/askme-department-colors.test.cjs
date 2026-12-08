@@ -36,9 +36,9 @@ const F = loadTs('src/renderer/src/components/askMeFilter.ts');
 test('each department has the measured wash, light and dark', () => {
   // Value: protects=the department chip fill, measured for 4.5:1 text; fails_when=a mix ratio or the card hex changes; why_new=no family test existed; seam=none; no_claim=how distinct the colors look (screenshot check)
   const expected = {
-    'front-desk': ['#FFF2F6', '#3B2736'], support: ['#EEF7FF', '#283043'], sales: ['#FFF9E6', '#3B3530'],
-    finance: ['#ECFAF4', '#283A3B'], marketing: ['#FFF3EC', '#3B2E30'], people: ['#F7F3FE', '#2F2743'],
-    it: ['#F0F3FB', '#282C43'], operations: ['#EAF9FA', '#283943'], team: ['#F6F5FB', '#2B2743']
+    'front-desk': ['#FDEFF0', '#402C2D'], support: ['#ECF4FA', '#2E353B'], sales: ['#FDF6E0', '#403928'],
+    finance: ['#EAF7EE', '#2E3E32'], marketing: ['#FDF0E6', '#403228'], people: ['#F5F0F8', '#342C3B'],
+    it: ['#EEF0F6', '#2E303B'], operations: ['#E8F6F4', '#2E3E3B'], team: ['#F4F2F5', '#302C3B']
   };
   for (const [d, [light, dark]] of Object.entries(expected)) {
     assert.equal(family(d, false).wash, light, `${d} light`);
@@ -147,7 +147,7 @@ test('the board wires the filter, the washes and the focus rules', () => {
   // Value: protects=E1 reset on hide, D6 focus on a hidden card, D7 state in the board, the sticky row's clearance and quiet status; fails_when=an effect, guard or selector is removed; why_new=new; seam=source pin; no_claim=real Electron behavior (source check only)
   const src = read('src/renderer/src/components/AskMeTab.tsx');
   assert.match(src, /useState<FilterState \| null>\(null\)/, 'filter state lives in the board, not the store');
-  assert.match(src, /s\.columnMinimized \|\| \(s\.floorView !== 'office' && s\.floorView !== 'file'\)/);
+  assert.match(src, /s\.columnMinimized \|\| \(s\.floorView !== 'office' && s\.floorView !== 'file' && s\.floorView !== 'today'\)/);
   assert.match(src, /if \(boardHidden\) setFilter\(null\)/);
   assert.match(src, /if \(hiddenRef\.current\.has\(first\.key\)\) setFilter\(null\);/);
   assert.match(src, /'\.cth-askme-card\.is-open:not\(\[data-askme-hidden\]\)'/);

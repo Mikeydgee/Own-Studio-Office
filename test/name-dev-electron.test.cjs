@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * The development build is named "My Office" on macOS instead of "Electron"
+ * The development build is named "own. Studio Desk" on macOS instead of "Electron"
  * (owner, 2026-09-24): tools/name-dev-electron.cjs renames Electron's own
  * bundle, and runs after every install and before every dev run. The
  * installed app keeps its product name.
@@ -17,12 +17,12 @@ const { nameDevBundle, DEV_NAME } = require('../tools/name-dev-electron.cjs');
 const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
 const builder = fs.readFileSync(path.resolve(__dirname, '..', 'electron-builder.yml'), 'utf8');
 
-test('the dev build is named My Office after install and before dev', () => {
-  assert.equal(DEV_NAME, 'My Office');
+test('the dev build is named own. Studio Desk after install and before dev', () => {
+  assert.equal(DEV_NAME, 'own. Studio Desk');
   assert.match(pkg.scripts.postinstall, /node tools\/name-dev-electron\.cjs$/);
   assert.equal(pkg.scripts.predev, 'node tools/name-dev-electron.cjs');
   // The installed app is not renamed.
-  assert.match(builder, /^productName: "Don't Be Michael"$/m);
+  assert.match(builder, /^productName: "own\. Studio Desk"$/m);
 });
 
 test('it renames a bundle once, and leaves a missing one alone', { skip: process.platform !== 'darwin' }, () => {
@@ -42,7 +42,7 @@ test('it renames a bundle once, and leaves a missing one alone', { skip: process
   try {
     assert.equal(nameDevBundle(app), 'renamed');
     const text = fs.readFileSync(plist, 'utf8');
-    assert.equal((text.match(/<string>My Office<\/string>/g) || []).length, 2);
+    assert.equal((text.match(/<string>own\. Studio Desk<\/string>/g) || []).length, 2);
     assert.match(text, /com\.github\.Electron/, 'the bundle id is left alone');
     assert.equal(nameDevBundle(app), 'already');
     assert.equal(nameDevBundle(path.join(dir, 'Nope.app')), 'missing');

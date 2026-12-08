@@ -17,7 +17,6 @@
  * number in them are refused (eng pass).
  */
 import { cutText } from './cutText';
-import { APP_NAME } from './appName';
 import { formatTimes, normalizeTimes, type ScheduleLine, type WhenWords } from './scheduleTimes';
 import { normalizeWeekly } from './weeklySchedule';
 
@@ -156,6 +155,8 @@ export const CONTINUED_MARGIN_IN = 0.45;
  *  the PDF copy zooms it to the paper, and the web page goes narrower on a phone. */
 export const PAGE_W = 1040;
 
+// Showcase submissions still use the upstream publisher's identity.
+const CASE_STUDY_PUBLISHER = "Don't Be Michael";
 /** Where the page's call to action goes. */
 export const SITE_URL = 'https://dontbemichael.com';
 
@@ -335,7 +336,7 @@ interface Words {
 const DAY_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const WORDS: Words = {
-  caseStudy: `${APP_NAME} case study`, before: 'Before', theTeam: 'The team they built', away: 'While the owner was away', worked: 'Hours the office worked',
+  caseStudy: `${CASE_STUDY_PUBLISHER} case study`, before: 'Before', theTeam: 'The team they built', away: 'While the owner was away', worked: 'Hours the office worked',
   result: 'The result', awayLegend: 'while the owner was away', aroundLegend: 'with the owner around',
   ofHours: (a, b) => `<b>${a}</b> of <b>${b}</b> hours`,
   source: (f, t) => `Counted by the app, ${f} to ${t}. Spend is everything the team cost in that period.`,
@@ -345,18 +346,18 @@ const WORDS: Words = {
   member: { email: 'emails', sent: 'sent', task: 'tasks', check: 'checks', routed: 'routed' },
   typeIn: (t, c) => (t && c ? `${t} in ${c}` : t || c), aBusiness: 'A small business', theOwner: 'The owner', ownerOf: (b) => `The owner, ${b}`,
   headline: {
-    email: (w) => ({ before: `The ${APP_NAME} team at ${w} handled`, after: 'emails' }),
-    task: (w) => ({ before: `The ${APP_NAME} team at ${w} finished`, after: 'tasks' }),
-    away: (w) => ({ before: `The ${APP_NAME} team at ${w} worked`, after: 'hours while the owner was away' }),
-    sent: (w) => ({ before: `The ${APP_NAME} team at ${w} sent`, after: 'emails' }),
-    check: (w) => ({ before: `The ${APP_NAME} team at ${w} ran`, after: 'scheduled checks' })
+    email: (w) => ({ before: `The ${CASE_STUDY_PUBLISHER} team at ${w} handled`, after: 'emails' }),
+    task: (w) => ({ before: `The ${CASE_STUDY_PUBLISHER} team at ${w} finished`, after: 'tasks' }),
+    away: (w) => ({ before: `The ${CASE_STUDY_PUBLISHER} team at ${w} worked`, after: 'hours while the owner was away' }),
+    sent: (w) => ({ before: `The ${CASE_STUDY_PUBLISHER} team at ${w} sent`, after: 'emails' }),
+    check: (w) => ({ before: `The ${CASE_STUDY_PUBLISHER} team at ${w} ran`, after: 'scheduled checks' })
   },
-  subtitle: (w) => `${w} runs its office with ${APP_NAME}.`,
-  whyText: `With ${APP_NAME}, a small business gets an office team that keeps the work moving.`,
+  subtitle: (w) => `${w} runs its office with ${CASE_STUDY_PUBLISHER}.`,
+  whyText: `With ${CASE_STUDY_PUBLISHER}, a small business gets an office team that keeps the work moving.`,
   stripLabel: (a, b, f, t) => `Hours the office worked each day, ${f} to ${t}; ${a} of ${b} hours while the owner was away`,
   locked: "from Pulse, can't be edited",
   stories: 'Customer stories', cta: 'Build your team', platforms: 'Free to start, on Mac and Windows', closeTitle: (w) => `Run your office like ${w}.`,
-  industry: 'Industry', location: 'Location', aiTeam: `${APP_NAME} team`, members: (n) => (n === 1 ? '1 member' : `${n} members`), period: 'Period',
+  industry: 'Industry', location: 'Location', aiTeam: `${CASE_STUDY_PUBLISHER} team`, members: (n) => (n === 1 ? '1 member' : `${n} members`), period: 'Period',
   connected: 'Connected', span: (f, t) => `${f} to ${t}`, runsTheOffice: 'Runs the office and checks every job is finished',
   when: { day: (d) => DAY_EN[d], everyDay: 'Every day', weekdays: 'Weekdays', weekends: 'Weekends', list: (i) => i.join(', '),
     and: (i) => (i.length > 1 ? `${i.slice(0, -1).join(', ')} and ${i[i.length - 1]}` : i[0]), at: (d, t) => `${d} at ${t}`, every: (n) => `Every ${n}`, span: (f, t) => `${f} to ${t}` }
@@ -444,13 +445,13 @@ export function draftPrompt(facts: CaseStudyFacts): string {
   });
   const figs = headlineChoices(facts.figures);
   return [
-    `You write short parts of a customer story page about a small business whose office runs on ${APP_NAME}, an app where an AI team led by Michael does the office work: email, books, orders, scheduling. The case study is published by ${APP_NAME}. A person will read and edit every word before anything is sent.`,
+    `You write short parts of a customer story page about a small business whose office runs on ${CASE_STUDY_PUBLISHER}, an app where an AI team led by Michael does the office work: email, books, orders, scheduling. The case study is published by ${CASE_STUDY_PUBLISHER}. A person will read and edit every word before anything is sent.`,
     'Write in English.',
     'Rules:',
     '- Use only the facts below. Name no customer, no supplier and no person.',
     '- Write no numbers at all: no digits, no number words, no amounts such as "dozens" or "half". The app adds the measured numbers itself.',
     '- Plain, concrete words. No hype, no exclamation marks.',
-    `- Call the team its ${APP_NAME} team, never just "an AI team". The subtitle and the why must each name ${APP_NAME}, written exactly like that.`,
+    `- Call the team its ${CASE_STUDY_PUBLISHER} team, never just "an AI team". The subtitle and the why must each name ${CASE_STUDY_PUBLISHER}, written exactly like that.`,
     '',
     'Facts:',
     ...lines,
@@ -459,7 +460,7 @@ export function draftPrompt(facts: CaseStudyFacts): string {
     '',
     'Reply with one JSON object and nothing else:',
     `{"subtitle": "one line about the business and its AI team, at most ${c.subtitle} characters",`,
-    ` "about": "the Before part of the story: what the office work was like before the ${APP_NAME} team, what piled up and what it cost the owner or the customers, at most ${c.about} characters",`,
+    ` "about": "the Before part of the story: what the office work was like before the ${CASE_STUDY_PUBLISHER} team, what piled up and what it cost the owner or the customers, at most ${c.about} characters",`,
     ` "why": "why a small business like this should have an AI office team, at most ${c.why} characters",`,
     ` "headlines": {${figs.map((k) => `"${k}": "headline words with {n} where the measured ${k === 'away' ? 'hours while the owner was away' : `count of ${k === 'email' ? 'emails organized' : k === 'task' ? 'tasks finished' : k === 'sent' ? 'emails sent' : 'scheduled checks'}`} goes"`).join(', ')}},`,
     ` "team": {"<id>": "one punchy sentence on how that member drives this business: what they handle and what it gets the owner or the customers, at most ${c.teamLine} characters"}}`,
@@ -802,7 +803,7 @@ footer .wrap{display:flex;align-items:center;gap:8px;padding-block:20px;font-siz
 footer .url{margin-inline-start:auto;font-family:"IBM Plex Mono",monospace;font-weight:500;color:var(--ink)}
 ${narrow}
 </style></head><body><article class="page" aria-label="${esc(w.caseStudy)}">
-<nav><div class="wrap"><span class="mark">${MARK}</span><b>${esc(APP_NAME)}</b><span class="crumb">/ ${esc(w.stories)}</span><a class="btn" href="${SITE_URL}">${esc(w.cta)}</a></div></nav>
+<nav><div class="wrap"><span class="mark">${MARK}</span><b>${esc(CASE_STUDY_PUBLISHER)}</b><span class="crumb">/ ${esc(w.stories)}</span><a class="btn" href="${SITE_URL}">${esc(w.cta)}</a></div></nav>
 <header class="hero"><div class="wrap">
   <div>${brandmark}<div class="eyebrow">${esc([w.caseStudy, facts.businessType?.trim()].filter(Boolean).join(' · '))}</div>${headline}<p class="sub">${esc(edits.subtitle)}</p></div>
   ${snapshot}

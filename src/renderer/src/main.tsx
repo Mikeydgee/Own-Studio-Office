@@ -2,9 +2,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { ErrorBoundary, reportRendererFailure } from './components/ErrorBoundary';
-// The brand kit's Struck M (branding/logo/mark), for the window icon and the
-// loading screen. It replaced the old Michael portrait (owner, 2026-09-25).
-import brandMark from '@brandkit/logo/mark/struck-m-light.svg?url';
+import brandMark from '@brandkit/own/icon.png?url';
+import wordmark from '@brandkit/own/wordmark.png?url';
 import './design/global.css';
 import './i18n';
 
@@ -15,16 +14,16 @@ import './i18n';
 
 const favicon = document.createElement('link');
 favicon.rel = 'icon';
-favicon.type = 'image/svg+xml';
+favicon.type = 'image/png';
 favicon.href = brandMark;
 document.head.appendChild(favicon);
 
 const splashMark = document.querySelector('#cth-splash .mk');
 if (splashMark) {
   const img = document.createElement('img');
-  img.src = brandMark;
-  img.alt = "Don't Be Michael";
-  img.style.cssText = 'height:56px;width:auto;display:block';
+  img.src = wordmark;
+  img.alt = "own.";
+  img.style.cssText = 'width:114px;height:42px;padding:8px 12px;object-fit:contain;background:#1C1A16;display:block';
   splashMark.replaceWith(img);
 }
 

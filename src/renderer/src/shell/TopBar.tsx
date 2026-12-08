@@ -11,8 +11,7 @@ import { OfficeBreakChip } from '@/components/OfficeBreakNotice';
 import { pillState, useNeedsYou, useNeedsYouCount } from './useNeedsYou';
 import { NEEDS_YOU_PILL_ID, pillHidden } from './rightColumn';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
-import lockupLight from '@brandkit/logo/lockup/dbm-lockup-horizontal-light.svg?url';
-import lockupDark from '@brandkit/logo/lockup/dbm-lockup-horizontal-dark.svg?url';
+import { OwnLockup } from '@/components/OwnLockup';
 import { BusinessMenu } from './BusinessMenu';
 
 /**
@@ -47,8 +46,7 @@ export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
         userSelect: 'none'
       }}
     >
-      <img className="cth-lockup-light" src={lockupLight} alt="Don't Be Michael" style={{ height: 22, width: 'auto', flexShrink: 0 }} />
-      <img className="cth-lockup-dark" src={lockupDark} alt="Don't Be Michael" style={{ height: 22, width: 'auto', flexShrink: 0 }} />
+      <OwnLockup />
       {/* The open business, and switching (separate-businesses.md, DT1). Shown
           only once each business keeps its own settings. */}
       <BusinessMenu />
@@ -115,6 +113,7 @@ export function ViewTabs() {
 
   return (
     <div role="group" aria-label={t('floorView.label')} style={{ display: 'flex', alignItems: 'center', gap: 4, marginInlineStart: 26, flex: '0 1 auto', minWidth: 0, overflow: 'clip', overflowClipMargin: 4 }}>
+      {tab('today', 'Today')}
       {tab('office', t('floorView.office'))}
       {tab('tasks', t('floorView.tasks'))}
       {tab('pulse', t('floorView.pulse'))}
@@ -440,9 +439,9 @@ function ReportProblemButton() {
         aria-description={tip}
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 12px',
-          border: 'none', borderRadius: 'var(--cth-r-pill)', cursor: state === 'busy' ? 'default' : 'pointer',
+          border: '1px solid var(--cth-line)', borderRadius: 'var(--cth-r-sm)', cursor: state === 'busy' ? 'default' : 'pointer',
           fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap',
-          background: 'var(--cth-lemon)', color: 'var(--cth-on-accent)'
+          background: 'var(--cth-card)', color: 'var(--cth-ink-2)'
         }}
       >
         <Icon name="flag" size={13 / 16} />

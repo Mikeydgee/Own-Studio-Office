@@ -15,7 +15,8 @@ export const SHOW_DEV_TOOLS = false;
  *  switch (owner D14) and separate from any usage stats (owner, eng D1);
  *  DO_NOT_TRACK still stops sending. Off turns off detection, the local file
  *  and sending in a release (R9); revoking the key stops sending at once. */
-export const AUTO_FAILURE_REPORTS = true;
+// The Own. edition does not send automatic reports to the upstream issue tracker.
+export const AUTO_FAILURE_REPORTS = false;
 
 /** The red close button on a team member's panel.
  *  It stopped the agent mid-task and archived it, with no button to bring it

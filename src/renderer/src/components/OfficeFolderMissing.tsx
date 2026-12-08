@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
-import { useAppTheme } from '@/design/theme';
-import lockupLight from '@brandkit/logo/lockup/dbm-lockup-horizontal-light.svg?url';
-import lockupDark from '@brandkit/logo/lockup/dbm-lockup-horizontal-dark.svg?url';
+import { OwnLockup } from '@/components/OwnLockup';
 import { clearLocalState, restoreLocalState, snapshotLocalState } from '@/store/localState';
 import type { HarnessConfig } from '@/store/config';
 import { fieldLabel } from './fieldText';
@@ -27,7 +25,6 @@ function folderName(path: string): string {
  */
 export function OfficeFolderMissing({ config }: { config: HarnessConfig }) {
   const { t } = useTranslation();
-  const dark = useAppTheme() === 'dark';
   const missing = config.harnessHome ?? '';
   const [recents, setRecents] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -92,7 +89,7 @@ export function OfficeFolderMissing({ config }: { config: HarnessConfig }) {
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 20,
       zIndex: 200, padding: 32, fontFamily: 'var(--cth-font-ui)'
     }}>
-      <img src={dark ? lockupDark : lockupLight} alt="Don't Be Michael" style={{ height: 30, width: 'auto' }} />
+      <OwnLockup />
       <div role="dialog" aria-modal="true" aria-label={t('officeMissing.title')} style={{
         width: 560, maxWidth: '94vw', display: 'flex', flexDirection: 'column', gap: 14, padding: '22px 24px',
         background: 'var(--cth-card)', borderRadius: 'var(--cth-r-2xl)', boxShadow: 'inset 0 0 0 1px var(--cth-line), var(--cth-shadow-lg)'

@@ -6,8 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { OnboardingStudio } from '@/scene/studio/OnboardingStudio';
 import { PersonAvatar } from '@/scene/office/props';
-import lockupLight from '@brandkit/logo/lockup/dbm-lockup-horizontal-light.svg?url';
-import lockupDark from '@brandkit/logo/lockup/dbm-lockup-horizontal-dark.svg?url';
+import { OwnLockup } from '@/components/OwnLockup';
 import { PixelButton } from './PixelButton';
 import { Icon, type IconName } from './Icon';
 import { InfoTip } from './InfoTip';
@@ -59,6 +58,7 @@ type Step = 'resume' | 'business' | 'details' | 'team' | 'home' | 'orchestrator'
 /** The "no pack fits" tile. Not an error path: Michael asks a few questions and
  *  builds from the core pack, so the grid always resolves to something. */
 const OTHER_BUSINESS = '__other__';
+const OWN_BUSINESS = 'own-interior-design-uk';
 
 /** Pack `glyph` names → the emoji we draw in the tile. Pack glyphs are data, not
  *  icons (DESIGN.md 10.3), so an unrecognised one falls back rather than breaking. */
@@ -102,12 +102,23 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
   // the owner to classify themselves before the app had earned anything, and it
   // forked every subsequent string into two registers. There is one register now,
   // and it is the plain one.
-  const [businessType, setBusinessType] = useState<string | undefined>(preview?.businessType ?? draftSettings.businessType);
-  const [businessName, setBusinessName] = useState(preview?.businessName ?? draftSettings.businessName ?? '');
-  // The company profile (src/shared/companyProfile.ts): the essentials on step
-  // 1, everything else optional on step 2. Time zone and currency start from
-  // the Mac's own settings.
-  const [profile, setProfile] = useState<CompanyProfile>(() => ({ timeZone: localTimeZone(), currency: localCurrency(), ...(draftSettings.companyProfile ?? {}) }));
+  const ownSetup = !add && !preview;
+  const [businessType, setBusinessType] = useState<string | undefined>(preview?.businessType ?? draftSettings.businessType ?? (ownSetup ? OWN_BUSINESS : undefined));
+  const [businessName, setBusinessName] = useState(preview?.businessName ?? draftSettings.businessName ?? (ownSetup ? 'Own. Interior Design' : ''));
+  const [profile, setProfile] = useState<CompanyProfile>(() => ({
+    ...(ownSetup ? {
+      ceo: 'John Neal',
+      legalName: 'Own Interior Design Limited',
+      address: { city: 'Nottingham', country: 'United Kingdom' },
+      timeZone: 'Europe/London',
+      currency: 'GBP',
+      website: 'https://www.own-id.co.uk/',
+      email: 'info@own-id.co.uk',
+      languages: 'UK English',
+      serviceArea: 'national' as const
+    } : { timeZone: localTimeZone(), currency: localCurrency() }),
+    ...draftSettings.companyProfile
+  }));
   // Step 2's legal name starts as the step 1 business name, and follows a
   // rename on step 1 until the owner types a legal name of their own.
   const legalNameFilled = useRef<string | undefined>(undefined);
@@ -589,8 +600,7 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
         flexShrink: 0, height: 72, display: 'flex', alignItems: 'center', gap: 20,
         paddingInlineStart: 88, paddingInlineEnd: 28
       }}>
-        <img className="cth-lockup-light" src={lockupLight} alt="Don't Be Michael" style={{ height: 24, width: 'auto' }} />
-        <img className="cth-lockup-dark" src={lockupDark} alt="Don't Be Michael" style={{ height: 24, width: 'auto' }} />
+        <OwnLockup />
         {stepIndex >= 0 && <StepIndicator steps={steps} current={stepIndex} />}
         {stepIndex >= 0 && (
           <span style={{ marginInlineStart: 'auto', fontSize: 14, color: 'var(--cth-ink-3)' }}>
@@ -624,7 +634,7 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
             boxShadow: 'inset 0 0 0 1px var(--cth-line), var(--cth-shadow-lg)', overflow: 'clip'
           }}>
           <div style={{ padding: '22px 22px 4px' }}>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600, letterSpacing: '-0.03em', color: 'var(--cth-ink)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <h1 className="own-studio-title" style={{ fontSize: 30, display: 'flex', alignItems: 'center', gap: 8 }}>
               {stepTitle}
               {step === 'ready' && <GetMichaelReadyInfo />}
             </h1>

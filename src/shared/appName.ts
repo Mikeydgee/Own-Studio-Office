@@ -3,7 +3,7 @@
  * Quit items), window titles, and the packaged app. Keep electron-builder.yml's
  * `productName` equal to this; `test/app-name.test.cjs` holds them together.
  */
-export const APP_NAME = "Don't Be Michael";
+export const APP_NAME = "own. Studio Desk";
 
 /** The program the app is part of: the Greater Austin Asian Chamber of
  *  Commerce open source AI Lab. Written on the office floor in every install
@@ -27,14 +27,8 @@ export const AUTHOR_URL = 'https://vivekkumar.ai';
 /** The author mark's full name, shown when the pointer rests on it. */
 export const AUTHOR_TITLE = 'Vivek Kumar';
 
-/** The data folder under Application Support. Pinned explicitly so a future
- *  rename of the app never moves it (Electron would otherwise derive the folder
- *  from the name and start empty). Was `munder-difflin`; the owner chose a clean
- *  folder over carrying old data forward (2026-09-24). */
-export const APP_DATA_DIR = 'dontbemichael';
+/** A separate profile lets the Own. edition run alongside the upstream app. */
+export const APP_DATA_DIR = 'own-studio-desk';
 
-/** The URL scheme the app registers for shareable hires
- *  (`dontbemichael://hire?src=<https-url>`). Was `munderdifflin://`, which the
- *  upstream project's website links to; claiming it would have opened this app
- *  on their hire gallery's links (owner, 2026-09-24). */
-export const APP_URL_SCHEME = 'dontbemichael';
+/** Desktop scheme for hire links installed by the Own. edition. */
+export const APP_URL_SCHEME = 'own-studio-desk';

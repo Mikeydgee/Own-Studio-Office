@@ -518,12 +518,12 @@ function officeView(view: FloorView): { floorView?: FloorView } {
 
 /** 'case-study' is the Case study tab (docs/designs/case-study-tab.md): open
  *  while `caseStudyOpen`, never saved, like a file tab. */
-export type FloorView = 'office' | 'tasks' | 'pulse' | 'graph' | 'file' | 'case-study';
-const initialFloorView: FloorView = (() => {
+export type FloorView = FixedView | 'file' | 'case-study';
+const initialFloorView: FixedView = (() => {
   try {
     const v = window.localStorage.getItem(LS_FLOOR_VIEW);
-    return v === 'tasks' || v === 'graph' || v === 'pulse' ? v : 'office';
-  } catch { return 'office'; }
+    return v === 'office' || v === 'tasks' || v === 'graph' || v === 'pulse' ? v : 'today';
+  } catch { return 'today'; }
 })();
 
 // Fields that are large or transient — not worth persisting across reloads.
@@ -1050,7 +1050,7 @@ export const useStore = create<State>((set, get) => ({
     ? { caseStudyOpen: true, floorView: 'case-study', taskDetailId: null }
     : s.caseStudyBusy ? {} : { caseStudyOpen: false, floorView: s.floorView === 'case-study' ? s.lastFixedView : s.floorView })),
   activeFileTab: null,
-  lastFixedView: initialFloorView === 'tasks' || initialFloorView === 'graph' || initialFloorView === 'pulse' ? initialFloorView : 'office',
+  lastFixedView: initialFloorView,
   sidebarWidth: initialSidebarWidth,
   panelWide: initialPanelWide,
   setPanelWide: (on) => {
@@ -1114,7 +1114,7 @@ export const useStore = create<State>((set, get) => ({
   openNeedsYou: (opts) => { attemptLeave({ selectedId: get().selectedId, rightColumn: 'board' }, () => set((s) => ({
     rightColumn: 'board',
     centerClaim: 'column', columnMinimized: false,
-    ...officeView(s.floorView),
+    ...(s.floorView === 'today' ? {} : officeView(s.floorView)),
     needsYouFocus: { seq: (s.needsYouFocus?.seq ?? 0) + 1, ...(opts?.taskId ? { taskId: opts.taskId } : {}) }
   }))); },
   needsYouFocus: null,

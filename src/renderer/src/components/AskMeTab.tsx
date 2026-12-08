@@ -274,7 +274,7 @@ export function AskMeTab() {
   }, [cardsSig, filter, rosterLoaded]);
   // Each return to the board starts from every card (owner E1): minimized, or
   // another view. A member panel replacing the board unmounts it anyway.
-  const boardHidden = useStore((s) => s.columnMinimized || (s.floorView !== 'office' && s.floorView !== 'file'));
+  const boardHidden = useStore((s) => s.columnMinimized || (s.floorView !== 'office' && s.floorView !== 'file' && s.floorView !== 'today'));
   useEffect(() => { if (boardHidden) setFilter(null); }, [boardHidden]);
   // Screen readers hear the filter only when the pick changes, never on a poll.
   const [filterStatus, setFilterStatus] = useState('');

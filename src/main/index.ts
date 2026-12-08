@@ -3069,7 +3069,7 @@ function debounce(fn: () => void, ms: number): () => void {
   return () => { if (t) clearTimeout(t); t = setTimeout(() => { t = null; fn(); }, ms); };
 }
 
-// ─── Shareable hires: dontbemichael:// deep link + file import ──────────────
+// ─── Shareable hires: own-studio-desk:// deep link + file import ──────────────
 // A hire manifest NEVER auto-spawns: it is validated, then handed to the
 // renderer, which pre-fills the Add-Agent modal for human review. See
 // src/shared/hire.ts for the spec + security model.
@@ -3189,7 +3189,7 @@ function createWindow(): BrowserWindow {
     minWidth: MIN_WIN.width,
     minHeight: MIN_WIN.height,
     title: APP_NAME,
-    backgroundColor: '#FFF8E7',
+    backgroundColor: '#F4F1EA',
     titleBarStyle: 'hiddenInset',
     show: false,
     webPreferences: {
@@ -3355,7 +3355,7 @@ function createWindow(): BrowserWindow {
 /** The quit item's label in the app menu (and File on Windows and Linux). */
 const QUIT_LABEL = 'Close Office';
 /** The hide item's label in the Mac app menu, for the same reason as Quit:
- *  "Hide Don't Be Michael" read as a double negative (owner, 2026-09-24). */
+ *  "Hide own. Studio Desk" read as a double negative (owner, 2026-09-24). */
 const HIDE_LABEL = 'Hide Office';
 
 /** Report a problem (docs/designs/report-problem-top-bar.md): one reporter for

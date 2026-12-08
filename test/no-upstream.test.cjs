@@ -39,14 +39,14 @@ test('no file the app ships or builds from points upstream', () => {
 
 test('updates come from this repo, with installers named for this app', () => {
   const { REPO, installerUrl } = loadTs('src/shared/updateState.ts');
-  assert.equal(REPO, 'agentvivekkumar/dontbemichael');
+  assert.equal(REPO, 'Mikeydgee/dontbemichael');
   assert.equal(installerUrl('1.0.0', 'darwin', 'arm64'),
-    'https://github.com/agentvivekkumar/dontbemichael/releases/download/v1.0.0/Dont-Be-Michael-1.0.0-mac-universal.dmg', 'Mac releases ship one universal dmg');
+    'https://github.com/Mikeydgee/dontbemichael/releases/download/v1.0.0/Own-Studio-Desk-1.0.0-mac-universal.dmg', 'Mac releases ship one universal dmg');
   assert.match(read('src/main/updater.ts'), /import \{[^}]*\bREPO\b[^}]*\} from '\.\.\/shared\/updateState';/, 'one REPO, shared');
   const builder = read('electron-builder.yml');
-  assert.match(builder, /publish:\n\s+provider: github\n\s+owner: agentvivekkumar\n\s+repo: dontbemichael/);
+  assert.match(builder, /publish:\n\s+provider: github\n\s+owner: Mikeydgee\n\s+repo: dontbemichael/);
   // The file names the build produces are the ones installerUrl() links to.
-  for (const name of ['Dont-Be-Michael-${version}-mac-${arch}.${ext}', 'Dont-Be-Michael-${version}-win-x64-setup.exe', 'Dont-Be-Michael-${version}-linux-x86_64.AppImage']) {
+  for (const name of ['Own-Studio-Desk-${version}-mac-${arch}.${ext}', 'Own-Studio-Desk-${version}-win-x64-setup.exe', 'Own-Studio-Desk-${version}-linux-x86_64.AppImage']) {
     assert.ok(builder.includes(`artifactName: ${name}`), name);
   }
 });
@@ -61,10 +61,10 @@ test('the app registers its own URL scheme, not the one upstream\'s website link
   const main = read('src/main/index.ts');
   assert.doesNotMatch(main, /setAsDefaultProtocolClient\('munderdifflin'/);
   // One constant, used everywhere the scheme appears.
-  assert.equal(loadTs('src/shared/appName.ts').APP_URL_SCHEME, 'dontbemichael');
+  assert.equal(loadTs('src/shared/appName.ts').APP_URL_SCHEME, 'own-studio-desk');
   assert.match(main, /setAsDefaultProtocolClient\(APP_URL_SCHEME/);
   assert.doesNotMatch(main + read('src/shared/hire.ts'), /'dontbemichael(:|:\/\/)?'/);
-  assert.match(read('electron-builder.yml'), /schemes:\n\s+- dontbemichael\n/);
+  assert.match(read('electron-builder.yml'), /schemes:\n\s+- own-studio-desk\n/);
   const { parseHireDeepLink } = loadTs('src/shared/hire.ts');
   assert.equal(parseHireDeepLink('munderdifflin://hire?src=https://example.com/a.hire.json'), null);
 });

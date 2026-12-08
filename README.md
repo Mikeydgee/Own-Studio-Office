@@ -1,3 +1,27 @@
+# own. Studio Desk
+
+A desktop workspace for Own. Interior Design, Nottingham. Michael coordinates four roles across Home, Commercial and eDesign.
+
+| Role | Responsibility |
+| --- | --- |
+| Client & Briefs | Enquiries, eDesign brief checks and consultation drafts |
+| Project Delivery & Sourcing | Design stages, revisions, supplier quotes and issue packs |
+| Finance & Bookkeeping | Receipts and expenses, invoicing drafts, reconciliation, cash and month-end reviews |
+| Digital & IT | Website and portal maintenance, feature previews and defensive security |
+
+On a fresh install, confirm the prefilled Own. profile, enter the studio address and choose the starter team. Set up Claude Code using the app’s Ready step. The Today view uses the app’s task and approval feeds. Connect studio tools individually in Settings and grant access under each role. Choose **Send on approval** for client mail and **Read only** for the accounting connector. Use a dedicated test workspace for Digital & IT. Live portal sync and unattended server-side jobs require separate integrations.
+
+```bash
+npm ci
+npm run dev
+npm run typecheck
+npm run build
+```
+
+The app uses the 2 December 2026 Own. web brand guide at desktop scale, with locally bundled fonts and the published Own. wordmark. The underlying desktop app is forked from [Don’t Be Michael](https://github.com/agentvivekkumar/dontbemichael). Its MIT notices remain in [LICENSE](./LICENSE).
+
+## Upstream documentation
+
 <div align="center">
 
 <picture>

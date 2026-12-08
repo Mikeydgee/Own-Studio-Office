@@ -87,3 +87,11 @@ python3 branding/source/build.py social guide
 - `clock.ts`: the fixed clock and seeded dice for the reference screens.
 - `build.mjs`: bundles a page into one self-contained HTML file.
 - `shoot.mjs`: builds `reference.tsx` and captures each screen with headless Chrome.
+
+## Own. screens
+
+Build the browser reference with sample data, then open it with `?shot=own-today` or `?shot=own-team`.
+
+```bash
+node --input-type=module -e "import { buildLab } from './tools/studio-lab/build.mjs'; await buildLab('/tmp/own-reference.html', { entry: 'reference.tsx', title: 'Own. Studio Desk' });"
+```

@@ -1,6 +1,6 @@
 # Reverse DNS of this project's own home (was the upstream project's domain).
-appId: io.github.agentvivekkumar.dontbemichael
-productName: "Don't Be Michael"
+appId: uk.co.own-id.studio-desk
+productName: "own. Studio Desk"
 copyright: Copyright © 2026 Vivek Kumar
 
 # Where electron-updater looks for new versions (latest*.yml + assets on GitHub
@@ -9,7 +9,7 @@ copyright: Copyright © 2026 Vivek Kumar
 # knows which repo to poll.
 publish:
   provider: github
-  owner: agentvivekkumar
+  owner: Mikeydgee
   repo: dontbemichael
 
 # Bake the update toast's "What's new" list straight into latest*.yml.
@@ -36,12 +36,12 @@ releaseInfo:
 # (the hook no-ops otherwise, so contributor builds still work). Root-level hook.
 afterSign: build/notarize.cjs
 
-# Register the dontbemichael:// URL scheme (shareable-hires deep link) in the
+# Register the own-studio-desk:// URL scheme (shareable-hires deep link) in the
 # packaged app: CFBundleURLTypes on macOS, registry entries via NSIS on Windows.
 protocols:
-  - name: "Don't Be Michael"
+  - name: "own. Studio Desk"
     schemes:
-      - dontbemichael
+      - own-studio-desk
 
 # electron-vite emits the app into out/; package exactly that plus what the
 # runtime needs. node-pty is native, so keep it out of the asar.
@@ -62,6 +62,10 @@ extraResources:
   # the packaged app, so LICENSE ships in Contents/Resources.
   - from: LICENSE
     to: LICENSE
+  - from: branding/own
+    to: font-licences
+    filter:
+      - OFL-*.txt
   # md-mail: the MCP server team members use for mail (docs/designs/multi-mailbox.md).
   # Claude Code starts it with the bundled node, outside the asar.
   - from: resources/md-mail-mcp.cjs
@@ -105,16 +109,16 @@ npmRebuild: true
 # ---- macOS ----
 mac:
   category: public.app-category.business
-  icon: build/icon.icns
+  icon: branding/own/icon.icns
   # Declare WHY the app touches the user's folders. macOS shows these strings in
   # the privacy prompt and, for a signed app, remembers the grant — so the user
   # is asked ONCE instead of on every agent action.
   extendInfo:
-    NSDocumentsFolderUsageDescription: "Don't Be Michael runs your AI team, which reads and writes files in the folders you give it."
-    NSDesktopFolderUsageDescription: "Your team in Don't Be Michael may work with files on your Desktop."
-    NSDownloadsFolderUsageDescription: "Your team in Don't Be Michael may work with files in your Downloads."
-    NSRemovableVolumesUsageDescription: "Your team in Don't Be Michael may work with files on external drives."
-    NSNetworkVolumesUsageDescription: "Your team in Don't Be Michael may work with files on network drives."
+    NSDocumentsFolderUsageDescription: "own. Studio Desk runs your AI team, which reads and writes files in the folders you give it."
+    NSDesktopFolderUsageDescription: "Your team in own. Studio Desk may work with files on your Desktop."
+    NSDownloadsFolderUsageDescription: "Your team in own. Studio Desk may work with files in your Downloads."
+    NSRemovableVolumesUsageDescription: "Your team in own. Studio Desk may work with files on external drives."
+    NSNetworkVolumesUsageDescription: "Your team in own. Studio Desk may work with files on network drives."
   # Hardened runtime + entitlements so the spawned `claude` agents inherit this
   # app's TCC responsibility (one grant covers them all) and node-pty can load.
   hardenedRuntime: true
@@ -142,14 +146,14 @@ mac:
       arch: [universal]
     - target: zip
       arch: [universal]
-  artifactName: Dont-Be-Michael-${version}-mac-${arch}.${ext}
+  artifactName: Own-Studio-Desk-${version}-mac-${arch}.${ext}
 
 dmg:
-  title: "Don't Be Michael ${version}"
+  title: "own. Studio Desk ${version}"
 
 # ---- Windows ----
 win:
-  icon: build/icon.ico
+  icon: branding/own/icon.ico
   target:
     - target: nsis
       arch: [x64]
@@ -158,17 +162,17 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  artifactName: Dont-Be-Michael-${version}-win-x64-setup.exe
-  shortcutName: "Don't Be Michael"
+  artifactName: Own-Studio-Desk-${version}-win-x64-setup.exe
+  shortcutName: "own. Studio Desk"
 
 # No portable exe (R2, docs/designs/windows-11-installer.md): it never updates
-# itself and does not register dontbemichael:// links.
+# itself and does not register own-studio-desk:// links.
 
 # ---- Linux ----
 linux:
   category: Development
-  icon: build/icon.png
+  icon: branding/own/icon.png
   target:
     - target: AppImage
       arch: [x64]
-  artifactName: Dont-Be-Michael-${version}-linux-x86_64.AppImage
+  artifactName: Own-Studio-Desk-${version}-linux-x86_64.AppImage

@@ -24,7 +24,7 @@ test('Pulse is a fixed view tab between Tasks and Who talks to whom, and takes t
   assert.match(top, /tab\('tasks', t\('floorView\.tasks'\)\)\}\s*\{tab\('pulse', t\('floorView\.pulse'\)\)\}\s*\{tab\('graph'/);
   assert.equal(en.floorView.pulse, 'Pulse');
   const app = read('src/renderer/src/App.tsx');
-  assert.match(app, /const columnView = floorView === 'office' \|\| floorView === 'file';\s*const columnShown = columnOpen && columnView;/);
+  assert.match(app, /const columnView = floorView === 'office' \|\| floorView === 'file' \|\| \(floorView === 'today' && rightColumn === 'board'\);\s*const columnShown = columnOpen && columnView;/);
   assert.match(app, /display: closingOpen \|\| barHidden \? 'none' : 'contents'/, 'the bottom bar hides on Pulse but stays mounted');
   assert.match(app, /paddingBottom: barHidden \? 0 : 96/);
   assert.match(read('src/renderer/src/store/store.ts'), /if \(view === 'office' \|\| view === 'file'\) return \{\};/);

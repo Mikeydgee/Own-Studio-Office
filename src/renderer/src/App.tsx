@@ -30,6 +30,7 @@ import { MichaelStopped } from '@/components/MichaelStopped';
 import { PixelButton } from '@/components/PixelButton';
 import { SidebarSplitter } from '@/components/SidebarSplitter';
 import { acquireTerminal } from '@/components/terminalPool';
+import { StudioToday } from '@/components/StudioToday';
 import { TaskDetailOverlay } from '@/components/TaskDetailOverlay';
 import { useTranslation } from 'react-i18next';
 import { TopBar, NeedsYouStrip } from '@/shell/TopBar';
@@ -169,7 +170,7 @@ export function App() {
     void startClosingTimeRef.current(reopenAsked.current ? { relaunch: true } : undefined);
   }), []);
 
-  // Shareable hires: a validated manifest arriving via the dontbemichael://
+  // Shareable hires: a validated manifest arriving via the own-studio-desk://
   // deep link (or file import) pre-fills the Add-Agent modal. Never spawns by itself.
   const enqueuePendingHires = useStore(s => s.enqueuePendingHires);
   const closeAddAgentReview = () => {
@@ -316,7 +317,7 @@ export function App() {
   // whole window like Tasks, without the bottom bar either (owner, 2026-10-15).
   // A file tab has no bottom bar either, so the file reads to the bottom edge
   // (owner, 2026-10-16).
-  const columnView = floorView === 'office' || floorView === 'file';
+  const columnView = floorView === 'office' || floorView === 'file' || (floorView === 'today' && rightColumn === 'board');
   const columnShown = columnOpen && columnView;
   // The Case study tab fills the window like Pulse (case-study-tab.md, D1).
   const barHidden = floorView === 'pulse' || floorView === 'file' || floorView === 'case-study';
@@ -544,6 +545,7 @@ export function App() {
               paddingBottom: barHidden ? 0 : 96,
               background: 'var(--cth-bg)'
             }}>
+              {floorView === 'today' && <StudioToday />}
               {floorView === 'tasks' && <TasksKanban />}
               {floorView === 'pulse' && <PulseView />}
               {floorView === 'file' && <FileTabView />}

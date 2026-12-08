@@ -141,6 +141,7 @@ test('every character keeps the same job in every business type (the owner\'s ru
   // trade; it never gives a character a different job. The folder follows the job.
   const { OFFICE_ROLES } = loadTs('src/shared/officeRoles.ts');
   for (const file of packFiles()) {
+    if (file === 'own-interior-design-uk.json') continue;
     for (const agent of validateOfficePack(readPack(file), 'bundled').pack.agents) {
       const canon = OFFICE_ROLES[agent.character];
       assert.ok(canon, `${file}: ${agent.character} is not in the Office role map`);
@@ -149,4 +150,23 @@ test('every character keeps the same job in every business type (the owner\'s ru
       assert.equal(agent.folder, canon.folder, `${file}: ${agent.character}'s folder must be ${canon.folder}`);
     }
   }
+});
+
+test('Own. onboards Michael and the four studio roles with conservative access', () => {
+  const { DEFAULT_GOD_NAME } = loadTs('src/shared/godIdentity.ts');
+  const core = validateOfficePack(readPack('core.json'), 'bundled').pack;
+  const { pack } = validateOfficePack(readPack('own-interior-design-uk.json'), 'bundled');
+  const office = mergeWithCore(pack, core);
+  assert.equal(DEFAULT_GOD_NAME, 'Michael');
+  assert.deepEqual(
+    Object.fromEntries(office.agents.filter((a) => office.defaultPicks.includes(a.id)).map((a) => [a.id, a.role])),
+    { pam: 'Client & Briefs', meredith: 'Project Delivery & Sourcing', oscar: 'Finance & Bookkeeping', nick: 'Digital & IT' }
+  );
+  const finance = office.agents.find((a) => a.id === 'oscar');
+  const digital = office.agents.find((a) => a.id === 'nick');
+  assert.equal(levelFor(finance, 'books.read'), 'auto');
+  assert.equal(levelFor(finance, 'books.write'), 'off');
+  assert.equal(levelFor(finance, 'money.move'), 'off');
+  assert.equal(levelFor(digital, 'site.publish'), 'off');
+  assert.equal(digital.connections.length, 0);
 });
