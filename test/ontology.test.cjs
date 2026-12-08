@@ -304,7 +304,7 @@ test('the first fill asks Michael once, with the five checks; nothing asks to de
   assert.equal(fill.length, 1);
   assert.match(fill[0].body, /Ryan, Oscar/);
   assert.match(fill[0].body, /five checks/);
-  assert.match(fill[0].body, /a kind of thing, not one particular message or step/);
+  assert.match(fill[0].body, /a kind of thing, not one particular message or step or a screen of this app/);
   assert.match(fill[0].body, /starts "Business dictionary:"/, 'tells members where the checks are');
   assert.match(fill[0].body, /PROTOCOL\.md/);
   assert.equal(w.read().firstFillRound, 2, 'a fresh office is never asked again');
@@ -537,7 +537,9 @@ test('instructions: members propose with a quote and ref and follow the approved
   assert.match(src, /"Sign up email", the one the website sends for each new sign up, does not/);
   assert.match(src, /5\. Seen in the work:/);
   assert.match(src, /"Opening hours" does not belong \(its content is a value, and its meaning is the same everywhere\)/);
-  assert.match(src, /apply the same five checks team members do \(value or meaning, a kind of thing and not one particular message or step,/);
+  assert.match(src, /apply the same five checks team members do \(value or meaning, a kind of thing and not one particular message or step or a screen of this app,/);
+  // Owner 2026-12-08: "Needs you" reached the owner as a term, from an office that writes about the app.
+  assert.match(src, /The names of this app's own screens and parts, such as Needs you, Pulse or the task board, fail here too, even when this business writes about the app/);
   assert.match(src, /is a value and goes to "foundations", never here/);
   assert.match(src, /'## Business dictionary'/);
   assert.match(src, /never replace it: the app makes a change card/);

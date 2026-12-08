@@ -43,6 +43,11 @@ As built, where it differs from the plan above:
   Michael told them to hold and told the owner the instructions were missing. Owner 2026-12-07:
   an office whose first ask left the dictionary empty is asked once more (round 2), Michael
   withdraws any such card, and he never puts the app's own workings on Needs you.
+- **The app's own names stay out (owner, 2026-12-08).** "Needs you" reached the owner as a term:
+  the office writes about the app, so its release notes and customer replies passed the checks.
+  The second check now says the names of the app's own screens and parts (Needs you,
+  Pulse, the task board) fail it in every office, even one that writes about the app, since they
+  describe how the office runs and every member's instructions already define them.
 - **Names.** The owner sees "Business dictionary" (question 1 in section 10): the copy in company
   knowledge is titled "Business dictionary" and tagged `ontology`, and Settings, Memory & Knowledge
   has a Business dictionary section.
