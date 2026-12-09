@@ -23,6 +23,7 @@ export interface Task {
   draft_sections?: StudioDraft | null;
   source_ref: string | null;
   source_email: string | null;
+  inbound_message_id?: string | null;
   project_id?: string | null;
   created_at: string;
 }

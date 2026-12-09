@@ -4,6 +4,7 @@ import { systemClient } from './supabase';
 import { fields, hasValue, verifiedProposal, type Field, type Project, type Proposal } from './project';
 import { team, type Task } from './studio';
 import { parseDraft, type StudioDraft } from './draft';
+import { messageId, threadReferences } from './mail-thread';
 
 async function generateText(system: string, content: string, maxTokens: number): Promise<string> {
   const reply = await fetch('https://api.anthropic.com/v1/messages', {
@@ -113,6 +114,7 @@ export async function sendApprovedMail() {
   }
 
   let reply: Response;
+  const parent = messageId(mail.in_reply_to);
   try {
     reply = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -123,7 +125,8 @@ export async function sendApprovedMail() {
       },
       signal: AbortSignal.timeout(18_000),
       body: JSON.stringify({
-        from: process.env.STUDIO_FROM_ADDRESS, to: [mail.recipient], subject: mail.subject, text: mail.body
+        from: process.env.STUDIO_FROM_ADDRESS, to: [mail.recipient], subject: mail.subject, text: mail.body,
+        ...(parent ? { headers: { 'In-Reply-To': parent, References: threadReferences(mail.thread_references, parent) } } : {})
       })
     });
   } catch {

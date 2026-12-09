@@ -66,7 +66,8 @@ function TaskReview({ task, mail, model, outbound, preview }: {
           <form action={approveEmail} className="stack">
             <input type="hidden" name="task" value={task.id} />
             <label>Recipient<input name="recipient" type="email" required maxLength={254} defaultValue={task.source_email ?? ''} /></label>
-            <label>Subject<input name="subject" required maxLength={160} defaultValue={task.title} /></label>
+            <label>Subject<input name="subject" required maxLength={160} defaultValue={task.inbound_message_id && !/^re:/i.test(task.title) ? `Re: ${task.title}`.slice(0, 160) : task.title} /></label>
+            {task.inbound_message_id && <p className="muted">Sending to the original sender keeps this reply in their email thread.</p>}
             <label>Message<textarea name="body" required maxLength={10000} rows={7} defaultValue={task.draft_sections?.draft} placeholder="Write the exact message to send" /></label>
             <label className="checkbox"><input name="confirmed" type="checkbox" value="yes" required /> I approve this exact message and recipient.</label>
             <button className="button">Approve and queue send</button>
