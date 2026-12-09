@@ -1,6 +1,6 @@
 # Local models for chosen team members (issue #237)
 
-Status: Draft, 2026-12-09. One adversarial pass (DeepSeek V4 Pro) folded in; not owner reviewed. Not built.
+Status: Draft, 2026-12-09. Two adversarial passes (DeepSeek V4 Pro) folded in; not owner reviewed. Not built.
 Asked by: rumplin on issue #237 (LM Studio, unsloth or llama-server; Qwen3.8 or Qwen4; on
 the same machine or one on the network; no login or a token).
 Open on the issue: whether rumplin's server offers `/v1/messages` (asked 2026-12-09, no answer yet).
@@ -48,7 +48,8 @@ session's connection into the team (`src/main/inheritedEnv.ts`).
   (`src/main/index.ts:1782`) reads `apikey:anthropic` from the encrypted secret store and puts
   `ANTHROPIC_API_KEY` on every Claude member at start.
 - **Secret store.** `src/main/integrations.ts` `setSecret` / `getSecret`: encrypted with the
-  OS keychain, write only from the renderer, read main only, never over IPC; fails closed when
+  OS keychain, written one way from the renderer to main over IPC, read main only and never
+  sent back over IPC; fails closed when
   encryption is unavailable.
 - **Access.** `src/shared/mailboxes.ts` `AgentCapabilities` (email, send only, QuickBooks,
   Claude connectors, integrations, GitHub, WhatsApp) and `src/shared/agentAccess.ts`
@@ -133,11 +134,15 @@ layer 3 can only add today. `claudeAuthEnv()` is skipped for a local member.
 The member keeps the business's Claude folder (`CLAUDE_CONFIG_DIR`), where Claude Code keeps
 its sign in, conversations and project trust. That is safe only if Claude Code never sends the
 account login once `ANTHROPIC_AUTH_TOKEN` is set. Live probe L2 checks this with a real signed
-in Claude folder and keychain, not only environment variables. If it fails, the fallback is
-the isolated folder `hiddenClaude.ts` already builds (`isolatedConfigDir`: a fresh
-`CLAUDE_CONFIG_DIR`, with `CLAUDE_SECURESTORAGE_CONFIG_DIR` pointed at an empty folder), one
-per local member and kept across restarts so resume works, with the transcript reader
-(`transcript.ts`) taught to find that member's conversations there.
+in Claude folder and keychain, not only environment variables. If it fails, the fallback is a
+folder of the member's own, one per local member and kept across restarts so resume works:
+both `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` point at it, so neither the
+settings nor the sign in lookup can reach the business's Claude folder. It borrows the setup
+of `isolatedConfigDir` in `hiddenClaude.ts` (first run and trust answered, bypass warning off)
+but not that helper as is: the helper points `CLAUDE_SECURESTORAGE_CONFIG_DIR` at the business
+Claude folder on purpose (`src/main/hiddenClaude.ts:219`), so checks keep the owner's sign in,
+which is exactly what a local member must not have. The transcript reader (`transcript.ts`) is
+taught to find that member's conversations there.
 
 **Everything Claude Code calls goes to the same model.** Claude Code makes side calls of its
 own: compaction, titles, WebFetch summaries, subagents. Left alone they ask for a Haiku or
@@ -194,14 +199,20 @@ one predicate, `isLocalMember(agentId)`, is checked in each:
 
 - **Office stop.** A `StopFailure` from a local server (its 401 reads as a sign in failure,
   its 429 as a limit) goes through `onPlanSignal` (`src/main/hooks.ts:575`) and would stop the
-  whole office. For a local member it goes to the waiting state below instead, and never
-  touches `officeBreak` or Pulse's plan meter.
+  whole office. `onPlanSignal` returns at once for a member not on the plan
+  (`src/main/index.ts:2630`), so the local branch is handled before that return: a local
+  member's `limit` signal goes to the waiting state below, its `prompt` and `turn` signals
+  feed only its own status, and none of them touches `officeBreak` or Pulse's plan meter.
 - **Held by a stop.** `heldByBreak` (`src/shared/officeBreak.ts:51`) holds every Claude
-  member during an office stop. A local member does not use the plan, so it keeps working
-  (B11).
-- **Error storm.** `countsTowardErrorStorm` passes a local member's errors to the breaker as
-  its own. Connection errors while its server is down are the outage, not a loop, so they
-  are not counted while the member is waiting.
+  member during an office stop. It takes only a provider today, so it gains a `local` input,
+  and both callers pass it: queued delivery in the renderer
+  (`src/renderer/src/hooks/useHive.ts:1080`, so the renderer's agent record carries the local
+  flag) and the inbox wake beat in main (`src/main/index.ts:7547`). A local member does not
+  use the plan, so it keeps working (B11).
+- **Error storm.** `countsTowardErrorStorm(view, onClaudePlan)` (`officeBreak.ts:60`) gains
+  a `waiting` input. A local member's errors count as its own while its server answers (a
+  loop on a healthy server still trips the breaker); they are not counted only while that
+  member is in the waiting state, because then they are the outage.
 - **Claude sign in.** A signed out Claude account or a missing Anthropic key blocks every
   Claude start (`signedOutStart`, `src/main/index.ts:3614`), and a sign in change restarts
   every running Claude member (`runningClaudePtys`, `:6254`). Neither applies to a local
@@ -211,17 +222,29 @@ one predicate, `isLocalMember(agentId)`, is checked in each:
 
 No automatic switch to Claude, ever (OD4). The member waits.
 
-- **At start.** The probe fails, so no terminal is started. `spawnPty` gains a third
-  outcome, waiting, beside ok and error: restore (`useRestoreTeam.ts`), add
-  (`AddAgentModal.tsx`) and restart (`CommandCenterPanel.tsx`) keep the member on the floor
-  with "Waiting for its local model" instead of recording a failed start or throwing. Mail
-  stays in its inbox, because no terminal is running to deliver it to. Main reprobes with
-  back off (30 s, 1 min, 2 min, capped at 10 min) and starts the member when the server
-  answers.
-- **Not reporting.** A waiting member is left out of the silent watch (`silentWatch.ts`,
-  `members()` in `src/main/index.ts:845`): the waiting state owns its status, so a server that
-  stalls mid turn opens one waiting state, not a "not reporting" card as well. Any silent
-  episode already open is closed when the member goes to waiting.
+- **At start.** The probe fails, so no terminal is started. The spawn result
+  (`src/preload/index.ts:592`, today `{ ok, error, ... }`) gains a `waiting` field with its
+  reason, and all three callers check it before `ok`: restore
+  (`useRestoreTeam.ts:147`), add (`AddAgentModal.tsx:657`) and restart
+  (`CommandCenterPanel.tsx:431`) keep the member on the floor with "Waiting for its local
+  model" instead of recording a failed start or throwing. Mail stays in its inbox, because no
+  terminal is running to deliver it to. Main reprobes with back off (30 s, 1 min, 2 min,
+  capped at 10 min) and starts the member when the server answers.
+- **The reprobe loop belongs to main**, one entry per member id, and it is cancelled when the
+  member is archived, deleted or closed (`hive:setArchived`, `deleteTeamMember.ts`), when the
+  owner switches it back to Claude or changes its address or model, on a business switch and
+  on quit, beside the timers those paths already clear. Before it starts a member it reads the
+  config and registry again and starts only a member that still exists, is not archived and
+  still has this local setting. Several members on one server share one probe per address,
+  so a server coming back starts its waiting members one after another, not all in the same
+  second.
+- **Not reporting.** A waiting member is not simply left out of the silent watch's beat
+  (`silentBeat`, `src/main/index.ts:832`): `SilentWatch.beat` reads a missing member as one
+  that left the team and tells Michael so (`src/main/silentWatch.ts:155`). Instead
+  `WatchMember` gains a `waiting` flag: a waiting member opens no episode, and an episode
+  already open is closed quietly, without the "left the team" message. The waiting state owns
+  its status, so a server that stalls mid turn shows one waiting state, not a "not reporting"
+  card as well.
 - **During a turn.** Claude Code retries a refused connection on its own, then ends the turn
   with an API error. The collector already receives `api_error` log events per agent; a
   connection class error from a local member flips it to the same waiting state, and the
@@ -251,8 +274,13 @@ it toward the plan share.
   owner may name a local model something Claude shaped): `transcriptFallback`
   (`src/main/telemetry.ts:501`) already has the agent id and passes "local" down, so every
   record of a local member costs zero.
-- **Pulse.** `pulseModels()` (`src/main/index.ts:1057`) gains a `local` flag per member, so
-  Pulse's model facts and `priceOf` show Local rather than looking a price up.
+- **Pulse.** `pulseModels()` (`src/main/index.ts:1057`) gains a `local` flag per member,
+  carried into `MemberModelFact` (`src/main/pulse.ts:232`), so Pulse's model facts and
+  `priceOf` show Local rather than looking a price up.
+- **Model advice.** Pulse's cheaper and stronger model advice (`adviceFor` and `earlyWatch`,
+  `src/shared/teamAdvice.ts:206`, `:256`) checks only `provider === 'claude'` and the model id.
+  A local model named like a catalog id would get Claude model advice. Every model change
+  advice skips a local member; the owner chose its model.
 - **Plan share** (`claudePlan.ts`) falls out: zero pay per use dollars means zero share.
 - **Cost cap and breaker.** A zero cost member never trips a dollar cap. The existing loop
   and idle watchdogs still apply; no new cap in the first cut.
@@ -278,7 +306,13 @@ does next.
    business, not the office's, but worth one line in help.
 4. **Leaking our keys.** Covered by auth isolation above: the owner's Claude login and
    Anthropic key never go to the local server, and the local token never reaches the member's
-   commands (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`).
+   commands' environment (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`). It is still in the environment
+   of the member's long running Claude Code process (`src/main/ptyEnv.ts:120`,
+   `src/main/pty.ts:690`), which a command run by the same user can read on some systems
+   (`/proc/<pid>/environ` on Linux, `ps eww` on a Mac). That is the same exposure the owner's
+   Anthropic key has today under `claudeAuth: 'apiKey'`, and the local token only opens the
+   owner's own model server, so the first cut accepts it and says so; L9 records what a
+   member's command can actually read on each system.
 
 Proposed guard rails:
 
@@ -313,7 +347,11 @@ where a Claude model would have to be tricked. See Q9.
 Claude Code's own telemetry to Anthropic (not our OTLP collector) still runs for a local
 member unless `DISABLE_TELEMETRY` and `DISABLE_ERROR_REPORTING` are set. The first cut sets
 both for local members: an owner who chose a local model for a member has said that member's
-work stays home. Our loopback OTLP collector is unchanged.
+work stays home. Our loopback OTLP collector must keep receiving that member's tokens, and
+whether either switch also turns off the OpenTelemetry export `hive.ts` enables
+(`src/main/hive.ts:1590`) is not documented, so L10 checks it. If a switch does stop the
+export, the first cut keeps only the one that leaves the export running, because local
+members' tokens are the only usage figure the owner gets for them.
 
 ## Behavior changes
 
@@ -442,6 +480,8 @@ Unknowns only a real run settles. Each records what Claude Code actually does.
 | L6 | What Claude Code does on a refused connection mid turn: retries, timing, the error it ends with, and what the collector receives. |
 | L7 | Does any beta header or request field break either server without `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`? |
 | L8 | Windows: the same L1 run (Windows ships every release). |
+| L9 | What a command run by a local member can read of its own Claude Code process's environment, on Mac and Linux, inside the member's sandbox. |
+| L10 | With `DISABLE_TELEMETRY` and `DISABLE_ERROR_REPORTING` set, does Claude Code still export OpenTelemetry to our loopback collector? Each switch alone too. |
 
 ## Implementation outline
 
@@ -453,8 +493,15 @@ Unknowns only a real run settles. Each records what Claude Code actually does.
   Michael; probe; skip `claudeAuthEnv` and the signed out check; add the env and removals;
   scrub on. Reprobe loop and waiting state beside `workerWake`; `spawnPty` returns a waiting
   outcome that restore, add and restart understand.
-- `isLocalMember(agentId)` checked in `onClaudePlan`, `onPlanSignal`, `heldByBreak`,
-  `countsTowardErrorStorm`, `runningClaudePtys` and the silent watch's `members()`.
+- `isLocalMember(agentId)` checked in `onClaudePlan`, in `onPlanSignal` before its early
+  return, in `runningClaudePtys` and in the sign in check at start. `heldByBreak` gains a
+  `local` input at both callers (`useHive.ts:1080`, `index.ts:7547`), with the local flag on
+  the renderer's agent record. `countsTowardErrorStorm` gains a `waiting` input.
+  `WatchMember` gains a `waiting` flag (`silentBeat`, `silentWatch.ts`).
+- The spawn result type in `src/preload/index.ts` gains `waiting`.
+- The reprobe loop: per member in main, cancelled on archive, delete, close, a setting change,
+  business switch and quit; config and registry read again before each start.
+- `MemberModelFact` gains `local`; `teamAdvice.ts` skips local members.
 - `src/main/localModelProbe.ts` (new): `GET /v1/models`, a one token `POST /v1/messages`,
   context read where the server offers it; timeouts; never follows a redirect to another host.
 - `src/main/telemetry.ts`, `src/main/pricing.ts`: zero cost for local members and models.
@@ -468,7 +515,7 @@ Unknowns only a real run settles. Each records what Claude Code actually does.
 - `EditAgentModal.tsx`, `CommandCenterPanel.tsx`: the fields and the floor picker row.
 - Pulse cost cell: Local.
 - Behind a build flag (`SHOW_LOCAL_MODELS` in `src/shared/buildFeatures.ts`), on in dev, off in
-  release until L1 to L8 pass and the owner turns it on.
+  release until L1 to L10 pass and the owner turns it on.
 
 ## Tests
 
@@ -494,9 +541,18 @@ Unit (env, `ptyEnv` and the env builder):
 Unit (plan and status):
 - `onClaudePlan`, `heldByBreak` and `runningClaudePtys` are false or leave out a local
   member; a local member's `StopFailure` (sign in, limit, credit) never starts an office stop
-  and puts it in waiting; its connection errors while waiting do not count toward a storm.
+  and puts it in waiting (the signal reaches the local branch, not the early return).
+- During an office stop, queued delivery in the renderer and the inbox wake beat in main
+  both still reach a local member, and still hold a Claude member.
+- A local member's errors count toward a storm while its server answers, and not while it
+  is waiting.
 - A signed out Claude account does not block a local member's start.
-- The silent watch opens no episode for a waiting member and closes one already open.
+- The silent watch opens no episode for a waiting member, closes one already open without
+  the "left the team" message, and still sends that message for a member really removed.
+- Reprobe loop: a member archived, deleted, switched back to Claude or given a new address
+  while waiting is never started by the old loop; a business switch and quit stop every loop;
+  several waiting members on one server share one probe and start one after another.
+- Model advice never names a local member, even when its model is named like a catalog id.
 
 Renderer (waiting outcome):
 - Restore, add and restart with a waiting result keep the member on the floor as waiting, do
@@ -531,7 +587,7 @@ Renderer:
   only; the token field never renders a saved value; status dot states.
 - Every new string passes the existing copy checks (no dashes, plain words).
 
-Live (before ship, recorded in the PR): L1 to L8.
+Live (before ship, recorded in the PR): L1 to L10.
 
 ## Failure modes
 
@@ -572,6 +628,29 @@ to build as written. Each finding was checked against the code:
 
 It found no gap for background checks, hidden sessions or scheduled jobs (they follow
 Michael's engine).
+
+### Second pass (DeepSeek V4 Pro, 2026-12-09)
+
+The second and last pass allowed, on the revised doc. Its verdict: not safe to build, because
+B11 was not wired through the real hold call sites and the waiting and sign in fallbacks had
+holes. Each finding was checked against the code:
+
+| # | Finding | Verdict | Change |
+|---|---|---|---|
+| 1 | `heldByBreak` takes only a provider; queued delivery and the inbox wake beat would still hold local members, so B11 fails. | Confirmed (`useHive.ts:1080`, `index.ts:7547`, `officeBreak.ts:51`). | `local` input at both callers; flag on the renderer's agent record. |
+| 2 | The reprobe loop has no cancellation: a deleted or archived waiting member could be started when the server returns. | Confirmed (no terminal to kill; `hive:setArchived` only archives). | Loop owned by main, cancelled on every exit path, state read again before a start. |
+| 3 | The fallback folder was described wrongly: `isolatedConfigDir` points secure storage at the business Claude folder. | Confirmed (`hiddenClaude.ts:219`); my claim was wrong. | Both variables point at the member's own folder; the helper is not reused as is. |
+| 4 | `countsTowardErrorStorm` has no waiting input. | Confirmed (`officeBreak.ts:60`). | `waiting` input; errors count unless waiting. |
+| 5 | `onPlanSignal` returns early for members not on the plan, so the local branch is never reached. | Confirmed (`index.ts:2630`). | Local branch before the return. |
+| 6 | Leaving a waiting member out of the beat makes the watch tell Michael it left the team. | Confirmed (`silentWatch.ts:155`); the function is `silentBeat`, not `members()`. | `waiting` flag on `WatchMember`; quiet close. |
+| 7 | Pulse's model advice would treat a Claude named local model as a Claude model. | Confirmed (`teamAdvice.ts:206`, `:256`). | Advice skips local members; `local` in `MemberModelFact`. |
+| 8 | The telemetry switches might also stop our OpenTelemetry export. | Plausible, undocumented. | L10; keep only a switch that leaves the export running. |
+| 9 | The local token stays in the Claude Code process's own environment. | Confirmed; same as the Anthropic key today. | Accepted and stated; L9. |
+| 10 | The third spawn outcome needs a change to the spawn result type. | Confirmed (`preload/index.ts:592`). | `waiting` field; all three callers named. |
+| 11 | "Never over IPC" for the secret store, and `members()`, were inaccurate. | Confirmed (writes go over IPC one way; `silentBeat`). | Wording fixed. |
+
+No third pass: the repo rule caps adversarial passes at two. The fixes above have not been
+reviewed by a fresh pass; the owner's review is the next check.
 
 ## Not in scope
 
