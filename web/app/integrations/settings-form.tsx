@@ -13,10 +13,12 @@ export function ConnectVercelForm({ needsTeam }: { needsTeam: boolean }) {
   </form>;
 }
 
-export function SettingsForm({ group, disabled, shared, children }: { group: string; disabled: boolean; shared: boolean; children: ReactNode }) {
+export function SettingsForm({ group, disabled, shared, title = 'Configure', children }: {
+  group: string; disabled: boolean; shared: boolean; title?: string; children: ReactNode;
+}) {
   const [state, action, pending] = useActionState(saveIntegrationSettings, {});
   return <details className="integration-settings">
-    <summary>Configure</summary>
+    <summary>{title}</summary>
     <form action={action} autoComplete="off">
       <fieldset className="stack" disabled={disabled || pending}>
         <legend className="sr-only">Integration settings</legend>

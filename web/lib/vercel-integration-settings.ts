@@ -130,11 +130,14 @@ async function saveVariable(context: VercelContext, key: string, value: string, 
   } else await response.body?.cancel();
 }
 
-export async function writeSettings(values: SettingValue[], allowShared: boolean) {
+export async function writeSettings(values: SettingValue[], allowShared: boolean, useSupabaseOverrides = false) {
   const context = vercelContext();
   if (!context || !await activeDeployment(context)) return { error: 'Open the current Desk deployment with Vercel settings enabled.' };
   const variables = await loadVariables(context);
-  const updates = values.map((item) => ({ ...item, destination: resolveVariable(variables, item.field) }));
+  const updates = values.map((item) => {
+    const field = useSupabaseOverrides && item.field.override ? { ...item.field, key: item.field.override, override: undefined } : item.field;
+    return { ...item, destination: resolveVariable(variables, field) };
+  });
   const problems = updates.flatMap(({ field, destination }) => destination.blocked ?
     [result(field, 'This variable is managed externally or has conflicting entries in Vercel.')] :
     destination.shared && !allowShared ? [result(field, 'Confirm the update to its other environments.')] : []);

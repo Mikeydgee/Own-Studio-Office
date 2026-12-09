@@ -1,5 +1,5 @@
 import 'server-only';
-import { outboundConfigured } from './config';
+import { outboundConfigured, resendSendingKey } from './config';
 import { isEmail } from './studio';
 import { systemClient } from './supabase';
 
@@ -46,7 +46,7 @@ export async function sendOwnerNudge() {
     response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${process.env.RESEND_SEND_API_KEY}`,
+        authorization: `Bearer ${resendSendingKey()}`,
         'content-type': 'application/json',
         'idempotency-key': `studio-notice/${notice.id}`
       },

@@ -38,6 +38,12 @@ Sign in to the current Desk domain as an MFA-verified owner and open **Integrati
 
 The Desk validates new Supabase keys against its current Auth project. A manual key for a Marketplace-managed Supabase setting is written to a Desk override variable so Vercel can keep syncing the original. The Own. enquiry connection accepts the dedicated read-only role on a hosted Supabase endpoint. Provider-side steps, such as setting the hosted Supabase email template, verifying a Resend sender and registering webhook destinations, take place in the provider account. The Mem0 section saves credentials for the agent memory integration.
 
+#### Provider sign-in
+
+**Log in with Supabase** uses the Supabase Management API consent page. In your Supabase organisation, register a project-scoped OAuth app with **Secrets Read** and the HTTPS redirect URL shown under **Supabase OAuth app setup**. The redirect path is `/integrations/supabase/callback` on the current Desk domain. Save its client ID and secret in the Desk, then deploy the saved settings. On the consent page, select only the current Desk project. The Desk reads the selected project's existing modern keys, validates them, and saves them as Sensitive overrides for the current Vercel production environment. Deploy the saved settings to activate them. [Supabase OAuth apps](https://supabase.com/docs/guides/integrations/build-a-supabase-oauth-integration)
+
+**Connect Mem0 via Vercel** and **Connect Resend via Vercel** open each provider's hosted Marketplace setup. Select the intended Desk project when connecting the resource, then deploy. The Desk recognises the Marketplace `MEM0_API_KEY` in addition to its manual Mem0 settings. Outbound email can use the Marketplace `RESEND_API_KEY` or the dedicated `RESEND_SEND_API_KEY`, together with a verified sender. Configure the Resend receiving key and webhook signing secret in **Email intake**. [Mem0 hosted setup](https://docs.mem0.ai/integrations/vercel) · [Resend hosted setup](https://resend.com/docs/guides/vercel-marketplace-integration)
+
 ## Manage Studio Desk migrations
 
 ### Isolated staging

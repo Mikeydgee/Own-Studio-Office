@@ -1,5 +1,5 @@
 import 'server-only';
-import { modelConfigured, monthlyTokenCap, outboundConfigured } from './config';
+import { modelConfigured, monthlyTokenCap, outboundConfigured, resendSendingKey } from './config';
 import { systemClient } from './supabase';
 import { fields, hasValue, verifiedProposal, type Field, type Project, type Proposal } from './project';
 import { team, type Task } from './studio';
@@ -141,7 +141,7 @@ export async function sendApprovedMail() {
     reply = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${process.env.RESEND_SEND_API_KEY}`,
+        authorization: `Bearer ${resendSendingKey()}`,
         'content-type': 'application/json',
         'idempotency-key': `studio-mail/${mail.id}`
       },

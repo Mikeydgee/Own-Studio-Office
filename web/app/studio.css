@@ -112,6 +112,9 @@ h3{font-size:1.55rem}
 .integration p{margin-top:9px;color:var(--soft)}
 .integration-note{padding-inline:0}
 .integration-connection{margin-bottom:16px}
+.provider-connection{margin-top:14px}
+.provider-connection .button{white-space:normal;line-height:1.35}
+.provider-callback{display:block;margin-top:4px;overflow-wrap:anywhere}
 .integration-settings{margin-top:16px;padding-top:12px;border-top:1px solid var(--rule)}
 .integration-settings summary{cursor:pointer;font-weight:600}
 .integration-settings form,.deploy-settings{margin-top:12px}

@@ -81,6 +81,10 @@ export const integrationSettings = {
     field('SUPABASE_PUBLISHABLE_KEY', 'Publishable key', pattern(/^sb_publishable_[A-Za-z0-9_-]{12,}$/), { ...secret, override: 'STUDIO_SUPABASE_PUBLISHABLE_KEY' }),
     field('SUPABASE_SECRET_KEY', 'Server secret key', pattern(/^sb_secret_[A-Za-z0-9_-]{12,}$/), { ...secret, override: 'STUDIO_SUPABASE_SECRET_KEY' })
   ],
+  supabaseOAuth: [
+    field('STUDIO_SUPABASE_OAUTH_CLIENT_ID', 'Supabase OAuth client ID', pattern(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)),
+    field('STUDIO_SUPABASE_OAUTH_CLIENT_SECRET', 'Supabase OAuth client secret', secretText, { ...secret, maxLength: 512 })
+  ],
   enquiries: [
     field('OWN_SOURCE_DATABASE_URL', 'Read-only Postgres connection URL', enquiryConnection, { ...secret, maxLength: 2048 }),
     field('OWN_SOURCE_CA_CERT', 'Database CA certificate (PEM)', certificate, { ...secret, multiline: true, maxLength: 16384 })

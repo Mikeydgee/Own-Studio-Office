@@ -13,5 +13,6 @@ export async function requireMember(requireMfa = true) {
     .eq('user_id', claims.sub).eq('enabled', true).maybeSingle();
   if (!member || !['owner', 'staff'].includes(member.role)) redirect('/sign-in?status=denied');
   if (requireMfa && claims.aal !== 'aal2') redirect('/mfa');
-  return { db, uid: claims.sub, email: claims.email, owner: member.role === 'owner', aal: claims.aal };
+  const sessionId = typeof claims.session_id === 'string' ? claims.session_id : null;
+  return { db, uid: claims.sub, sessionId, email: claims.email, owner: member.role === 'owner', aal: claims.aal };
 }

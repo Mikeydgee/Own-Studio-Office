@@ -5,6 +5,7 @@ import { workerErrors, type workerState, type WorkerError } from '../../lib/work
 import { ownerPushConfigured } from '../../lib/owner-push';
 import type { SettingsStatus } from '../../lib/vercel-integration-settings';
 import { SettingsConnection, SettingsFields } from './settings-fields';
+import { ProviderConnection, SupabaseConnection } from './provider-connections';
 
 const healthLabels = {
   never: ['Awaiting first run', 'queued'], starting: ['Running', 'running'], healthy: ['Healthy', 'done'],
@@ -19,8 +20,8 @@ interface Health {
   sentToday?: number;
 }
 
-export function Integrations({ preview, health, settings }: { preview?: boolean; health?: Health; settings?: SettingsStatus }) {
-  const memoryKeySaved = !preview && (Boolean(process.env.OWN_DESK_AGENT_STORE_MEM0_API_KEY) ||
+export function Integrations({ preview, health, settings, supabaseNotice }: { preview?: boolean; health?: Health; settings?: SettingsStatus; supabaseNotice?: string }) {
+  const memoryKeySaved = !preview && (Boolean(process.env.MEM0_API_KEY || process.env.OWN_DESK_AGENT_STORE_MEM0_API_KEY) ||
     (settings?.state === 'ready' && settings.fields.OWN_DESK_AGENT_STORE_MEM0_API_KEY?.saved));
   const entries = [
     { group: 'supabase', label: 'Desk database and sign-in', status: !preview && studioAuthConfigured() && workerConfigured(), icon: Database, detail: 'Manages the keys for the current Studio Desk Supabase project.' },
@@ -43,7 +44,9 @@ export function Integrations({ preview, health, settings }: { preview?: boolean;
       {entries.map(({ group, label, detail, icon: Icon, status }) => <section className="panel integration" key={group}>
         <div className="integration-head"><Icon size={21} strokeWidth={1.6} aria-hidden /><span className="status" data-status={status ? 'done' : 'queued'}>{status ? group === 'mem0' ? 'Key saved' : 'Configured' : 'Setup required'}</span></div>
         <h2>{label}</h2><p>{detail}</p>
-        <SettingsFields group={group} settings={settings} />
+        {!preview && group === 'supabase' && <SupabaseConnection settings={settings} notice={supabaseNotice} />}
+        {!preview && (group === 'mem0' || group === 'outbound' || group === 'inbound' || group === 'model') && <ProviderConnection group={group} connected={status} />}
+        <SettingsFields group={group} settings={settings} title={['supabase', 'mem0', 'outbound'].includes(group) ? 'Enter credentials manually' : undefined} />
       </section>)}
       <section className="panel integration">
         <div className="integration-head"><Timer size={21} strokeWidth={1.6} aria-hidden /><span className="status" data-status={workerStatus}>{workerLabel}</span></div>

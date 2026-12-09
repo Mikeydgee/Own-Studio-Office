@@ -22,10 +22,10 @@ export function SettingsConnection({ settings, preview = false }: { settings?: S
   </section>;
 }
 
-export function SettingsFields({ group, settings }: { group: IntegrationGroup; settings?: SettingsStatus }) {
+export function SettingsFields({ group, settings, title }: { group: IntegrationGroup; settings?: SettingsStatus; title?: string }) {
   const status = settings?.state === 'ready' ? settings.fields : {};
   const fields = integrationSettings[group];
-  return <SettingsForm group={group} disabled={settings?.state !== 'ready'} shared={fields.some(({ key }) => status[key]?.shared)}>
+  return <SettingsForm group={group} title={title} disabled={settings?.state !== 'ready'} shared={fields.some(({ key }) => status[key]?.shared)}>
     {fields.map((field) => {
       const current = status[field.key];
       const hint = current?.blocked ? 'Managed in Vercel or provider settings' : current?.override ?
