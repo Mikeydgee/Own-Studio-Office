@@ -121,6 +121,7 @@ export function Dashboard({ tasks, mail, params, owner, model, outbound, preview
     {params.notice && Object.hasOwn(notices, params.notice) && <p role="status" className="notice">{notices[params.notice]}</p>}
     {unavailable && <p role="alert" className="notice">Studio records could not be loaded. Refresh to try again.</p>}
     {!preview && params.new === '1' && <WorkForm params={params} owner={owner} />}
+    {selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} />}
     <div className="metrics">
       {metrics.map(({ id, label, count, icon: Icon, note }) =>
         <Link href={`${root}?filter=${id}#work-queue`} className="metric" key={id} data-tone={id}>
@@ -130,7 +131,6 @@ export function Dashboard({ tasks, mail, params, owner, model, outbound, preview
         </Link>
       )}
     </div>
-    {selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} />}
     <div className="dashboard-grid">
       <section className="panel queue" id="work-queue" aria-labelledby="work-title">
         <div className="panel-heading"><div><p className="eyebrow">Studio work</p><h2 id="work-title">Work queue</h2></div><Inbox size={19} strokeWidth={1.5} aria-hidden /></div>
