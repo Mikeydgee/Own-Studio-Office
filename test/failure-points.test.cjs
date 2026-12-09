@@ -71,10 +71,10 @@ test('a hook handler that throws, a bridge that fails and the lossy cmd fallback
   assert.match(index, /ipcMain\.on\('failure:report', \(_evt, f: unknown\) => \{ failures\.reportRenderer\(f\); \}\);/);
 });
 
-test('screen crashes and renderer errors send only a name and a stack', () => {
+test('screen crashes and renderer errors send only a name, a stack and the crashing component', () => {
   const boundary = read('src/renderer/src/components/ErrorBoundary.tsx');
-  assert.match(boundary, /reportRendererFailure\('screen-crash', error\)/);
-  assert.match(boundary, /window\.cth\.reportFailure\?\.\(\{ kind, name: e\?\.name \?\? 'Error', stack: \(e\?\.stack \?\? ''\)\.slice\(0, 8192\) \}\)/);
+  assert.match(boundary, /reportRendererFailure\('screen-crash', error, componentFromStack\(info\.componentStack\)\)/);
+  assert.match(boundary, /window\.cth\.reportFailure\?\.\(\{ kind, name: e\?\.name \?\? 'Error', stack: \(e\?\.stack \?\? ''\)\.slice\(0, 8192\), \.\.\.\(component \? \{ component \} : \{\}\) \}\)/);
   assert.doesNotMatch(boundary, /message/);
   const entry = read('src/renderer/src/main.tsx');
   assert.match(entry, /addEventListener\('error', \(e\) => reportRendererFailure\('renderer-error', e\.error\)\)/);

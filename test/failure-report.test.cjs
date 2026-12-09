@@ -102,6 +102,26 @@ test('renderer reports are scrubbed again and refused when malformed or frameles
   assert.equal(rows.find((x) => x.kind === 'renderer-error').errorName, 'Error');
 });
 
+test('a screen crash names the component it happened in, and only a component name (issue 779)', () => {
+  // Value: protects=a screen crash report points at the crashing component without a rebuild of that release; fails_when=the component is dropped, or anything not shaped like a component name reaches the report; why_new=issue 779 gave only bundle line numbers; seam=none
+  const { componentFromStack } = loadTs('src/shared/failureReport.ts');
+  const stack = '\n    at ScheduleRow (file:///A.app/Contents/Resources/app.asar/out/renderer/assets/index-B1x_9aZq.js:31850:3)\n    at div\n    at ScheduleList (file:///x.js:1:1)';
+  assert.equal(componentFromStack(stack), 'ScheduleRow');
+  assert.equal(componentFromStack('\n    at div\n    at span'), null);
+  assert.equal(componentFromStack(undefined), null);
+  const { r, files } = make();
+  const frame = '    at Ve (file:///A.app/Contents/Resources/app.asar/out/renderer/assets/index-B1x_9aZq.js:88:1201)';
+  r.reportRenderer({ kind: 'screen-crash', name: 'TypeError', stack: frame, component: 'ScheduleRow' });
+  r.reportRenderer({ kind: 'screen-crash', name: 'RangeError', stack: frame, component: 'jane@example.com' });
+  r.reportRenderer({ kind: 'renderer-error', name: 'TypeError', stack: frame, component: 'ScheduleRow' });
+  r.flush();
+  const rows = ledger(files);
+  assert.equal(rows.find((x) => x.errorName === 'TypeError' && x.kind === 'screen-crash').context.component, 'ScheduleRow');
+  assert.equal(rows.find((x) => x.errorName === 'RangeError').context?.component, undefined, 'a value that is not a component name is dropped, not the report');
+  assert.equal(rows.find((x) => x.kind === 'renderer-error').context?.component, undefined, 'only a screen crash carries it');
+  assert.doesNotMatch(files.get('/ud/failures.jsonl'), /jane/);
+});
+
 test('the reporter never throws, even when its own parts fail', () => {
   const { r, warnings } = make({ deps: { sha256: () => { throw new Error('boom'); } } });
   assert.doesNotThrow(() => r.reportFailure('main-uncaught', new Error('x')));

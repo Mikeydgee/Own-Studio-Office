@@ -258,7 +258,10 @@ export function createFailureReporter(deps: FailureReporterDeps) {
         // No app frame (a ResizeObserver notice, a cross origin "Script error.")
         // gives nobody anything to fix, and would be one report from every office.
         if (!frames.length) return;
-        record(p.kind, 'none', name, frames);
+        // A screen crash says which component it happened in (issue 779);
+        // cleanContext keeps it only if it reads as one.
+        const given = p.kind === 'screen-crash' ? cleanContext('screen-crash', { component: p.component }) : {};
+        record(p.kind, 'none', name, frames, undefined, given);
       });
     },
 

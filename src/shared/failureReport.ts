@@ -308,6 +308,8 @@ const crashContext: Readonly<Record<string, (v: string) => boolean>> = {
 const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) => boolean>>>> = {
   'main-uncaught': crashContext,
   'main-rejection': crashContext,
+  // The component the screen crashed in (componentFromStack).
+  'screen-crash': { component: (v) => COMPONENT_RE.test(v) },
   'loop-agent': {
     // The limit the arm tripped at, and where it came from: `invalid` is a
     // value Settings kept that the breaker cannot use (0 or below).
@@ -325,6 +327,23 @@ const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) =
     sinceSuccess: ago
   }
 };
+
+/** A React component's name, as the app's code spells it: a code identifier,
+ *  never anything the owner typed. */
+export const COMPONENT_RE = /^[A-Z][A-Za-z0-9_$]{0,60}$/;
+
+/** The component a screen crashed in (issue 779): the innermost named one in
+ *  React's component stack, which is where the throw happened. A screen crash
+ *  otherwise says only bundle line numbers, which need a rebuild of that exact
+ *  release to read. Null when there is none. */
+export function componentFromStack(componentStack: unknown): string | null {
+  if (typeof componentStack !== 'string') return null;
+  for (const line of componentStack.split('\n').slice(0, 50)) {
+    const m = /^\s*at ([^\s(]+)/.exec(line);
+    if (m && COMPONENT_RE.test(m[1])) return m[1];
+  }
+  return null;
+}
 
 /** What kind of thing was thrown or rejected. */
 export function reasonKind(reason: unknown): 'error' | 'string' | 'object' | 'none' | 'other' {

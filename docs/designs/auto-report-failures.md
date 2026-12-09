@@ -324,7 +324,11 @@ an error storm `codes` (up to five HTTP statuses), `errorSpan` and
 error's first stack frame is (`node`, `electron`, `app`, `pkg:<name>` for one of
 the app's packages inside the bundle, `other`, or `none` with no stack), and
 `reason`, what was thrown (`error`, `string`, `object`, `none`, `other`), so a
-failure with no app frame can be told apart (issue 675). Times are bands only (`under-1m`, `1-5m`, `5-15m`, `15-60m`,
+failure with no app frame can be told apart (issue 675). `screen-crash` adds
+`component`, the React component the screen crashed in (the innermost named
+one in React's component stack, a code identifier only), because its frames
+are bundle line numbers that need a rebuild of that release to read (issue
+779). Times are bands only (`under-1m`, `1-5m`, `5-15m`, `15-60m`,
 `1-4h`, `over-4h`, `never`). Context is rendered as `context.<key>` rows, is
 not in the fingerprint (a failure groups the same whatever its context), and a
 bad entry is dropped by the app rather than losing the report; the validator
