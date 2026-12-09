@@ -33,6 +33,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Apply numbered migrations to clean local Postgres
+        run: npm run db:check
       - run: npm test
       - run: npm run typecheck
       - run: npm run build

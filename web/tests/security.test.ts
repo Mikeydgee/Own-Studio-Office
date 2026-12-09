@@ -50,12 +50,29 @@ async function install() {
     insert into auth.users values ('${ids.owner}'), ('${ids.staff}'), ('${ids.customer}');
   `);
   const directory = new URL('../supabase/migrations/', import.meta.url);
-  for (const file of (await readdir(directory)).sort()) {
-    if (file.endsWith('.sql')) await db.exec(await readFile(new URL(file, directory), 'utf8'));
-  }
+  const migrations = (await readdir(directory)).filter((file) => file.endsWith('.sql')).sort();
+  assert.ok(migrations.length, 'at least one migration');
+  const versions = migrations.map((file) => file.match(/^(\d{14})_[a-z0-9_]+\.sql$/)?.[1]);
+  assert.ok(versions.every(Boolean), 'migrations use Supabase CLI filenames');
+  assert.equal(new Set(versions).size, versions.length, 'migration versions are unique');
+  for (const file of migrations) await db.exec(await readFile(new URL(file, directory), 'utf8'));
   await db.query("insert into studio_members(user_id, role) values ($1,'owner'), ($2,'staff')", [ids.owner, ids.staff]);
   return db;
 }
+
+test('migrations apply in order to a clean Postgres database', async () => {
+  const db = await install();
+  try {
+    const { rows } = await db.query<{ tablename: string; rowsecurity: boolean }>(
+      "select tablename, rowsecurity from pg_tables where schemaname = 'public' and tablename like 'studio_%'"
+    );
+    for (const name of ['studio_members', 'studio_tasks', 'studio_outbox', 'studio_projects', 'studio_project_activity']) {
+      assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
+    }
+  } finally {
+    await db.close();
+  }
+});
 
 async function assume(db: PGlite, role: 'authenticated' | 'anon' | 'service_role', sub?: string, aal?: string) {
   await db.exec(`set role ${role}`);

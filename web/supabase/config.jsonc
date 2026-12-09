@@ -1,0 +1,17 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "own-studio-desk",
+  "api": {
+    "schemas": ["public"],
+    "auto_expose_new_tables": false
+  },
+  "db": {
+    "major_version": 17,
+    "migrations": { "enabled": true },
+    "seed": { "enabled": false }
+  },
+  "auth": {
+    "site_url": "http://localhost:3000",
+    "enable_signup": false
+  }
+}

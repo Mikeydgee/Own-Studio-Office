@@ -16,7 +16,7 @@ Open `/preview` for a sample-only walkthrough. The real routes require a configu
 
 ## Set up Supabase and Vercel
 
-1. Create or select a **dedicated Studio Desk** Supabase project. Apply the migration in [supabase/migrations](supabase/migrations) to that project. It creates three prefixed tables, explicit Data API grants, row policies, and queue functions. It does not alter any existing Own. website tables.
+1. Create or select a **dedicated Studio Desk** Supabase project. Apply the numbered [Studio Desk migrations](supabase/migrations) using the workflow below. They create the Desk tables, explicit Data API grants, row policies and queue functions. It does not alter any existing Own. website tables.
 2. In Supabase Auth disable public signup, configure custom SMTP, and set the email sign-in template to include `{{ .Token }}`. Add named users from the Auth dashboard. Grant membership in the SQL editor using their verified Auth user IDs:
 
    ```sql
@@ -29,6 +29,29 @@ Open `/preview` for a sample-only walkthrough. The real routes require a configu
 4. Set the variables from [.env.example](.env.example) in Vercel. The dedicated project's URL and publishable key are used by the server to act as the signed-in user. Put `SUPABASE_SECRET_KEY`, model and connector credentials, and webhook secrets in Vercel's sensitive variables. Keep them out of source, browser variables and logs. Assign production credentials to Production only. Generate a separate random secret of at least 32 characters for each webhook or cron purpose.
 
 `SUPABASE_SECRET_KEY` permits background jobs to update Desk state. It is a high-privilege credential for the **dedicated Desk project**. Provide the existing Own. database through the read-only connection below.
+
+## Manage Studio Desk migrations
+
+Run the pinned CLI from `web/`. It writes new numbered files into `supabase/migrations/`. The source website bridge in `integrations/` has its own database and stays outside this migration stream.
+
+```sh
+npx --yes supabase@3.5.0 migration new describe_change
+npm run db:check
+npx --yes supabase@3.5.0 start
+npx --yes supabase@3.5.0 db reset
+```
+
+The reset command rebuilds the local Supabase database and applies every numbered migration. Use it only with disposable local data. CI applies the migrations from scratch in PGlite and runs the row-policy and worker tests.
+
+For hosted changes, link the CLI to the **dedicated Studio Desk project**, inspect the pending migrations and apply in order:
+
+```sh
+npx --yes supabase@3.5.0 link --project-ref "$STUDIO_DESK_PROJECT_REF"
+npx --yes supabase@3.5.0 db push --remote --dry-run
+npx --yes supabase@3.5.0 db push --remote
+```
+
+If an older Desk database already has SQL applied manually, reconcile its recorded migration history with the actual schema before its first push. Check that each earlier migration is represented in the database before marking its version applied. Apply migrations before deploying any web build that depends on them.
 
 ## Connect the Own. website enquiry database
 
