@@ -42,7 +42,8 @@ function TaskReview({ task, mail, model, outbound, preview }: {
         <p className="muted">{task.status === 'failed' ? 'Automatic drafting failed. Open the task for manual review.' : 'The draft will appear here when it is ready.'}</p>}</div>
     </div>
     {!preview && <div className="review-actions">
-      {(['queued', 'failed', 'review'].includes(task.status) && mail?.status !== 'queued' && mail?.status !== 'sending') && <form action={changeTask}>
+      {task.project_id && <Link className="text-link" href={`/projects/${task.project_id}#supervisor`}>Open project review</Link>}
+      {!task.project_id && (['queued', 'failed', 'review'].includes(task.status) && mail?.status !== 'queued' && mail?.status !== 'sending') && <form action={changeTask}>
         <input type="hidden" name="task" value={task.id} />
         <button className="button secondary" name="transition" value={task.status === 'review' ? 'close' : 'manual'}>
           {task.status === 'review' ? 'Mark complete' : 'Review manually'}

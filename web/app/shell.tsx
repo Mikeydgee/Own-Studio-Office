@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowUpRight, Inbox, CalendarDays, Plug, LogOut } from 'lucide-react';
+import { ArrowUpRight, Inbox, CalendarDays, Plug, LogOut, BriefcaseBusiness } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { signOut } from './auth-actions';
 
@@ -12,11 +12,12 @@ export function Wordmark() {
 }
 
 export function Shell({ active, owner, preview, children }: {
-  active: 'today' | 'enquiries' | 'integrations'; owner: boolean; preview?: boolean; children: ReactNode;
+  active: 'today' | 'enquiries' | 'projects' | 'integrations'; owner: boolean; preview?: boolean; children: ReactNode;
 }) {
   const items = [
     { key: 'today', label: 'Today', icon: CalendarDays, path: preview ? '/preview' : '/' },
     { key: 'enquiries', label: 'Enquiries', icon: Inbox, path: preview ? '/preview?view=enquiries' : '/enquiries' },
+    { key: 'projects', label: 'Projects', icon: BriefcaseBusiness, path: preview ? '/preview?view=projects' : '/projects' },
     ...(owner ? [{ key: 'integrations', label: 'Integrations', icon: Plug, path: preview ? '/preview?view=integrations' : '/integrations' }] : [])
   ];
   return <div className="shell">

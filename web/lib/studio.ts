@@ -2,7 +2,7 @@ export const lanes = ['eDesign', 'Home', 'Commercial', 'Studio'] as const;
 export const team = {
   michael: { name: 'Michael', role: 'Studio Coordinator', instruction: 'Summarise priorities and surface decisions for John.' },
   pam: { name: 'Pam', role: 'Client & Briefs', instruction: 'Check brief, measured plan and photos. Flag missing measurements or unclear scope. For eDesign, flag the two-working-day review target and check scope against the purchased terms.' },
-  meredith: { name: 'Meredith', role: 'Project Delivery & Sourcing', instruction: 'Review design milestones, revisions, supplier quotes, lead times and release decisions.' },
+  meredith: { name: 'Meredith', role: 'Project Supervisor', instruction: 'Review the brief, fill the project overview with supported details and ask John to confirm missing facts. Track design milestones, revisions, supplier quotes and handover decisions.' },
   oscar: { name: 'Oscar', role: 'Finance & Bookkeeping', instruction: 'Summarise supplied GBP figures, flag missing receipts or reconciliation differences and distinguish commitments from payments. Ask for evidence where necessary.' },
   nick: { name: 'Nick', role: 'Digital & IT', instruction: 'Draft maintenance notes and prioritise website or portal issues from the provided evidence. Summarise dependencies, user impact and safe verification checks.' }
 } as const;
@@ -22,6 +22,7 @@ export interface Task {
   result: string | null;
   source_ref: string | null;
   source_email: string | null;
+  project_id?: string | null;
   created_at: string;
 }
 

@@ -1,0 +1,145 @@
+'use server';
+
+import { redirect } from 'next/navigation';
+import { requireMember } from '../../lib/access';
+import { getEnquiry } from '../../lib/enquiries';
+import { modelConfigured } from '../../lib/config';
+import { fields, isField, projectTypes, projectValue, type Field, type Project } from '../../lib/project';
+import { isEnquiryId } from '../../lib/studio';
+
+const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
+
+function projectId(form: FormData) {
+  const id = value(form, 'project');
+  if (!isEnquiryId(id)) redirect('/projects?notice=invalid');
+  return id;
+}
+
+const projectUrl = (id: string, notice: string, hash = '') => `/projects/${id}?notice=${notice}${hash}`;
+
+export async function createProject(form: FormData) {
+  const { db } = await requireMember();
+  const title = value(form, 'title');
+  const project_type = value(form, 'project_type') as Project['project_type'];
+  const source_brief = value(form, 'source_brief') || null;
+  const enquiryId = value(form, 'enquiry');
+  const client_name = value(form, 'client_name') || null;
+  const client_company = value(form, 'client_company') || null;
+  if (!title || title.length > 160 || !projectTypes.includes(project_type) || (source_brief?.length ?? 0) > 8000
+      || (client_name?.length ?? 0) > 160 || (client_company?.length ?? 0) > 160 || (enquiryId && !isEnquiryId(enquiryId))) {
+    redirect('/projects/new?notice=invalid');
+  }
+
+  let enquiry;
+  if (enquiryId) {
+    try { enquiry = await getEnquiry(enquiryId); } catch { redirect('/projects/new?notice=source'); }
+    if (!enquiry) redirect('/projects/new?notice=source');
+  }
+  const { data, error } = await db.from('studio_projects').insert({
+    title, project_type, source_brief, source_ref: enquiry?.reference ?? null, client_name, client_company
+  }).select('id').single();
+  if (error || !data) redirect('/projects/new?notice=failed');
+
+  let notice = 'created';
+  if (source_brief && modelConfigured() && value(form, 'ask_supervisor') === 'yes') {
+    notice = await enqueue(db, data.id, title, project_type);
+  }
+  redirect(projectUrl(data.id, notice));
+}
+
+async function enqueue(db: Awaited<ReturnType<typeof requireMember>>['db'], id: string, title: string, type: string) {
+  const { error } = await db.from('studio_tasks').insert({
+    title: `Review brief: ${title}`.slice(0, 160), detail: 'Review the supplied project brief and propose evidence-backed facts.',
+    lane: type === 'Residential' ? 'Home' : type, agent: 'meredith', project_id: id
+  });
+  if (error?.code === '23505') return 'already-queued';
+  return error ? 'queue-failed' : 'queued';
+}
+
+export async function queueProjectReview(form: FormData) {
+  const { db } = await requireMember();
+  const id = projectId(form);
+  if (!modelConfigured()) redirect(projectUrl(id, 'model', '#supervisor'));
+  const { data } = await db.from('studio_projects').select('title,project_type,source_brief,signoff_status')
+    .eq('id', id).maybeSingle();
+  if (!data?.source_brief || data.signoff_status === 'signed') redirect(projectUrl(id, 'invalid', '#supervisor'));
+  const notice = await enqueue(db, id, data.title, data.project_type);
+  redirect(projectUrl(id, notice, '#supervisor'));
+}
+
+function revision(form: FormData) {
+  const number = Number(value(form, 'version'));
+  return Number.isSafeInteger(number) && number > 0 ? number : 0;
+}
+
+export async function answerProjectQuestion(form: FormData) {
+  const { db, owner } = await requireMember();
+  const id = projectId(form);
+  if (!owner) redirect(projectUrl(id, 'owner', '#supervisor'));
+  const field = value(form, 'field');
+  if (!isField(field) || field === 'client_company') redirect(projectUrl(id, 'invalid', '#supervisor'));
+  const answer = projectValue(field, value(form, 'answer'));
+  if (!answer?.length) redirect(projectUrl(id, 'invalid', '#supervisor'));
+
+  const { data, error } = await db.from('studio_projects').update({ [field]: answer })
+    .eq('id', id).eq('version', revision(form)).select('id').maybeSingle();
+  redirect(projectUrl(id, error ? 'invalid' : data ? 'answered' : 'changed', '#supervisor'));
+}
+
+function boundedInt(input: string, max: number, optional = false) {
+  if (!input && optional) return null;
+  if (!/^\d+$/.test(input)) return undefined;
+  const number = Number(input);
+  return number <= max ? number : undefined;
+}
+
+export async function saveProject(form: FormData) {
+  const { db } = await requireMember();
+  const id = projectId(form);
+  const title = value(form, 'title');
+  const project_type = value(form, 'project_type') as Project['project_type'];
+  const source_brief = value(form, 'source_brief') || null;
+  const renders_url = value(form, 'renders_url') || null;
+  const status = value(form, 'status');
+  const current_stage = boundedInt(value(form, 'current_stage'), 6);
+  const progress = boundedInt(value(form, 'progress'), 100);
+  const open_snags = boundedInt(value(form, 'open_snags'), 10000, true);
+  if (!title || title.length > 160 || !projectTypes.includes(project_type) || (source_brief?.length ?? 0) > 8000 ||
+      (renders_url && (renders_url.length > 2048 || !/^https:\/\/[^\s]+$/.test(renders_url))) ||
+      !['active', 'paused'].includes(status) || current_stage === undefined || progress === undefined || open_snags === undefined) {
+    redirect(projectUrl(id, 'invalid', '#edit-project'));
+  }
+  const facts = Object.fromEntries((Object.keys(fields) as Field[]).map((key) => [key, projectValue(key, value(form, key))]));
+  if (Object.values(facts).some((fact) => fact === undefined)) redirect(projectUrl(id, 'invalid', '#edit-project'));
+  const { data, error } = await db.from('studio_projects').update({
+    title, project_type, source_brief, renders_url, status, current_stage, progress, open_snags, ...facts
+  }).eq('id', id).eq('version', revision(form)).select('id').maybeSingle();
+  redirect(projectUrl(id, error ? 'invalid' : data ? 'saved' : 'changed'));
+}
+
+export async function reviewProjectDraft(form: FormData) {
+  const { db } = await requireMember();
+  const id = projectId(form);
+  const review = value(form, 'review');
+  const decision = value(form, 'decision');
+  if (!isEnquiryId(review) || !['apply', 'dismiss'].includes(decision)) redirect(projectUrl(id, 'invalid', '#supervisor'));
+  const { data: task } = await db.from('studio_tasks').select('id')
+    .eq('id', review).eq('project_id', id).maybeSingle();
+  if (!task) redirect(projectUrl(id, 'changed', '#supervisor'));
+  const { data, error } = decision === 'apply'
+    ? await db.rpc('studio_apply_project_review', { review })
+    : await db.rpc('studio_review_task', { task: review, transition: 'close' });
+  redirect(projectUrl(id, error || !data ? 'changed' : decision === 'apply' ? 'applied' : 'dismissed', '#supervisor'));
+}
+
+export async function projectSignoff(form: FormData) {
+  const { db, owner } = await requireMember();
+  const id = projectId(form);
+  const action = value(form, 'action');
+  const note = value(form, 'note');
+  if (!['request', 'record'].includes(action) || (action === 'record' && (!owner || !note || note.length > 800))) {
+    redirect(projectUrl(id, 'invalid', '#sign-off'));
+  }
+  const { data, error } = await db.rpc('studio_project_signoff', { project: id, action, note });
+  redirect(projectUrl(id, error || !data ? 'signoff-blocked' : action === 'record' ? 'signed' : 'signoff-requested', '#sign-off'));
+}

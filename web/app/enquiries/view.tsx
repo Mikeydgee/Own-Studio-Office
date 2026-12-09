@@ -15,7 +15,10 @@ function EnquiryDetail({ enquiry, preview }: { enquiry: Enquiry; preview?: boole
   return <section className="review panel" id="enquiry-detail" aria-labelledby="enquiry-title">
     <div className="panel-heading">
       <div><p className="eyebrow">{enquiry.reference}{enquiry.status && ` · ${enquiry.status}`}</p><h2 id="enquiry-title">{enquiry.contact_name || 'Website enquiry'}</h2></div>
-      {!preview && <Link href={`/?${params}#new-task`} className="button secondary"><Plus size={15} aria-hidden /> New task</Link>}
+      {!preview && <div className="project-buttons">
+        <Link href={`/projects/new?enquiry=${encodeURIComponent(enquiry.id)}`} className="button"><Plus size={15} aria-hidden /> New project</Link>
+        <Link href={`/?${params}#new-task`} className="button secondary">New task</Link>
+      </div>}
     </div>
     <div className="review-columns">
       <div>

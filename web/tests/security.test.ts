@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { projectQuestions, verifiedProposal } from '../lib/project.ts';
 import { enquiryLane, isEnquiryId, studioDate } from '../lib/studio.ts';
 import { verifyBriefSignature } from '../lib/signed-event.ts';
 
@@ -197,6 +198,68 @@ test('the enquiry reader sees the live projection with one matching profile and 
     await assert.rejects(db.exec('set role own_studio_enquiry_view_owner'), /permission denied/);
     await db.exec('set session authorization authenticated');
     await assert.rejects(db.exec('select * from own_studio_bridge.enquiry_feed'), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('Meredith extracts only evidenced missing facts and prompts for the rest', () => {
+  const project = {source_brief: 'Kitchen and Study. Completion is 7 July 2027. Budget £32,000.', location: 'Nottingham',
+    rooms: [], team: [], description: null, budget: null, budget_label: null, start_date: null, target_date: null,
+    client_name: null, client_company: null};
+  const proposal = verifiedProposal({
+    rooms: { value: ['Kitchen', 'Study'], evidence: 'Kitchen and Study.' },
+    target_date: { value: '2027-07-07', evidence: 'Completion is 7 July 2027.' },
+    budget: { value: '£32,000', evidence: 'Budget £32,000.' },
+    location: { value: 'Nottingham', evidence: 'Nottingham' },
+    start_date: { value: '2027-01-01', evidence: 'Completion is 7 July 2027.' },
+    client_name: { value: 'Jordan', evidence: 'Jordan approved' },
+    signoff_status: { value: 'signed', evidence: 'Kitchen and Study.' }
+  }, project);
+  assert.deepEqual(Object.keys(proposal), ['rooms', 'target_date', 'budget']);
+  assert.ok(projectQuestions(project, proposal).includes('start_date'));
+  assert.ok(!projectQuestions(project, proposal).includes('budget'));
+});
+
+test('project review is fenced, preserves confirmed facts, and final sign-off requires the owner and cleared snags', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'authenticated', ids.customer, 'aal2');
+    assert.deepEqual((await db.query('select * from studio_projects')).rows, []);
+    await assert.rejects(db.exec("insert into studio_projects(title,project_type) values ('X','Residential')"), /row-level security/);
+    await assume(db, 'authenticated', ids.staff, 'aal1');
+    assert.deepEqual((await db.query('select * from studio_projects')).rows, []);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const {rows: [project]} = await db.query<{id:string}>("insert into studio_projects(title,project_type) values ('Test house','Residential') returning id");
+    await db.query("update studio_projects set location='Nottingham', progress=60, open_snags=1 where id=$1", [project.id]);
+    const request = "select studio_project_signoff($1, 'request', '') as ok";
+    assert.equal((await db.query<{ok:boolean}>(request, [project.id])).rows[0].ok, false);
+    const {rows:[task]} = await db.query<{id:string}>(`insert into studio_tasks(title,detail,lane,agent,project_id)
+      values ('Review','Read the brief','Home','meredith',$1) returning id`, [project.id]);
+    await assert.rejects(db.query(`insert into studio_tasks(title,detail,lane,agent,project_id)
+      values ('Review','Read the brief','Home','michael',$1)`, [project.id]), /row-level security/);
+    await assume(db,'service_role');
+    const proof = JSON.stringify({ description:{value:'Room design',evidence:'Room design'}, location:{value:'Other',evidence:'Other'} });
+    await db.query("update studio_tasks set status='review', project_proposal=$1, project_version=1 where id=$2", [proof,task.id]);
+    await assume(db,'authenticated',ids.staff,'aal2');
+    const apply = 'select studio_apply_project_review($1) as ok';
+    assert.equal((await db.query<{ok:boolean}>(apply,[task.id])).rows[0].ok, false);
+    await assume(db,'service_role');
+    await db.query('update studio_tasks set project_version=2 where id=$1',[task.id]);
+    await assume(db,'authenticated',ids.staff,'aal2');
+    assert.equal((await db.query<{ok:boolean}>(apply,[task.id])).rows[0].ok, true);
+    assert.deepEqual((await db.query('select description,location from studio_projects where id=$1',[project.id])).rows,
+      [{description:'Room design',location:'Nottingham'}]);
+    await db.query('update studio_projects set open_snags=0 where id=$1',[project.id]);
+    assert.equal((await db.query<{ok:boolean}>(request,[project.id])).rows[0].ok, true);
+    const record = "select studio_project_signoff($1, 'record', 'Client approved by email') as ok";
+    assert.equal((await db.query<{ok:boolean}>(record,[project.id])).rows[0].ok, false);
+    await assume(db,'authenticated',ids.owner,'aal2');
+    assert.equal((await db.query<{ok:boolean}>(record,[project.id])).rows[0].ok, true);
+    assert.deepEqual((await db.query('select status,signoff_status,progress from studio_projects where id=$1',[project.id])).rows,
+      [{status:'completed',signoff_status:'signed',progress:100}]);
+    assert.ok((await db.query<{text:string}>('select text from studio_project_activity where project_id=$1',[project.id])).rows
+      .some((row)=>row.text === 'Recorded final sign-off.'));
   } finally {
     await db.close();
   }

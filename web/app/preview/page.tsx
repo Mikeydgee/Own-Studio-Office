@@ -2,6 +2,8 @@ import { notFound } from 'next/navigation';
 import { Dashboard, type DashboardParams } from '../dashboard';
 import { Integrations } from '../integrations/view';
 import { Enquiries } from '../enquiries/view';
+import { ProjectIndex, ProjectOverview } from '../projects/views';
+import type { Project } from '../../lib/project';
 import { Shell } from '../shell';
 import { studioAuthConfigured } from '../../lib/config';
 import type { Enquiry, Task } from '../../lib/studio';
@@ -34,14 +36,30 @@ const enquiries: Enquiry[] = [
     status: 'New', received_at: '2026-12-07T10:00:00Z', company: 'Sample Shop', account_status: 'active', account_match: 'matched' }
 ];
 
-export default async function Preview({ searchParams }: { searchParams: Promise<DashboardParams> }) {
+const sampleProject: Project = {
+  id: 'sample-residential', title: 'Garden Room Residence', project_type: 'Residential',
+  description: 'A considered refresh of a family home, opening up the ground floor and bringing warmth and texture into the rooms used most often.',
+  rooms: ['Kitchen', 'Living room', 'Garden room'], location: 'West Bridgford, Nottingham',
+  budget: '£74,000', budget_label: 'Interiors and joinery', start_date: '2026-10-06', target_date: null,
+  client_name: 'Alex Sample', client_company: null, team: ['John Neal — Design Director', 'Meredith — Project Supervisor'],
+  current_stage: 3, progress: 58, status: 'active', open_snags: 1, renders_url: null, signoff_status: null,
+  signoff_note: null, source_ref: 'ENQ-024', source_brief: 'Refresh the kitchen, living room and garden room. Allow £74,000 for interiors and joinery.',
+  version: 1
+};
+
+export default async function Preview({ searchParams }: { searchParams: Promise<DashboardParams & { project?: string }> }) {
   if (process.env.STUDIO_DEMO_ENABLED !== 'true' || studioAuthConfigured()) notFound();
   const params = await searchParams;
   const active = params.view === 'integrations' ? 'integrations' :
-    params.view === 'enquiries' || params.view === 'projects' ? 'enquiries' : 'today';
+    params.view === 'enquiries' || params.view === 'projects' ? params.view : 'today';
   return <Shell active={active} owner preview>
     {active === 'enquiries' ? <Enquiries rows={enquiries} configured preview requested={Boolean(params.enquiry)}
-      selected={enquiries.find((enquiry) => enquiry.id === params.enquiry)} /> : active === 'integrations' ? <Integrations preview />
+      selected={enquiries.find((enquiry) => enquiry.id === params.enquiry)} /> : active === 'projects' ? params.project === sampleProject.id
+      ? <ProjectOverview project={sampleProject} activity={[
+        { id: 2, actor: 'Studio owner', text: 'Updated the design stage or progress.', created_at: '2026-12-08T10:00:00Z' },
+        { id: 1, actor: 'Studio team', text: 'Created the project.', created_at: '2026-12-07T15:00:00Z' }
+      ]} review={null} owner model={false} preview /> : <ProjectIndex rows={[sampleProject]} preview />
+      : active === 'integrations' ? <Integrations preview />
       : <Dashboard tasks={tasks} mail={[]} params={params} owner model={false} outbound={false} preview />}
   </Shell>;
 }

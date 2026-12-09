@@ -1,6 +1,6 @@
 # Own. Studio Desk for the web
 
-A private web adaptation of the Own. desktop fork. Michael coordinates Client & Briefs, Project Delivery & Sourcing, Finance & Bookkeeping and Digital & IT. Staff can open a task from Today or create one from a website enquiry reference. Model output appears in a review next to the original brief. The owner can approve the exact recipient, subject and message for sending.
+A private web adaptation of the Own. desktop fork. Michael coordinates Client & Briefs, Project Supervision, Finance & Bookkeeping and Digital & IT. Staff can open a task from Today or create one from a website enquiry reference. Model output appears in a review next to the original brief. The owner can approve the exact recipient, subject and message for sending.
 
 ## Run locally
 
@@ -39,6 +39,14 @@ The bridge grants column-level reads to a dedicated no-login view owner and gran
 Create a unique password for `own_studio_enquiry_reader` using the database administration channel and enable LOGIN. Pass a TLS PostgreSQL connection URL for **that role** as `OWN_SOURCE_DATABASE_URL`. When using the Supabase pooler, use the project's pooler host and port, with the pooler username for that role. Add the project CA certificate via `OWN_SOURCE_CA_CERT` if required for hostname verification.
 
 The Enquiries page lists the latest 50 submissions. Contact details, the brief and any matching account details are available when staff open an enquiry. Starting a task from an enquiry prefills the reference and service lane and selects Client & Briefs. Staff enter the context the agent needs. Customer account status is informational and staff sign-in uses the separate Desk membership.
+
+## Projects and the Project Supervisor
+
+Create a project in Studio Desk or start it from an enquiry. The project form carries over the enquiry reference and lets staff review the client name, company and brief before saving. Studio Desk owns project records in its own Supabase project.
+
+Meredith can review a brief when the model is configured. Proposed facts carry a passage from the source brief and stay in review until a staff member applies them. The review adds missing facts and preserves existing values. The Project Supervisor panel asks John for the gaps, and his answers update the relevant fields. The Projects overview shows rooms, the seven design stages, progress, key facts, team, final sign-off and recent activity.
+
+The sign-off panel tracks requests internally. It opens for eligible projects once the recorded open snag count is zero. The owner records the client's approval evidence and completes the project.
 
 ## Email, brief intake and AI
 
