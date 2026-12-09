@@ -1,4 +1,5 @@
 import { isNextAt, WAITING_FOLLOW_UPS } from './cardGuards';
+import { officeTimeNote } from './officeTime';
 import { ownValue } from './ownValue';
 import { answerMessages, cardOfConversation, cardText, isAnswered, isWithdrawn, MICHAEL_ID, openAskIndexes, openReportIndexes, raiserOf, type AnswerMessage } from './askMeRouting';
 import { isFileSpan, isFolderSpan, plainFilePaths } from './askFiles';
@@ -986,8 +987,8 @@ export function unmatchedReplyNote(open: OpenOwnerQuestion[]): { subject: string
 }
 
 /** The work order typed into Michael's terminal for one owner question (R6). */
-export function ownerWorkOrder(id: string, text: string): string {
-  return `The owner asks you (id ${id}): ${text}\n\nAnswer in the owner's conversation: a message "to": "human" with "in_reply_to": "${id}" (act done, refuse with a reason, query, or inform with expect_by and waiting_on while it is in progress).`;
+export function ownerWorkOrder(id: string, text: string, at: number = Date.now()): string {
+  return `The owner asks you (id ${id}): ${text}\n\n${officeTimeNote(at)} Answer in the owner's conversation: a message "to": "human" with "in_reply_to": "${id}" (act done, refuse with a reason, query, or inform with expect_by and waiting_on while it is in progress).`;
 }
 
 /** Where a composer message goes (R3, R7): a slash command in the engine's

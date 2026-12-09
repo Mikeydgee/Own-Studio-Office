@@ -70,3 +70,19 @@ test('a nudge with no ids is still a well-formed nudge', () => {
   assert.equal(isInboxNudge(text), true);
   assert.doesNotMatch(text, /: \./);
 });
+
+test('the wake and the owner work order carry the office time, since ids are UTC (owner, 2026-12-08)', () => {
+  // Value: protects=after 6 pm in Austin a member still knows today is today; fails_when=the nudge or work order loses the office time note, or the note's day is not local; why_new=Michael took a UTC id's date as today and asked the owner a day early; seam=pure
+  const { officeTime, officeTimeNote } = loadTs('src/shared/officeTime.ts');
+  const { ownerWorkOrder } = loadTs('src/shared/ownerRequests.ts');
+  const at = new Date(2026, 11, 8, 21, 33).getTime();
+  assert.equal(officeTime(at), 'Tue 8 Dec 2026, 9:33 pm');
+  assert.equal(officeTime(new Date(2026, 0, 4, 0, 5)), 'Sun 4 Jan 2026, 12:05 am');
+  assert.equal(officeTime(new Date(2026, 0, 4, 12, 0)), 'Sun 4 Jan 2026, 12:00 pm');
+  const nudge = inboxNudgeText(['2026-12-09T03-33-43-634Z-560f2e'], at);
+  assert.ok(isInboxNudge(nudge));
+  assert.ok(nudge.includes(officeTimeNote(at)), nudge);
+  assert.match(nudge, /Office time is Tue 8 Dec 2026, 9:33 pm; times in ids are UTC/);
+  assert.ok(ownerWorkOrder('id-1', 'hello', at).includes(officeTimeNote(at)));
+  assert.doesNotMatch(officeTimeNote(at), /[–—]| - /);
+});

@@ -10,6 +10,7 @@
  * Pure: no fs, no electron. Main stores the list and sends the messages.
  */
 import type { SendingMode } from './mailboxes';
+import { officeTime } from './officeTime';
 import { unfoundedWhen, unfoundedWhenLine } from './standingFacts';
 import { maskPhone, quotedName, type BirdErrorKind } from './whatsapp';
 
@@ -576,15 +577,15 @@ export function readPromises(v: unknown): string[] {
  *  someone outside is left to memory (owner, 2026-11-27: "how would agent
  *  track it as a to do"). The email's own subject and address stay in the
  *  body, never the logged subject (D14). */
-export function promiseMessage(e: { member: string; memberId: string; to: string; subject: string; body: string; link: string | null; promises: string[] }): { act: 'request'; subject: string; body: string } {
+export function promiseMessage(e: { member: string; memberId: string; to: string; subject: string; body: string; link: string | null; promises: string[]; sentAt?: number }): { act: 'request'; subject: string; body: string } {
   const one = e.promises.length === 1;
   return {
     act: 'request',
     subject: 'Promised in an email',
     body: [
-      `${e.member} sent an email to ${e.to.slice(0, 200)}, ${quote(e.subject)}${e.link ? ` (${e.link})` : ''}, telling them the office will do ${one ? 'this' : 'these'} later:`,
+      `${e.member} sent an email to ${e.to.slice(0, 200)}, ${quote(e.subject)}${e.link ? ` (${e.link})` : ''}, on ${officeTime(e.sentAt ?? Date.now())} office time, telling them the office will do ${one ? 'this' : 'these'} later:`,
       ...e.promises.map((p) => `- ${p}`),
-      `Track ${one ? 'it' : 'each one'} on the board so it is done and never only remembered: fold it into an open card that already covers it, or make a card with "${e.memberId}" as assignee and the email's link in "sources". Write in its "description" what was promised, to whom, and by when if the email says. When it can only start after a date (a statement that closes later in the month), make it "waiting" with "waitingOn" naming what it waits for and "nextAt" that date. When only the owner can provide what it needs (a statement to download, a document to sign), it is an "action" for the owner on Needs you, with the member as raiser. Otherwise it is "todo" for ${e.member}. It stays open until ${e.member} tells you the follow up went out.`,
+      `Track ${one ? 'it' : 'each one'} on the board so it is done and never only remembered: fold it into an open card that already covers it, or make a card with "${e.memberId}" as assignee and the email's link in "sources". Write in its "description" what was promised, to whom, and by when if the email says. When it can only start after a date (a statement that closes later in the month), or the email promises it for a later day than the one it was sent ("tomorrow", a weekday, a date), make it "waiting" with "waitingOn" naming what it waits for and "nextAt" that date, at the start of the working day, office time: it comes up then, not now. Work out "tomorrow" from the day the email was sent, above. When only the owner can provide what it needs (a statement to download, a document to sign), it is an "action" for the owner on Needs you, with the member as raiser; one promised for a later day waits as above and goes on Needs you on that day. Otherwise it is "todo" for ${e.member}. It stays open until ${e.member} tells you the follow up went out.`,
       `The owner may have edited the email before it went: drop any line above that the sent text below no longer promises.`,
       '--- SENT TEXT ---',
       e.body.slice(0, 4000)
