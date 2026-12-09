@@ -78,6 +78,10 @@ test('a proposal keeps its promises for the card, and the approved send hands th
   assert.match(m.body, /^Pam sent an email to books@keeper\.com, "Re: statements" \(\[To books@keeper\.com, \d+ \w+\]\(email:/);
   for (const line of PROMISES) assert.ok(m.body.includes(`- ${line}`), line);
   assert.match(m.body, /"pam" as assignee/);
+  // The day it was sent, in office time, from the store's own clock, so
+  // "tomorrow" is worked out from the send (owner, 2026-12-08).
+  const { officeTime } = loadTs('src/shared/officeTime.ts');
+  assert.ok(m.body.includes(`, on ${officeTime(1_000_000)} office time, telling them`), 'says when the email went, office time');
   assert.match(m.body, /"waiting" with "waitingOn"[^]*"nextAt"/, 'a dated promise waits until its date');
   assert.match(m.body, /--- SENT TEXT ---\nAttached\. The rest will follow separately\./, 'the text as sent, so an owner edit that dropped a promise is seen');
   repeatNext();
