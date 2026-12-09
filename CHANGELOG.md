@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
-## [Unreleased]
+## [0.5.6] (2026-12-09)
 
 ### Changed
 - **The team starts a few at a time when the office opens.** For the first ten minutes after launch, a member's first turn starts only while fewer than four members are already busy starting, so one Claude account is not asked by the whole team at once. Michael and your own messages never wait, nobody waits more than three minutes, and a member held by a usage break does not lose its place.
