@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [Unreleased]
+
+### Changed
+- **The team starts a few at a time when the office opens.** For the first ten minutes after launch, a member's first turn starts only while fewer than four members are already busy starting, so one Claude account is not asked by the whole team at once. Michael and your own messages never wait, nobody waits more than three minutes, and a member held by a usage break does not lose its place.
+- **No memory gauge on the floor.** The thin bar under a member's caption read as task progress. It is gone from the member cards, Michael's card and his sign. A member tidying its conversation now says "Tidying up their memory".
+
+### Fixed
+- **An answer that arrives before a card's check back time reaches you now.** A client's answer on Monday evening was held for the card's Wednesday 9am time, so you heard nothing for a day and a half. A check back time is no longer a hold. When the answer comes first, the next step is due at once.
+- **Members are told the office's own time.** Message ids are in UTC, so in the evening they carry tomorrow's date and Michael took that as today. Every wake and work order now says the office time when it is typed, and a follow up promised for a later day waits for that day.
+- **A reply card shows the email it answers, also from a Send only mailbox.** When a Send only member answers mail a teammate read, the approval card links that email, and once you approve, the reply goes out in that email's thread. Only an email in the same mailbox is threaded on, and the card always shows the email the reply really joins.
+- **A member waiting on a slow Claude is no longer stopped as not reporting.** At a busy office opening, Claude Code retried first calls for minutes and Research was stopped for 29 minutes. A member only waiting on Claude is left alone, for up to 30 minutes.
+- **A member's panel stops saying Clocking in when the floor does**, and the opening card keeps the same time.
+- **The Schedules screen opens even with a damaged schedule** in the settings file: a job with no name or prompt gets empty text, a row that is not a job is dropped, and the app always starts.
+- **A business dictionary card asks three items at a time**, and a decided item leaves the card at once with a count of those decided. The app's own screen names, such as Needs you, never become dictionary terms.
+- **Better problem reports.** A screen crash report names the part of the screen it crashed in. On Windows, a hire check or job change that stalls is now reported, and a member started through the command line fallback reports why.
+
 ## [0.5.5] (2026-12-08)
 
 ### Added
