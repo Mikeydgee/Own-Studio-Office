@@ -32,6 +32,12 @@ Open `/preview` on the development server for a sample-only walkthrough. Product
 
 ## Manage Studio Desk migrations
 
+### Isolated staging
+
+Use the `Studio-Desk-Staging` Supabase project in London with the `studio-desk-staging` Vercel project. Keep the staging `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` in that Vercel project. Mark keys Sensitive and scope them to the staging project's deployment environments. Use Node 24 and deploy the `web` directory with `vercel deploy --local-config vercel.staging.json` from `web/` after linking the CLI to the staging project.
+
+The staging configuration omits scheduled jobs and is suitable for testing with synthetic data. Set a staging-only `CRON_SECRET` in Vercel when testing a worker invocation. Use test accounts and integration credentials for any staging tests that need email or model calls. Keep the live website enquiry bridge and client data out of staging. Disable public sign-up and configure the email OTP template and a named test user before testing staff sign-in.
+
 Run the pinned CLI from `web/`. It writes new numbered files into `supabase/migrations/`. The source website bridge in `integrations/` has its own database and stays outside this migration stream.
 
 ```sh
