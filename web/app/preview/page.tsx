@@ -5,6 +5,7 @@ import { Enquiries } from '../enquiries/view';
 import { ProjectIndex, ProjectOverview } from '../projects/views';
 import type { Project } from '../../lib/project';
 import { Shell } from '../shell';
+import { sampleEnabled } from '../../lib/web-security';
 import { studioAuthConfigured } from '../../lib/config';
 import type { Enquiry, Task } from '../../lib/studio';
 
@@ -48,7 +49,7 @@ const sampleProject: Project = {
 };
 
 export default async function Preview({ searchParams }: { searchParams: Promise<DashboardParams & { project?: string }> }) {
-  if (process.env.STUDIO_DEMO_ENABLED !== 'true' || studioAuthConfigured()) notFound();
+  if (!sampleEnabled(process.env.NODE_ENV, process.env.STUDIO_DEMO_ENABLED, studioAuthConfigured())) notFound();
   const params = await searchParams;
   const active = params.view === 'integrations' ? 'integrations' :
     params.view === 'enquiries' || params.view === 'projects' ? params.view : 'today';

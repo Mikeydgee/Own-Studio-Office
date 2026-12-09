@@ -12,7 +12,7 @@ npm run build
 STUDIO_DEMO_ENABLED=true npm run dev
 ```
 
-Open `/preview` for a sample-only walkthrough. The real routes require a configured Supabase project and staff account. The fixture never reads the database and turns off when the studio Auth settings are present.
+Open `/preview` on the development server for a sample-only walkthrough. Production builds return 404 for this route even when the sample flag is set. The real routes require a configured Supabase project and staff account. The fixture never reads the database and turns off when the studio Auth settings are present.
 
 ## Set up Supabase and Vercel
 
