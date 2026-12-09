@@ -45,7 +45,7 @@ test('tool calls read as office work', () => {
 
 test('fixed engine captions read as office words; everything else passes through', () => {
   assert.equal(actionText('waiting at a prompt', t), 'Waiting for an answer');
-  assert.equal(actionText('compacting context', t), 'Organizing their notes');
+  assert.equal(actionText('compacting context', t), 'Tidying up their memory');
   assert.equal(actionText('reading inbox', t), 'Reading messages');
   assert.equal(actionText('worktree gone, using base repo', t), 'Working in the main folder');
   assert.equal(actionText('idle', t), 'nothing to do');
@@ -70,4 +70,15 @@ test('a card says what someone is doing: their action, else the start of their l
   assert.ok(long.endsWith('…'), long);
   assert.equal(liveActivity({ action: ' ', lastPrompt: ' ' }, 'Free'), 'Free', 'nothing to say: the fallback');
   assert.equal(liveActivity({}), '');
+});
+
+test('the floor shows no memory gauge; a tidy-up shows as its caption (owner, 2026-12-08)', () => {
+  // Value: protects=an owner never reads the memory gauge as task progress; fails_when=a member card, Michael's card or his floor sign draws the gauge again, or the tidy-up caption loses its plain words; why_new=owner asked what the blue line meant and had no use for it; seam=source pins
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const read = (p) => fs.readFileSync(path.resolve(__dirname, '..', p), 'utf8');
+  const stage = read('src/renderer/src/scene/studio/StudioStage.tsx');
+  assert.doesNotMatch(stage, /studio\.context|contextTokens|a\.progress/, 'no gauge on the floor cards');
+  assert.doesNotMatch(read('src/renderer/src/scene/studio/StudioArt.tsx'), /ctx/, 'none on the floor sign');
+  assert.doesNotMatch(read('src/renderer/src/i18n/locales/en.json'), /"context": "Context"/);
 });

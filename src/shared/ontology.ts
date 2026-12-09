@@ -346,3 +346,20 @@ export function localDay(ms: number): string {
   const d = new Date(ms);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+
+/** The items a dictionary card shows (owner, 2026-12-08: a daily list of 15
+ *  was a lot to face): those on its page still to decide, in place, then the
+ *  next still to decide after the page, coming back round, up to `size`. A
+ *  decided item leaves at once: nothing more can be done with it. */
+export function cardPage(ids: string[], page: string[], pending: string[], size: number): string[] {
+  const kept = page.filter((id) => pending.includes(id));
+  return [...kept, ...skipAheadPage(ids, page, pending, size - kept.length)];
+}
+
+/** Next on a dictionary card: the following items still to decide, after the
+ *  ones shown, coming back round to any skipped before them. */
+export function skipAheadPage(ids: string[], shown: string[], pending: string[], size: number): string[] {
+  const later = pending.filter((id) => !shown.includes(id));
+  const last = Math.max(-1, ...shown.map((id) => ids.indexOf(id)));
+  return [...later.filter((id) => ids.indexOf(id) > last), ...later.filter((id) => ids.indexOf(id) < last)].slice(0, size);
+}

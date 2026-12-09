@@ -241,6 +241,24 @@ test('a schedule saved longer than 24 days is brought down to 24 on every load',
   assert.equal(r.missions[0].intervalMs, M.MAX_INTERVAL_MS);
 });
 
+test('a stored job with no prompt or name gets empty text, so the Schedules screen cannot crash (issue 779)', () => {
+  const ok = { id: 'a', label: 'Inbox', to: 'pam', body: '', enabled: true, createdBy: 'owner', intervalMs: 3_600_000 };
+  const clean = M.repairMissionText([ok]);
+  assert.equal(clean.changed, false);
+  assert.equal(clean.missions[0], ok, 'a good row is kept as it is');
+  const { body, ...noBody } = ok; void body;
+  const r = M.repairMissionText([noBody, { ...ok, id: 'b', label: null, body: 7 }, null, 'x']);
+  assert.equal(r.changed, true);
+  assert.deepEqual(r.missions.map((m) => [m.id, m.label, m.body]), [['a', 'Inbox', ''], ['b', '', '']]);
+  assert.deepEqual(M.repairMissionText(undefined), { missions: [], changed: false });
+  assert.deepEqual(M.repairMissionText({}), { missions: [], changed: true });
+  const main = fs.readFileSync(path.resolve(__dirname, '../src/main/index.ts'), 'utf8');
+  assert.match(main, /function repairStoredMissions\(\): void \{\n  const repaired = repairMissionText\(readConfig\(\)\.missions\);\n  if \(repaired\.changed\) writeConfig\(\{ missions: repaired\.missions \}\);/, 'repaired on every load');
+  // Before anything reads the rows: the default jobs did, and a bad row stopped the start (ship review 2026-12-09).
+  assert.ok(main.indexOf('  repairStoredMissions();') > 0 && main.indexOf('  repairStoredMissions();') < main.indexOf('  ensureDefaultMissions();'), 'before the default jobs read them');
+  assert.match(main, /ipcMain\.handle\('missions:list', \(\) => repairMissionText\(readConfig\(\)\.missions\)\.missions\)/, 'and on every list the screen reads');
+});
+
 test('the cap runs before the one-time migration check, and an approved queued add is capped', () => {
   const main = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../src/main/index.ts'), 'utf8');
   const fn = main.slice(main.indexOf('function migrateMissionOwners('), main.indexOf('function hiveGodId('));

@@ -105,3 +105,39 @@ test('messages without a precondition never consult the inbox', async () => {
   assert.equal(verdict, 'send');
   assert.equal(consulted, false);
 });
+
+test('office open: members start a few at a time, never Michael or the owner, never for long (owner, 2026-12-08)', () => {
+  // Value: protects=at launch no more than four members begin their first turn together, so first calls to Claude are not all at once; fails_when=a fifth member is let go, Michael or an owner message waits, a member waits past the cap, or the stagger outlives the start; why_new=13 first calls at 23:47 on 2026-12-08 took 1 to 7 minutes and Pete was stopped; seam=none
+  const Q = loadTs('src/renderer/src/hooks/queueDelivery.ts');
+  const base = { sinceLaunchMs: 30_000, isMichael: false, ownerMessage: false, running: 0, heldMs: 0 };
+  // Thirteen members idle with mail on one pass: four go, the rest wait.
+  let running = 0;
+  const went = [];
+  for (let i = 0; i < 13; i++) {
+    if (!Q.startWaveHold({ ...base, running })) { went.push(i); running++; }
+  }
+  assert.equal(Q.START_WAVE_SIZE, 4);
+  assert.deepEqual(went, [0, 1, 2, 3]);
+  assert.equal(Q.startWaveHold({ ...base, running: 3 }), false, 'a place opens as one finishes');
+  assert.equal(Q.startWaveHold({ ...base, running: 9, isMichael: true }), false, 'Michael never waits');
+  assert.equal(Q.startWaveHold({ ...base, running: 9, ownerMessage: true }), false, "the owner's own message never waits");
+  assert.equal(Q.startWaveHold({ ...base, running: 9, heldMs: Q.START_HOLD_MAX_MS }), false, 'nobody waits past the cap');
+  assert.equal(Q.startWaveHold({ ...base, running: 9, sinceLaunchMs: Q.START_WINDOW_MS }), false, 'only the start is staggered');
+});
+
+test('the delivery loop applies the stagger to first turns after launch only', () => {
+  // Value: protects=the rule is wired where members are typed into, keyed by terminal, with Michael out of the count; fails_when=the loop stops asking, counts Michael, holds a member after its first turn, or lets one go whose first turn was refused; why_new=owner 2026-12-08; seam=none
+  const src = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../src/renderer/src/hooks/useHive.ts'), 'utf8');
+  assert.match(src, /if \(now - launchedAt < START_WINDOW_MS && !letGo\.has\(key\)\) \{/);
+  assert.match(src, /startWaveHold\(\{ sinceLaunchMs: now - launchedAt, isMichael: !!a\.isGod, ownerMessage: !!\(head\.manual \|\| head\.ownerRequestId\), running, heldMs: now - since \}\)\) continue;/);
+  assert.match(src, /if \(!x\.ptyId \|\| x\.isGod\) return false;/);
+  // Let go only once its first turn was typed: a dispatch refused by a break,
+  // a pause or a draft lets nobody go (ship review, 2026-12-09).
+  assert.match(src, /void dispatch\(a\.id, a\)\.then\(\(r\) => \{\n\s+if \(r\.sent\) letGo\.set\(key, Date\.now\(\)\);/);
+  // A break or a refused send restarts the wait, so its end lets nobody go in a burst.
+  assert.match(src, /\.finally\(\(\) => \{ starting\.delete\(key\); waitingSince\.delete\(key\); \}\);/);
+  assert.match(src, /if \(starting\.has\(keyOf\(x\)\)\) return true;/);
+  assert.match(src, /if \(heldByBreak\(getOfficeBreak\(\), a\.provider\) && !head\.manual\) \{ waitingSince\.delete\(key\); continue; \}\n\s+const since = waitingSince\.get\(key\) \?\? now;/);
+  assert.doesNotMatch(src, /letGo\.set\(key, now\);/, 'never let go before it was typed');
+  assert.match(src, /const keyOf = \(x: Agent\): string => `\$\{x\.id\}:\$\{x\.ptyId\}`;/);
+});

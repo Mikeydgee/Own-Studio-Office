@@ -304,7 +304,7 @@ test('the first fill asks Michael once, with the five checks; nothing asks to de
   assert.equal(fill.length, 1);
   assert.match(fill[0].body, /Ryan, Oscar/);
   assert.match(fill[0].body, /five checks/);
-  assert.match(fill[0].body, /a kind of thing, not one particular message or step/);
+  assert.match(fill[0].body, /a kind of thing, not one particular message or step or a screen of this app/);
   assert.match(fill[0].body, /starts "Business dictionary:"/, 'tells members where the checks are');
   assert.match(fill[0].body, /PROTOCOL\.md/);
   assert.equal(w.read().firstFillRound, 2, 'a fresh office is never asked again');
@@ -537,7 +537,9 @@ test('instructions: members propose with a quote and ref and follow the approved
   assert.match(src, /"Sign up email", the one the website sends for each new sign up, does not/);
   assert.match(src, /5\. Seen in the work:/);
   assert.match(src, /"Opening hours" does not belong \(its content is a value, and its meaning is the same everywhere\)/);
-  assert.match(src, /apply the same five checks team members do \(value or meaning, a kind of thing and not one particular message or step,/);
+  assert.match(src, /apply the same five checks team members do \(value or meaning, a kind of thing and not one particular message or step or a screen of this app,/);
+  // Owner 2026-12-08: "Needs you" reached the owner as a term, from an office that writes about the app.
+  assert.match(src, /The names of this app's own screens and parts, such as Needs you, Pulse or the task board, fail here too, even when this business writes about the app/);
   assert.match(src, /is a value and goes to "foundations", never here/);
   assert.match(src, /'## Business dictionary'/);
   assert.match(src, /never replace it: the app makes a change card/);
@@ -596,4 +598,24 @@ test('approving a change with edits on its card keeps the fields the change left
   assert.deepEqual(w.decide(w.read().drafts[0].id, 'approve'), { ok: true });
   const after = w.read().approved[0].aliases;
   assert.ok(after.includes('Account') && after.includes('Patron'), after.join(', '));
+});
+
+test('a dictionary card asks three at a time, and a decided item leaves at once for the next', () => {
+  // Value: protects=the owner faces at most three dictionary items, and never a row it can do nothing more with (owner 2026-12-08, a card of 15 and an Approved row that stayed); fails_when=a decided item stays shown, the page reorders, or a pending item is skipped for good; why_new=the card listed every id with a line for each decided one; seam=none
+  const { cardPage, skipAheadPage } = loadTs('src/shared/ontology.ts');
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  assert.deepEqual(cardPage(ids, [], ids, 3), ['a', 'b', 'c'], 'the first three');
+  assert.deepEqual(cardPage(ids, ['a', 'b', 'c'], ['a', 'c', 'd', 'e', 'f', 'g'], 3), ['a', 'c', 'd'], 'b decided: it leaves, the rest stay in place, d comes in');
+  assert.deepEqual(cardPage(ids, ['d', 'e', 'f'], ['a', 'b', 'e', 'f', 'g'], 3), ['e', 'f', 'g'], 'after Next, the one after the page comes in first');
+  assert.deepEqual(cardPage(ids, ['e', 'f', 'g'], ['a', 'f', 'g'], 3), ['f', 'g', 'a'], 'then back round to the ones skipped');
+  assert.deepEqual(cardPage(ids, [], ['c', 'f'], 3), ['c', 'f'], 'items decided before or elsewhere are left out');
+  assert.deepEqual(cardPage(ids, ['f', 'g'], [], 3), [], 'nothing left: nothing shown');
+  assert.deepEqual(skipAheadPage(ids, ['a', 'b', 'c'], ids, 3), ['d', 'e', 'f']);
+  assert.deepEqual(skipAheadPage(ids, ['g'], ['a', 'b', 'g'], 3), ['a', 'b'], 'Next comes back round to the ones skipped');
+  const card = read('src/renderer/src/components/OntologyCard.tsx');
+  assert.match(card, /const shown = cardPage\(ids, held, pending, QUESTIONS_PER_PAGE\);/);
+  assert.match(card, /\{loaded && shown\.map\(\(id\) => \{/, 'only the page is drawn');
+  assert.doesNotMatch(card, /DoneLine/, 'no row for a decided item');
+  assert.match(card, /\{loaded && ids\.length > 1 && !allDone && \(/, 'the count shows on any card of more than one');
+  assert.match(card, /t\('ontology\.card\.progress', \{ done: doneCount, total: ids\.length \}\)/);
 });

@@ -57,6 +57,13 @@ test('every literal error a background check can end with is mapped', () => {
   assert.equal(S.hiddenErrorClass('cwd does not exist: /Users/someone/x'), null, 'dynamic text is never reported');
   assert.equal(S.hiddenErrorClass('could not submit background check'), 'submit-failed');
   assert.equal(S.hiddenErrorClass('unreadable'), 'answer-unparseable');
+  // Issue 784: a stall is reported on Windows only, and its detail is valid.
+  assert.equal(S.hiddenErrorClass('hidden session timed out'), null);
+  assert.equal(S.hiddenErrorClass('hidden session timed out', 'darwin'), null);
+  assert.equal(S.hiddenErrorClass('hidden session timed out', 'win32'), 'timed-out');
+  assert.equal(S.hiddenErrorClass('hidden session never took the prompt (signed out, or a screen is waiting)', 'win32'), 'prompt-not-taken');
+  assert.equal(S.hiddenErrorClass('engine unavailable', 'win32'), null, 'only the two stalls widen on Windows');
+  assert.equal(S.validateReport(goodReport({ kind: 'hidden-call-failed', detail: 'hire-check-fallback:timed-out', os: 'win32', osVersion: '10.0.19045' })), null);
 });
 
 test('the engine list matches the AgentProvider union', () => {

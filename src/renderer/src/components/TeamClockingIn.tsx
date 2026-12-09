@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore, ACTION_CLOCKING_IN } from '@/store/store';
-import { useClockingIn } from '@/hooks/useClockingIn';
+import { firstSeen, useClockingIn } from '@/hooks/useClockingIn';
 import { restoreInFlight } from '@/hooks/useRestoreTeam';
 import { DONE_SHOWN_MS, SHORT_SHOWN_MS, lockEnd, namesShown, nextOpening, openingClock, slowestOut, stillOut, waitNote } from '@/shell/clockingIn';
 import { OpeningCard } from './OpeningCard';
@@ -28,8 +28,7 @@ export function TeamClockingIn({ show }: { show: boolean }) {
   const stopped = useStore((s) => s.stopped);
   const launchLock = useStore((s) => s.launchLock);
   const teamStarting = useStore((s) => s.teamStarting);
-  const firstSeen = useRef(new Map<string, number>());
-  const arriving = useClockingIn(agents, firstSeen.current);
+  const arriving = useClockingIn(agents);
   // A member whose terminal ended is not coming: the opening waits for none of
   // them (owner, 2026-10-30), and still names them as not clocked in.
   const coming = [...arriving].filter((id) => !stopped[id]).length;
@@ -93,7 +92,7 @@ export function TeamClockingIn({ show }: { show: boolean }) {
     const now = Date.now();
     const elapsed = now - (clock.current?.at ?? now);
     const seconds = Math.floor(elapsed / 1000);
-    const slowest = slowestOut(agents.filter((a) => arriving.has(a.id) && !stopped[a.id]), firstSeen.current);
+    const slowest = slowestOut(agents.filter((a) => arriving.has(a.id) && !stopped[a.id]), firstSeen);
     const note = waitNote(!!slowest, elapsed, slowest?.ptyId ? outputs?.get(slowest.ptyId) : undefined, now);
     return (
       <OpeningCard tone="indigo" pulse

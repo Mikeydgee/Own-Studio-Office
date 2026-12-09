@@ -492,6 +492,13 @@ export class HookServer {
     return this.transcriptPaths.get(agentId);
   }
 
+  /** The same, only when it is in Claude's own projects folder: the path comes
+   *  from a hook frame, which an agent could write (ship review, 2026-12-09). */
+  claudeTranscriptPath(agentId: string): string | undefined {
+    const file = this.transcriptPaths.get(agentId);
+    return file && isClaudeTranscript(file) ? file : undefined;
+  }
+
   /** The last thing this agent said, as one safe line, and when, for its
    *  closing-time row. Read only from a transcript in the engine's own folder: the path
    *  comes from a hook frame, which an agent could write. */

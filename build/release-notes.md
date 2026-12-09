@@ -1,3 +1,3 @@
-- **Michael starts on Windows again.** Hire checks answer there too.
-- No member files its whole inbox at once.
-- A working member is no longer stopped for writing fast.
+- **An early answer reaches you,** even before its check back time.
+- The team starts a few at a time when the office opens.
+- A reply card shows the email it answers, from any mailbox.

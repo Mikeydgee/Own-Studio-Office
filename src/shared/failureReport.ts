@@ -91,10 +91,24 @@ export const HIDDEN_ERRORS: Readonly<Record<string, string | null>> = {
 };
 
 /** The classes above that are bugs in the app, not sign in, credit or network. */
-const CODE_SIDE: readonly string[] = [...new Set(Object.values(HIDDEN_ERRORS).filter((c): c is string => c !== null))];
+/** On Windows a background check that stalls is reported too (issue 784): a
+ *  hire or job change there "hangs" with no report, and the Windows question
+ *  path is the suspect. Elsewhere a stall stays unreported, since it cannot
+ *  tell sign in, credit or a slow network from a bug. An office break (sign
+ *  in, credit, limit) still reports nothing on any platform. */
+export const WINDOWS_STALLS: Readonly<Record<string, string>> = {
+  'hidden session timed out': 'timed-out',
+  'hidden session never took the prompt (signed out, or a screen is waiting)': 'prompt-not-taken'
+};
 
-export function hiddenErrorClass(reason: unknown): string | null {
+const CODE_SIDE: readonly string[] = [...new Set([
+  ...Object.values(HIDDEN_ERRORS).filter((c): c is string => c !== null),
+  ...Object.values(WINDOWS_STALLS)
+])];
+
+export function hiddenErrorClass(reason: unknown, platform?: string): string | null {
   if (typeof reason !== 'string') return null;
+  if (platform === 'win32' && Object.prototype.hasOwnProperty.call(WINDOWS_STALLS, reason)) return WINDOWS_STALLS[reason];
   return Object.prototype.hasOwnProperty.call(HIDDEN_ERRORS, reason) ? HIDDEN_ERRORS[reason] : null;
 }
 
@@ -169,7 +183,8 @@ const DETAIL: Readonly<Record<FailureKind, (d: string) => boolean>> = {
   'owner-outbox-unrouted': (d) => d === 'owner-outbox-not-routed',
   'research-inbox': (d) => d === 'unstamped-research-inbox' || d === 'research-unchecked',
   'proxy-degraded': (d) => d === 'proxy-bind',
-  'cmd-fallback': (d) => d === 'multiline',
+  // Bare `multiline` is what 0.5.5 and earlier sent; the reason came with issue 781.
+  'cmd-fallback': (d) => /^multiline(:(not-a-shim|unknown-shape|target-missing|no-interpreter|interpreter-not-exe))?$/.test(d),
   'canary': (d) => d === 'release',
   'hidden-call-failed': (d) => {
     const [kind, cls] = d.split(':');
@@ -193,7 +208,8 @@ export function errorCodeDetail(code: unknown): string {
  *  node-pty signal number into its name (main passes os.constants.signals). */
 export function classifyLogEvent(
   e: Record<string, unknown>,
-  signalName: (n: number) => string | undefined = () => undefined
+  signalName: (n: number) => string | undefined = () => undefined,
+  platform?: string
 ): { kind: FailureKind; detail: string } | null {
   const kind = typeof e.kind === 'string' ? e.kind : '';
   if (kind === 'drop') {
@@ -223,7 +239,7 @@ export function classifyLogEvent(
   }
   if ((HIDDEN_CALL_KINDS as readonly string[]).includes(kind) || kind === 'trust-check-failed') {
     // trust-check-failed logs `error`, the callers log `reason` (eng OV3).
-    const cls = hiddenErrorClass(e.reason ?? e.error);
+    const cls = hiddenErrorClass(e.reason ?? e.error, platform);
     if (!cls) return null;
     return { kind: kind === 'trust-check-failed' ? 'trust-check-failed' : 'hidden-call-failed', detail: `${kind}:${cls}` };
   }
@@ -307,6 +323,8 @@ const crashContext: Readonly<Record<string, (v: string) => boolean>> = {
 const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) => boolean>>>> = {
   'main-uncaught': crashContext,
   'main-rejection': crashContext,
+  // The component the screen crashed in (componentFromStack).
+  'screen-crash': { component: (v) => COMPONENT_RE.test(v) },
   'loop-agent': {
     // The limit the arm tripped at, and where it came from: `invalid` is a
     // value Settings kept that the breaker cannot use (0 or below).
@@ -324,6 +342,23 @@ const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) =
     sinceSuccess: ago
   }
 };
+
+/** A React component's name, as the app's code spells it: a code identifier,
+ *  never anything the owner typed. */
+export const COMPONENT_RE = /^[A-Z][A-Za-z0-9_$]{0,60}$/;
+
+/** The component a screen crashed in (issue 779): the innermost named one in
+ *  React's component stack, which is where the throw happened. A screen crash
+ *  otherwise says only bundle line numbers, which need a rebuild of that exact
+ *  release to read. Null when there is none. */
+export function componentFromStack(componentStack: unknown): string | null {
+  if (typeof componentStack !== 'string') return null;
+  for (const line of componentStack.split('\n').slice(0, 50)) {
+    const m = /^\s*at ([^\s(]+)/.exec(line);
+    if (m && COMPONENT_RE.test(m[1])) return m[1];
+  }
+  return null;
+}
 
 /** What kind of thing was thrown or rejected. */
 export function reasonKind(reason: unknown): 'error' | 'string' | 'object' | 'none' | 'other' {

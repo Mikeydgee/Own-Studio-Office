@@ -42,6 +42,11 @@ own.
 The drain runs on every store change (debounced 200 ms, so a burst of PTY output
 coalesces) plus a 3 s backstop tick.
 
+An inbox nudge or an owner work order carries the office's own time, because message
+ids are UTC. A queued message can wait minutes at office open, or overnight, so the drain
+fills that time in again as it types the message (`freshOfficeTime`,
+`src/shared/officeTime.ts`).
+
 ## 2. What the drain checks
 
 The front of an agent's MD queue is delivered only when **all** of these hold:
@@ -54,11 +59,12 @@ The front of an agent's MD queue is delivered only when **all** of these hold:
 | past the boot grace window | the CLI is still painting its banner |
 | `isTerminalAutomationSafe(ptyId)` | the user owns the prompt — see below |
 | 4.5 s since the last delivery to this agent | back-to-back sends jam the TUI |
+| at office open, the member's place in the start wave, **or the message is the owner's own or was manually released** | for the first 10 minutes after launch, a member's first turn waits while 4 members already let go are still busy starting, so one Claude account is not asked by the whole team at once; Michael never waits, nobody waits more than 3 minutes, and a member held by an office break keeps no wait toward its place (`startWaveHold`, `src/renderer/src/hooks/queueDelivery.ts`). For its first 15 minutes the main process backup wake (`src/main/workerWake.ts`) leaves a member that has not started a turn since launch to this window |
 
 **Manual release (v0.3.5).** While floor-wide auto-delivery is paused, every queued row
 shows a **send now** link. Clicking it sets `manual: true` on that message and moves it
-to the front of its queue. The drain then bypasses **only the pause check and the office
-break hold** for that message. Every other condition in this table still applies, so a manually released
+to the front of its queue. The drain then bypasses **only the pause check, the office
+break hold and the office open start wave** for that message. Every other condition in this table still applies, so a manually released
 message waits for idle, respects your draft/picker, and is acknowledged the same way.
 The pause gate holds everything else untouched.
 
@@ -148,4 +154,5 @@ there", not "is the queue blocked".
 | `src/renderer/src/components/terminalAutomation.ts` | pure policy — blocks, expiry windows. No DOM, fully unit-tested (`test/terminal-automation.test.cjs`) |
 | `src/renderer/src/components/terminalPool.ts` | the pooled xterm per PTY; buffer reads, latches, `isTerminalAutomationSafe`, `hasTerminalDraft` |
 | `src/renderer/src/hooks/useHive.ts` | effect #3 inbox nudge (enqueues), effect #4 drain (the one writer), effect #6 scheduled `/compact` |
+| `src/renderer/src/hooks/queueDelivery.ts` | the drain's pure rules: `canDeliverToAgent`, acknowledged delivery, preconditions, and the office open start wave (`startWaveHold`; `test/queue-delivery.test.cjs`) |
 | `src/renderer/src/store/store.ts` | the MD queues themselves + agent persistence |

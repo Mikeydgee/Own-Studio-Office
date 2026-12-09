@@ -94,6 +94,11 @@ const pool = new Map<string, TerminalEntry>();
 
 import { parseHexColor, oscColorBody, isDarkBackground } from './termColor';
 
+// Dev only: a hot swap of this module would leave its live state or loops
+// running beside a new copy, so a message could sit in a queue no loop
+// delivers from (2026-12-09). Reload the whole window instead.
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());
+
 type ThemeMap = Record<string, string>;
 
 

@@ -35,7 +35,7 @@ function fact(overrides = {}) {
 }
 
 test('nudges an idle worker with undrained inbox mail', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 0);
   const now = 200_000;
   const out = w.decide([fact({ lastOutputAt: now - WORKER_WAKE_IDLE_MS - 1 })], now);
@@ -43,7 +43,7 @@ test('nudges an idle worker with undrained inbox mail', () => {
 });
 
 test('never nudges god, archived agents, or agents without a live pty', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('p1', 0);
   const now = 200_000;
   const out = w.decide([
@@ -55,7 +55,7 @@ test('never nudges god, archived agents, or agents without a live pty', () => {
 });
 
 test('never nudges when there is no inbox mail', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 0);
   const now = 200_000;
   const out = w.decide([fact({ inboxIds: [] })], now);
@@ -63,7 +63,7 @@ test('never nudges when there is no inbox mail', () => {
 });
 
 test('never nudges a mid-turn worker (recent PTY output)', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 0);
   const now = 200_000;
   const out = w.decide([fact({ lastOutputAt: now - 1 })], now);
@@ -71,7 +71,7 @@ test('never nudges a mid-turn worker (recent PTY output)', () => {
 });
 
 test('never nudges a worker that never produced output (still booting)', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 0);
   const now = 200_000;
   const out = w.decide([fact({ lastOutputAt: 0 })], now);
@@ -79,7 +79,7 @@ test('never nudges a worker that never produced output (still booting)', () => {
 });
 
 test('respects the boot grace window', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 10_000);
   const now = 10_000 + WORKER_WAKE_BOOT_GRACE_MS - 1;
   assert.deepEqual(w.decide([fact({ lastOutputAt: 0 })], now), []);
@@ -89,7 +89,7 @@ test('respects the boot grace window', () => {
 });
 
 test('never nudges while delivery is paused, agent paused, or halted', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('p1', 0);
   const now = 200_000;
   const out = w.decide([
@@ -102,7 +102,7 @@ test('never nudges while delivery is paused, agent paused, or halted', () => {
 
 test('an open permission prompt blocks nudges until the agent moves on, even an hour later', () => {
   // Value: protects=the nudge's Enter never answers a permission prompt; fails_when=the hold expires on a short timer; why_new=owner 2026-10-15, Pete's prompts were approved by the nudge after 5 minutes; seam=none
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 0);
   const now = 200_000;
   w.noteHook('alice', 'Notification', 'Claude needs your permission to use Bash.', now - 1_000);
@@ -120,7 +120,7 @@ test('an open permission prompt blocks nudges until the agent moves on, even an 
 });
 
 test('a new session releases a prompt hold', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 0);
   w.noteHook('alice', 'Notification', 'Claude needs your permission', 100_000);
   w.noteHook('alice', 'SessionStart', undefined, 150_000);
@@ -129,7 +129,7 @@ test('a new session releases a prompt hold', () => {
 
 test("a subagent's tool calls do not release a prompt hold, the main session's do", () => {
   // Value: protects=a prompt still on screen is never typed into; fails_when=a Task subagent's PostToolUse ends the hold; why_new=ship review 2026-10-16; seam=none
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 0);
   w.noteHook('alice', 'Notification', 'Needs your permission to use Bash.', 100_000);
   w.noteHook('alice', 'PreToolUse', undefined, 110_000, true);
@@ -153,7 +153,7 @@ test("the hook server tells the watchdog which frames are a subagent's", () => {
 });
 
 test('an idle-waiting notification does NOT count as a HITL hold', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 0);
   const now = 200_000;
   w.noteHook('alice', 'Notification', 'waiting for your input', now - 1_000);
@@ -161,7 +161,7 @@ test('an idle-waiting notification does NOT count as a HITL hold', () => {
 });
 
 test('the same inbox mail is not re-announced after the cooldown', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 0);
   const now = 200_000;
   assert.deepEqual(w.decide([fact()], now), ['alice']);
@@ -170,7 +170,7 @@ test('the same inbox mail is not re-announced after the cooldown', () => {
 });
 
 test('new mail is announced after the cooldown even while older mail remains', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 0);
   const now = 200_000;
   assert.deepEqual(w.decide([fact()], now), ['alice']);
@@ -189,7 +189,7 @@ test('new mail is announced after the cooldown even while older mail remains', (
 });
 
 test('filing one of several announced messages does not re-announce the remainder', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 0);
   const now = 200_000;
   assert.deepEqual(w.decide([fact({ inboxIds: ['mail-1', 'mail-2'] })], now), ['alice']);
@@ -202,7 +202,7 @@ test('filing one of several announced messages does not re-announce the remainde
 });
 
 test('draining the inbox resets announcement memory', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 0);
   const now = 200_000;
   assert.deepEqual(w.decide([fact()], now), ['alice']);
@@ -215,7 +215,7 @@ test('draining the inbox resets announcement memory', () => {
 });
 
 test('forget clears cooldown + boot grace + HITL state', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', Date.now());
   w.noteHook('alice', 'Notification', 'permission', Date.now());
   w.decide([fact()], Date.now());
@@ -239,7 +239,7 @@ test('classifyHook: idle-waiting shapes are idle, other events are null', () => 
 });
 
 test('says why a worker with waiting mail was not nudged', () => {
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteSpawn('pty-alice', 0);
   // Busy terminal: output 1s ago.
   w.decide([fact({ lastOutputAt: 199_000 })], 200_000);
@@ -267,12 +267,35 @@ test('the wait report names each guard', () => {
     [fact({ lastOutputAt: 0 }), 'no output yet']
   ];
   for (const [f, reason] of cases) {
-    const w = new WorkerWakeWatchdog();
+    const w = new WorkerWakeWatchdog(-Infinity);
     w.decide([f], 200_000);
     assert.equal(w.waiting(0, 200_000)[0].reason, reason);
   }
-  const w = new WorkerWakeWatchdog();
+  const w = new WorkerWakeWatchdog(-Infinity);
   w.noteHook('alice', 'Notification', 'Claude needs your permission to use Bash', 150_000);
   w.decide([fact()], 200_000);
   assert.equal(w.waiting(0, 200_000)[0].reason, 'at a prompt');
+});
+
+test('office open: the backup wake leaves a worker that has not started a turn to the window for 15 minutes (owner, 2026-12-08)', () => {
+  // Value: protects=the window's stagger is not undone by this backup typing into every held member about 47 s after launch; fails_when=a held worker is nudged inside the opening, or one that already started a turn is held, or the hold outlives 15 minutes; why_new=office open now starts members a few at a time; seam=none
+  const Q = loadTs('src/renderer/src/hooks/queueDelivery.ts');
+  const { WORKER_WAKE_OPENING_MS } = loadTs('src/main/workerWake.ts');
+  // The window holds nobody past START_WINDOW_MS + START_HOLD_MAX_MS from its
+  // own start, which comes after this clock's: this hold outlasts that.
+  assert.ok(WORKER_WAKE_OPENING_MS >= Q.START_WINDOW_MS + Q.START_HOLD_MAX_MS + 60_000, 'outlasts the longest hold the window can apply');
+  const launch = 1_000_000;
+  const w = new WorkerWakeWatchdog(launch);
+  w.noteSpawn('pty-alice', launch);
+  const at = launch + 90_000;
+  assert.deepEqual(w.decide([fact({ lastOutputAt: at - WORKER_WAKE_IDLE_MS - 1 })], at), [], 'held while the office opens');
+  assert.equal(w.waiting(0, at)[0].reason, 'office opening');
+  w.noteHook('alice', 'UserPromptSubmit', undefined, at);
+  assert.deepEqual(w.decide([fact({ lastOutputAt: at - WORKER_WAKE_IDLE_MS - 1, inboxIds: ['m2'] })], at + 1), ['alice'], 'started a turn: as before');
+  const mid = new WorkerWakeWatchdog(launch);
+  const twelve = launch + 12 * 60_000;
+  assert.deepEqual(mid.decide([fact({ lastOutputAt: twelve - WORKER_WAKE_IDLE_MS - 1 })], twelve), [], 'still held where the window can still hold it');
+  const late = new WorkerWakeWatchdog(launch);
+  const after = launch + WORKER_WAKE_OPENING_MS;
+  assert.deepEqual(late.decide([fact({ lastOutputAt: after - WORKER_WAKE_IDLE_MS - 1 })], after), ['alice'], 'after the opening: as before');
 });

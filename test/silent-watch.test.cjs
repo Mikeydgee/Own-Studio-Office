@@ -14,12 +14,13 @@ const S = loadTs('src/shared/silentEngine.ts');
 
 const BEAT = 8000;
 
-function rig({ platform = 'darwin', mayAutoRestart = true, restartOk = true } = {}) {
+function rig({ platform = 'darwin', mayAutoRestart = true, restartOk = true, waitingOnClaude } = {}) {
   const clock = { t: 1_000_000 };
   const log = { restarts: [], stops: [], events: [], changed: 0 };
   const watch = new SilentWatch({
     now: () => clock.t,
     platform,
+    ...(waitingOnClaude ? { waitingOnClaude } : {}),
     mayAutoRestart: () => mayAutoRestart,
     restart: (id, auto) => { log.restarts.push([id, auto]); return restartOk; },
     stop: (m) => log.stops.push(m.id),
@@ -651,4 +652,56 @@ test('a Mac that sleeps between two redraws never flags an idle member; real wor
   busy.watch.beat([member({ lastOutputAt: busy.clock.t - 100 })]);
   run(busy, S.QUIET_MS + 3 * BEAT, member());
   assert.deepEqual(busy.watch.list().map((e) => e.kind), ['quiet'], 'unbroken output after waking');
+});
+
+test('a member only waiting on Claude is not flagged; once it runs tools unreported it is (2026-12-08)', () => {
+  // Value: protects=a slow or retried call to Claude at office open never stops Research or opens a card; fails_when=the transcript check is skipped, asked with the wrong time, or hides tool runs; why_new=Pete was stopped as not reporting at 23:50 while Claude Code retried its first call, and stayed stopped 29 minutes; seam=waitingOnClaude (the transcript read, faked)
+  const asked = [];
+  let waiting = true;
+  const r = rig({ waitingOnClaude: (id, since) => { asked.push([id, since]); return waiting; } });
+  const pete = member({ id: 'research', ptyId: 'p-research', isResearch: true });
+  r.watch.beat([pete]);
+  const reportedAt = r.clock.t;
+  r.watch.noteHook('research', 'UserPromptSubmit');
+  run(r, S.QUIET_MS + 4 * BEAT, pete);
+  assert.equal(r.watch.list().length, 0, 'spinner while Claude answers slowly: no card');
+  assert.deepEqual(r.log.stops, [], 'and Research is not stopped');
+  assert.ok(asked.length > 0 && asked.every(([id, since]) => id === 'research' && since === reportedAt), 'asked about the time since its last report');
+  waiting = false;
+  run(r, 2 * BEAT, pete);
+  assert.equal(r.watch.episode('research').kind, 'quiet', 'tools ran with no report: flagged as before');
+  assert.deepEqual(r.log.stops, ['research']);
+});
+
+test('a wait on Claude explains only so much silence: a call retried for ever is flagged (ship review 2026-12-09)', () => {
+  // Value: protects=a member stuck retrying Claude is still found; fails_when=waitingOnClaude hides a member past CLAUDE_WAIT_MAX_MS; why_new=each retry made the last call recent again, for ever; seam=waitingOnClaude (faked)
+  const r = rig({ waitingOnClaude: () => true });
+  const pete = member({ id: 'research', ptyId: 'p-research', isResearch: true });
+  r.watch.beat([pete]);
+  r.watch.noteHook('research', 'UserPromptSubmit');
+  run(r, S.QUIET_MS + 4 * BEAT, pete);
+  assert.equal(r.watch.list().length, 0, 'waiting on Claude: no card yet');
+  run(r, S.CLAUDE_WAIT_MAX_MS, pete);
+  assert.equal(r.watch.episode('research')?.kind, 'quiet', 'past the longest wait: flagged as before');
+});
+
+test('the transcript tells a wait on Claude from unreported work (2026-12-08)', () => {
+  // Value: protects=only calls to Claude with no tool run count as waiting; fails_when=a tool run, an old call, a line before the last report or a bad line changes the answer; why_new=Pete's transcript at 23:47 to 23:50 held five calls and no reply; seam=none
+  const at = (iso) => Date.parse(iso);
+  const line = (o) => JSON.stringify(o);
+  const tail = [
+    line({ type: 'user', timestamp: '2026-12-08T23:46:59.000Z', message: { content: 'New message in your inbox' } }),
+    line({ type: 'attachment', timestamp: '2026-12-08T23:47:00.000Z' }),
+    '{"timestamp": not json',
+    ...['23:47:02', '23:49:01', '23:49:19', '23:49:38', '23:50:00'].map((t) => line({ type: 'api-request', timestamp: `2026-12-08T${t}.000Z`, params: { model: 'x' } }))
+  ].join('\n');
+  const since = at('2026-12-08T23:46:59.500Z');
+  const t = S.transcriptSince(tail, since);
+  assert.deepEqual(t, { calls: 5, tools: 0, lastCallAt: at('2026-12-08T23:50:00.000Z') });
+  assert.equal(S.waitingOnClaude(t, at('2026-12-08T23:50:18.000Z')), true);
+  assert.equal(S.waitingOnClaude(t, at('2026-12-08T23:50:00.000Z') + S.CLAUDE_WAIT_MS), false, 'a call this old is no wait');
+  const ran = tail + '\n' + line({ type: 'assistant', timestamp: '2026-12-08T23:50:05.000Z', message: { content: [{ type: 'tool_use', name: 'Bash' }] } });
+  assert.equal(S.waitingOnClaude(S.transcriptSince(ran, since), at('2026-12-08T23:50:18.000Z')), false, 'a tool ran unreported');
+  assert.equal(S.waitingOnClaude(S.transcriptSince(tail, at('2026-12-08T23:51:00.000Z')), at('2026-12-08T23:51:10.000Z')), false, 'nothing since the last report');
+  assert.equal(S.waitingOnClaude(S.transcriptSince('', since), since), false, 'an engine that writes no calls never waits');
 });

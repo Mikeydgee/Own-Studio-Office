@@ -8,7 +8,7 @@ import { execFile, spawn } from 'node:child_process';
 import {
   rmSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync,
   unlinkSync, mkdirSync, renameSync, lstatSync,
-  readlinkSync, symlinkSync, realpathSync, chmodSync, watch as watchFs
+  readlinkSync, symlinkSync, realpathSync, chmodSync, watch as watchFs, openSync, readSync, closeSync, fstatSync
 } from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
@@ -63,7 +63,7 @@ import { normalizeWeekly, weeklyDelayMs } from '../shared/weeklySchedule';
 import { normalizeTimes, timesDelayMs } from '../shared/scheduleTimes';
 import {
   armPlan, catchUpFloor, firePayload, upsertMission, deleteMission, setMissionEnabled, pauseMissionsOf, runNowCheck,
-  migrateMissions, clampIntervals, foldScheduleRequests, cleanFocus, scheduledJobsBlock,
+  migrateMissions, clampIntervals, repairMissionText, foldScheduleRequests, cleanFocus, scheduledJobsBlock,
   heartbeatDelayMs, heartbeatFirstDelayMs
 } from '../shared/missions';
 import { MICHAEL_WORK_STYLE } from '../shared/michaelWorkStyle';
@@ -161,7 +161,7 @@ import { fetchHireManifest, readHireManifestFiles } from './hire';
 import { parseHireDeepLink, type HireManifest } from '../shared/hire';
 import { ClosingTimeController } from './closingTime';
 import { SilentWatch, type WatchMember } from './silentWatch';
-import { mailFor, noticeForOpened, type SilentEpisode } from '../shared/silentEngine';
+import { mailFor, noticeForOpened, transcriptSince, waitingOnClaude, TRANSCRIPT_TAIL_BYTES, type SilentEpisode } from '../shared/silentEngine';
 import {
   argsWithAutoModeFlag,
   argsWithTurnCap,
@@ -776,9 +776,35 @@ function silentNotice(e: SilentEpisode): void {
     n.show();
   } catch { /* unsupported platform */ }
 }
+/** What a member's Claude transcript says since `since` (silentEngine's
+ *  transcriptSince), read from its last TRANSCRIPT_TAIL_BYTES; null when
+ *  there is no transcript or it can't be read. */
+function silentTranscript(agentId: string, since: number): ReturnType<typeof transcriptSince> | null {
+  // Only a plain file in Claude's own folder: the path comes from a hook frame
+  // a member could write, and opening a pipe would stop the whole app
+  // (ship review, 2026-12-09).
+  const file = hookServer.claudeTranscriptPath(agentId);
+  if (!file) return null;
+  let fd: number | null = null;
+  try {
+    if (!lstatSync(file).isFile()) return null;
+    fd = openSync(file, 'r');
+    const size = fstatSync(fd).size;
+    const len = Math.min(size, TRANSCRIPT_TAIL_BYTES);
+    const buf = Buffer.alloc(len);
+    // A transcript cut short since the size was read gives fewer bytes: read
+    // only those, never the empty rest of the buffer.
+    const got = readSync(fd, buf, 0, len, size - len);
+    return transcriptSince(buf.toString('utf8', 0, got), since);
+  } catch { return null; } finally { if (fd !== null) try { closeSync(fd); } catch { /* closed */ } }
+}
 silentWatch = new SilentWatch({
   now: () => Date.now(),
   platform: process.platform,
+  waitingOnClaude: (agentId, since) => {
+    const t = silentTranscript(agentId, since);
+    return !!t && waitingOnClaude(t, Date.now());
+  },
   mayAutoRestart: (agentId) => hookServer.mayAutoRestart(agentId),
   restart: (agentId, auto) => {
     const wc = liveWebContents();
@@ -805,6 +831,11 @@ silentWatch = new SilentWatch({
   event: ({ type, episode }) => {
     const name = silentName(episode.agentId);
     if (type === 'opened') {
+      // What the engine was doing, for whoever looks into it later: its last
+      // report, and the calls to Claude and tool runs its transcript shows since.
+      const t = episode.lastCheckInAt ? silentTranscript(episode.agentId, episode.lastCheckInAt) : null;
+      console.log(`[silent] ${episode.agentId} ${episode.kind}: last report ${episode.lastCheckInAt ? `${Math.round((Date.now() - episode.lastCheckInAt) / 1000)}s ago` : 'never'}; ` +
+        (t ? `transcript since: ${t.calls} calls to Claude, ${t.tools} tool runs` : 'no transcript'));
       if (noticeForOpened(episode, silentWatch?.list() ?? [])) silentNotice(episode);
       if (!episode.isMichael) {
         silentNoteToMichael(`${name} isn't reporting to the app`,
@@ -2205,8 +2236,18 @@ function standupOnOfficeOpen(): void {
  *  Michael's relay job and every row gets a creator (migrateMissions). Nothing is
  *  paused: `archived` is set for every agent without a terminal at boot, so it
  *  says nothing about what the owner wants (eng review R1). */
+/** Every load, before anything reads the stored jobs (ensureDefaultMissions
+ *  included): a job's name and prompt are text, and a row that is not a job is
+ *  dropped (issue 779; ship review 2026-12-09: the default jobs read the rows
+ *  first and a bad one still stopped the app starting). */
+function repairStoredMissions(): void {
+  const repaired = repairMissionText(readConfig().missions);
+  if (repaired.changed) writeConfig({ missions: repaired.missions });
+}
+
 function migrateMissionOwners(): void {
-  // Every load, before the one-time part: cap intervals the timer can't hold.
+  // Every load, before the one-time part: intervals the timer can't hold are
+  // capped (the text was repaired first, in repairStoredMissions).
   const clamped = clampIntervals(readConfig().missions ?? []);
   if (clamped.changed) writeConfig({ missions: clamped.missions });
   const cfg = readConfig();
@@ -6717,7 +6758,8 @@ function applyMissions(change: (list: ScheduledMission[]) => ScheduledMission[] 
 const isMission = (m: unknown): m is ScheduledMission =>
   !!m && typeof m === 'object' && typeof (m as ScheduledMission).id === 'string' && typeof (m as ScheduledMission).label === 'string'
   && typeof (m as ScheduledMission).to === 'string' && typeof (m as ScheduledMission).enabled === 'boolean';
-ipcMain.handle('missions:list', () => readConfig().missions ?? []);
+// Repaired here too, so a row edited in while the app runs can't break the screen.
+ipcMain.handle('missions:list', () => repairMissionText(readConfig().missions).missions);
 ipcMain.handle('missions:upsert', (_evt, mission: unknown): MissionOpResult => {
   if (!isMission(mission)) return { ok: false, error: 'invalid schedule' };
   // Research answers asks only; a schedule's text would skip the privacy
@@ -7404,6 +7446,7 @@ function bootstrapHiveServices(): void {
     else console.error('[broker] failed to start:', r.error);
   });
   migrateBusinessFolder(); // one-time: Michael's folder from the retired Office folder
+  repairStoredMissions(); // every load: a stored job that is not one can't stop the start
   ensureDefaultMissions(); // one-time: seed the built-in hourly ops standup
   migrateMissionOwners(); // one-time: everyone rows to Michael, createdBy stamped
   syncMissions(); // arm recurring auto-dispatch missions now the router is live

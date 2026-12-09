@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.5.5). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.5.6). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -373,6 +373,23 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.5.6 (2026-12-09)
+- A card's check back time is a reminder, not a hold: an answer that arrives first makes the next
+  step due at once.
+- Members are told the office's own time in every wake and work order; a follow up promised for a
+  later day waits for that day.
+- The team starts a few at a time when the office opens: four at once for the first ten minutes,
+  nobody waits more than three minutes, and Michael and your own messages never wait.
+- A member only waiting on a slow Claude is no longer stopped as not reporting, for up to 30
+  minutes.
+- A reply card from a Send only mailbox links the email it answers, and the approved reply joins
+  that email's thread when it is in the same mailbox.
+- No memory gauge under members' captions; a member tidying its conversation says "Tidying up their
+  memory".
+- The Schedules screen opens with a damaged schedule; a member's panel stops saying Clocking in when
+  the floor does; dictionary cards ask three items at a time; screen crash and Windows stall reports
+  say more.
 
 ### 0.5.5 (2026-12-08)
 - Michael starts on Windows again: every Claude member there gets its instructions through a file,

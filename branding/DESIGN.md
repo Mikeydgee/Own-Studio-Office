@@ -1041,7 +1041,8 @@ The hub card: 212 px wide (so the five board labels never touch), `r-2xl`, `shad
 - Task board strip: To do, Doing, Waiting, Blocked, Done, the Tasks view's columns and words,
   with 6 px square keys (`ink-4`, `blue`, `amber`, `coral`, `green`) and mono counts. Click
   opens Tasks.
-- Context meter: label, 5 px bar with the indigo gradient (§3.8), mono percent.
+- No context meter (owner, 2026-12-08): a bar there read as task progress, and the owner has
+  nothing to do with it.
 
 ### 7.18 Channel tag
 
@@ -1852,8 +1853,8 @@ than a desk (72) so his walls carry his numbers:
   on its edge) in the column color, up to four stickies under it. Stickies pop
   on; Doing breathes; his marker writes under the columns while he works.
 - Right wall, above the monitors: a lit sign (ink, indigo rim) with three mono numbers and
-  glyphs: handed out today, waiting on you (coral when above zero), kept; his context gauge
-  along its bottom (indigo, amber at 65%, coral at 85%). Numbers tick when they change.
+  glyphs: handed out today, waiting on you (coral when above zero), kept; no context gauge
+  (owner, 2026-12-08). Numbers tick when they change.
 - The clock (real time, rings for scheduled jobs) at the front end of the left wall, with
   clear space between it and the board.
 
@@ -2786,7 +2787,8 @@ quote bubbles, instant panel swaps. The web hero shows the still.
   closing time row: Bash is "Running a task on the computer", Read "Reading a file",
   WebSearch "Searching the web", mail tools "Checking email" or "Sending an email", a
   connected app "Working in HubSpot", anything unknown "Working"; "compacting context" is
-  "Organizing their notes". The stored action does not change.
+  "Tidying up their memory" (owner, 2026-12-08: the floor has no memory gauge, so the words
+  say it). The stored action does not change.
 
 - Name the actor. "Oscar is matching September payments", never "the agent is processing".
 - Keep system feedback under 12 words. Second person to the owner.

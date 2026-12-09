@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useStore, actionText, type Agent } from '@/store/store';
+import { useStore, actionText, ACTION_CLOCKING_IN, type Agent } from '@/store/store';
+import { useClockingIn } from '@/hooks/useClockingIn';
 import { useDockCentered } from '@/hooks/useCenter';
 import { PixelBadge, type StatusKind } from '@/components/PixelBadge';
 import { isComposingKey } from '@shared/imeGuard';
@@ -22,7 +23,12 @@ export function PanelHeader({ agent, role, onEdit, extra, withNote = true }: {
   agent: Agent; role: string; onEdit?: () => void; extra?: ReactNode; withNote?: boolean;
 }) {
   const { t } = useTranslation();
-  const raw = agent.action?.trim() ? actionText(agent.action.trim(), t) : '';
+  // Clocking in ends where the floor ends it (CLOCK_IN_CAP_MS): the app
+  // screen reloads everyone as clocking in, and an idle member sends nothing
+  // that would replace it, so the line stayed under an Idle chip for good.
+  const arriving = useClockingIn([agent]);
+  const action = agent.action?.trim() ?? '';
+  const raw = action && !(action === ACTION_CLOCKING_IN && !arriving.has(agent.id)) ? actionText(action, t) : '';
   // Not reporting: the app can't vouch for its status, so the tag replaces it (SD14).
   const silent = useSilentEpisode(agent.id);
   const caption = raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
