@@ -8,7 +8,7 @@ import { execFile, spawn } from 'node:child_process';
 import {
   rmSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync,
   unlinkSync, mkdirSync, renameSync, lstatSync,
-  readlinkSync, symlinkSync, realpathSync, chmodSync, watch as watchFs
+  readlinkSync, symlinkSync, realpathSync, chmodSync, watch as watchFs, openSync, readSync, closeSync, fstatSync
 } from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
@@ -161,7 +161,7 @@ import { fetchHireManifest, readHireManifestFiles } from './hire';
 import { parseHireDeepLink, type HireManifest } from '../shared/hire';
 import { ClosingTimeController } from './closingTime';
 import { SilentWatch, type WatchMember } from './silentWatch';
-import { mailFor, noticeForOpened, type SilentEpisode } from '../shared/silentEngine';
+import { mailFor, noticeForOpened, transcriptSince, waitingOnClaude, TRANSCRIPT_TAIL_BYTES, type SilentEpisode } from '../shared/silentEngine';
 import {
   argsWithAutoModeFlag,
   argsWithTurnCap,
@@ -776,9 +776,29 @@ function silentNotice(e: SilentEpisode): void {
     n.show();
   } catch { /* unsupported platform */ }
 }
+/** What a member's Claude transcript says since `since` (silentEngine's
+ *  transcriptSince), read from its last TRANSCRIPT_TAIL_BYTES; null when
+ *  there is no transcript or it can't be read. */
+function silentTranscript(agentId: string, since: number): ReturnType<typeof transcriptSince> | null {
+  const file = hookServer.transcriptPath(agentId);
+  if (!file) return null;
+  let fd: number | null = null;
+  try {
+    fd = openSync(file, 'r');
+    const size = fstatSync(fd).size;
+    const len = Math.min(size, TRANSCRIPT_TAIL_BYTES);
+    const buf = Buffer.alloc(len);
+    readSync(fd, buf, 0, len, size - len);
+    return transcriptSince(buf.toString('utf8'), since);
+  } catch { return null; } finally { if (fd !== null) try { closeSync(fd); } catch { /* closed */ } }
+}
 silentWatch = new SilentWatch({
   now: () => Date.now(),
   platform: process.platform,
+  waitingOnClaude: (agentId, since) => {
+    const t = silentTranscript(agentId, since);
+    return !!t && waitingOnClaude(t, Date.now());
+  },
   mayAutoRestart: (agentId) => hookServer.mayAutoRestart(agentId),
   restart: (agentId, auto) => {
     const wc = liveWebContents();
@@ -805,6 +825,11 @@ silentWatch = new SilentWatch({
   event: ({ type, episode }) => {
     const name = silentName(episode.agentId);
     if (type === 'opened') {
+      // What the engine was doing, for whoever looks into it later: its last
+      // report, and the calls to Claude and tool runs its transcript shows since.
+      const t = episode.lastCheckInAt ? silentTranscript(episode.agentId, episode.lastCheckInAt) : null;
+      console.log(`[silent] ${episode.agentId} ${episode.kind}: last report ${episode.lastCheckInAt ? `${Math.round((Date.now() - episode.lastCheckInAt) / 1000)}s ago` : 'never'}; ` +
+        (t ? `transcript since: ${t.calls} calls to Claude, ${t.tools} tool runs` : 'no transcript'));
       if (noticeForOpened(episode, silentWatch?.list() ?? [])) silentNotice(episode);
       if (!episode.isMichael) {
         silentNoteToMichael(`${name} isn't reporting to the app`,

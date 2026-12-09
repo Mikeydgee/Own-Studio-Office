@@ -45,6 +45,9 @@ export interface WatchDeps {
   mayAutoRestart: (agentId: string) => boolean;
   /** Ask the window to restart it keeping its conversation; true when sent. */
   restart: (agentId: string, auto: boolean) => boolean;
+  /** Its engine is only waiting on Claude since `since` (its transcript shows
+   *  calls and no tool run), so mid work silence is no sign of trouble. */
+  waitingOnClaude?: (agentId: string, since: number) => boolean;
   /** End its terminal (R1). */
   stop: (member: WatchMember) => void;
   /** Episodes changed: save them and tell the window. */
@@ -257,7 +260,12 @@ export class SilentWatch {
     w.busySince ??= now;
     if (w.toolSince !== null && now - w.toolSince < LONG_TOOL_MS) return null;
     const typing = m.lastInputAt > 0 && now - m.lastInputAt < QUIET_MS;
-    return !typing && now - w.busySince >= QUIET_MS && now - w.lastHookAt >= QUIET_MS ? 'quiet' : null;
+    if (typing || now - w.busySince < QUIET_MS || now - w.lastHookAt < QUIET_MS) return null;
+    // A spinner while Claude is slow or a call is retried is not silence: the
+    // transcript shows calls and no tool run (2026-12-08). Asked only here, at
+    // the edge of a card, so a transcript is read rarely.
+    if (this.deps.waitingOnClaude?.(m.id, w.lastHookAt)) return null;
+    return 'quiet';
   }
 
   /** Silence held on two beats in a row. True when an episode changed. */
