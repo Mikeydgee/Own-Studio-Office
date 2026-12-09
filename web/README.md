@@ -34,7 +34,7 @@ Open `/preview` on the development server for a sample-only walkthrough. Product
 
 ### Isolated staging
 
-Use the `Studio-Desk-Staging` Supabase project in London with the `studio-desk-staging` Vercel project. Keep the staging `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` in that Vercel project. Mark keys Sensitive and scope them to the staging project's deployment environments. Use Node 24 and deploy the `web` directory with `vercel deploy --local-config vercel.staging.json` from `web/` after linking the CLI to the staging project.
+Use the `Studio-Desk-Staging` Supabase project in London with the `studio-desk-staging` Vercel project. Keep the staging `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` in that Vercel project. Mark keys Sensitive and scope them to the staging project's deployment environments. The Vercel project's build root is `web` with Node 24. To deploy a snapshot with the CLI, link the repository checkout to the staging project and run `vercel deploy --prod --local-config web/vercel.staging.json` from the repository root. The `--prod` target here belongs to the isolated staging project.
 
 The staging configuration omits scheduled jobs and is suitable for testing with synthetic data. Set a staging-only `CRON_SECRET` in Vercel when testing a worker invocation. Use test accounts and integration credentials for any staging tests that need email or model calls. Keep the live website enquiry bridge and client data out of staging. Disable public sign-up and configure the email OTP template and a named test user before testing staff sign-in.
 
@@ -98,12 +98,16 @@ To enable owner push, generate a VAPID key pair with `npx --no-install web-push 
 
 POST a JSON object with `eventId` (stable per brief submission), `reference` (Own. enquiry or related work reference), `title`, and `summary`. Optional `reviewBy` is a UK calendar date in `YYYY-MM-DD` format. Sign the exact body bytes with HMAC-SHA256 over `<unix-seconds>.<body>`, and send the lowercase hex signature as `X-Own-Signature` and the timestamp as `X-Own-Timestamp`. A successful or duplicate submission returns `204`. Reuse the event ID and sign again on transport retries. The signed request expires after five minutes.
 
+The website server can include `attachments` in the signed JSON, with `{ "name", "mediaType", "base64" }` for each file. Use the same signing secret on the website server and Desk. Desk accepts up to five files totalling 3 MiB per email or brief. Supported formats are PDF, DOCX, PNG, JPEG and WebP. Unsupported attachments in email are skipped with a note on the task. The brief endpoint returns `415` for unsupported file content and `413` for oversized briefs.
+
+Attachments are stored in the private Desk bucket and available for download to members who can open the task. After staff request a draft, the worker can use bounded text excerpts from DOCX and the first eight pages of a PDF. Scanned PDFs and photos remain available for manual review. Attached files expire after 90 days. The scheduled worker removes expired files, unfinished uploads after a day, and files from deleted tasks. Keep originals in the studio's source systems if they are needed for longer.
+
 ## Verify before connecting studio data
 
 The owner can export tasks, approvals and history from Integrations, or delete a finished task and its stored email content from Today. The studio's default is to review completed email threads for deletion after 90 days. Keep records that remain needed for active work, bookkeeping or a documented hold. Owner review controls email removal. The deletion event remains in history without the email content.
 
 - Create test owner, staff and customer identities. Verify an unauthorised identity fails to open Today or read task rows. Verify a staff account cannot access Finance or queue email, and that a disabled member loses access.
 - Try a sample brief, a sample email and a verified test recipient. Confirm each intake event yields one task and only the owner's approved message is eligible to send.
-- Confirm the source reader sees only the enquiry view and the staff account sees no credentials. Keep home photos, plans, attachments and card information in the source systems. Review client-data processing with your providers before using real inputs.
+- Confirm the source reader sees only the enquiry view and the staff account sees no credentials. Keep card information in the source systems. Review client-data processing with your providers before using real inputs.
 
 The automated SQL tests exercise row policies, lease recovery, approval permissions and the source reader in local Postgres via PGlite. The fixture preview covers navigation and review layout with synthetic data.

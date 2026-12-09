@@ -41,6 +41,8 @@ async function install() {
     create role authenticated;
     create role service_role bypassrls;
     create schema auth;
+    create schema storage;
+    create table storage.buckets (id text primary key, name text not null, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     create table auth.users (id uuid primary key);
     create function auth.jwt() returns jsonb language sql stable as $$
       select current_setting('request.jwt.claims', true)::jsonb
@@ -108,6 +110,37 @@ test('task actions enforce MFA and Finance, require a reopen reason, and leave a
     assert.equal(await modify('edit', { title: 'Updated again', detail: 'Another brief' }), false);
     assert.deepEqual((await db.query('select status,reopen_reason,title from studio_tasks')).rows,
       [{ status: 'review', reopen_reason: 'New figures', title: 'Updated' }]);
+  } finally {
+    await db.close();
+  }
+});
+
+test('intake attaches private files atomically, awaits review and remains deduplicated after deletion', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const path = `own/${'a'.repeat(64)}/${'b'.repeat(64)}`;
+    const entry = { title: 'Plan', detail: 'Kitchen', lane: 'Home', source_event: 'brief:test-files' };
+    const save = () => db.query('select studio_finish_intake($1,$2) as saved', [entry, [path]]);
+    await assert.rejects(save(), /Intake files are unavailable/);
+    await db.query("insert into studio_files(intake_key,path,name,media_type,bytes) values ($1,$2,'plan.pdf','application/pdf',400)",
+      [entry.source_event, path]);
+    assert.deepEqual((await save()).rows, [{ saved: true }]);
+    assert.deepEqual((await save()).rows, [{ saved: false }]);
+    assert.deepEqual((await db.query('select * from studio_claim_task()')).rows, []);
+    const { rows: [{ id }] } = await db.query<{ id: string }>('select id from studio_tasks');
+    await assume(db, 'authenticated', ids.customer, 'aal2');
+    assert.deepEqual((await db.query('select id from studio_files')).rows, []);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual((await db.query('select name from studio_files')).rows, [{ name: 'plan.pdf' }]);
+    await assert.rejects(db.query('select path from studio_files'), /permission denied/);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    await db.query("select studio_review_task($1,'close')", [id]);
+    assert.deepEqual((await db.query('select studio_delete_finished_task($1) as deleted', [id])).rows, [{ deleted: true }]);
+    assert.deepEqual((await db.query('select id from studio_files')).rows, []);
+    await assume(db, 'service_role');
+    assert.deepEqual((await db.query('select task_id, expires_at<=now() as expired from studio_files')).rows, [{ task_id: null, expired: true }]);
+    assert.deepEqual((await save()).rows, [{ saved: false }]);
   } finally {
     await db.close();
   }

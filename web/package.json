@@ -21,9 +21,12 @@
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "saxes": "6.0.0",
     "server-only": "0.0.1",
     "svix": "2.11.2",
-    "web-push": "4.0.0"
+    "unpdf": "3.0.0",
+    "web-push": "4.0.0",
+    "yauzl": "3.4.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.3",
@@ -32,6 +35,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/web-push": "3.6.4",
+    "@types/yauzl": "3.4.0",
     "typescript": "6.0.3"
   },
   "type": "module"

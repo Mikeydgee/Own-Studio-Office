@@ -1,4 +1,4 @@
-export type WorkerError = 'reviews' | 'client_mail' | 'owner_mail' | 'timeout';
+export type WorkerError = 'reviews' | 'client_mail' | 'owner_mail' | 'timeout' | 'storage';
 
 export interface WorkerRun {
   started_at: string;
@@ -10,7 +10,8 @@ export const workerErrors: Record<WorkerError, string> = {
   reviews: 'Draft processing',
   client_mail: 'Client email delivery',
   owner_mail: 'Owner notification delivery',
-  timeout: 'Run timed out'
+  timeout: 'Run timed out',
+  storage: 'Attachment retention'
 };
 
 export function workerState(latest: WorkerRun | null, lastCompleted: WorkerRun | null, time = Date.now()) {

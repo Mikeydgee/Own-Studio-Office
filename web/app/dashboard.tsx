@@ -3,6 +3,7 @@ import { ArrowRight, CalendarClock, Check, CircleAlert, Clock3, Inbox, Plus, Spa
 import { approveEmail, changeTask, createTask, deleteFinishedTask, modifyTask } from './studio-actions';
 import { isEnquiryId, lanes, team, ukDate, type Mail, type Task } from '../lib/studio';
 import { TaskHistory, type StudioEvent } from './task-history';
+import type { StudioFile } from '../lib/intake-files';
 
 const notices: Record<string, string> = {
   created: 'Work added to the queue.',
@@ -30,8 +31,8 @@ export interface DashboardParams {
   notice?: string;
 }
 
-function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer }: {
-  task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean; owner: boolean; history: StudioEvent[]; viewer?: string;
+function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files }: {
+  task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean; owner: boolean; history: StudioEvent[]; viewer?: string; files: StudioFile[];
 }) {
   return <section className="review panel" aria-labelledby="review-title" id="review">
     <div className="panel-heading">
@@ -49,6 +50,11 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
         <p className="muted">{task.status === 'failed' ? 'Automatic drafting failed. Open the task for manual review.' : 'The draft will appear here when it is ready.'}</p>}</div>
     </div>
     {!preview && <div className="review-actions">
+      {files.length > 0 && <details className="mail" open>
+        <summary>Attachments</summary>
+        <ul>{files.map((file) => <li key={file.id}><a className="text-link" href={`/api/files/${file.id}`}>{file.name}</a>
+          {' '}<small className="muted">{Math.ceil(file.bytes / 1024)} KB</small></li>)}</ul>
+      </details>}
       {task.project_id && <Link className="text-link" href={`/projects/${task.project_id}#supervisor`}>Open project review</Link>}
       {task.reopen_reason && <p className="prose">Reopened · {task.reopen_reason}</p>}
       {!task.project_id && task.status !== 'running' && mail?.status !== 'queued' && mail?.status !== 'sending' && <details className="mail">
@@ -138,9 +144,9 @@ function WorkForm({ params, owner }: { params: DashboardParams; owner: boolean }
   </section>;
 }
 
-export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer }: {
+export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer, files = [] }: {
   tasks: Task[]; complete?: Task[]; mail: Mail[]; params: DashboardParams; owner: boolean; model: boolean; outbound: boolean; preview?: boolean; unavailable?: boolean;
-  history?: StudioEvent[]; viewer?: string;
+  history?: StudioEvent[]; viewer?: string; files?: StudioFile[];
 }) {
   const open = tasks.filter((t) => t.status !== 'done');
   const decisions = open.filter((t) => t.status === 'review' || t.status === 'failed');
@@ -168,7 +174,7 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
     {unavailable && <p role="alert" className="notice">Studio records could not be loaded. Refresh to try again.</p>}
     {!preview && params.new === '1' && <WorkForm params={params} owner={owner} />}
     {selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} owner={owner}
-      history={history} viewer={viewer} />}
+      history={history} viewer={viewer} files={files} />}
     <div className="metrics">
       {metrics.map(({ id, label, count, icon: Icon, note }) =>
         <Link href={`${root}?filter=${id}#work-queue`} className="metric" key={id} data-tone={id}>
