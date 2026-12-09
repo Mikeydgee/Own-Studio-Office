@@ -1190,16 +1190,20 @@ export function useHive(config: HarnessConfig | null): void {
         const key = keyOf(a);
         if (now - launchedAt < START_WINDOW_MS && !letGo.has(key)) {
           if (starting.has(key)) continue;
-          // Held by the usage limit break: no wait counts toward its place.
-          if (heldByBreak(getOfficeBreak(), a.provider) && !head.manual) continue;
+          // Held by the usage limit break: no wait counts toward its place,
+          // also a wait begun before the break, or all would go at once as it
+          // lifts (ship review, 2026-12-09).
+          if (heldByBreak(getOfficeBreak(), a.provider) && !head.manual) { waitingSince.delete(key); continue; }
           const since = waitingSince.get(key) ?? now;
           waitingSince.set(key, since);
           if (startWaveHold({ sinceLaunchMs: now - launchedAt, isMichael: !!a.isGod, ownerMessage: !!(head.manual || head.ownerRequestId), running, heldMs: now - since })) continue;
           starting.add(key);
           if (!a.isGod) running++;
+          // Sent or not, its wait is over: one refused by a pause or a draft
+          // waits for its place afresh, so a long pause can't let all go at once.
           void dispatch(a.id, a).then((r) => {
-            if (r.sent) { letGo.set(key, Date.now()); waitingSince.delete(key); }
-          }, () => { /* not sent: it waits for its place again */ }).finally(() => { starting.delete(key); });
+            if (r.sent) letGo.set(key, Date.now());
+          }, () => { /* not sent: it waits for its place again */ }).finally(() => { starting.delete(key); waitingSince.delete(key); });
           continue;
         }
         void dispatch(a.id, a);

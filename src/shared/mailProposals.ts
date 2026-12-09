@@ -242,13 +242,17 @@ export function approvedThread(p: Pick<MailProposal, 'mailbox' | 'thread' | 'rep
   return { inReplyTo: p.answers.messageId, references: [p.answers.messageId] };
 }
 
-/** The email the owner's card shows as the one a reply answers: the one the
- *  member named, unless the reply goes into a thread that email is not part
- *  of; then the email the thread answers, so the card never shows one email
- *  while the send joins another conversation (ship review, 2026-12-09). */
-export function cardReplyEmail(p: Pick<MailProposal, 'mailbox' | 'thread' | 'answers'>): { mailbox: string; messageId: string; label?: string } | null {
+/** The email the owner's card shows as the one a reply answers, by the rules
+ *  the send threads by (approvedThread), so the card never shows one email
+ *  while the send joins another conversation (ship review, 2026-12-09): the
+ *  email the member named when it is in the sending mailbox and the reply's
+ *  thread holds it, or the reply has no thread or reply id of its own; else
+ *  the email the thread answers; else none (a reply id whose thread is read
+ *  only at the send). */
+export function cardReplyEmail(p: Pick<MailProposal, 'mailbox' | 'thread' | 'replyTo' | 'answers'>): { mailbox: string; messageId: string; label?: string } | null {
   const t = p.thread;
-  if (p.answers && (!t || t.inReplyTo === p.answers.messageId || t.references.includes(p.answers.messageId))) return p.answers;
+  const a = p.answers && p.answers.mailbox === p.mailbox ? p.answers : undefined;
+  if (a && (t ? t.inReplyTo === a.messageId || t.references.includes(a.messageId) : !p.replyTo)) return a;
   return t?.inReplyTo ? { mailbox: p.mailbox, messageId: t.inReplyTo } : null;
 }
 

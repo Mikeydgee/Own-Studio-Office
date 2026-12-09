@@ -396,4 +396,6 @@ test('the card shows the email the reply goes into: the one named, unless the th
   assert.deepEqual(cardReplyEmail({ mailbox: 'ceo', answers, thread: { inReplyTo: '<other@x.com>', references: ['<other@x.com>'] } }), { mailbox: 'ceo', messageId: '<other@x.com>' }, 'another conversation: the email the thread answers');
   assert.deepEqual(cardReplyEmail({ mailbox: 'ceo', thread: { inReplyTo: '<s@x.com>', references: [] } }), { mailbox: 'ceo', messageId: '<s@x.com>' });
   assert.equal(cardReplyEmail({ mailbox: 'ceo' }), null);
+  assert.equal(cardReplyEmail({ mailbox: 'sales', answers }), null, 'another mailbox: nothing is replied to');
+  assert.equal(cardReplyEmail({ mailbox: 'ceo', answers, replyTo: { mailbox: 'ceo', id: 'INBOX:2' } }), null, 'a reply id whose thread is read only at the send');
 });

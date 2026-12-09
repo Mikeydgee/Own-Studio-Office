@@ -133,9 +133,11 @@ test('the delivery loop applies the stagger to first turns after launch only', (
   assert.match(src, /if \(!x\.ptyId \|\| x\.isGod\) return false;/);
   // Let go only once its first turn was typed: a dispatch refused by a break,
   // a pause or a draft lets nobody go (ship review, 2026-12-09).
-  assert.match(src, /void dispatch\(a\.id, a\)\.then\(\(r\) => \{\n\s+if \(r\.sent\) \{ letGo\.set\(key, Date\.now\(\)\); waitingSince\.delete\(key\); \}/);
+  assert.match(src, /void dispatch\(a\.id, a\)\.then\(\(r\) => \{\n\s+if \(r\.sent\) letGo\.set\(key, Date\.now\(\)\);/);
+  // A break or a refused send restarts the wait, so its end lets nobody go in a burst.
+  assert.match(src, /\.finally\(\(\) => \{ starting\.delete\(key\); waitingSince\.delete\(key\); \}\);/);
   assert.match(src, /if \(starting\.has\(keyOf\(x\)\)\) return true;/);
-  assert.match(src, /if \(heldByBreak\(getOfficeBreak\(\), a\.provider\) && !head\.manual\) continue;\n\s+const since = waitingSince\.get\(key\) \?\? now;/);
+  assert.match(src, /if \(heldByBreak\(getOfficeBreak\(\), a\.provider\) && !head\.manual\) \{ waitingSince\.delete\(key\); continue; \}\n\s+const since = waitingSince\.get\(key\) \?\? now;/);
   assert.doesNotMatch(src, /letGo\.set\(key, now\);/, 'never let go before it was typed');
   assert.match(src, /const keyOf = \(x: Agent\): string => `\$\{x\.id\}:\$\{x\.ptyId\}`;/);
 });
