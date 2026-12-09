@@ -64,7 +64,7 @@ test('a hook handler that throws, a bridge that fails and the lossy cmd fallback
   const hive = read('src/main/hive.ts');
   assert.match(hive, /bridge failed:`, e\);\n\s+try \{ this\.failureObserver\?\.\('bridge-install', e\); \}/);
   const pty = read('src/main/pty.ts');
-  assert.match(pty, /if \(multiline\) \{ try \{ this\.onFailure\?\.\('cmd-fallback', 'multiline'\); \}/);
+  assert.match(pty, /if \(multiline\) \{ try \{ this\.onFailure\?\.\('cmd-fallback', `multiline:\$\{why\}`\); \}/);
   const index = read('src/main/index.ts');
   assert.match(index, /ptyManager\.onFailure = \(kind, detail\) => failures\.reportFailure\(kind, undefined, \{ detail \}\);/);
   assert.match(index, /hive\.failureObserver = \(kind, e\) => failures\.reportFailure\(kind, e\);/);

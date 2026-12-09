@@ -169,7 +169,8 @@ const DETAIL: Readonly<Record<FailureKind, (d: string) => boolean>> = {
   'owner-outbox-unrouted': (d) => d === 'owner-outbox-not-routed',
   'research-inbox': (d) => d === 'unstamped-research-inbox' || d === 'research-unchecked',
   'proxy-degraded': (d) => d === 'proxy-bind',
-  'cmd-fallback': (d) => d === 'multiline',
+  // Bare `multiline` is what 0.5.5 and earlier sent; the reason came with issue 781.
+  'cmd-fallback': (d) => /^multiline(:(not-a-shim|unknown-shape|target-missing|no-interpreter|interpreter-not-exe))?$/.test(d),
   'canary': (d) => d === 'release',
   'hidden-call-failed': (d) => {
     const [kind, cls] = d.split(':');

@@ -279,7 +279,7 @@ Every kind carries a closed `detail` value (part of the fingerprint):
 | `owner-outbox-unrouted` | `owner-outbox-not-routed` |
 | `research-inbox` | `unstamped-research-inbox`, `research-unchecked` |
 | `proxy-degraded` | `proxy-bind` |
-| `cmd-fallback` | `multiline` (only the lossy case is reported) |
+| `cmd-fallback` | `multiline:` and why the npm shim could not be read: `not-a-shim`, `unknown-shape`, `target-missing`, `no-interpreter` or `interpreter-not-exe` (issue 781; bare `multiline` from 0.5.5 and earlier). Only the lossy case is reported |
 | `hidden-call-failed`, `trust-check-failed` | the caller's log kind (above), joined with the code side error class |
 
 The validators accept only these values per kind.

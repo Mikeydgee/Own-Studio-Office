@@ -339,12 +339,17 @@ export function parseNpmCmdShim(shimPath: string, content: string): NpmShimTarge
   return { interpreter, scriptPath };
 }
 
+/** Why a Windows target could not be spawned without cmd.exe: no .cmd or .bat
+ *  to read, a shim this app does not understand, a shim whose target is gone,
+ *  an interpreter not found, or one that is not a real .exe. */
+export type ShimRefusal = 'not-a-shim' | 'unknown-shape' | 'target-missing' | 'no-interpreter' | 'interpreter-not-exe';
+
 export class PtyManager {
   private sessions = new Map<string, PtySession>();
   private webContents: WebContents | null = null;
   /** A spawn that will silently lose something (the lossy cmd.exe fallback),
    *  for the failure reporter (docs/designs/auto-report-failures.md). */
-  onFailure?: (kind: 'cmd-fallback', detail: 'multiline') => void;
+  onFailure?: (kind: 'cmd-fallback', detail: `multiline:${ShimRefusal}`) => void;
   /** Fired when a PTY exits on its OWN (child finished/crashed/killed
    *  externally), so the main process can run the SAME lifecycle teardown
    *  (archive, worktree removal, map cleanup) that the explicit kill() path
@@ -521,7 +526,14 @@ export class PtyManager {
    * behaviour. Never throws.
    */
   private resolveWindowsShimSpawn(resolved: string): { file: string; script: string | null } | null {
-    if (process.platform !== 'win32') return null;
+    const r = this.windowsShimSpawn(resolved);
+    return 'refused' in r ? null : r;
+  }
+
+  /** resolveWindowsShimSpawn with the reason it said no, which the lossy
+   *  fallback's failure report carries (issue 781): a fixed word, never a path. */
+  private windowsShimSpawn(resolved: string): { file: string; script: string | null } | { refused: ShimRefusal } {
+    if (process.platform !== 'win32') return { refused: 'not-a-shim' };
     try {
       const lower = resolved.toLowerCase();
       // The `.cmd` IS the shim. An extensionless npm shim (`%APPDATA%\npm\claude`)
@@ -531,15 +543,15 @@ export class PtyManager {
       const shimPath = lower.endsWith('.cmd') || lower.endsWith('.bat')
         ? resolved
         : (existsSync(`${resolved}.cmd`) ? `${resolved}.cmd` : null);
-      if (!shimPath) return null;
+      if (!shimPath) return { refused: 'not-a-shim' };
       const st = statSync(shimPath);
-      if (!st.isFile() || st.size > 8192) return null;
+      if (!st.isFile() || st.size > 8192) return { refused: 'unknown-shape' };
 
       const target = parseNpmCmdShim(shimPath, readFileSync(shimPath, 'utf8'));
-      if (!target) return null;
+      if (!target) return { refused: 'unknown-shape' };
       // The shim can outlive the package it points at (a half-removed global
       // install). Falling back to cmd.exe then at least reproduces today's error.
-      if (!existsSync(target.scriptPath)) return null;
+      if (!existsSync(target.scriptPath)) return { refused: 'target-missing' };
 
       // Direct-executable shim: the target IS the program. No interpreter to
       // resolve, and no script argument to prepend — spawning it with an argv
@@ -549,16 +561,16 @@ export class PtyManager {
       }
 
       const interp = this.resolveCommand(target.interpreter);
-      if (!interp.found) return null;
+      if (!interp.found) return { refused: 'no-interpreter' };
       // Must be a REAL executable: if `node` itself only resolves to a `.cmd`
       // (e.g. our own bundled-runtime shim appended to PATH), spawning it directly
       // would hit the very CreateProcess limitation we are routing around.
       const il = interp.path.toLowerCase();
-      if (!il.endsWith('.exe') && !il.endsWith('.com')) return null;
+      if (!il.endsWith('.exe') && !il.endsWith('.com')) return { refused: 'interpreter-not-exe' };
 
       return { file: interp.path, script: target.scriptPath };
     } catch {
-      return null; // unreadable/racing shim — fall back, never break the spawn
+      return { refused: 'unknown-shape' }; // unreadable/racing shim — fall back, never break the spawn
     }
   }
 
@@ -601,9 +613,10 @@ export class PtyManager {
       // resolveWindowsShimSpawn). win32-only and null-on-anything-unexpected, so
       // macOS/Linux and every undecodable Windows target keep today's behaviour.
       // Skipped entirely for a shellScript spawn, which never executes `resolved`.
-      const shimSpawn = needsCmd && typeof opts.shellScript !== 'string'
-        ? this.resolveWindowsShimSpawn(resolved)
+      const shimTry = needsCmd && typeof opts.shellScript !== 'string'
+        ? this.windowsShimSpawn(resolved)
         : null;
+      const shimSpawn = shimTry && !('refused' in shimTry) ? shimTry : null;
       let file: string;
       let spawnArgs: string[] | string;
       if (typeof opts.shellScript === 'string') {
@@ -669,9 +682,10 @@ export class PtyManager {
         if (needsCmd) {
           const multiline = (opts.args ?? []).some((a) => a.includes('\n'));
           // The lossy case is a failure report too (docs/designs/auto-report-failures.md).
-          if (multiline) { try { this.onFailure?.('cmd-fallback', 'multiline'); } catch { /* never block a spawn */ } }
+          const why: ShimRefusal = shimTry && 'refused' in shimTry ? shimTry.refused : 'not-a-shim';
+          if (multiline) { try { this.onFailure?.('cmd-fallback', `multiline:${why}`); } catch { /* never block a spawn */ } }
           console.warn(
-            `[pty] Windows: "${resolved}" could not be decoded as an npm shim — falling back to cmd.exe.` +
+            `[pty] Windows: "${resolved}" could not be decoded as an npm shim (${why}) — falling back to cmd.exe.` +
             (multiline
               ? ' A MULTI-LINE ARGUMENT IS PRESENT AND WILL BE TRUNCATED AT ITS FIRST NEWLINE.' +
                 ' The agent will start and look healthy without ever receiving the hive protocol.'
