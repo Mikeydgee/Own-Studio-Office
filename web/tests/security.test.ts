@@ -7,6 +7,7 @@ import { londonTime } from '../lib/studio-time.ts';
 import { projectQuestions, verifiedProposal } from '../lib/project.ts';
 import { enquiryLane, isEnquiryId, studioDate } from '../lib/studio.ts';
 import { verifyBriefSignature } from '../lib/signed-event.ts';
+import { workerState, type WorkerRun } from '../lib/worker-health.ts';
 
 test('brief signatures authenticate the exact input and expire', () => {
   const secret = 'a'.repeat(42);
@@ -67,7 +68,7 @@ test('migrations apply in order to a clean Postgres database', async () => {
     const { rows } = await db.query<{ tablename: string; rowsecurity: boolean }>(
       "select tablename, rowsecurity from pg_tables where schemaname = 'public' and tablename like 'studio_%'"
     );
-    for (const name of ['studio_members', 'studio_tasks', 'studio_outbox', 'studio_projects', 'studio_project_activity']) {
+    for (const name of ['studio_members', 'studio_tasks', 'studio_outbox', 'studio_projects', 'studio_project_activity', 'studio_notifications', 'studio_runs']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
   } finally {
@@ -323,6 +324,78 @@ test('owner notifications deduplicate decisions, retry with a lease and preserve
     await assume(db,'authenticated',ids.owner,'aal2');
     await assert.rejects(db.query(claim,['owner@example.com']),/permission denied/);
     await assert.rejects(db.exec('select * from studio_notifications'),/permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('worker availability requires a fresh success or a fresh run following one', () => {
+  const now = Date.parse('2027-01-04T12:00:00Z');
+  const run = (minutesAgo: number, status: WorkerRun['status']): WorkerRun => ({
+    started_at: new Date(now - minutesAgo * 60_000).toISOString(), status, last_error: []
+  });
+  assert.equal(workerState(null, null, now), 'never');
+  assert.equal(workerState(run(16, 'ok'), null, now), 'stale');
+  assert.equal(workerState(run(3, 'running'), run(5, 'ok'), now), 'stale');
+  assert.equal(workerState(run(1, 'running'), run(16, 'ok'), now), 'starting');
+  assert.equal(workerState(run(1, 'running'), run(5, 'ok'), now), 'healthy');
+  assert.equal(workerState(run(1, 'running'), run(5, 'failed'), now), 'failed');
+  assert.equal(workerState(run(2, 'failed'), run(5, 'ok'), now), 'failed');
+  assert.equal(workerState(run(2, 'ok'), null, now), 'healthy');
+});
+
+test('worker health alerts once per failure streak and is visible only to the MFA owner', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const start = async () => {
+      const { rows: [{ id }] } = await db.query<{ id: string }>('select studio_start_run() as id');
+      return id;
+    };
+    const finish = (id: string, errors: string[]) =>
+      db.query('select studio_finish_run($1, $2::text[], 0, 0, 0) as saved', [id, errors]);
+    const alerts = () => db.query<{ kind: string; payload: object }>(
+      "select kind,payload from studio_notifications where kind='worker_failed'"
+    );
+    const timedOut = await start();
+    await db.query("update studio_runs set started_at=now()-interval '3 minutes' where id=$1", [timedOut]);
+    const next = await start();
+    assert.deepEqual((await db.query('select status,last_error from studio_runs where id=$1', [timedOut])).rows,
+      [{ status: 'failed', last_error: ['timeout'] }]);
+    assert.deepEqual((await finish(timedOut, [])).rows, [{ saved: false }]);
+    await finish(next, ['reviews']);
+    assert.equal((await alerts()).rows.length, 0);
+    await finish(await start(), ['client_mail']);
+    assert.deepEqual((await alerts()).rows, [{ kind: 'worker_failed', payload: {} }]);
+    await finish(await start(), ['owner_mail']);
+    assert.equal((await alerts()).rows.length, 1);
+
+    await finish(await start(), []);
+    await finish(await start(), ['reviews']);
+    await finish(await start(), ['reviews']);
+    assert.equal((await alerts()).rows.length, 1);
+    await finish(await start(), ['reviews']);
+    assert.equal((await alerts()).rows.length, 2);
+
+    await db.exec(`
+      with tasks as (
+        insert into studio_tasks(title,detail,lane,agent)
+        values ('Today','Test','Home','pam'), ('Yesterday','Test','Home','pam'), ('Waiting','Test','Home','pam')
+        returning id,title
+      ) insert into studio_outbox(task_id,recipient,subject,body,status,sent_at)
+      select id,'client@example.com','Test','Test',case when title='Waiting' then 'queued' else 'sent' end,
+        case title when 'Today' then now() when 'Yesterday' then now()-interval '2 days' end from tasks;
+    `);
+    for (const [user, aal] of [[ids.staff, 'aal2'], [ids.owner, 'aal1'], [ids.customer, 'aal2']]) {
+      await assume(db, 'authenticated', user, aal);
+      assert.deepEqual((await db.query('select * from studio_runs')).rows, []);
+      assert.deepEqual((await db.query('select studio_client_mail_today() as sent')).rows, [{ sent: null }]);
+    }
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query('select * from studio_runs')).rows.length, 8);
+    assert.deepEqual((await db.query('select studio_client_mail_today()::integer as sent')).rows, [{ sent: 1 }]);
+    await assert.rejects(db.exec('select studio_start_run()'), /permission denied/);
+    await assert.rejects(db.exec("update studio_runs set status='ok'"), /permission denied/);
   } finally {
     await db.close();
   }

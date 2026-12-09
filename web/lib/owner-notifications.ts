@@ -6,6 +6,7 @@ import { systemClient } from './supabase';
 const notes = {
   task_review: ['A Studio Desk item needs review', 'Work is ready for review in Studio Desk.'],
   task_failed: ['A Studio Desk draft needs attention', 'Drafting failed after three attempts. Open Studio Desk to review the item manually.'],
+  worker_failed: ['Studio Desk processing needs attention', 'Three scheduled runs failed consecutively. Open Integrations to check the worker.'],
   mail_attention: ['An approved email needs attention', 'Check the email status in Studio Desk and verify delivery in Resend before sending again.']
 } as const;
 
@@ -47,13 +48,14 @@ export async function sendOwnerNudge() {
       body: JSON.stringify({ from: process.env.STUDIO_FROM_ADDRESS, to: [destination], subject, text: text + studioLink() })
     });
   } catch {
-    return false;
+    throw new Error('Owner notification delivery failed');
   }
   const permanent = response.status >= 400 && response.status < 500 && ![408, 409, 429].includes(response.status);
-  if (!response.ok && !permanent) return false;
+  if (!response.ok && !permanent) throw new Error('Owner notification delivery deferred');
   const { error: saveError } = await db.from('studio_notifications').update({
     status: response.ok ? 'sent' : 'expired', claim_token: null, ...(response.ok ? { sent_at: new Date().toISOString() } : {})
   }).eq('id', notice.id).eq('claim_token', notice.claim_token);
   if (saveError) throw new Error('Owner notification result could not be saved');
-  return response.ok;
+  if (!response.ok) throw new Error('Owner notification needs attention');
+  return true;
 }

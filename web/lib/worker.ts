@@ -81,8 +81,8 @@ export async function runTask() {
       .update({ status: task.attempts >= 3 ? 'failed' : 'queued', claim_token: null })
       .eq('id', task.id).eq('claim_token', task.claim_token);
     if (resetError) throw new Error('Task retry could not be recorded');
-    // Leave queued work for the next invocation.
-    return false;
+    // A retry is persisted before the health monitor marks this run failed.
+    throw new Error('Draft attempt failed');
   }
   const { error: saveError } = await db.from('studio_tasks')
     .update({ status: 'review', result, claim_token: null, ...projectResult }).eq('id', task.id).eq('claim_token', task.claim_token);
@@ -123,18 +123,19 @@ export async function sendApprovedMail() {
     });
   } catch {
     // Keep the lease on ambiguous failures. A retry will use the same key.
-    return false;
+    throw new Error('Client email delivery failed');
   }
   const permanent = reply.status >= 400 && reply.status < 500 && ![408, 409, 429].includes(reply.status);
-  if (!reply.ok && !permanent) return false;
+  if (!reply.ok && !permanent) throw new Error('Client email delivery deferred');
 
   const provider = reply.ok ? await reply.json() as { id?: string } : null;
-  if (reply.ok && !provider?.id) return false;
+  if (reply.ok && !provider?.id) throw new Error('Client email response incomplete');
   const updated = provider
     ? { status: 'sent', provider_id: provider.id, sent_at: new Date().toISOString(), claim_token: null }
     : { status: 'attention', claim_token: null };
   const { error: saveError } = await db.from('studio_outbox').update(updated)
     .eq('id', mail.id).eq('claim_token', mail.claim_token);
   if (saveError) throw new Error('Email result could not be recorded');
-  return Boolean(provider);
+  if (!provider) throw new Error('Client email delivery needs attention');
+  return true;
 }

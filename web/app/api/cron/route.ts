@@ -1,23 +1,44 @@
+import { workerConfigured } from '../../../lib/config';
 import { cronRejection } from '../../../lib/cron-access';
 import { sendOwnerNudge } from '../../../lib/owner-notifications';
+import { systemClient } from '../../../lib/supabase';
 import { runTask, sendApprovedMail } from '../../../lib/worker';
+import type { WorkerError } from '../../../lib/worker-health';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 90;
 
-async function drain(work: () => Promise<boolean>) {
-  let completed = 0;
-  while (completed < 3 && await work()) completed += 1;
-  return completed;
+async function drain(work: () => Promise<boolean>, kind: WorkerError) {
+  let count = 0;
+  try {
+    while (count < 3 && await work()) count += 1;
+    return { count };
+  } catch {
+    return { count, failure: kind };
+  }
 }
 
 export async function GET(request: Request) {
   const rejection = cronRejection(request);
   if (rejection) return rejection;
-  const [reviews, mail, notices] = await Promise.allSettled([drain(runTask), drain(sendApprovedMail), drain(sendOwnerNudge)]);
-  if (reviews.status === 'rejected' || mail.status === 'rejected' || notices.status === 'rejected') {
-    console.error('Studio Desk scheduled processing failed');
+  if (!workerConfigured()) return Response.json({ ok: false }, { status: 503 });
+  const db = systemClient();
+  const { data: run, error: startError } = await db.rpc('studio_start_run');
+  if (startError || !run) {
+    console.error('Studio Desk worker run could not be started');
+    return Response.json({ ok: false }, { status: 503 });
+  }
+
+  const [reviews, mail, notices] = await Promise.all([
+    drain(runTask, 'reviews'), drain(sendApprovedMail, 'client_mail'), drain(sendOwnerNudge, 'owner_mail')
+  ]);
+  const errors = [reviews.failure, mail.failure, notices.failure].filter((failure) => failure !== undefined);
+  const { data: finished, error: finishError } = await db.rpc('studio_finish_run', {
+    run, errors, reviewed_count: reviews.count, sent_count: mail.count, notified_count: notices.count
+  });
+  if (!finished || finishError || errors.length) {
+    console.error('Studio Desk scheduled processing failed', errors);
     return Response.json({ ok: false }, { status: 500 });
   }
-  return Response.json({ reviews: reviews.value, sent: mail.value, notified: notices.value });
+  return Response.json({ reviews: reviews.count, sent: mail.count, notified: notices.count });
 }
