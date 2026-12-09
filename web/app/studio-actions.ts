@@ -3,7 +3,8 @@
 import { redirect } from 'next/navigation';
 import { requireMember } from '../lib/access';
 import { modelConfigured, outboundConfigured } from '../lib/config';
-import { isEmail, lanes, studioDate, team, type Agent, type Lane } from '../lib/studio';
+import { getEnquiry } from '../lib/enquiries';
+import { isEmail, isEnquiryId, lanes, studioDate, team, type Agent, type Lane } from '../lib/studio';
 
 function value(form: FormData, key: string) {
   return String(form.get(key) ?? '').trim();
@@ -22,6 +23,7 @@ export async function createTask(form: FormData) {
   const lane = value(form, 'lane') as Lane;
   const agent = value(form, 'agent') as Agent;
   const reference = value(form, 'reference');
+  const enquiryId = value(form, 'enquiry');
   const due = value(form, 'due');
   const deadline = studioDate(due);
   if (!title || title.length > 160 || !detail || detail.length > 8000 || !lanes.includes(lane) ||
@@ -29,8 +31,10 @@ export async function createTask(form: FormData) {
       (due && !deadline)) {
     redirect('/?notice=invalid');
   }
+  const enquiry = isEnquiryId(enquiryId) ? await getEnquiry(enquiryId).catch(() => null) : null;
+  if (enquiryId && !enquiry) redirect('/?notice=invalid');
   const { error } = await db.from('studio_tasks').insert({
-    title, detail, lane, agent, due_at: deadline, source_ref: reference || null
+    title, detail, lane, agent, due_at: deadline, source_ref: enquiry?.reference || reference || null, source_enquiry_id: enquiry?.id ?? null
   });
   redirect(error ? '/?notice=failed' : '/?notice=created');
 }

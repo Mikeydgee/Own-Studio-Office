@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight, CalendarClock, Check, CircleAlert, Clock3, Inbox, Plus, Sparkles } from 'lucide-react';
 import { approveEmail, changeTask, createTask } from './studio-actions';
-import { lanes, team, ukDate, type Mail, type Task } from '../lib/studio';
+import { isEnquiryId, lanes, team, ukDate, type Mail, type Task } from '../lib/studio';
 
 const notices: Record<string, string> = {
   created: 'Work added to the queue.',
@@ -82,6 +82,7 @@ function WorkForm({ params, owner }: { params: DashboardParams; owner: boolean }
   return <section className="panel work-form" id="new-task">
     <div className="panel-heading"><div><p className="eyebrow">Studio work</p><h2>New task</h2></div></div>
     <form className="stack" action={createTask}>
+      {isEnquiryId(params.enquiry) && <input type="hidden" name="enquiry" value={params.enquiry} />}
       <label>Title<input name="title" required maxLength={160} placeholder="Review the brief for the main bedroom" /></label>
       <div className="form-grid">
         <label>Service<select name="lane" defaultValue={lane}>{lanes.map((item) => <option key={item}>{item}</option>)}</select></label>
