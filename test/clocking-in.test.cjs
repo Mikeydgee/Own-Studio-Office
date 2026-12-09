@@ -48,5 +48,8 @@ test('the member panel stops saying clocking in when the floor does (owner, 2026
   assert.match(panel, /const arriving = useClockingIn\(\[agent\]\);/);
   assert.match(panel, /const raw = action && !\(action === ACTION_CLOCKING_IN && !arriving\.has\(agent\.id\)\) \? actionText\(action, t\) : '';/);
   const hook = read('src/renderer/src/hooks/useClockingIn.ts');
-  assert.match(hook, /^const firstSeen = new Map<string, number>\(\);$/m, 'one first-seen time for the floor and the panel');
+  assert.match(hook, /^export const firstSeen = new Map<string, number>\(\);$/m, 'one first-seen time for the floor, the panel and the opening card');
+  const card = read('src/renderer/src/components/TeamClockingIn.tsx');
+  assert.match(card, /const arriving = useClockingIn\(agents\);/, 'the opening card keeps no clock of its own');
+  assert.match(card, /slowestOut\(agents\.filter\(\(a\) => arriving\.has\(a\.id\) && !stopped\[a\.id\]\), firstSeen\)/);
 });

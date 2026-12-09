@@ -33,6 +33,10 @@ export const LONG_TOOL_MS = 15 * 60_000;
  *  started at once, first replies took up to 7 minutes, and Pete was stopped as
  *  not reporting and stayed stopped for 29 minutes). */
 export const CLAUDE_WAIT_MS = 10 * 60_000;
+/** The longest silence a wait on Claude explains: past it the member is
+ *  flagged as before, so Claude Code retrying a call for ever never hides it
+ *  (ship review, 2026-12-09). */
+export const CLAUDE_WAIT_MAX_MS = 30 * 60_000;
 /** How much of a transcript's end is read for that. */
 export const TRANSCRIPT_TAIL_BYTES = 256 * 1024;
 

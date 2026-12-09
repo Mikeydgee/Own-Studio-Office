@@ -39,11 +39,14 @@ export const WORKER_WAKE_IDLE_MS = 12_000;
 /** Never nudge inside the boot sequence (renderer BOOT_GRACE_MS). */
 export const WORKER_WAKE_BOOT_GRACE_MS = 35_000;
 /** Office open (owner, 2026-12-08): the window starts members a few at a time
- *  (startWaveHold in useHive's delivery), holding each for at most this long.
- *  Until then this backup leaves a worker that has not started a turn since
- *  launch to the window, or it would start the held ones all at once.
- *  Mirrors START_HOLD_MAX_MS in queueDelivery.ts. */
-export const WORKER_WAKE_OPENING_MS = 3 * 60_000;
+ *  (startWaveHold in useHive's delivery), holding each for at most
+ *  START_HOLD_MAX_MS from when its terminal is ready. Until then this backup
+ *  leaves a worker that has not started a turn since launch to the window, or
+ *  it would start the held ones all at once. This clock starts at launch, so
+ *  it adds two minutes for the window and the terminals to come up (ship
+ *  review, 2026-12-09: with the same three minutes it let go of members the
+ *  window still held). */
+export const WORKER_WAKE_OPENING_MS = 5 * 60_000;
 /** Minimum gap between two watchdog nudges of the same worker. */
 export const WORKER_WAKE_COOLDOWN_MS = 60_000;
 /** Hook events that mean the agent moved past a prompt: a new session ends a

@@ -213,7 +213,7 @@ test('main tells the watch when a member is only waiting on Claude, from its own
   // Value: protects=the transcript check reaches the watch and a card's evidence reaches the log; fails_when=the dep is dropped or reads anything but the member's hook-reported transcript; why_new=Pete stopped at office open while Claude Code retried; seam=none
   const main = read('src/main/index.ts');
   assert.match(main, /const file = hookServer\.transcriptPath\(agentId\);/);
-  assert.match(main, /readSync\(fd, buf, 0, len, size - len\);\n\s+return transcriptSince\(buf\.toString\('utf8'\), since\);/);
+  assert.match(main, /const got = readSync\(fd, buf, 0, len, size - len\);\n\s+return transcriptSince\(buf\.toString\('utf8', 0, got\), since\);/);
   assert.match(main, /waitingOnClaude: \(agentId, since\) => \{\n\s+const t = silentTranscript\(agentId, since\);\n\s+return !!t && waitingOnClaude\(t, Date\.now\(\)\);/);
   assert.match(main, /console\.log\(`\[silent\] \$\{episode\.agentId\} \$\{episode\.kind\}: last report/);
 });

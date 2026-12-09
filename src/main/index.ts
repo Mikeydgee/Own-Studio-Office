@@ -788,8 +788,10 @@ function silentTranscript(agentId: string, since: number): ReturnType<typeof tra
     const size = fstatSync(fd).size;
     const len = Math.min(size, TRANSCRIPT_TAIL_BYTES);
     const buf = Buffer.alloc(len);
-    readSync(fd, buf, 0, len, size - len);
-    return transcriptSince(buf.toString('utf8'), since);
+    // A transcript cut short since the size was read gives fewer bytes: read
+    // only those, never the empty rest of the buffer.
+    const got = readSync(fd, buf, 0, len, size - len);
+    return transcriptSince(buf.toString('utf8', 0, got), since);
   } catch { return null; } finally { if (fd !== null) try { closeSync(fd); } catch { /* closed */ } }
 }
 silentWatch = new SilentWatch({
@@ -2230,11 +2232,18 @@ function standupOnOfficeOpen(): void {
  *  Michael's relay job and every row gets a creator (migrateMissions). Nothing is
  *  paused: `archived` is set for every agent without a terminal at boot, so it
  *  says nothing about what the owner wants (eng review R1). */
-function migrateMissionOwners(): void {
-  // Every load, before the one-time part: a job's name and prompt are text
-  // (issue 779), and intervals the timer can't hold are capped.
+/** Every load, before anything reads the stored jobs (ensureDefaultMissions
+ *  included): a job's name and prompt are text, and a row that is not a job is
+ *  dropped (issue 779; ship review 2026-12-09: the default jobs read the rows
+ *  first and a bad one still stopped the app starting). */
+function repairStoredMissions(): void {
   const repaired = repairMissionText(readConfig().missions);
   if (repaired.changed) writeConfig({ missions: repaired.missions });
+}
+
+function migrateMissionOwners(): void {
+  // Every load, before the one-time part: intervals the timer can't hold are
+  // capped (the text was repaired first, in repairStoredMissions).
   const clamped = clampIntervals(readConfig().missions ?? []);
   if (clamped.changed) writeConfig({ missions: clamped.missions });
   const cfg = readConfig();
@@ -7433,6 +7442,7 @@ function bootstrapHiveServices(): void {
     else console.error('[broker] failed to start:', r.error);
   });
   migrateBusinessFolder(); // one-time: Michael's folder from the retired Office folder
+  repairStoredMissions(); // every load: a stored job that is not one can't stop the start
   ensureDefaultMissions(); // one-time: seed the built-in hourly ops standup
   migrateMissionOwners(); // one-time: everyone rows to Michael, createdBy stamped
   syncMissions(); // arm recurring auto-dispatch missions now the router is live

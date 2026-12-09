@@ -67,9 +67,9 @@ test('every state the tab can show has its words, with no dashes', () => {
 
 test('a reply card shows the email it answers', () => {
   const cards = read('src/renderer/src/components/MailProposalCards.tsx');
-  // The email the member named first (owner, 2026-12-08: a Send only reply showed no context), else the thread.
-  assert.match(cards, /const replyHref = p\.answers \? emailHref\(p\.answers\) : p\.thread\?\.inReplyTo \? emailHref\(\{ mailbox: p\.mailbox, messageId: p\.thread\.inReplyTo \}\) : null;/);
-  assert.match(cards, /const replyWords = \(p\.answers && p\.answers\.label\) \|\| p\.to;/);
+  // The email the member named first (owner, 2026-12-08: a Send only reply showed no context), else the thread (cardReplyEmail).
+  assert.match(cards, /const shown = cardReplyEmail\(p\);\s+const replyHref = shown \? emailHref\(shown\) : null;/);
+  assert.match(cards, /const replyWords = \(shown && shown\.label\) \|\| p\.to;/);
   assert.match(cards, /\{t\('emailTab\.replyingTo'\)\}\s*<EmailChip email=\{replying\} words=\{replyWords\}>/);
 });
 

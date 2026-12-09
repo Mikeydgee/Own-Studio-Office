@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { MailProposal, ProposalDecision } from '@shared/mailProposals';
+import { cardReplyEmail, type MailProposal, type ProposalDecision } from '@shared/mailProposals';
 import { useStore } from '@/store/store';
 import { useHarnessConfig } from '@/hooks/useHarnessConfig';
 import { AgentAvatar } from './AgentAvatar';
@@ -60,12 +60,13 @@ const meta: CSSProperties = { fontSize: 11.5, lineHeight: '16px', color: 'var(--
 
 function ProposalCard({ p, refresh, look: lk, hide, fold: f }: { p: MailProposal; refresh: () => void; look?: MemberLook; hide: boolean; fold: FoldControl }) {
   // The email the member named as the one this answers, else the reply's
-  // thread record. A Send only member's answer to mail a teammate read has
-  // only the first (owner, 2026-12-08); a card filed while the server was out
-  // of reach may have neither.
-  const replyHref = p.answers ? emailHref(p.answers) : p.thread?.inReplyTo ? emailHref({ mailbox: p.mailbox, messageId: p.thread.inReplyTo }) : null;
+  // thread record (cardReplyEmail). A Send only member's answer to mail a
+  // teammate read has only the first (owner, 2026-12-08); a card filed while
+  // the server was out of reach may have neither.
+  const shown = cardReplyEmail(p);
+  const replyHref = shown ? emailHref(shown) : null;
   const replying = replyHref ? parseEmailHref(replyHref) : null;
-  const replyWords = (p.answers && p.answers.label) || p.to;
+  const replyWords = (shown && shown.label) || p.to;
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
   const mailboxes = useHarnessConfig()?.mailboxes;

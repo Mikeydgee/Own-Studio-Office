@@ -673,6 +673,18 @@ test('a member only waiting on Claude is not flagged; once it runs tools unrepor
   assert.deepEqual(r.log.stops, ['research']);
 });
 
+test('a wait on Claude explains only so much silence: a call retried for ever is flagged (ship review 2026-12-09)', () => {
+  // Value: protects=a member stuck retrying Claude is still found; fails_when=waitingOnClaude hides a member past CLAUDE_WAIT_MAX_MS; why_new=each retry made the last call recent again, for ever; seam=waitingOnClaude (faked)
+  const r = rig({ waitingOnClaude: () => true });
+  const pete = member({ id: 'research', ptyId: 'p-research', isResearch: true });
+  r.watch.beat([pete]);
+  r.watch.noteHook('research', 'UserPromptSubmit');
+  run(r, S.QUIET_MS + 4 * BEAT, pete);
+  assert.equal(r.watch.list().length, 0, 'waiting on Claude: no card yet');
+  run(r, S.CLAUDE_WAIT_MAX_MS, pete);
+  assert.equal(r.watch.episode('research')?.kind, 'quiet', 'past the longest wait: flagged as before');
+});
+
 test('the transcript tells a wait on Claude from unreported work (2026-12-08)', () => {
   // Value: protects=only calls to Claude with no tool run count as waiting; fails_when=a tool run, an old call, a line before the last report or a bad line changes the answer; why_new=Pete's transcript at 23:47 to 23:50 held five calls and no reply; seam=none
   const at = (iso) => Date.parse(iso);

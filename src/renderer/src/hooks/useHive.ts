@@ -1162,16 +1162,22 @@ export function useHive(config: HarnessConfig | null): void {
 
     // Office open (startWaveHold): members start a few at a time. Keyed by
     // member and terminal: when each was let go, and since when each waited.
+    // A member counts as let go only once its first turn was typed: a dispatch
+    // refused by a break, a pause or a draft lets nobody go (ship review,
+    // 2026-12-09). `starting` holds the first dispatches still on their way.
     const launchedAt = Date.now();
     const letGo = new Map<string, number>();
     const waitingSince = new Map<string, number>();
+    const starting = new Set<string>();
 
     const flush = () => {
       const { agents, messageQueues } = useStore.getState();
       const now = Date.now();
       const keyOf = (x: Agent): string => `${x.id}:${x.ptyId}`;
       let running = now - launchedAt < START_WINDOW_MS ? agents.filter((x) => {
-        const at = x.ptyId && !x.isGod ? letGo.get(keyOf(x)) : undefined;
+        if (!x.ptyId || x.isGod) return false;
+        if (starting.has(keyOf(x))) return true;
+        const at = letGo.get(keyOf(x));
         return at !== undefined && (x.status === 'working' || x.status === 'thinking' || now - at < START_RELEASE_GRACE_MS);
       }).length : 0;
 
@@ -1183,12 +1189,18 @@ export function useHive(config: HarnessConfig | null): void {
         if (!head) continue;
         const key = keyOf(a);
         if (now - launchedAt < START_WINDOW_MS && !letGo.has(key)) {
+          if (starting.has(key)) continue;
+          // Held by the usage limit break: no wait counts toward its place.
+          if (heldByBreak(getOfficeBreak(), a.provider) && !head.manual) continue;
           const since = waitingSince.get(key) ?? now;
           waitingSince.set(key, since);
           if (startWaveHold({ sinceLaunchMs: now - launchedAt, isMichael: !!a.isGod, ownerMessage: !!(head.manual || head.ownerRequestId), running, heldMs: now - since })) continue;
-          letGo.set(key, now);
-          waitingSince.delete(key);
+          starting.add(key);
           if (!a.isGod) running++;
+          void dispatch(a.id, a).then((r) => {
+            if (r.sent) { letGo.set(key, Date.now()); waitingSince.delete(key); }
+          }, () => { /* not sent: it waits for its place again */ }).finally(() => { starting.delete(key); });
+          continue;
         }
         void dispatch(a.id, a);
       }

@@ -8,7 +8,7 @@
  * Every side effect is passed in, so the tests drive it with a fake clock.
  * Built on PR #345's watchdog (thanks to its author), with the owner's rules.
  */
-import { BEAT_GAP_MS, BUSY_FRESH_MS, CHECK_IN_MS, LONG_TOOL_MS, QUIET_MS, RESTART_WAIT_MS, neverReports, guardedWithoutReports, type SilentEpisode, type SilentState } from '../shared/silentEngine';
+import { BEAT_GAP_MS, BUSY_FRESH_MS, CHECK_IN_MS, CLAUDE_WAIT_MAX_MS, LONG_TOOL_MS, QUIET_MS, RESTART_WAIT_MS, neverReports, guardedWithoutReports, type SilentEpisode, type SilentState } from '../shared/silentEngine';
 
 export interface WatchMember {
   id: string;
@@ -264,7 +264,8 @@ export class SilentWatch {
     // A spinner while Claude is slow or a call is retried is not silence: the
     // transcript shows calls and no tool run (2026-12-08). Asked only here, at
     // the edge of a card, so a transcript is read rarely.
-    if (this.deps.waitingOnClaude?.(m.id, w.lastHookAt)) return null;
+    // Only so long: a call retried for ever is trouble too (CLAUDE_WAIT_MAX_MS).
+    if (now - w.lastHookAt < CLAUDE_WAIT_MAX_MS && this.deps.waitingOnClaude?.(m.id, w.lastHookAt)) return null;
     return 'quiet';
   }
 

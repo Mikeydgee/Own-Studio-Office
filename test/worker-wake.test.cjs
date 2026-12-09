@@ -277,11 +277,13 @@ test('the wait report names each guard', () => {
   assert.equal(w.waiting(0, 200_000)[0].reason, 'at a prompt');
 });
 
-test('office open: the backup wake leaves a worker that has not started a turn to the window for 3 minutes (owner, 2026-12-08)', () => {
-  // Value: protects=the window's stagger is not undone by this backup typing into every held member about 47 s after launch; fails_when=a held worker is nudged inside the opening, or one that already started a turn is held, or the hold outlives 3 minutes; why_new=office open now starts members a few at a time; seam=none
+test('office open: the backup wake leaves a worker that has not started a turn to the window for 5 minutes (owner, 2026-12-08)', () => {
+  // Value: protects=the window's stagger is not undone by this backup typing into every held member about 47 s after launch; fails_when=a held worker is nudged inside the opening, or one that already started a turn is held, or the hold outlives 5 minutes; why_new=office open now starts members a few at a time; seam=none
   const Q = loadTs('src/renderer/src/hooks/queueDelivery.ts');
   const { WORKER_WAKE_OPENING_MS } = loadTs('src/main/workerWake.ts');
-  assert.equal(WORKER_WAKE_OPENING_MS, Q.START_HOLD_MAX_MS, 'the same cap as the window');
+  // The window's hold runs from a terminal being ready, this one from launch:
+  // it must outlast the window's cap with room for the terminals to come up.
+  assert.ok(WORKER_WAKE_OPENING_MS >= Q.START_HOLD_MAX_MS + 2 * 60_000, 'outlasts the window\'s cap from launch');
   const launch = 1_000_000;
   const w = new WorkerWakeWatchdog(launch);
   w.noteSpawn('pty-alice', launch);
@@ -292,5 +294,5 @@ test('office open: the backup wake leaves a worker that has not started a turn t
   assert.deepEqual(w.decide([fact({ lastOutputAt: at - WORKER_WAKE_IDLE_MS - 1, inboxIds: ['m2'] })], at + 1), ['alice'], 'started a turn: as before');
   const late = new WorkerWakeWatchdog(launch);
   const after = launch + WORKER_WAKE_OPENING_MS;
-  assert.deepEqual(late.decide([fact({ lastOutputAt: after - WORKER_WAKE_IDLE_MS - 1 })], after), ['alice'], 'after 3 minutes: as before');
+  assert.deepEqual(late.decide([fact({ lastOutputAt: after - WORKER_WAKE_IDLE_MS - 1 })], after), ['alice'], 'after the opening: as before');
 });

@@ -253,8 +253,9 @@ test('a stored job with no prompt or name gets empty text, so the Schedules scre
   assert.deepEqual(M.repairMissionText(undefined), { missions: [], changed: false });
   assert.deepEqual(M.repairMissionText({}), { missions: [], changed: true });
   const main = fs.readFileSync(path.resolve(__dirname, '../src/main/index.ts'), 'utf8');
-  const fn = main.slice(main.indexOf('function migrateMissionOwners('), main.indexOf('function hiveGodId('));
-  assert.ok(fn.indexOf('repairMissionText(') > 0 && fn.indexOf('repairMissionText(') < fn.indexOf('if (cfg.missionsOwnersMigrated) return;'), 'repaired on every load');
+  assert.match(main, /function repairStoredMissions\(\): void \{\n  const repaired = repairMissionText\(readConfig\(\)\.missions\);\n  if \(repaired\.changed\) writeConfig\(\{ missions: repaired\.missions \}\);/, 'repaired on every load');
+  // Before anything reads the rows: the default jobs did, and a bad row stopped the start (ship review 2026-12-09).
+  assert.ok(main.indexOf('  repairStoredMissions();') > 0 && main.indexOf('  repairStoredMissions();') < main.indexOf('  ensureDefaultMissions();'), 'before the default jobs read them');
   assert.match(main, /ipcMain\.handle\('missions:list', \(\) => repairMissionText\(readConfig\(\)\.missions\)\.missions\)/, 'and on every list the screen reads');
 });
 

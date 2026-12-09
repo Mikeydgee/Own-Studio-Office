@@ -232,11 +232,24 @@ export function threadFrom(rec: SendRecord): ThreadHeaders {
  *  but has no thread of its own: a Send only member's answer to mail a
  *  teammate read (owner, 2026-12-08). Built from the link's Message-ID alone,
  *  so nothing is read from a mailbox, and only once the owner has approved
- *  the card that showed that email. */
-export function approvedThread(p: Pick<MailProposal, 'thread' | 'replyTo' | 'answers'>): ThreadHeaders | undefined {
+ *  the card that showed that email. Only an email in the mailbox it is sent
+ *  from: mail from another mailbox is never replied to (the rule replyTo
+ *  follows), so naming one shows it on the card and threads nothing (ship
+ *  review, 2026-12-09). */
+export function approvedThread(p: Pick<MailProposal, 'mailbox' | 'thread' | 'replyTo' | 'answers'>): ThreadHeaders | undefined {
   if (p.thread) return p.thread;
-  if (p.replyTo || !p.answers?.messageId) return undefined;
+  if (p.replyTo || !p.answers?.messageId || p.answers.mailbox !== p.mailbox) return undefined;
   return { inReplyTo: p.answers.messageId, references: [p.answers.messageId] };
+}
+
+/** The email the owner's card shows as the one a reply answers: the one the
+ *  member named, unless the reply goes into a thread that email is not part
+ *  of; then the email the thread answers, so the card never shows one email
+ *  while the send joins another conversation (ship review, 2026-12-09). */
+export function cardReplyEmail(p: Pick<MailProposal, 'mailbox' | 'thread' | 'answers'>): { mailbox: string; messageId: string; label?: string } | null {
+  const t = p.thread;
+  if (p.answers && (!t || t.inReplyTo === p.answers.messageId || t.references.includes(p.answers.messageId))) return p.answers;
+  return t?.inReplyTo ? { mailbox: p.mailbox, messageId: t.inReplyTo } : null;
 }
 
 /** The one refusal for a reply_to under a grant that names anything but the
