@@ -82,6 +82,21 @@ test('a card never waits on its own person; its own step at a set time is todo',
   assert.equal((hive.match(/never the card\\'s own person/g) || []).length, 4, 'rule 8, Michael\'s two board texts and the protocol');
 });
 
+// 2026-12-08: a client answered the owner's reminder on Monday evening; Michael
+// told the member to hold it for her question set for Wednesday 9am, so the
+// owner heard nothing for a day and a half.
+test('a check back time is not a hold: an answer that arrives first brings the card up now', () => {
+  // Value: protects=an outside answer reaches its person and the owner when it comes, not at the old check date; fails_when=rule 8 or the protocol drops the line; why_new=bug fix (Ellah's reply held to a Wednesday card); seam=none
+  assert.match(HOUSE_RULES, /A "nextAt" set to check back on something someone else owes, such as a client's answer, is not a hold: when it arrives before then, the card's next step is due now\. Its person acts on it at once, and anything it needs from the owner goes on Needs you now, not at the old time\./);
+  const hive = fs.readFileSync(path.resolve(__dirname, '..', 'src/main/hive.ts'), 'utf8');
+  assert.match(hive, /A \\`nextAt\\` that checks back on someone else's answer is not a hold: when the answer arrives first, the card's next step is due now\./, 'the protocol');
+  // A member resumed on the old wording is told the new rule 8 once.
+  const { houseRulesToTell, houseRuleLines } = loadTs('src/shared/houseRulesNotice.ts');
+  const old = houseRuleLines(HOUSE_RULES).map((l) => l.startsWith('8. ') ? l.replace(/ A "nextAt" set to check back.*?not at the old time\./, '') : l);
+  assert.notDeepEqual(old, houseRuleLines(HOUSE_RULES));
+  assert.deepEqual(houseRulesToTell(HOUSE_RULES, old, true).tell.map((l) => l.slice(0, 3)), ['8. ']);
+});
+
 // 2026-10-11: Nick resumed his conversation with rule 7 in his instructions,
 // was asked to extend his earlier report, and copied its Sources list anyway.
 test('a resumed agent is told the house rules that changed, once; a fresh one is not', async (t) => {
