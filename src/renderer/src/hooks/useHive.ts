@@ -14,6 +14,7 @@ import { terminalReadyToReceive } from '../../../shared/providerAutomation';
 import type { AgentProvider } from '../../../shared/agentProvider';
 import { isDurableRole, MICHAEL_ROLE, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
 import { inboxNudgeText } from '../../../shared/hiveNudge';
+import { freshOfficeTime } from '../../../shared/officeTime';
 import { heldByBreak } from '../../../shared/officeBreak';
 import { getOfficeBreak } from '@/components/OfficeBreakNotice';
 import { resolveGodName } from '../../../shared/godIdentity';
@@ -1116,7 +1117,8 @@ export function useHive(config: HarnessConfig | null): void {
           // the PTY; UI/card surfaces continue to show the readable `text`.
           () => submitToPty(
             target.ptyId!,
-            wrap ? wrap(next) : (next.instruction ?? next.text),
+            // The office time is the time it is typed, not queued (freshOfficeTime).
+            freshOfficeTime(wrap ? wrap(next) : (next.instruction ?? next.text)),
             inferAgentProvider(target.command, target.provider)
           ),
           () => {

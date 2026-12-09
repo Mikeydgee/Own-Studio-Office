@@ -86,3 +86,23 @@ test('the wake and the owner work order carry the office time, since ids are UTC
   assert.ok(ownerWorkOrder('id-1', 'hello', at).includes(officeTimeNote(at)));
   assert.doesNotMatch(officeTimeNote(at), /[–—]| - /);
 });
+
+// Review 2026-12-09: a nudge or a work order is queued when it is made and
+// typed when its member is free, maybe the next day, so its office time is
+// filled in again as it is typed.
+test('a queued nudge or work order says the time it is typed, not queued', () => {
+  // Value: protects=Michael reads today as the day the text reaches him; fails_when=the time is kept from when it was queued; why_new=review finding on the office time note; seam=the typing call site, pinned by source
+  const { freshOfficeTime, officeTime } = loadTs('src/shared/officeTime.ts');
+  const { ownerWorkOrder } = loadTs('src/shared/ownerRequests.ts');
+  const queued = new Date(2026, 11, 7, 18, 27).getTime();
+  const typed = new Date(2026, 11, 8, 17, 46).getTime();
+  for (const text of [inboxNudgeText(['2026-12-08T00-27-00-000Z-abc123'], queued), ownerWorkOrder('req-1', 'When is the call?', queued)]) {
+    const out = freshOfficeTime(text, typed);
+    assert.ok(out.includes(`Office time is ${officeTime(typed)};`), out);
+    assert.ok(!out.includes(officeTime(queued)), 'the queued time is gone');
+    assert.equal(out.replace(officeTime(typed), 'T'), text.replace(officeTime(queued), 'T'), 'nothing else changes');
+  }
+  assert.equal(freshOfficeTime('/clear', typed), '/clear', 'text without the note is unchanged');
+  const hive = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src/renderer/src/hooks/useHive.ts'), 'utf8');
+  assert.match(hive, /freshOfficeTime\(wrap \? wrap\(next\) : \(next\.instruction \?\? next\.text\)\)/, 'applied where a queued message is typed');
+});

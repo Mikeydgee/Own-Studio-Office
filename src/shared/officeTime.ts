@@ -26,3 +26,14 @@ export function officeTime(at: number | Date = Date.now()): string {
 export function officeTimeNote(at: number | Date = Date.now()): string {
   return `Office time is ${officeTime(at)}; times in ids are UTC, so go by office time for today and tomorrow.`;
 }
+
+const NOTE_RE = /Office time is [^;\n]{1,40}; times in ids are UTC, so go by office time for today and tomorrow\./g;
+
+/** The text with its office time note set to `at`. A nudge or a work order is
+ *  queued when it is made and typed only when its member is free, which can be
+ *  minutes later at office open or the next day after a closed evening (the
+ *  queue is kept across reloads), so the time is filled in again as it is
+ *  typed. Text without the note comes back unchanged. */
+export function freshOfficeTime(text: string, at: number | Date = Date.now()): string {
+  return text.replace(NOTE_RE, () => officeTimeNote(at));
+}
