@@ -3,12 +3,29 @@
 import { revalidatePath } from 'next/cache';
 import { requireMember } from '../../lib/access';
 import { integrationSettings, integrationValues, type IntegrationGroup, type SettingProblem } from '../../lib/integration-settings';
-import { deploySavedSettings, writeSettings } from '../../lib/vercel-integration-settings';
+import { connectSettings, deploySavedSettings, writeSettings } from '../../lib/vercel-integration-settings';
 
 interface ActionState {
   message?: string;
   error?: boolean;
   problems?: SettingProblem[];
+}
+
+export async function connectVercelSettings(_: ActionState, form: FormData): Promise<ActionState> {
+  const { owner, uid } = await requireMember();
+  if (!owner) return { error: true, message: 'Only the studio owner can connect Vercel.' };
+  const token = form.get('vercel-token');
+  const team = form.get('vercel-team') ?? '';
+  if (typeof token !== 'string' || typeof team !== 'string') return { error: true, message: 'Enter the Vercel connection details.' };
+  try {
+    const result = await connectSettings(token.trim(), team.trim());
+    if (!result) return { error: true, message: 'Vercel could not verify write access to this project. Check the token’s team and permissions.' };
+    console.info('Studio Desk Vercel connection saved', { actor: uid, deployment: result.deployment });
+    return { message: result.deployment ? 'Vercel is connected. Refresh once the new deployment is ready.' :
+      'The token is saved in Vercel. Deploy this project from source once to activate the connection.' };
+  } catch {
+    return { error: true, message: 'The Vercel connection could not be saved. Verify the token and try again.' };
+  }
 }
 
 export async function saveIntegrationSettings(_: ActionState, form: FormData): Promise<ActionState> {

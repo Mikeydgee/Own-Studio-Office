@@ -1,6 +1,6 @@
 import { integrationSettings, type IntegrationGroup } from '../../lib/integration-settings';
 import type { SettingsStatus } from '../../lib/vercel-integration-settings';
-import { DeploySettingsForm, SettingsForm } from './settings-form';
+import { ConnectVercelForm, DeploySettingsForm, SettingsForm } from './settings-form';
 
 function statusMessage(settings: SettingsStatus | undefined, preview: boolean) {
   if (preview) return 'Open a configured Desk deployment to save integration settings.';
@@ -15,7 +15,10 @@ export function SettingsConnection({ settings, preview = false }: { settings?: S
     {settings?.state === 'ready' ? <>
       <p>Enter the settings you want to change. New values apply to this project’s production environment after deployment. Vercel stores credentials as Sensitive.</p>
       {settings.canDeploy ? <DeploySettingsForm /> : <p>Deploy from source in Vercel to activate saved settings on this project.</p>}
-    </> : <p>{statusMessage(settings, preview)}</p>}
+    </> : <>
+      <p>{statusMessage(settings, preview)}</p>
+      {settings?.canConnect && <ConnectVercelForm needsTeam={Boolean(settings.needsTeam)} />}
+    </>}
   </section>;
 }
 

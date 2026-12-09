@@ -4,6 +4,7 @@ import { integrationSettings, resolveVariable, supabaseOrigin, type SettingField
 
 const fields = Object.values(integrationSettings).flat();
 const allowedMetadataKeys = new Set(fields.flatMap(({ key, override }) => override ? [key, override] : [key]));
+const managementKeys = ['STUDIO_VERCEL_TEAM_ID', 'STUDIO_VERCEL_TOKEN'];
 
 export interface FieldStatus {
   saved: boolean;
@@ -14,16 +15,28 @@ export interface FieldStatus {
 
 export type SettingsStatus =
   | { state: 'ready'; fields: Record<string, FieldStatus>; canDeploy: boolean }
-  | { state: 'needs-connection' | 'unavailable' | 'old-deployment' };
+  | { state: 'needs-connection' | 'unavailable' | 'old-deployment'; canConnect?: boolean; needsTeam?: boolean };
 
-function vercelContext() {
-  const { STUDIO_VERCEL_TOKEN: token, STUDIO_VERCEL_TEAM_ID: team, VERCEL_PROJECT_ID: project,
+function vercelInstallation() {
+  const { VERCEL_PROJECT_ID: project,
     VERCEL_PROJECT_PRODUCTION_URL: domain, VERCEL_DEPLOYMENT_ID: deployment, VERCEL_ENV: environment,
     VERCEL_TARGET_ENV: target, VERCEL: hosted } = process.env;
   if (hosted !== '1' || environment !== 'production' || (target && target !== 'production') ||
-      !token || !team || !/^team_[A-Za-z0-9]+$/.test(team) || !project || !/^prj_[A-Za-z0-9]+$/.test(project) ||
+      !project || !/^prj_[A-Za-z0-9]+$/.test(project) ||
       !deployment || !/^dpl_[A-Za-z0-9]+$/.test(deployment) || !domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) return null;
-  return { token, team, project, deployment, domain };
+  return { project, deployment, domain };
+}
+
+function validTeam(value: string | undefined): value is string {
+  return Boolean(value && /^team_[A-Za-z0-9]+$/.test(value));
+}
+
+function vercelContext(token = process.env.STUDIO_VERCEL_TOKEN, providedTeam?: string) {
+  const installation = vercelInstallation();
+  const configuredTeam = process.env.STUDIO_VERCEL_TEAM_ID;
+  const team = validTeam(configuredTeam) ? configuredTeam : providedTeam;
+  if (!installation || !token || !/^[A-Za-z0-9_-]{16,512}$/.test(token) || !validTeam(team)) return null;
+  return { token, team, ...installation };
 }
 
 type VercelContext = NonNullable<ReturnType<typeof vercelContext>>;
@@ -50,12 +63,12 @@ async function activeDeployment(context: VercelContext) {
     ? { name: deployment.name, canRedeploy: !deployment.prebuilt || deployment.manualProvisioning !== undefined } : null;
 }
 
-async function loadVariables(context: VercelContext) {
+async function loadVariables(context: VercelContext, management = false) {
   const response = await vercelRequest(context, `/v10/projects/${context.project}/env`, { params: { decrypt: 'false' } });
   if (!response.ok) throw new Error('Vercel settings unavailable');
   const { envs } = await response.json() as { envs?: VercelVariable[] };
   if (!Array.isArray(envs)) throw new Error('Invalid Vercel settings response');
-  return envs.filter((item) => allowedMetadataKeys.has(item.key)).map((item): VercelVariable => {
+  return envs.filter((item) => allowedMetadataKeys.has(item.key) || management && managementKeys.includes(item.key)).map((item): VercelVariable => {
     if (typeof item.id !== 'string' || !item.id || (item.target && !Array.isArray(item.target))) throw new Error('Invalid Vercel variable metadata');
     return { id: item.id, key: item.key, target: item.target ?? [], type: item.type, gitBranch: item.gitBranch,
       customEnvironmentIds: item.customEnvironmentIds, configurationId: item.configurationId, edgeConfigId: item.edgeConfigId, system: item.system };
@@ -63,8 +76,9 @@ async function loadVariables(context: VercelContext) {
 }
 
 export async function readSettingsStatus(): Promise<SettingsStatus> {
+  const connect = { canConnect: Boolean(vercelInstallation()), needsTeam: !validTeam(process.env.STUDIO_VERCEL_TEAM_ID) };
   const context = vercelContext();
-  if (!context) return { state: 'needs-connection' };
+  if (!context) return { state: 'needs-connection', ...connect };
   try {
     const active = await activeDeployment(context);
     if (!active) return { state: 'old-deployment' };
@@ -74,7 +88,7 @@ export async function readSettingsStatus(): Promise<SettingsStatus> {
       return [field.key, { saved, shared, blocked, override: useOverride }];
     })) };
   } catch {
-    return { state: 'unavailable' };
+    return { state: 'unavailable', ...connect };
   }
 }
 
@@ -103,6 +117,19 @@ async function validateSupabase(values: SettingValue[]): Promise<SettingProblem[
 
 const result = (field: SettingField, message: string): SettingProblem => ({ label: field.label, message });
 
+async function saveVariable(context: VercelContext, key: string, value: string, type: SettingField['type'], current?: VercelVariable) {
+  const path = current ? `/v9/projects/${context.project}/env/${encodeURIComponent(current.id)}` : `/v10/projects/${context.project}/env`;
+  const response = await vercelRequest(context, path, {
+    method: current ? 'PATCH' : 'POST', body: current ? { value, type } : { key, value, type, target: ['production'] }
+  });
+  if (!response.ok) throw new Error('Vercel rejected the change');
+  if (!current) {
+    const data = await response.json() as { created?: { key?: string } | Array<{ key?: string }>; failed?: unknown[] };
+    const created = Array.isArray(data.created) ? data.created : [data.created];
+    if (data.failed?.length || !created.some((item) => item?.key === key)) throw new Error('Vercel did not confirm the new variable');
+  } else await response.body?.cancel();
+}
+
 export async function writeSettings(values: SettingValue[], allowShared: boolean) {
   const context = vercelContext();
   if (!context || !await activeDeployment(context)) return { error: 'Open the current Desk deployment with Vercel settings enabled.' };
@@ -118,16 +145,7 @@ export async function writeSettings(values: SettingValue[], allowShared: boolean
   const outcomes = await Promise.all(updates.map(async ({ field, destination, value }) => {
     try {
       const { key, current } = destination;
-      const path = current ? `/v9/projects/${context.project}/env/${encodeURIComponent(current.id)}` : `/v10/projects/${context.project}/env`;
-      const response = await vercelRequest(context, path, {
-        method: current ? 'PATCH' : 'POST', body: current ? { value, type: field.type } : { key, value, type: field.type, target: ['production'] }
-      });
-      if (!response.ok) throw new Error('Vercel rejected the change');
-      if (!current) {
-        const data = await response.json() as { created?: { key?: string } | Array<{ key?: string }>; failed?: unknown[] };
-        const created = Array.isArray(data.created) ? data.created : [data.created];
-        if (data.failed?.length || !created.some((item) => item?.key === key)) throw new Error('Vercel did not confirm the new variable');
-      } else await response.body?.cancel();
+      await saveVariable(context, key, value, field.type, current);
       return { key, saved: field.label };
     } catch {
       return { key: null, problem: result(field, 'Vercel did not confirm the save. Check its permissions and try again.') };
@@ -138,9 +156,7 @@ export async function writeSettings(values: SettingValue[], allowShared: boolean
     problems: outcomes.flatMap((outcome) => outcome.problem ? [outcome.problem] : []) };
 }
 
-export async function deploySavedSettings(): Promise<string | null> {
-  const context = vercelContext();
-  if (!context) return null;
+async function redeploy(context: VercelContext): Promise<string | null> {
   const active = await activeDeployment(context);
   if (!active?.canRedeploy) return null;
   const listing = await vercelRequest(context, '/v6/deployments', { params: { projectId: context.project, target: 'production', limit: '5' } });
@@ -155,4 +171,25 @@ export async function deploySavedSettings(): Promise<string | null> {
   if (!response.ok) return null;
   const { id } = await response.json() as { id?: string };
   return id && /^dpl_[A-Za-z0-9]+$/.test(id) ? id : null;
+}
+
+export async function deploySavedSettings(): Promise<string | null> {
+  const context = vercelContext();
+  return context ? redeploy(context) : null;
+}
+
+export async function connectSettings(token: string, team: string) {
+  const context = vercelContext(token, team);
+  if (!context || !await activeDeployment(context)) return null;
+  const response = await vercelRequest(context, `/v9/projects/${context.project}`);
+  if (!response.ok) return null;
+  const project = await response.json() as { id?: string; accountId?: string };
+  if (project.id !== context.project || project.accountId !== context.team) return null;
+  const variables = await loadVariables(context, true);
+  const destinations = managementKeys.map((key) => resolveVariable(variables, { key, label: key, type: 'sensitive', maxLength: 512, parse: (value) => value }));
+  if (destinations.some(({ blocked, shared }) => blocked || shared)) return null;
+  const [teamVariable, tokenVariable] = destinations;
+  if (!validTeam(process.env.STUDIO_VERCEL_TEAM_ID)) await saveVariable(context, teamVariable.key, context.team, 'plain', teamVariable.current);
+  await saveVariable(context, tokenVariable.key, context.token, 'sensitive', tokenVariable.current);
+  return { deployment: await redeploy(context).catch(() => null) };
 }

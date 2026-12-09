@@ -8,7 +8,7 @@ const hooks = registerHooks({
     return specifier === 'server-only' ? { url: 'data:text/javascript,', shortCircuit: true } : next(specifier, context);
   }
 });
-const { deploySavedSettings, readSettingsStatus, writeSettings } = await import('../lib/vercel-integration-settings.ts');
+const { connectSettings, deploySavedSettings, readSettingsStatus, writeSettings } = await import('../lib/vercel-integration-settings.ts');
 hooks.deregister();
 
 test('only the active production deployment can write allowlisted settings to its own Vercel project', async (t) => {
@@ -36,11 +36,12 @@ test('only the active production deployment can write allowlisted settings to it
       lookups += 1;
       return Response.json({ id: activeId, project: { id: 'prj_example' }, target: 'production', readyState: 'READY', name: 'studio-desk' });
     }
+    if (url.pathname === '/v9/projects/prj_example') return Response.json({ id: 'prj_example', accountId: 'team_example' });
     if (url.pathname === '/v10/projects/prj_example/env' && option.method === 'GET') {
       assert.equal(url.searchParams.get('decrypt'), 'false');
       return Response.json({ envs: [
         { id: 'fixture-shared', key: 'RESEND_SEND_API_KEY', target: ['production', 'preview'], value: 'fixture-never-return' },
-        { id: 'fixture-other', key: 'STUDIO_VERCEL_TOKEN', target: ['production'], value: 'fixture-never-return' }
+        ...(process.env.STUDIO_VERCEL_TOKEN ? [{ id: 'fixture-other', key: 'STUDIO_VERCEL_TOKEN', target: ['production'], value: 'fixture-never-return' }] : [])
       ] });
     }
     if (url.pathname === '/v6/deployments') {
@@ -55,7 +56,8 @@ test('only the active production deployment can write allowlisted settings to it
     throw new Error('Unexpected request');
   });
 
-  assert.deepEqual(await readSettingsStatus(), { state: 'needs-connection' });
+  assert.deepEqual(await readSettingsStatus(), { state: 'needs-connection', canConnect: false, needsTeam: false });
+  assert.equal(await connectSettings('candidate-fixture-token', 'team_other'), null);
   assert.equal(lookups, 0);
   process.env.VERCEL_ENV = 'production';
   const status = await readSettingsStatus();
@@ -79,4 +81,11 @@ test('only the active production deployment can write allowlisted settings to it
   assert.equal((await readSettingsStatus()).state, 'old-deployment');
   assert.equal(await deploySavedSettings(), null);
   assert.equal(writes.length, 3);
+  activeId = 'dpl_current';
+  process.env.STUDIO_VERCEL_TOKEN = '';
+  assert.deepEqual(await readSettingsStatus(), { state: 'needs-connection', canConnect: true, needsTeam: false });
+  assert.deepEqual(await connectSettings('candidate-fixture-token', 'team_other'), { deployment: 'dpl_next' });
+  assert.deepEqual(writes[3], { path: '/v10/projects/prj_example/env', method: 'POST', body: {
+    key: 'STUDIO_VERCEL_TOKEN', value: 'candidate-fixture-token', type: 'sensitive', target: ['production']
+  } });
 });

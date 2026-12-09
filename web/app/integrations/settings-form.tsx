@@ -1,7 +1,17 @@
 'use client';
 
 import { useActionState, type ReactNode } from 'react';
-import { deployIntegrationSettings, saveIntegrationSettings } from './settings-actions';
+import { connectVercelSettings, deployIntegrationSettings, saveIntegrationSettings } from './settings-actions';
+
+export function ConnectVercelForm({ needsTeam }: { needsTeam: boolean }) {
+  const [state, action, pending] = useActionState(connectVercelSettings, {});
+  return <form action={action} className="stack deploy-settings" autoComplete="off">
+    {needsTeam && <label>Vercel team ID<input name="vercel-team" maxLength={100} required autoComplete="off" spellCheck={false} /></label>}
+    <label>Vercel team-scoped access token<input name="vercel-token" type="password" maxLength={512} required autoComplete="new-password" spellCheck={false} /></label>
+    <button className="button" disabled={pending}>{pending ? 'Connecting…' : 'Connect Vercel and deploy'}</button>
+    {state.message && <p role={state.error ? 'alert' : 'status'} className={state.error ? 'notice' : 'muted'}>{state.message}</p>}
+  </form>;
+}
 
 export function SettingsForm({ group, disabled, shared, children }: { group: string; disabled: boolean; shared: boolean; children: ReactNode }) {
   const [state, action, pending] = useActionState(saveIntegrationSettings, {});
