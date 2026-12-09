@@ -34,6 +34,11 @@ export default async function IntegrationPage() {
       <div><dt>Unconfirmed tokens reserved</dt><dd>{usage.data.reserved_tokens.toLocaleString('en-GB')}</dd></div>
       <div><dt>Monthly token budget</dt><dd>{monthlyTokenCap().toLocaleString('en-GB')}</dd></div>
     </dl> : <p role="alert">Model usage is unavailable.</p>}
+  </section><section className="panel integration"><h2>Export records</h2>
+    <p className="project-buttons"><a className="text-link" href="/api/export">Full export (JSON)</a>
+      <a className="text-link" href="/api/export?format=csv&section=tasks">Tasks (CSV)</a>
+      <a className="text-link" href="/api/export?format=csv&section=approvals">Approvals (CSV)</a>
+      <a className="text-link" href="/api/export?format=csv&section=history">History (CSV)</a></p>
   </section><section className="panel integration"><h2>Recent task history</h2>
     {events.error ? <p role="alert">History is unavailable.</p> : <TaskHistory events={(events.data ?? []) as StudioEvent[]} viewer={uid} linkTasks />}
   </section></Shell>;

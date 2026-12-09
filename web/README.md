@@ -98,6 +98,8 @@ POST a JSON object with `eventId` (stable per brief submission), `reference` (Ow
 
 ## Verify before connecting studio data
 
+The owner can export tasks, approvals and history from Integrations, or delete a finished task and its stored email content from Today. The studio's default is to review completed email threads for deletion after 90 days. Keep records that remain needed for active work, bookkeeping or a documented hold. Owner review controls email removal. The deletion event remains in history without the email content.
+
 - Create test owner, staff and customer identities. Verify an unauthorised identity fails to open Today or read task rows. Verify a staff account cannot access Finance or queue email, and that a disabled member loses access.
 - Try a sample brief, a sample email and a verified test recipient. Confirm each intake event yields one task and only the owner's approved message is eligible to send.
 - Confirm the source reader sees only the enquiry view and the staff account sees no credentials. Keep home photos, plans, attachments and card information in the source systems. Review client-data processing with your providers before using real inputs.

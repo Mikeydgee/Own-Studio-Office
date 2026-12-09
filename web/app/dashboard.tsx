@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { ArrowRight, CalendarClock, Check, CircleAlert, Clock3, Inbox, Plus, Sparkles } from 'lucide-react';
-import { approveEmail, changeTask, createTask, modifyTask } from './studio-actions';
+import { approveEmail, changeTask, createTask, deleteFinishedTask, modifyTask } from './studio-actions';
 import { isEnquiryId, lanes, team, ukDate, type Mail, type Task } from '../lib/studio';
 import { TaskHistory, type StudioEvent } from './task-history';
 
@@ -9,6 +9,7 @@ const notices: Record<string, string> = {
   updated: 'Task updated.',
   approved: 'Email approved and queued for sending.',
   duplicate: 'This task already has an approved email.',
+  deleted: 'Finished task deleted.',
   failed: 'The change could not be saved. Refresh and try again.',
   denied: 'This action requires the studio owner and a configured integration.',
   invalid: 'Check the required fields and their lengths.'
@@ -102,6 +103,14 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
           </form>
         </details>}
       <details className="mail"><summary>History</summary><TaskHistory events={history} viewer={viewer} /></details>
+      {owner && task.status === 'done' && <details className="mail">
+        <summary>Delete finished task</summary>
+        <form className="stack" action={deleteFinishedTask}>
+          <input type="hidden" name="task" value={task.id} />
+          <label className="checkbox"><input type="checkbox" name="confirm" value="delete" required /> Permanently delete this task and its stored email content.</label>
+          <button className="button secondary">Delete task</button>
+        </form>
+      </details>}
     </div>}
   </section>;
 }

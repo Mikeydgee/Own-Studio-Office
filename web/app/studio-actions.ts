@@ -67,6 +67,14 @@ export async function modifyTask(form: FormData) {
   redirect(`${destination}&notice=${error || !data ? 'failed' : 'updated'}#review`);
 }
 
+export async function deleteFinishedTask(form: FormData) {
+  const { db, owner } = await requireMember();
+  const id = taskId(form);
+  if (!owner || form.get('confirm') !== 'delete') redirect('/?notice=denied');
+  const { data, error } = await db.rpc('studio_delete_finished_task', { task: id });
+  redirect(error || !data ? `/?task=${id}&notice=failed#review` : '/?filter=done&notice=deleted');
+}
+
 export async function approveEmail(form: FormData) {
   const { db, owner } = await requireMember();
   if (!owner || !outboundConfigured()) redirect('/?notice=denied');
