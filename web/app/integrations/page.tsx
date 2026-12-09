@@ -5,6 +5,8 @@ import { workerState, type WorkerRun } from '../../lib/worker-health';
 import { Shell } from '../shell';
 import { TaskHistory, type StudioEvent } from '../task-history';
 import { monthlyTokenCap } from '../../lib/config';
+import { ownerPushConfigured } from '../../lib/owner-push';
+import { PushSettings } from './push-settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +36,8 @@ export default async function IntegrationPage() {
       <div><dt>Unconfirmed tokens reserved</dt><dd>{usage.data.reserved_tokens.toLocaleString('en-GB')}</dd></div>
       <div><dt>Monthly token budget</dt><dd>{monthlyTokenCap().toLocaleString('en-GB')}</dd></div>
     </dl> : <p role="alert">Model usage is unavailable.</p>}
-  </section><section className="panel integration"><h2>Export records</h2>
+  </section><PushSettings publicKey={ownerPushConfigured() ? process.env.STUDIO_VAPID_PUBLIC_KEY : undefined} />
+  <section className="panel integration"><h2>Export records</h2>
     <p className="project-buttons"><a className="text-link" href="/api/export">Full export (JSON)</a>
       <a className="text-link" href="/api/export?format=csv&section=tasks">Tasks (CSV)</a>
       <a className="text-link" href="/api/export?format=csv&section=approvals">Approvals (CSV)</a>

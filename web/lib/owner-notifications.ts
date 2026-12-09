@@ -12,6 +12,12 @@ const notes = {
   mail_attention: ['An approved email needs attention', 'Check the email status in Studio Desk and verify delivery in Resend before sending again.']
 } as const;
 
+export function ownerNoticeCopy(kind: string, payload: { decisions?: number; due?: number }) {
+  return kind === 'daily_summary'
+    ? ['Studio Desk morning summary', `${Number(payload.decisions)} open decisions. ${Number(payload.due)} items due today or overdue.`] as const
+    : notes[kind as keyof typeof notes];
+}
+
 export function ownerNotificationConfigured() {
   return outboundConfigured() && isEmail((process.env.STUDIO_OWNER_NOTIFICATION_EMAIL ?? '').trim());
 }
@@ -34,9 +40,7 @@ export async function sendOwnerNudge() {
   const notice = data?.[0];
   if (!notice) return false;
 
-  const [subject, text] = notice.kind === 'daily_summary'
-    ? ['Studio Desk morning summary', `${Number(notice.payload.decisions)} open decisions. ${Number(notice.payload.due)} items due today or overdue.`]
-    : notes[notice.kind as keyof typeof notes];
+  const [subject, text] = ownerNoticeCopy(notice.kind, notice.payload);
   let response: Response;
   try {
     response = await fetch('https://api.resend.com/emails', {

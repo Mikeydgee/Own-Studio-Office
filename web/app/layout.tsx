@@ -8,7 +8,8 @@ export const metadata: Metadata = {
   title: 'Own. Studio Desk',
   description: 'Private workspace for Own. Interior Design',
   robots: { index: false, follow: false },
-  icons: { icon: '/icon.png' }
+  icons: { icon: '/icon.png', apple: '/icon-192.png' },
+  appleWebApp: { capable: true, title: 'Studio Desk' }
 };
 
 export default function Layout({ children }: { children: ReactNode }) {

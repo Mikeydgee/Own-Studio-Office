@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ArrowUpRight, Inbox, CalendarDays, Plug, LogOut, BriefcaseBusiness } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { signOut } from './auth-actions';
+import { RegisterStudioWorker } from './register-studio-worker';
 
 export function Wordmark() {
   return <div className="brand">
@@ -21,6 +22,7 @@ export function Shell({ active, owner, preview, children }: {
     ...(owner ? [{ key: 'integrations', label: 'Integrations', icon: Plug, path: preview ? '/preview?view=integrations' : '/integrations' }] : [])
   ];
   return <div className="shell">
+    {!preview && <RegisterStudioWorker />}
     <a className="skip-link" href="#main">Skip to workspace</a>
     <aside className="sidebar">
       <Link className="brand-link" href={preview ? '/preview' : '/'} aria-label="Own. Studio Desk home"><Wordmark /></Link>
