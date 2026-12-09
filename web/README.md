@@ -90,6 +90,8 @@ The sign-off panel tracks requests internally. It opens for eligible projects on
 
 Integrations shows the latest worker run, the most recent error category and client emails sent since midnight in London. After three consecutive failed runs the worker queues one alert for the configured owner. A successful run resets the streak. Set an uptime monitor on `/api/health` to cover a stopped scheduler or unavailable database or mail provider. This endpoint returns `200` for a healthy worker and `503` when its status is failing, unavailable or overdue by more than 15 minutes. A run stuck for over two minutes also returns `503`.
 
+The studio's model budget defaults to 100,000 tokens per London calendar month. Set `STUDIO_MONTHLY_TOKEN_CAP` to change it. A draft reserves capacity before calling the model and records actual usage when the provider reports it. Uncertain calls retain their reservation until the month rolls over. Review and email continue if automated drafting is paused by the budget.
+
 ### Brief event contract
 
 POST a JSON object with `eventId` (stable per brief submission), `reference` (Own. enquiry or related work reference), `title`, and `summary`. Optional `reviewBy` is a UK calendar date in `YYYY-MM-DD` format. Sign the exact body bytes with HMAC-SHA256 over `<unix-seconds>.<body>`, and send the lowercase hex signature as `X-Own-Signature` and the timestamp as `X-Own-Timestamp`. A successful or duplicate submission returns `204`. Reuse the event ID and sign again on transport retries. The signed request expires after five minutes.

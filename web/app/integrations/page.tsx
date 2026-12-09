@@ -4,6 +4,7 @@ import { requireMember } from '../../lib/access';
 import { workerState, type WorkerRun } from '../../lib/worker-health';
 import { Shell } from '../shell';
 import { TaskHistory, type StudioEvent } from '../task-history';
+import { monthlyTokenCap } from '../../lib/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,12 +13,13 @@ export default async function IntegrationPage() {
   if (!owner) redirect('/?notice=denied');
   const runs = () => db.from('studio_runs').select('started_at,status,last_error')
     .order('started_at', { ascending: false }).order('id', { ascending: false });
-  const [latest, completed, failure, sent, events] = await Promise.all([
+  const [latest, completed, failure, sent, events, usage] = await Promise.all([
     runs().limit(1).maybeSingle<WorkerRun>(),
     runs().neq('status', 'running').limit(1).maybeSingle<WorkerRun>(),
     runs().eq('status', 'failed').limit(1).maybeSingle<WorkerRun>(),
     db.rpc('studio_client_mail_today'),
-    db.from('studio_events').select('id,task_id,actor,action,at,detail').order('at', { ascending: false }).limit(20)
+    db.from('studio_events').select('id,task_id,actor,action,at,detail').order('at', { ascending: false }).limit(20),
+    db.rpc('studio_monthly_usage').maybeSingle<{ input_tokens: number; output_tokens: number; reserved_tokens: number }>()
   ]);
   const unavailable = Boolean(latest.error || completed.error || failure.error || sent.error);
   return <Shell active="integrations" owner><Integrations health={{
@@ -25,7 +27,14 @@ export default async function IntegrationPage() {
     lastAt: latest.data?.started_at,
     lastErrors: failure.data?.last_error ?? [],
     sentToday: sent.error || typeof sent.data !== 'number' ? undefined : sent.data
-  }} /><section className="panel integration"><h2>Recent task history</h2>
+  }} /><section className="panel integration"><h2>Model usage this month</h2>
+    {usage.data ? <dl className="project-facts">
+      <div><dt>Input tokens</dt><dd>{usage.data.input_tokens.toLocaleString('en-GB')}</dd></div>
+      <div><dt>Output tokens</dt><dd>{usage.data.output_tokens.toLocaleString('en-GB')}</dd></div>
+      <div><dt>Unconfirmed tokens reserved</dt><dd>{usage.data.reserved_tokens.toLocaleString('en-GB')}</dd></div>
+      <div><dt>Monthly token budget</dt><dd>{monthlyTokenCap().toLocaleString('en-GB')}</dd></div>
+    </dl> : <p role="alert">Model usage is unavailable.</p>}
+  </section><section className="panel integration"><h2>Recent task history</h2>
     {events.error ? <p role="alert">History is unavailable.</p> : <TaskHistory events={(events.data ?? []) as StudioEvent[]} viewer={uid} linkTasks />}
   </section></Shell>;
 }
