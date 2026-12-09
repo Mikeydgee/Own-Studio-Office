@@ -18,7 +18,7 @@ export async function proxy(request: NextRequest) {
   let response = next();
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) return response;
+  if (!url || !key || request.nextUrl.pathname.startsWith('/client/')) return response;
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll: () => request.cookies.getAll(),
@@ -36,4 +36,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ['/', '/sign-in', '/mfa', '/enquiries', '/projects/:path*', '/integrations', '/preview'] };
+export const config = { matcher: ['/', '/sign-in', '/mfa', '/enquiries', '/projects/:path*', '/integrations', '/preview', '/client/:path*'] };
