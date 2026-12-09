@@ -7,6 +7,7 @@ import { TaskHistory, type StudioEvent } from '../task-history';
 import { monthlyTokenCap } from '../../lib/config';
 import { ownerPushConfigured } from '../../lib/owner-push';
 import { PushSettings } from './push-settings';
+import { readSettingsStatus } from '../../lib/vercel-integration-settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,16 +16,17 @@ export default async function IntegrationPage() {
   if (!owner) redirect('/?notice=denied');
   const runs = () => db.from('studio_runs').select('started_at,status,last_error')
     .order('started_at', { ascending: false }).order('id', { ascending: false });
-  const [latest, completed, failure, sent, events, usage] = await Promise.all([
+  const [latest, completed, failure, sent, events, usage, settings] = await Promise.all([
     runs().limit(1).maybeSingle<WorkerRun>(),
     runs().neq('status', 'running').limit(1).maybeSingle<WorkerRun>(),
     runs().eq('status', 'failed').limit(1).maybeSingle<WorkerRun>(),
     db.rpc('studio_client_mail_today'),
     db.from('studio_events').select('id,task_id,actor,action,at,detail').order('at', { ascending: false }).limit(20),
-    db.rpc('studio_monthly_usage').maybeSingle<{ input_tokens: number; output_tokens: number; reserved_tokens: number }>()
+    db.rpc('studio_monthly_usage').maybeSingle<{ input_tokens: number; output_tokens: number; reserved_tokens: number }>(),
+    readSettingsStatus()
   ]);
   const unavailable = Boolean(latest.error || completed.error || failure.error || sent.error);
-  return <Shell active="integrations" owner><Integrations health={{
+  return <Shell active="integrations" owner><Integrations settings={settings} health={{
     state: unavailable ? 'unavailable' : workerState(latest.data, completed.data),
     lastAt: latest.data?.started_at,
     lastErrors: failure.data?.last_error ?? [],

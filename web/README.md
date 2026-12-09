@@ -30,6 +30,14 @@ Open `/preview` on the development server for a sample-only walkthrough. Product
 
 `SUPABASE_SECRET_KEY` permits background jobs to update Desk state. It is a high-privilege credential for the **dedicated Desk project**. Provide the existing Own. database through the read-only connection below.
 
+### Configure integrations from the Desk
+
+Bootstrap Vercel management once for the dedicated Desk project. In its Vercel **Production** environment, set `STUDIO_VERCEL_TEAM_ID` to the team ID and set `STUDIO_VERCEL_TOKEN` as Sensitive. Use a team-scoped Vercel access token with permission to read the active deployment, edit project variables and redeploy. Enable Vercel’s system environment variables and make one source deployment. On the separate staging project, **Production** is the staging site’s stable domain. Keep the management token out of Preview and local development. [Vercel access tokens](https://vercel.com/docs/rest-api#creating-an-access-token)
+
+Sign in to the current Desk domain as an MFA-verified owner and open **Integrations → Configure**. Enter the settings you want to update and select **Save to Vercel**. Blank fields keep existing values. Existing values are write-only in the Desk, and secrets are saved as Sensitive in Vercel. The app confirms before updating a variable shared across environments and preserves its scope. Choose **Deploy saved settings** to rebuild the current source deployment with the saved settings. A prebuilt deployment requires a new source deployment from Vercel.
+
+The Desk validates new Supabase keys against its current Auth project. A manual key for a Marketplace-managed Supabase setting is written to a Desk override variable so Vercel can keep syncing the original. The Own. enquiry connection accepts the dedicated read-only role on a hosted Supabase endpoint. Provider-side steps, such as setting the hosted Supabase email template, verifying a Resend sender and registering webhook destinations, take place in the provider account. The Mem0 section saves credentials for the agent memory integration.
+
 ## Manage Studio Desk migrations
 
 ### Isolated staging

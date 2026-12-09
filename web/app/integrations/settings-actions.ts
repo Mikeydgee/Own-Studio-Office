@@ -1,0 +1,49 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { requireMember } from '../../lib/access';
+import { integrationSettings, integrationValues, type IntegrationGroup, type SettingProblem } from '../../lib/integration-settings';
+import { deploySavedSettings, writeSettings } from '../../lib/vercel-integration-settings';
+
+interface ActionState {
+  message?: string;
+  error?: boolean;
+  problems?: SettingProblem[];
+}
+
+export async function saveIntegrationSettings(_: ActionState, form: FormData): Promise<ActionState> {
+  const { owner, uid } = await requireMember();
+  if (!owner) return { error: true, message: 'Only the studio owner can change integration settings.' };
+  const group = form.get('integration');
+  if (typeof group !== 'string' || !Object.hasOwn(integrationSettings, group)) return { error: true, message: 'Choose a Desk integration.' };
+  const { values, problems } = integrationValues(group as IntegrationGroup, form);
+  if (problems.length) return { error: true, message: 'Check the highlighted settings.', problems };
+  if (!values.length) return { error: true, message: 'Enter at least one setting to save.' };
+  try {
+    const saved = await writeSettings(values, form.get('update-shared') === 'yes');
+    if (saved.error) return { error: true, message: saved.error };
+    if (saved.changedKeys?.length) {
+      console.info('Studio Desk integration settings saved', { actor: uid, group, variables: saved.changedKeys });
+      revalidatePath('/integrations');
+    }
+    return {
+      error: Boolean(saved.problems?.length), problems: saved.problems,
+      message: saved.saved?.length ? `Saved in Vercel · ${saved.saved.join(', ')}. A new deployment activates the changes.` : 'Check the settings below.'
+    };
+  } catch {
+    return { error: true, message: 'Vercel settings are unavailable. Check the management connection and try again.' };
+  }
+}
+
+export async function deployIntegrationSettings(): Promise<ActionState> {
+  const { owner, uid } = await requireMember();
+  if (!owner) return { error: true, message: 'Only the studio owner can deploy settings.' };
+  try {
+    const deployment = await deploySavedSettings();
+    if (!deployment) return { error: true, message: 'Vercel could not start a deployment. Check whether a build is already running, then refresh.' };
+    console.info('Studio Desk settings deployment requested', { actor: uid, deployment });
+    return { message: 'Deployment started. The new settings take effect when it is ready.' };
+  } catch {
+    return { error: true, message: 'Vercel is unavailable. Try again once the project is reachable.' };
+  }
+}

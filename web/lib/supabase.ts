@@ -2,10 +2,12 @@ import 'server-only';
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
+import { studioSupabaseSettings } from './config';
 
 export async function sessionClient() {
   const store = await cookies();
-  return createServerClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, {
+  const { url, publishableKey } = studioSupabaseSettings();
+  return createServerClient(url!, publishableKey!, {
     cookies: {
       getAll: () => store.getAll(),
       setAll: (updates) => {
@@ -20,7 +22,8 @@ export async function sessionClient() {
 }
 
 export function systemClient() {
-  return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, {
+  const { url, secretKey } = studioSupabaseSettings();
+  return createClient(url!, secretKey!, {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }
   });
 }

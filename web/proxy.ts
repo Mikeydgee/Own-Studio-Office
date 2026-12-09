@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createServerClient } from '@supabase/ssr';
 import { NextRequest, NextResponse } from 'next/server';
 import { pagePolicy } from './lib/web-security';
+import { studioSupabaseSettings } from './lib/config';
 
 export async function proxy(request: NextRequest) {
   const nonce = randomBytes(16).toString('base64');
@@ -16,8 +17,7 @@ export async function proxy(request: NextRequest) {
     return response;
   };
   let response = next();
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY;
+  const { url, publishableKey: key } = studioSupabaseSettings();
   if (!url || !key || request.nextUrl.pathname.startsWith('/client/')) return response;
   const supabase = createServerClient(url, key, {
     cookies: {

@@ -111,6 +111,14 @@ h3{font-size:1.55rem}
 .integration-head{display:flex;justify-content:space-between;gap:10px;align-items:center;color:var(--accent);margin-bottom:19px}
 .integration p{margin-top:9px;color:var(--soft)}
 .integration-note{padding-inline:0}
+.integration-connection{margin-bottom:16px}
+.integration-settings{margin-top:16px;padding-top:12px;border-top:1px solid var(--rule)}
+.integration-settings summary{cursor:pointer;font-weight:600}
+.integration-settings form,.deploy-settings{margin-top:12px}
+.integration-settings fieldset{border:0;padding:0;margin:0;min-width:0}
+.integration-settings small{font-weight:400}
+.integration-problems{padding-left:18px;overflow-wrap:anywhere}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .auth-shell{min-height:100vh;display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,1.55fr)}
 .auth-brand{background:var(--night);color:var(--paper);padding:clamp(25px,5vw,72px);display:flex;flex-direction:column;justify-content:space-between;gap:30px}
 .auth-brand>p{font:500 clamp(2.2rem,5vw,4rem)/1 var(--serif)}
