@@ -780,10 +780,14 @@ function silentNotice(e: SilentEpisode): void {
  *  transcriptSince), read from its last TRANSCRIPT_TAIL_BYTES; null when
  *  there is no transcript or it can't be read. */
 function silentTranscript(agentId: string, since: number): ReturnType<typeof transcriptSince> | null {
-  const file = hookServer.transcriptPath(agentId);
+  // Only a plain file in Claude's own folder: the path comes from a hook frame
+  // a member could write, and opening a pipe would stop the whole app
+  // (ship review, 2026-12-09).
+  const file = hookServer.claudeTranscriptPath(agentId);
   if (!file) return null;
   let fd: number | null = null;
   try {
+    if (!lstatSync(file).isFile()) return null;
     fd = openSync(file, 'r');
     const size = fstatSync(fd).size;
     const len = Math.min(size, TRANSCRIPT_TAIL_BYTES);
