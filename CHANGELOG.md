@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [Unreleased]
+
+### Changed
+- **Waiting for you takes you to Michael's question.** Under a message Michael answered with a question of his own, Waiting for you is now a link: it scrolls to his question and starts your reply to it. The red count opens there too, so you no longer land on your own message with his question out of view.
+
 ## [0.5.6] (2026-12-09)
 
 ### Changed
