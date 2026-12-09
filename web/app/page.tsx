@@ -2,6 +2,7 @@ import { requireMember } from '../lib/access';
 import { modelConfigured, outboundConfigured } from '../lib/config';
 import type { Mail, Task } from '../lib/studio';
 import { Dashboard, type DashboardParams } from './dashboard';
+import { RefreshToday } from './refresh-today';
 import { Shell } from './shell';
 
 export const dynamic = 'force-dynamic';
@@ -23,6 +24,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
   const selectedTask = selected?.data as Task | null | undefined;
   if (selectedTask && !queue.some((task) => task.id === selectedTask.id)) queue.push(selectedTask);
   return <Shell active="today" owner={owner}>
+    <RefreshToday />
     <Dashboard tasks={queue} mail={(mail?.data ?? []) as Mail[]} owner={owner} params={params}
       model={modelConfigured()} outbound={owner && outboundConfigured()} unavailable={Boolean(tasks.error || selected?.error || mail?.error)} />
   </Shell>;
