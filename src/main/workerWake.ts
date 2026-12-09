@@ -38,6 +38,12 @@
 export const WORKER_WAKE_IDLE_MS = 12_000;
 /** Never nudge inside the boot sequence (renderer BOOT_GRACE_MS). */
 export const WORKER_WAKE_BOOT_GRACE_MS = 35_000;
+/** Office open (owner, 2026-12-08): the window starts members a few at a time
+ *  (startWaveHold in useHive's delivery), holding each for at most this long.
+ *  Until then this backup leaves a worker that has not started a turn since
+ *  launch to the window, or it would start the held ones all at once.
+ *  Mirrors START_HOLD_MAX_MS in queueDelivery.ts. */
+export const WORKER_WAKE_OPENING_MS = 3 * 60_000;
 /** Minimum gap between two watchdog nudges of the same worker. */
 export const WORKER_WAKE_COOLDOWN_MS = 60_000;
 /** Hook events that mean the agent moved past a prompt: a new session ends a
@@ -89,9 +95,13 @@ export interface WorkerWakeFacts {
 
 /** Why the watchdog left a worker with mail alone on a beat. */
 export type HoldReason = 'orchestrator' | 'no terminal' | 'delivery paused' | 'paused' | 'halted'
-  | 'no output yet' | 'terminal busy' | 'starting' | 'at a prompt' | 'already nudged for this mail' | 'cooldown';
+  | 'no output yet' | 'terminal busy' | 'starting' | 'office opening' | 'at a prompt' | 'already nudged for this mail' | 'cooldown';
 
 export class WorkerWakeWatchdog {
+  /** When the app started (office open). */
+  constructor(private readonly launchedAt = Date.now()) {}
+  /** agentId → it started a turn since launch (a prompt was submitted). */
+  private promptedSinceLaunch = new Set<string>();
   /** ptyId → spawn timestamp (boot grace). */
   private spawnedAt = new Map<string, number>();
   /** agentId → last nudge timestamp (cooldown). */
@@ -117,6 +127,7 @@ export class WorkerWakeWatchdog {
    *  `subagent` is true for a Task subagent's frame. */
   noteHook(agentId: string | undefined, event: string | undefined, message: string | undefined, at = Date.now(), subagent = false): void {
     if (!agentId) return;
+    if (!subagent && event === 'UserPromptSubmit') this.promptedSinceLaunch.add(agentId);
     if (classifyHook(event, message) === 'needsHuman') this.lastHumanNeedsAt.set(agentId, at);
     else if (!subagent && event && MOVED_ON_EVENTS.has(event)) this.lastMovedOnAt.set(agentId, at);
   }
@@ -169,6 +180,7 @@ export class WorkerWakeWatchdog {
     if (now - f.lastOutputAt < WORKER_WAKE_IDLE_MS) return 'terminal busy'; // mid-turn
     const spawned = this.spawnedAt.get(f.ptyId) ?? 0;
     if (spawned > 0 && now - spawned < WORKER_WAKE_BOOT_GRACE_MS) return 'starting';
+    if (now - this.launchedAt < WORKER_WAKE_OPENING_MS && !this.promptedSinceLaunch.has(f.agentId)) return 'office opening';
     // Waiting at a prompt: never typed into, however long it waits.
     if ((this.lastHumanNeedsAt.get(f.agentId) ?? 0) > (this.lastMovedOnAt.get(f.agentId) ?? 0)) return 'at a prompt';
     const announced = this.announcedInboxIds.get(f.agentId);

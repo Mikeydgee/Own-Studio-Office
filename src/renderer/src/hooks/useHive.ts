@@ -18,7 +18,7 @@ import { heldByBreak } from '../../../shared/officeBreak';
 import { getOfficeBreak } from '@/components/OfficeBreakNotice';
 import { resolveGodName } from '../../../shared/godIdentity';
 import { acquireTerminal, resetTerminal, isTerminalAutomationSafe, hasTerminalDraft } from '@/components/terminalPool';
-import { canDeliverToAgent, deliverWithAcknowledgement, checkPrecondition } from './queueDelivery';
+import { canDeliverToAgent, deliverWithAcknowledgement, checkPrecondition, startWaveHold, START_RELEASE_GRACE_MS, START_WINDOW_MS } from './queueDelivery';
 import { RunningToolCalls } from './runningToolCalls';
 import { DEFAULT_CHARACTER, HIREABLE_CAST, type OfficeCharacterName } from '@/scene/office/cast';
 import { teamMemberName, teamMemberRole, teamMemberGoal, teamAccent, teamMemberStart, rewrittenInstructions, didNotStartNote } from '../../../shared/teamPlan';
@@ -1158,15 +1158,36 @@ export function useHive(config: HarnessConfig | null): void {
       }
     };
 
+    // Office open (startWaveHold): members start a few at a time. Keyed by
+    // member and terminal: when each was let go, and since when each waited.
+    const launchedAt = Date.now();
+    const letGo = new Map<string, number>();
+    const waitingSince = new Map<string, number>();
+
     const flush = () => {
       const { agents, messageQueues } = useStore.getState();
       const now = Date.now();
+      const keyOf = (x: Agent): string => `${x.id}:${x.ptyId}`;
+      let running = now - launchedAt < START_WINDOW_MS ? agents.filter((x) => {
+        const at = x.ptyId && !x.isGod ? letGo.get(keyOf(x)) : undefined;
+        return at !== undefined && (x.status === 'working' || x.status === 'thinking' || now - at < START_RELEASE_GRACE_MS);
+      }).length : 0;
 
       for (const a of agents) {
         // Same gate as dispatch() — this pre-filter runs first, so relaxing only
         // the one inside dispatch would have changed nothing.
         if (!a.ptyId || !canDeliverToAgent(a.status, ptyQuietMs(a.ptyId, now), QUIESCE_IDLE_MS)) continue;
-        if (!messageQueues[a.id]?.length) continue;
+        const head = messageQueues[a.id]?.[0];
+        if (!head) continue;
+        const key = keyOf(a);
+        if (now - launchedAt < START_WINDOW_MS && !letGo.has(key)) {
+          const since = waitingSince.get(key) ?? now;
+          waitingSince.set(key, since);
+          if (startWaveHold({ sinceLaunchMs: now - launchedAt, isMichael: !!a.isGod, ownerMessage: !!(head.manual || head.ownerRequestId), running, heldMs: now - since })) continue;
+          letGo.set(key, now);
+          waitingSince.delete(key);
+          if (!a.isGod) running++;
+        }
         void dispatch(a.id, a);
       }
     };
