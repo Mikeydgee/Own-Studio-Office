@@ -1,0 +1,59 @@
+import 'server-only';
+import { outboundConfigured } from './config';
+import { isEmail } from './studio';
+import { systemClient } from './supabase';
+
+const notes = {
+  task_review: ['A Studio Desk item needs review', 'Work is ready for review in Studio Desk.'],
+  task_failed: ['A Studio Desk draft needs attention', 'Drafting failed after three attempts. Open Studio Desk to review the item manually.'],
+  mail_attention: ['An approved email needs attention', 'Check the email status in Studio Desk and verify delivery in Resend before sending again.']
+} as const;
+
+export function ownerNotificationConfigured() {
+  return outboundConfigured() && isEmail((process.env.STUDIO_OWNER_NOTIFICATION_EMAIL ?? '').trim());
+}
+
+function studioLink() {
+  try {
+    const url = new URL(process.env.STUDIO_DESK_URL ?? '');
+    return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash ? `\n\nOpen Studio Desk: ${url.href}` : '';
+  } catch {
+    return '';
+  }
+}
+
+export async function sendOwnerNudge() {
+  if (!ownerNotificationConfigured()) return false;
+  const db = systemClient();
+  const destination = process.env.STUDIO_OWNER_NOTIFICATION_EMAIL!.trim().toLowerCase();
+  const { data, error } = await db.rpc('studio_claim_notification', { destination });
+  if (error) throw new Error('Owner notification claim failed');
+  const notice = data?.[0];
+  if (!notice) return false;
+
+  const [subject, text] = notice.kind === 'daily_summary'
+    ? ['Studio Desk morning summary', `${Number(notice.payload.decisions)} open decisions. ${Number(notice.payload.due)} items due today or overdue.`]
+    : notes[notice.kind as keyof typeof notes];
+  let response: Response;
+  try {
+    response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${process.env.RESEND_SEND_API_KEY}`,
+        'content-type': 'application/json',
+        'idempotency-key': `studio-notice/${notice.id}`
+      },
+      signal: AbortSignal.timeout(15_000),
+      body: JSON.stringify({ from: process.env.STUDIO_FROM_ADDRESS, to: [destination], subject, text: text + studioLink() })
+    });
+  } catch {
+    return false;
+  }
+  const permanent = response.status >= 400 && response.status < 500 && ![408, 409, 429].includes(response.status);
+  if (!response.ok && !permanent) return false;
+  const { error: saveError } = await db.from('studio_notifications').update({
+    status: response.ok ? 'sent' : 'expired', claim_token: null, ...(response.ok ? { sent_at: new Date().toISOString() } : {})
+  }).eq('id', notice.id).eq('claim_token', notice.claim_token);
+  if (saveError) throw new Error('Owner notification result could not be saved');
+  return response.ok;
+}

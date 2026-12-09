@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { londonTime } from '../lib/studio-time.ts';
 import { projectQuestions, verifiedProposal } from '../lib/project.ts';
 import { enquiryLane, isEnquiryId, studioDate } from '../lib/studio.ts';
 import { verifyBriefSignature } from '../lib/signed-event.ts';
@@ -277,6 +278,51 @@ test('project review is fenced, preserves confirmed facts, and final sign-off re
       [{status:'completed',signoff_status:'signed',progress:100}]);
     assert.ok((await db.query<{text:string}>('select text from studio_project_activity where project_id=$1',[project.id])).rows
       .some((row)=>row.text === 'Recorded final sign-off.'));
+  } finally {
+    await db.close();
+  }
+});
+
+test('daily owner digest runs at eight in London through BST changes', () => {
+  assert.deepEqual(londonTime(new Date('2027-01-04T08:00:00Z')), {date:'2027-01-04',hour:8});
+  assert.deepEqual(londonTime(new Date('2027-07-04T07:00:00Z')), {date:'2027-07-04',hour:8});
+  assert.equal(londonTime(new Date('2027-07-04T08:00:00Z')).hour, 9);
+});
+
+test('owner notifications deduplicate decisions, retry with a lease and preserve one daily summary', async () => {
+  const db = await install();
+  try {
+    await assume(db,'service_role');
+    const {rows:[task]} = await db.query<{id:string}>(`insert into studio_tasks(title,detail,lane,agent,status,due_at)
+      values ('Private client title','Brief','Home','pam','review','2027-01-04T08:00:00Z') returning id`);
+    await db.query("update studio_tasks set status='review' where id=$1",[task.id]);
+    await db.query("update studio_tasks set status='failed',attempts=2 where id=$1",[task.id]);
+    await db.query("update studio_tasks set status='failed',attempts=3 where id=$1",[task.id]);
+    const {rows:[mail]} = await db.query<{id:string}>(`insert into studio_outbox(task_id,recipient,subject,body,status)
+      values ($1,'client@example.com','Private','Message','queued') returning id`,[task.id]);
+    await db.query("update studio_outbox set status='attention' where id=$1",[mail.id]);
+    const digest = "select studio_queue_owner_digest('2027-01-04') as queued";
+    assert.deepEqual((await db.query(digest)).rows,[{queued:true}]);
+    assert.deepEqual((await db.query(digest)).rows,[{queued:false}]);
+    const {rows} = await db.query<{kind:string;payload:object}>('select kind,payload from studio_notifications order by kind');
+    assert.deepEqual(rows,[
+      {kind:'daily_summary',payload:{decisions:1,due:1}},
+      {kind:'mail_attention',payload:{}},
+      {kind:'task_failed',payload:{}},
+      {kind:'task_review',payload:{}}
+    ]);
+    const claim = 'select * from studio_claim_notification($1)';
+    const {rows:[first]} = await db.query<{id:string;claim_token:string}>(claim,['owner@example.com']);
+    await db.query("update studio_notifications set claimed_at=now()-interval '5 minutes',created_at=created_at-interval '1 minute' where id=$1",[first.id]);
+    const {rows:[second]} = await db.query<{id:string;claim_token:string}>(claim,['owner@example.com']);
+    assert.equal(second.id,first.id);
+    assert.notEqual(second.claim_token,first.claim_token);
+    await db.query("update studio_notifications set claimed_at=now()-interval '5 minutes' where id=$1",[first.id]);
+    await db.query(claim,['new-owner@example.com']);
+    assert.deepEqual((await db.query('select status from studio_notifications where id=$1',[first.id])).rows,[{status:'expired'}]);
+    await assume(db,'authenticated',ids.owner,'aal2');
+    await assert.rejects(db.query(claim,['owner@example.com']),/permission denied/);
+    await assert.rejects(db.exec('select * from studio_notifications'),/permission denied/);
   } finally {
     await db.close();
   }

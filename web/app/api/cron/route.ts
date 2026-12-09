@@ -1,4 +1,5 @@
-import { timingSafeEqual } from 'node:crypto';
+import { cronRejection } from '../../../lib/cron-access';
+import { sendOwnerNudge } from '../../../lib/owner-notifications';
 import { runTask, sendApprovedMail } from '../../../lib/worker';
 
 export const dynamic = 'force-dynamic';
@@ -11,16 +12,12 @@ async function drain(work: () => Promise<boolean>) {
 }
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || secret.length < 32) return new Response(null, { status: 503 });
-  const expected = Buffer.from(`Bearer ${secret}`);
-  const supplied = Buffer.from(request.headers.get('authorization') ?? '');
-  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return new Response(null, { status: 401 });
-
-  const [reviews, mail] = await Promise.allSettled([drain(runTask), drain(sendApprovedMail)]);
-  if (reviews.status === 'rejected' || mail.status === 'rejected') {
+  const rejection = cronRejection(request);
+  if (rejection) return rejection;
+  const [reviews, mail, notices] = await Promise.allSettled([drain(runTask), drain(sendApprovedMail), drain(sendOwnerNudge)]);
+  if (reviews.status === 'rejected' || mail.status === 'rejected' || notices.status === 'rejected') {
     console.error('Studio Desk scheduled processing failed');
     return Response.json({ ok: false }, { status: 500 });
   }
-  return Response.json({ reviews: reviews.value, sent: mail.value });
+  return Response.json({ reviews: reviews.value, sent: mail.value, notified: notices.value });
 }

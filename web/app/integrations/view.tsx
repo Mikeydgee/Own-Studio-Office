@@ -1,3 +1,4 @@
+import { ownerNotificationConfigured } from '../../lib/owner-notifications';
 import { Database, Inbox, Mail, Sparkles, Timer } from 'lucide-react';
 import { inboundConfigured, linkConfigured, modelConfigured, outboundConfigured, workerConfigured } from '../../lib/config';
 
@@ -8,6 +9,7 @@ export function Integrations({ preview }: { preview?: boolean }) {
     { label: 'eDesign brief intake', status: !preview && workerConfigured() && (process.env.STUDIO_BRIEF_WEBHOOK_SECRET?.length ?? 0) >= 32, icon: Inbox, detail: 'Accepts signed brief events from the Own. website.' },
     { label: 'Email intake', status: !preview && inboundConfigured(), icon: Inbox, detail: 'Routes plain-text mail to Client & Briefs from the verified Resend webhook.' },
     { label: 'Approved email', status: !preview && outboundConfigured(), icon: Mail, detail: 'Sends approved messages from the verified studio sender.' },
+    { label: 'Owner notifications', status: !preview && ownerNotificationConfigured(), icon: Mail, detail: 'One email per review or failure and a daily 8 am London summary.' },
     { label: 'Scheduled queue', status: !preview && Boolean(process.env.CRON_SECRET && process.env.CRON_SECRET.length >= 32), icon: Timer, detail: 'Vercel checks the review and email queues every five minutes.' }
   ];
   return <>
