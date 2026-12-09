@@ -12,6 +12,14 @@
   },
   "auth": {
     "site_url": "http://localhost:3000",
-    "enable_signup": false
+    "enable_signup": false,
+    "email": {
+      "template": {
+        "magic_link": {
+          "subject": "Your Own. Studio Desk sign-in code",
+          "content_path": "./supabase/templates/magic-link.html"
+        }
+      }
+    }
   }
 }

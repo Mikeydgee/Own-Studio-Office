@@ -17,7 +17,7 @@ Open `/preview` on the development server for a sample-only walkthrough. Product
 ## Set up Supabase and Vercel
 
 1. Create or select a **dedicated Studio Desk** Supabase project. Apply the numbered [Studio Desk migrations](supabase/migrations) using the workflow below. They create the Desk tables, explicit Data API grants, row policies and queue functions. It does not alter any existing Own. website tables.
-2. In Supabase Auth disable public signup, configure custom SMTP, and set the email sign-in template to include `{{ .Token }}`. Add named users from the Auth dashboard. Grant membership in the SQL editor using their verified Auth user IDs:
+2. In Supabase Auth disable public signup and set the **Magic Link** email template to the [Studio Desk sign-in code template](supabase/templates/magic-link.html), which uses `{{ .Token }}`. The local Supabase configuration already points to this file. For a hosted project, set the subject to `Your Own. Studio Desk sign-in code` in Authentication email templates. Use Supabase’s built-in test sender for eligible organisation members or configure custom SMTP for other recipients. Add named users from the Auth dashboard. Grant membership in the SQL editor using their verified Auth user IDs:
 
    ```sql
    insert into public.studio_members (user_id, role)
