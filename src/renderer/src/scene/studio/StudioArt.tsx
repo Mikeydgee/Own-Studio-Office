@@ -410,7 +410,7 @@ export function Hub({ T, dark, board, busy = false, ringing = false, lightsOut =
   /** His card is open (hovered or selected): the plate's rim lights up. */
   plateLit?: boolean;
   /** His numbers, shown on the sign on his right wall (DESIGN.md 8.4). */
-  stats?: { delegated: number; toYou: number; kept: number; ctx: number | null };
+  stats?: { delegated: number; toYou: number; kept: number };
 }) {
   const a = 1.05;
   const ph = 14;
@@ -542,7 +542,7 @@ function WallClock({ at: [x, y], ringing, T, plane = 'right' }: { at: Pt; ringin
  *  monitors: jobs he handed out today, things waiting on the owner (coral), and
  *  jobs he kept, with his context gauge along the bottom. Numbers tick when
  *  they change. Drawn in the wall's plane (a 0.5 shear). */
-function StatsSign({ at: [x, y], stats, T, dark }: { at: Pt; stats: { delegated: number; toYou: number; kept: number; ctx: number | null }; T: SceneTokens; dark: boolean }) {
+function StatsSign({ at: [x, y], stats, T, dark }: { at: Pt; stats: { delegated: number; toYou: number; kept: number }; T: SceneTokens; dark: boolean }) {
   const W = 80; const H = 17;
   const bg = dark ? '#0F0E17' : '#1E1B2E';
   const items: [string, number, string][] = [
@@ -563,12 +563,6 @@ function StatsSign({ at: [x, y], stats, T, dark }: { at: Pt; stats: { delegated:
           <text key={n} className="cth-st-tick" x={11} y={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600} fontSize={10} fill={col}>{n}</text>
         </g>
       ))}
-      {stats.ctx !== null && (
-        <>
-          <rect x={4} y={H - 3} width={W - 8} height={1.4} rx={0.7} fill="#FFFFFF" opacity={0.15} />
-          <rect x={4} y={H - 3} width={(W - 8) * Math.min(1, stats.ctx / 100)} height={1.4} rx={0.7} fill={stats.ctx >= 85 ? '#FF8C90' : stats.ctx >= 65 ? '#F2B45A' : '#9D90FF'} />
-        </>
-      )}
     </g>
   );
 }

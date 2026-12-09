@@ -835,7 +835,7 @@
     "activity": {
       "waiting": "waiting",
       "needsYou": "needs you",
-      "compacting": "Organizing their notes",
+      "compacting": "Tidying up their memory",
       "looping": "Going in circles, paused",
       "runningFloor": "running the floor",
       "idle": "nothing to do",
@@ -1842,7 +1842,6 @@
     "doingCol": "Doing",
     "blocked": "Blocked",
     "done": "Done",
-    "context": "Context",
     "doing": "Doing {{count}}",
     "forYou": "{{count}} for you",
     "nothingNow": "Nothing right now",

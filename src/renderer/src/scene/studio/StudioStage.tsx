@@ -48,7 +48,7 @@ const MARK_SIZE = 7;
 
 /** The agent fields the office draws. Changes to anything else (the terminal
  *  parser's station bookkeeping, timestamps) leave it alone. */
-const DRAWN_FIELDS = ['id', 'name', 'character', 'status', 'action', 'progress', 'contextTokens', 'contextLimit', 'isGod', 'sourceCard', 'description', 'ptyId', 'lastPrompt'] as const;
+const DRAWN_FIELDS = ['id', 'name', 'character', 'status', 'action', 'isGod', 'sourceCard', 'description', 'ptyId', 'lastPrompt'] as const;
 function sameDrawnAgents(a: Agent[], b: Agent[]): boolean {
   return a === b || (a.length === b.length && a.every((x, i) => x === b[i] || DRAWN_FIELDS.every((k) => Object.is(x[k], b[i][k]))));
 }
@@ -493,7 +493,7 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
               )
             })),
             { depth: 0, node: <g key="hub" style={dimStyle(dimmed(god ? [god.id] : []))}><Hub T={T} dark={dark} board={snap.board} busy={godBusy} name={god?.name} plateLit={!!god && (selected === god.id || peek === 'hub')} ringing={life.clockRinging} lightsOut={!!closing?.all || hubAway}
-              stats={{ delegated, toYou, kept: snap.kept, ctx: god && god.contextTokens !== undefined && god.contextLimit ? Math.round((god.contextTokens / god.contextLimit) * 100) : null }} /></g> }
+              stats={{ delegated, toYou, kept: snap.kept }} /></g> }
           ].sort((a, b) => a.depth - b.depth).map((o) => o.node)}
           {life.svg}
         </svg>
@@ -766,8 +766,6 @@ function MemberRow({ a, c, divider, onSelect, missions, godId }: {
   // Office words for what the agent is doing; the owner's own prompt, the
   // fallback, shows as written (it would read "Read the contract" as a tool).
   const caption = sentence((live ? (a.action?.trim() ? actionText(live, t) : live) : '') || next || '');
-  const pct = Math.min(8, Math.max(0, a.progress ?? 0)) / 8;
-  const gauge = (a.progress ?? 0) >= 7 ? 'var(--cth-coral-base)' : (a.progress ?? 0) >= 6 ? 'var(--cth-amber)' : c.acc;
   return (
     <button
       data-studio-card=""
@@ -791,11 +789,9 @@ function MemberRow({ a, c, divider, onSelect, missions, godId }: {
       </div>
       <div style={{ marginTop: 5, marginBottom: 8, fontSize: 10.5, lineHeight: '14px', color: a.status === 'idle' ? 'var(--cth-ink-3)' : 'var(--cth-ink-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
         title={caption}>{caption || t(QUIET.has(status) ? 'studio.nothingNow' : 'studio.noDetailsYet')}</div>
-      {pct > 0 && (
-        <div title={t('studio.context')} style={{ height: 3, marginBottom: 6, borderRadius: 2, background: 'var(--cth-neutral-soft)', overflow: 'hidden' }}>
-          <div style={{ height: '100%', width: `${pct * 100}%`, background: gauge, borderRadius: 2 }} />
-        </div>
-      )}
+      {/* No memory gauge here (owner 2026-12-08): it read as task progress and
+          an owner has nothing to do with it. A tidy-up shows as the caption,
+          "Tidying up their memory". */}
     </button>
   );
 }
@@ -910,7 +906,6 @@ function HubCard({ style, god, selected, onSelect, delegated, toYou, kept, board
   const { t } = useTranslation();
   const onBreak = useOfficeBreak();
   const godSilent = useSilentEpisode(god.id);
-  const ctx = god.contextTokens !== undefined && god.contextLimit ? Math.round((god.contextTokens / god.contextLimit) * 100) : null;
   const stat = (n: number, label: string, coral = false) => (
     <div style={{ padding: '6px 0 7px', textAlign: 'center' }}>
       <b style={{ display: 'block', fontFamily: 'var(--cth-font-mono)', fontSize: 16, fontWeight: 600, lineHeight: '19px', color: coral && n > 0 ? 'var(--cth-coral-text)' : 'var(--cth-ink)' }}><span key={n} className="cth-st-tick">{n}</span></b>
@@ -961,15 +956,6 @@ function HubCard({ style, god, selected, onSelect, delegated, toYou, kept, board
         {col(board.blocked, t('studio.blocked'), 'var(--cth-coral-base)')}
         {col(board.done, t('studio.done'), 'var(--cth-green)')}
       </button>
-      {ctx !== null && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, borderTop: '1px solid var(--cth-line)', padding: '7px 11px 8px', fontSize: 10, color: 'var(--cth-ink-3)', background: 'var(--cth-card-2)' }}>
-          {t('studio.context')}
-          <span style={{ flex: 1, height: 5, borderRadius: 3, background: 'var(--cth-neutral-soft)', overflow: 'hidden' }}>
-            <i style={{ display: 'block', height: '100%', width: `${Math.min(100, ctx)}%`, borderRadius: 3, background: 'linear-gradient(90deg,#8E83F5,#6C5CE7)' }} />
-          </span>
-          <span style={{ fontFamily: 'var(--cth-font-mono)', fontWeight: 600, color: 'var(--cth-ink-2)' }}>{ctx}%</span>
-        </div>
-      )}
       {/* The outline sits over the rows: an inset shadow on the card paints
           under its children, so the filled stats and context rows hid it at
           the sides when the card was selected. */}
