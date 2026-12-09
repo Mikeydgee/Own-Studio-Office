@@ -52,6 +52,33 @@ test('an exit or failed check during an office break is the owner\'s, never kept
   assert.deepEqual(ledger(files), []);
 });
 
+// Issue 784: on Windows a hire and a job change "hang" and no report came,
+// because a background check that times out or never takes its question was
+// never reported. On Windows it now is; elsewhere it still cannot tell sign
+// in, credit or a slow network from a bug.
+test('a background check that stalls is reported on Windows only, and never in an office break', () => {
+  // Value: protects=a Windows stall in a hire or job change reaches us; fails_when=the stall classes are dropped, sent from a Mac, or sent during an office break; why_new=issue 784 hung with no report; seam=none; no_claim=a real Windows run
+  const stall = [
+    { kind: 'hire-check-fallback', reason: 'hidden session timed out' },
+    { kind: 'work-style-revise-failed', reason: 'hidden session never took the prompt (signed out, or a screen is waiting)' }
+  ];
+  const win = make({ deps: { platform: 'win32', osVersion: '10.0.19045' } });
+  for (const e of stall) win.r.observe(e);
+  win.r.flush();
+  assert.deepEqual(ledger(win.files).map((row) => [row.kind, row.detail]).sort(), [
+    ['hidden-call-failed', 'hire-check-fallback:timed-out'],
+    ['hidden-call-failed', 'work-style-revise-failed:prompt-not-taken']
+  ]);
+  const mac = make();
+  for (const e of stall) mac.r.observe(e);
+  mac.r.flush();
+  assert.deepEqual(ledger(mac.files), [], 'a Mac stall stays unreported');
+  const brk = make({ deps: { platform: 'win32', officeBreakActive: () => true } });
+  for (const e of stall) brk.r.observe(e);
+  brk.r.flush();
+  assert.deepEqual(ledger(brk.files), [], 'an office break is the owner\'s');
+});
+
 test('an agent crash names the signal and the member\'s engine', () => {
   const { r, files } = make();
   r.observe({ kind: 'agent-exit', agentId: 'kelly', signal: 11, exitCode: 0 });

@@ -228,7 +228,7 @@ export function createFailureReporter(deps: FailureReporterDeps) {
         // An office break (credit, sign in, limit) explains exits and failed
         // background checks: the owner's to fix, never reported.
         if ((kind === 'agent-exit' || kind === 'trust-check-failed' || (HIDDEN_CALL_KINDS as readonly string[]).includes(kind)) && deps.officeBreakActive()) return;
-        const c = classifyLogEvent(e, deps.signalName);
+        const c = classifyLogEvent(e, deps.signalName, deps.platform);
         if (!c) return;
         record(c.kind, c.detail, 'Error', [], typeof e.agentId === 'string' ? e.agentId : undefined);
       });

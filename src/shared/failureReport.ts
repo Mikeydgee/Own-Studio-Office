@@ -91,10 +91,24 @@ export const HIDDEN_ERRORS: Readonly<Record<string, string | null>> = {
 };
 
 /** The classes above that are bugs in the app, not sign in, credit or network. */
-const CODE_SIDE: readonly string[] = [...new Set(Object.values(HIDDEN_ERRORS).filter((c): c is string => c !== null))];
+/** On Windows a background check that stalls is reported too (issue 784): a
+ *  hire or job change there "hangs" with no report, and the Windows question
+ *  path is the suspect. Elsewhere a stall stays unreported, since it cannot
+ *  tell sign in, credit or a slow network from a bug. An office break (sign
+ *  in, credit, limit) still reports nothing on any platform. */
+export const WINDOWS_STALLS: Readonly<Record<string, string>> = {
+  'hidden session timed out': 'timed-out',
+  'hidden session never took the prompt (signed out, or a screen is waiting)': 'prompt-not-taken'
+};
 
-export function hiddenErrorClass(reason: unknown): string | null {
+const CODE_SIDE: readonly string[] = [...new Set([
+  ...Object.values(HIDDEN_ERRORS).filter((c): c is string => c !== null),
+  ...Object.values(WINDOWS_STALLS)
+])];
+
+export function hiddenErrorClass(reason: unknown, platform?: string): string | null {
   if (typeof reason !== 'string') return null;
+  if (platform === 'win32' && Object.prototype.hasOwnProperty.call(WINDOWS_STALLS, reason)) return WINDOWS_STALLS[reason];
   return Object.prototype.hasOwnProperty.call(HIDDEN_ERRORS, reason) ? HIDDEN_ERRORS[reason] : null;
 }
 
@@ -194,7 +208,8 @@ export function errorCodeDetail(code: unknown): string {
  *  node-pty signal number into its name (main passes os.constants.signals). */
 export function classifyLogEvent(
   e: Record<string, unknown>,
-  signalName: (n: number) => string | undefined = () => undefined
+  signalName: (n: number) => string | undefined = () => undefined,
+  platform?: string
 ): { kind: FailureKind; detail: string } | null {
   const kind = typeof e.kind === 'string' ? e.kind : '';
   if (kind === 'drop') {
@@ -224,7 +239,7 @@ export function classifyLogEvent(
   }
   if ((HIDDEN_CALL_KINDS as readonly string[]).includes(kind) || kind === 'trust-check-failed') {
     // trust-check-failed logs `error`, the callers log `reason` (eng OV3).
-    const cls = hiddenErrorClass(e.reason ?? e.error);
+    const cls = hiddenErrorClass(e.reason ?? e.error, platform);
     if (!cls) return null;
     return { kind: kind === 'trust-check-failed' ? 'trust-check-failed' : 'hidden-call-failed', detail: `${kind}:${cls}` };
   }
