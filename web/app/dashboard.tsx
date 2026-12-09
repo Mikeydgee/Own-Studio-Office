@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowRight, CalendarClock, Check, CircleAlert, Clock3, Inbox, Plus, Sparkles } from 'lucide-react';
 import { approveEmail, changeTask, createTask, modifyTask } from './studio-actions';
 import { isEnquiryId, lanes, team, ukDate, type Mail, type Task } from '../lib/studio';
+import { TaskHistory, type StudioEvent } from './task-history';
 
 const notices: Record<string, string> = {
   created: 'Work added to the queue.',
@@ -28,8 +29,8 @@ export interface DashboardParams {
   notice?: string;
 }
 
-function TaskReview({ task, mail, model, outbound, preview, owner }: {
-  task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean; owner: boolean;
+function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer }: {
+  task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean; owner: boolean; history: StudioEvent[]; viewer?: string;
 }) {
   return <section className="review panel" aria-labelledby="review-title" id="review">
     <div className="panel-heading">
@@ -100,6 +101,7 @@ function TaskReview({ task, mail, model, outbound, preview, owner }: {
             <button className="button">Approve and queue send</button>
           </form>
         </details>}
+      <details className="mail"><summary>History</summary><TaskHistory events={history} viewer={viewer} /></details>
     </div>}
   </section>;
 }
@@ -127,8 +129,9 @@ function WorkForm({ params, owner }: { params: DashboardParams; owner: boolean }
   </section>;
 }
 
-export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable }: {
+export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer }: {
   tasks: Task[]; complete?: Task[]; mail: Mail[]; params: DashboardParams; owner: boolean; model: boolean; outbound: boolean; preview?: boolean; unavailable?: boolean;
+  history?: StudioEvent[]; viewer?: string;
 }) {
   const open = tasks.filter((t) => t.status !== 'done');
   const decisions = open.filter((t) => t.status === 'review' || t.status === 'failed');
@@ -155,7 +158,8 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
     {params.notice && Object.hasOwn(notices, params.notice) && <p role="status" className="notice">{notices[params.notice]}</p>}
     {unavailable && <p role="alert" className="notice">Studio records could not be loaded. Refresh to try again.</p>}
     {!preview && params.new === '1' && <WorkForm params={params} owner={owner} />}
-    {selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} owner={owner} />}
+    {selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} owner={owner}
+      history={history} viewer={viewer} />}
     <div className="metrics">
       {metrics.map(({ id, label, count, icon: Icon, note }) =>
         <Link href={`${root}?filter=${id}#work-queue`} className="metric" key={id} data-tone={id}>
