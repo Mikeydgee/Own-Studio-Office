@@ -35,7 +35,10 @@ As built, where it differs from the plan above:
   checks (section 13).
 - **Card volume.** Michael is told about candidates one at a time, three per local day. Further
   ones wait, and on the next day's first fleet beat Michael gets them as one list card
-  (`"ontology": [ids]`).
+  (`"ontology": [ids]`). The owner decides three items at a time, as a card's questions page
+  (owner, 2026-12-08: a daily list of 15 was a lot to face). A decided item leaves the card at
+  once and the next takes its place, Next skips ahead and comes back round, and the card counts
+  those decided (`cardPage`, `skipAheadPage`).
 - **First fill.** Once the hive runs, Michael is asked a single time to ask each member for what it
   already knows, and to tell them where the checks are: the paragraph of their instructions
   that starts "Business dictionary:", and "Messages the app answers" in PROTOCOL.md. On

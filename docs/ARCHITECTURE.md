@@ -148,7 +148,8 @@ src/
                              are held, schedules never are (the view and who it holds are in shared/officeBreak.ts)
     silentWatch.ts           the watch for team members whose engine stops reporting to the app (issue #326): when one
                              is not reporting, when Michael restarts one that never checked in once, when its terminal
-                             is stopped, and when it reports again (the rules are in shared/silentEngine.ts)
+                             is stopped, and when it reports again (the rules are in shared/silentEngine.ts); a member
+                             whose transcript shows it only waiting on Claude is not flagged, for up to 30 minutes
     messageFile.ts           reads a file an agent could have written without following a link or waiting on a pipe
                              (the router and Pulse's backfill)
     trustLayer.ts            the trust layer around Pete, the Research team member (docs/designs/research-agent-privacy.md):
@@ -200,7 +201,8 @@ src/
                              `codex exec` with every tool off, any other engine refused so the caller keeps its fallback; the
                              hire check, the memory tidy up, the standing check and the Work style helpers use it
     workerWake.ts            wake watchdog in the main process: a worker idle at its prompt with unread inbox mail is nudged
-                             even when the window is throttled (#151)
+                             even when the window is throttled (#151); for 15 minutes after launch it leaves a worker
+                             that has not started a turn to the window's office open start wave (docs/message-queue.md)
     workerLaunch.ts          a hired worker's spawn request as executable and argv, with the provider's own auto mode flag
                              (a pure function, unit tested)
     ptyEnv.ts                the environment an agent PTY starts with, layered as a pure function: the parent Claude session's
@@ -282,6 +284,8 @@ src/
     missions.ts              schedules: ownership, next run, the scheduler's arm plan, one-schedule edits,
                              and agent schedule requests: Michael decides them, the owner only those he passes on
     scheduleTimes.ts         a schedule's "when" lines (every N or at a time, per day) and the next due slot
+    officeTime.ts            the office's own time in words, in every inbox nudge, owner work order and promise note
+                             (message ids are UTC), filled in again as a queued message is typed
     hireTemplates.ts         the jobs the hire wizard offers, a hire's own folder, the instant distinct job rules
     workStyleText.ts         work style as plain words and as instructions: the prompts and plain fallbacks
     handoffRule.ts           only Michael assigns: the router sends a teammate's request to another teammate to him

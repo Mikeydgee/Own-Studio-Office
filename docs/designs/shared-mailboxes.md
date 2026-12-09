@@ -87,7 +87,11 @@ Accepted scope:
    it as Replying to, which opens that email. Once the owner approves, an email with no thread
    of its own goes out with In-Reply-To and References set to that link's Message-ID
    (`approvedThread`), still with nothing fetched. A standing send that goes out directly is
-   not threaded this way, since no owner saw the email it names.
+   not threaded this way, since no owner saw the email it names. Only a link in the mailbox the
+   email is sent from is threaded on or shown (ship review, 2026-12-09): mail from another
+   mailbox is never replied to. The card shows the email the send really joins
+   (`cardReplyEmail`): the named email when the reply has no thread or reply id of its own, or
+   its thread holds that email; otherwise the email its thread answers, if it has one.
 3a. **list_mailboxes** is allowed with only a grant and returns it as `{ mailbox, address,
    access: "send only", sending, how, standing_approvals }` after the member's own mailbox if
    any; the top level `sending` and `how` describe the own mailbox and are left out when the
