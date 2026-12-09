@@ -27,7 +27,10 @@ function loadFile(filename) {
     cache.set(filename, json);
     return json.exports;
   }
-  const source = fs.readFileSync(filename, 'utf8');
+  // `import.meta` is not CommonJS. Only the renderer's dev guard reads it
+  // (`import.meta.hot`, undefined outside Vite's dev server), so it reads as
+  // undefined here too.
+  const source = fs.readFileSync(filename, 'utf8').replace(/\bimport\.meta\.hot\b/g, 'undefined');
   const output = ts.transpileModule(source, {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
