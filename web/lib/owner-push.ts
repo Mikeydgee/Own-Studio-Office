@@ -1,5 +1,5 @@
 import 'server-only';
-import webPush from 'web-push';
+import { sendNotification } from 'web-push';
 import { workerConfigured } from './config';
 import { ownerNoticeCopy } from './owner-notifications';
 import { validPushEndpoint } from './push-endpoint';
@@ -25,7 +25,7 @@ export async function sendOwnerPush() {
   const [title, body] = ownerNoticeCopy(delivery.kind, delivery.payload);
   const topic = delivery.notice_id.replaceAll('-', '');
   try {
-    await webPush.sendNotification({ endpoint: delivery.endpoint, keys: { p256dh: delivery.p256dh, auth: delivery.auth } },
+    await sendNotification({ endpoint: delivery.endpoint, keys: { p256dh: delivery.p256dh, auth: delivery.auth } },
       JSON.stringify({ title, body, tag: topic }), {
         vapidDetails: { subject: process.env.STUDIO_VAPID_SUBJECT!, publicKey: process.env.STUDIO_VAPID_PUBLIC_KEY!, privateKey: process.env.STUDIO_VAPID_PRIVATE_KEY! },
         topic, TTL: 3600, timeout: 8000
