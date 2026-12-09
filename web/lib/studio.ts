@@ -20,6 +20,7 @@ export interface Task {
   status: Status;
   due_at: string | null;
   result: string | null;
+  draft_sections?: StudioDraft | null;
   source_ref: string | null;
   source_email: string | null;
   project_id?: string | null;
@@ -76,3 +77,4 @@ export function studioDate(value: string) {
   const date = new Date(`${value}T12:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? date.toISOString() : null;
 }
+import type { StudioDraft } from './draft';

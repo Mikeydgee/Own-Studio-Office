@@ -38,7 +38,12 @@ function TaskReview({ task, mail, model, outbound, preview }: {
     </div>
     <div className="review-columns">
       <div><h3>Original brief</h3>{task.source_ref && <p className="muted">Reference {task.source_ref}</p>}<p className="prose">{task.detail}</p></div>
-      <div><h3>Studio review</h3>{task.result ? <p className="prose">{task.result}</p> :
+      <div><h3>Studio review</h3>{task.draft_sections ? <dl className="proposal-list">
+        <div><dt>Missing information</dt><dd>{task.draft_sections.missing.length ? <ul>{task.draft_sections.missing.map((item, index) => <li key={index}>{item}</li>)}</ul> : 'None identified'}</dd></div>
+        <div><dt>Summary</dt><dd className="prose">{task.draft_sections.summary}</dd></div>
+        <div><dt>Recommended next action</dt><dd className="prose">{task.draft_sections.nextAction}</dd></div>
+        {task.draft_sections.draft && <div><dt>Draft</dt><dd className="prose">{task.draft_sections.draft}</dd></div>}
+      </dl> : task.result ? <p className="prose">{task.result}</p> :
         <p className="muted">{task.status === 'failed' ? 'Automatic drafting failed. Open the task for manual review.' : 'The draft will appear here when it is ready.'}</p>}</div>
     </div>
     {!preview && <div className="review-actions">
@@ -62,7 +67,7 @@ function TaskReview({ task, mail, model, outbound, preview }: {
             <input type="hidden" name="task" value={task.id} />
             <label>Recipient<input name="recipient" type="email" required maxLength={254} defaultValue={task.source_email ?? ''} /></label>
             <label>Subject<input name="subject" required maxLength={160} defaultValue={task.title} /></label>
-            <label>Message<textarea name="body" required maxLength={10000} rows={7} placeholder="Write the exact message to send" /></label>
+            <label>Message<textarea name="body" required maxLength={10000} rows={7} defaultValue={task.draft_sections?.draft} placeholder="Write the exact message to send" /></label>
             <label className="checkbox"><input name="confirmed" type="checkbox" value="yes" required /> I approve this exact message and recipient.</label>
             <button className="button">Approve and queue send</button>
           </form>
