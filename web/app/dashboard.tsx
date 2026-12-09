@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { ArrowRight, CalendarClock, Check, CircleAlert, Clock3, Inbox, Plus, Sparkles } from 'lucide-react';
-import { approveEmail, changeTask, createTask } from './studio-actions';
+import { approveEmail, changeTask, createTask, modifyTask } from './studio-actions';
 import { isEnquiryId, lanes, team, ukDate, type Mail, type Task } from '../lib/studio';
 
 const notices: Record<string, string> = {
@@ -28,8 +28,8 @@ export interface DashboardParams {
   notice?: string;
 }
 
-function TaskReview({ task, mail, model, outbound, preview }: {
-  task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean;
+function TaskReview({ task, mail, model, outbound, preview, owner }: {
+  task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean; owner: boolean;
 }) {
   return <section className="review panel" aria-labelledby="review-title" id="review">
     <div className="panel-heading">
@@ -48,6 +48,33 @@ function TaskReview({ task, mail, model, outbound, preview }: {
     </div>
     {!preview && <div className="review-actions">
       {task.project_id && <Link className="text-link" href={`/projects/${task.project_id}#supervisor`}>Open project review</Link>}
+      {task.reopen_reason && <p className="prose">Reopened · {task.reopen_reason}</p>}
+      {!task.project_id && task.status !== 'running' && mail?.status !== 'queued' && mail?.status !== 'sending' && <details className="mail">
+        <summary>{task.status === 'done' ? 'Reopen task' : 'Edit, reassign or reschedule'}</summary>
+        {task.status === 'done' ? <form className="stack" action={modifyTask}>
+          <input type="hidden" name="task" value={task.id} />
+          <label>Reason<input name="reason" required maxLength={400} /></label>
+          <button className="button secondary" name="operation" value="reopen">Reopen task</button>
+        </form> : <div className="stack">
+          <form className="stack" action={modifyTask}>
+            <input type="hidden" name="task" value={task.id} />
+            <label>Title<input name="title" required maxLength={160} defaultValue={task.title} /></label>
+            <label>Brief<textarea name="detail" required maxLength={8000} defaultValue={task.detail} rows={4} /></label>
+            <button className="button secondary" name="operation" value="edit">Save task details</button>
+          </form>
+          <form className="stack" action={modifyTask}>
+            <input type="hidden" name="task" value={task.id} />
+            <label>Assign to<select name="agent" defaultValue={task.agent}>{Object.entries(team).filter(([id]) => owner || id !== 'oscar')
+              .map(([id, person]) => <option key={id} value={id}>{person.name} · {person.role}</option>)}</select></label>
+            <button className="button secondary" name="operation" value="assign">Reassign task</button>
+          </form>
+          <form className="stack" action={modifyTask}>
+            <input type="hidden" name="task" value={task.id} />
+            <label>Review by<input name="due" type="date" defaultValue={task.due_at?.slice(0, 10)} /></label>
+            <button className="button secondary" name="operation" value="reschedule">Set review date</button>
+          </form>
+        </div>}
+      </details>}
       {!task.project_id && (['queued', 'failed', 'review'].includes(task.status) && mail?.status !== 'queued' && mail?.status !== 'sending') && <form action={changeTask}>
         <input type="hidden" name="task" value={task.id} />
         <button className="button secondary" name="transition" value={task.status === 'review' ? 'close' : 'manual'}>
@@ -100,8 +127,8 @@ function WorkForm({ params, owner }: { params: DashboardParams; owner: boolean }
   </section>;
 }
 
-export function Dashboard({ tasks, mail, params, owner, model, outbound, preview, unavailable }: {
-  tasks: Task[]; mail: Mail[]; params: DashboardParams; owner: boolean; model: boolean; outbound: boolean; preview?: boolean; unavailable?: boolean;
+export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable }: {
+  tasks: Task[]; complete?: Task[]; mail: Mail[]; params: DashboardParams; owner: boolean; model: boolean; outbound: boolean; preview?: boolean; unavailable?: boolean;
 }) {
   const open = tasks.filter((t) => t.status !== 'done');
   const decisions = open.filter((t) => t.status === 'review' || t.status === 'failed');
@@ -109,8 +136,8 @@ export function Dashboard({ tasks, mail, params, owner, model, outbound, preview
   const queued = open.filter((t) => t.status === 'queued' || t.status === 'running');
   const selected = tasks.find((task) => task.id === params.task);
   const root = preview ? '/preview' : '/';
-  const filter = params.filter === 'review' || params.filter === 'due' || params.filter === 'queue' ? params.filter : 'all';
-  const shown = filter === 'review' ? decisions : filter === 'due' ? due : filter === 'queue' ? queued : open;
+  const filter = params.filter === 'review' || params.filter === 'due' || params.filter === 'queue' || params.filter === 'done' ? params.filter : 'all';
+  const shown = filter === 'review' ? decisions : filter === 'due' ? due : filter === 'queue' ? queued : filter === 'done' ? complete : open;
   const filtered = Object.hasOwn(team, params.agent ?? '') ? shown.filter((t) => t.agent === params.agent) : shown;
   const today = new Intl.DateTimeFormat('en-GB', {
     weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London'
@@ -128,7 +155,7 @@ export function Dashboard({ tasks, mail, params, owner, model, outbound, preview
     {params.notice && Object.hasOwn(notices, params.notice) && <p role="status" className="notice">{notices[params.notice]}</p>}
     {unavailable && <p role="alert" className="notice">Studio records could not be loaded. Refresh to try again.</p>}
     {!preview && params.new === '1' && <WorkForm params={params} owner={owner} />}
-    {selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} />}
+    {selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} owner={owner} />}
     <div className="metrics">
       {metrics.map(({ id, label, count, icon: Icon, note }) =>
         <Link href={`${root}?filter=${id}#work-queue`} className="metric" key={id} data-tone={id}>
@@ -142,7 +169,7 @@ export function Dashboard({ tasks, mail, params, owner, model, outbound, preview
       <section className="panel queue" id="work-queue" aria-labelledby="work-title">
         <div className="panel-heading"><div><p className="eyebrow">Studio work</p><h2 id="work-title">Work queue</h2></div><Inbox size={19} strokeWidth={1.5} aria-hidden /></div>
         <nav className="filters" aria-label="Filter tasks">
-          {[['all', 'All work'], ['review', 'Decisions'], ['due', 'Due next'], ['queue', 'In progress']].map(([id, label]) =>
+          {[['all', 'All work'], ['review', 'Decisions'], ['due', 'Due next'], ['queue', 'In progress'], ['done', 'Complete']].map(([id, label]) =>
             <Link key={id} href={`${root}?filter=${id}#work-queue`} aria-current={id === filter ? 'page' : undefined}>{label}</Link>)}
         </nav>
         {filtered.length ? <ul className="task-list">{filtered.map((t) => (

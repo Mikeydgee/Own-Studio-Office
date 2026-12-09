@@ -10,22 +10,28 @@ export const dynamic = 'force-dynamic';
 export default async function Today({ searchParams }: { searchParams: Promise<DashboardParams> }) {
   const { db, owner } = await requireMember();
   const params = await searchParams;
-  const [tasks, selected, mail] = await Promise.all([
+  const [tasks, selected, mail, complete] = await Promise.all([
     db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,created_at,project_id')
       .neq('status', 'done').order('created_at', { ascending: false }).limit(100),
     params.task && /^[\da-f-]{36}$/i.test(params.task)
-      ? db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,created_at,project_id').eq('id', params.task).maybeSingle()
+      ? db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,reopen_reason,created_at,project_id').eq('id', params.task).maybeSingle()
       : null,
     owner && params.task && /^[\da-f-]{36}$/i.test(params.task)
       ? db.from('studio_outbox').select('task_id,recipient,subject,body,status').eq('task_id', params.task)
-      : null
+      : null,
+    params.filter === 'done' ? db.from('studio_tasks').select('id,title,lane,agent,status,due_at').eq('status', 'done')
+      .order('closed_at', { ascending: false }).limit(100) : null
   ]);
-  const queue = (tasks.data ?? []) as Task[];
   const selectedTask = selected?.data as Task | null | undefined;
-  if (selectedTask && !queue.some((task) => task.id === selectedTask.id)) queue.push(selectedTask);
+  const queue = (tasks.data ?? []) as Task[];
+  if (selectedTask) {
+    const index = queue.findIndex((task) => task.id === selectedTask.id);
+    if (index === -1) queue.push(selectedTask);
+    else queue[index] = selectedTask;
+  }
   return <Shell active="today" owner={owner}>
     <RefreshToday />
-    <Dashboard tasks={queue} mail={(mail?.data ?? []) as Mail[]} owner={owner} params={params}
-      model={modelConfigured()} outbound={owner && outboundConfigured()} unavailable={Boolean(tasks.error || selected?.error || mail?.error)} />
+    <Dashboard tasks={queue} complete={(complete?.data ?? []) as Task[]} mail={(mail?.data ?? []) as Mail[]} owner={owner} params={params}
+      model={modelConfigured()} outbound={owner && outboundConfigured()} unavailable={Boolean(tasks.error || selected?.error || mail?.error || complete?.error)} />
   </Shell>;
 }

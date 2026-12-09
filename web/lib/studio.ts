@@ -24,6 +24,7 @@ export interface Task {
   source_ref: string | null;
   source_email: string | null;
   inbound_message_id?: string | null;
+  reopen_reason?: string | null;
   project_id?: string | null;
   created_at: string;
 }

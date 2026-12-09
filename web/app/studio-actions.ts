@@ -45,8 +45,26 @@ export async function changeTask(form: FormData) {
   if (!['close', 'manual', 'draft'].includes(transition) || (transition === 'draft' && !modelConfigured())) {
     redirect('/?notice=invalid');
   }
-  const { data, error } = await db.rpc('studio_review_task', { task: taskId(form), transition });
-  redirect(error || !data ? '/?notice=failed' : '/?notice=updated');
+  const id = taskId(form);
+  const { data, error } = await db.rpc('studio_review_task', { task: id, transition });
+  redirect(`/?task=${id}&notice=${error || !data ? 'failed' : 'updated'}#review`);
+}
+
+export async function modifyTask(form: FormData) {
+  const { db } = await requireMember();
+  const id = taskId(form);
+  const operation = value(form, 'operation');
+  const due = value(form, 'due');
+  const date = studioDate(due);
+  const destination = `/?task=${id}`;
+  if (!['edit', 'assign', 'reschedule', 'reopen'].includes(operation) || (due && !date)) {
+    redirect(`${destination}&notice=invalid#review`);
+  }
+  const { data, error } = await db.rpc('studio_modify_task', {
+    task: id, operation, changes: { agent: value(form, 'agent'), title: value(form, 'title'),
+      detail: value(form, 'detail'), reason: value(form, 'reason'), due: date }
+  });
+  redirect(`${destination}&notice=${error || !data ? 'failed' : 'updated'}#review`);
 }
 
 export async function approveEmail(form: FormData) {

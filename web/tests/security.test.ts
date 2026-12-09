@@ -81,6 +81,38 @@ async function assume(db: PGlite, role: 'authenticated' | 'anon' | 'service_role
   await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal })]);
 }
 
+test('task actions enforce MFA and Finance, require a reopen reason, and leave approved mail untouched', async () => {
+  const db = await install();
+  try {
+    const { rows: [{ id }] } = await db.query<{ id: string }>(`insert into studio_tasks(title,detail,lane,agent,status)
+      values ('Original','Brief','Home','pam','review') returning id`);
+    const modify = async (operation: string, changes: object) => {
+      const { rows: [{ saved }] } = await db.query<{ saved: boolean }>('select studio_modify_task($1,$2,$3) as saved', [id, operation, changes]);
+      return saved;
+    };
+    await assume(db, 'authenticated', ids.staff, 'aal1');
+    assert.equal(await modify('edit', { title: 'Updated', detail: 'Brief' }), false);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal(await modify('assign', { agent: 'oscar' }), false);
+    assert.equal(await modify('edit', { title: 'Updated', detail: 'Brief' }), true);
+    assert.equal(await modify('reschedule', { due: 'invalid' }), false);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal(await modify('assign', { agent: 'oscar' }), true);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal(await modify('assign', { agent: 'pam' }), false);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    await db.query("select studio_review_task($1,'close')", [id]);
+    assert.equal(await modify('reopen', { reason: '  ' }), false);
+    assert.equal(await modify('reopen', { reason: 'New figures' }), true);
+    await db.query("insert into studio_outbox(task_id, recipient, subject, body) values ($1,'client@example.com','Subject','Approved')", [id]);
+    assert.equal(await modify('edit', { title: 'Updated again', detail: 'Another brief' }), false);
+    assert.deepEqual((await db.query('select status,reopen_reason,title from studio_tasks')).rows,
+      [{ status: 'review', reopen_reason: 'New figures', title: 'Updated' }]);
+  } finally {
+    await db.close();
+  }
+});
+
 test('studio data requires current membership and MFA, and finance and sending require the owner', async () => {
   const db = await install();
   try {
