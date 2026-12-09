@@ -11,10 +11,10 @@ import { readSettingsStatus } from '../../lib/vercel-integration-settings';
 
 export const dynamic = 'force-dynamic';
 
-export default async function IntegrationPage({ searchParams }: { searchParams: Promise<{ supabase?: string }> }) {
+export default async function IntegrationPage({ searchParams }: { searchParams: Promise<{ supabase?: string; resend?: string }> }) {
   const { db, owner, uid } = await requireMember();
   if (!owner) redirect('/?notice=denied');
-  const { supabase } = await searchParams;
+  const { supabase, resend } = await searchParams;
   const runs = () => db.from('studio_runs').select('started_at,status,last_error')
     .order('started_at', { ascending: false }).order('id', { ascending: false });
   const [latest, completed, failure, sent, events, usage, settings] = await Promise.all([
@@ -27,7 +27,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
     readSettingsStatus()
   ]);
   const unavailable = Boolean(latest.error || completed.error || failure.error || sent.error);
-  return <Shell active="integrations" owner><Integrations settings={settings} supabaseNotice={supabase} health={{
+  return <Shell active="integrations" owner><Integrations settings={settings} supabaseNotice={supabase} resendNotice={resend} ownerUid={uid} health={{
     state: unavailable ? 'unavailable' : workerState(latest.data, completed.data),
     lastAt: latest.data?.started_at,
     lastErrors: failure.data?.last_error ?? [],

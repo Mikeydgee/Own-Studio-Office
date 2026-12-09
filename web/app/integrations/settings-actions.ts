@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireMember } from '../../lib/access';
+import { resendUsesOAuth } from '../../lib/config';
 import { integrationSettings, integrationValues, type IntegrationGroup, type SettingProblem } from '../../lib/integration-settings';
 import { connectSettings, deploySavedSettings, writeSettings } from '../../lib/vercel-integration-settings';
 
@@ -36,8 +37,13 @@ export async function saveIntegrationSettings(_: ActionState, form: FormData): P
   const { values, problems } = integrationValues(group as IntegrationGroup, form);
   if (problems.length) return { error: true, message: 'Check the highlighted settings.', problems };
   if (!values.length) return { error: true, message: 'Enter at least one setting to save.' };
+  if (group === 'resendOAuth') {
+    if (resendUsesOAuth()) return { error: true, message: 'Switch sending to API key mode and deploy before changing the Resend connector.' };
+    const authorizingOwner = values.find(({ field }) => field.key === 'STUDIO_RESEND_CONNECT_OWNER');
+    if (authorizingOwner && authorizingOwner.value !== uid) return { error: true, message: 'Use your own Desk owner user ID.' };
+  }
   try {
-    const saved = await writeSettings(values, form.get('update-shared') === 'yes');
+    const saved = await writeSettings(values, group !== 'resendOAuth' && form.get('update-shared') === 'yes');
     if (saved.error) return { error: true, message: saved.error };
     if (saved.changedKeys?.length) {
       console.info('Studio Desk integration settings saved', { actor: uid, group, variables: saved.changedKeys });

@@ -1,5 +1,6 @@
 import 'server-only';
-import { outboundConfigured, resendSendingKey } from './config';
+import { outboundConfigured } from './config';
+import { resendSendingToken } from './resend-sending';
 import { isEmail } from './studio';
 import { systemClient } from './supabase';
 
@@ -43,10 +44,12 @@ export async function sendOwnerNudge() {
   const [subject, text] = ownerNoticeCopy(notice.kind, notice.payload);
   let response: Response;
   try {
+    const bearer = await resendSendingToken();
+    if (!bearer) throw new Error('Resend bearer unavailable');
     response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${resendSendingKey()}`,
+        authorization: `Bearer ${bearer}`,
         'content-type': 'application/json',
         'idempotency-key': `studio-notice/${notice.id}`
       },

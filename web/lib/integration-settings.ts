@@ -104,6 +104,10 @@ export const integrationSettings = {
     field('RESEND_SEND_API_KEY', 'Resend sending key', resendKey, secret),
     field('STUDIO_FROM_ADDRESS', 'Verified sender address', sender)
   ],
+  resendOAuth: [
+    field('STUDIO_RESEND_CONNECTOR', 'Resend connector UID', pattern(/^oauth\/[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/)),
+    field('STUDIO_RESEND_CONNECT_OWNER', 'Desk owner user ID', pattern(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/))
+  ],
   notices: [
     field('STUDIO_OWNER_NOTIFICATION_EMAIL', 'Owner’s notification email', email, { maxLength: 254 }),
     field('STUDIO_DESK_URL', 'Studio Desk link', (value) => httpsUrl(value)?.href ?? null, { maxLength: 2048 })

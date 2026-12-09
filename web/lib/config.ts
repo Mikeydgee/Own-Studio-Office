@@ -1,4 +1,5 @@
 import 'server-only';
+import { integrationSettings } from './integration-settings.ts';
 
 export function studioSupabaseSettings() {
   const marketplaceUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -22,7 +23,21 @@ export const workerConfigured = () => {
 };
 export const modelConfigured = () => Boolean(workerConfigured() && process.env.ANTHROPIC_API_KEY && process.env.ANTHROPIC_MODEL);
 export const resendSendingKey = () => process.env.RESEND_SEND_API_KEY || process.env.RESEND_API_KEY;
-export const outboundConfigured = () => Boolean(workerConfigured() && resendSendingKey() && process.env.STUDIO_FROM_ADDRESS);
+export const resendUsesOAuth = () => process.env.STUDIO_RESEND_AUTH_MODE === 'oauth';
+
+export function resendOAuthConfig() {
+  const domain = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  const connector = process.env.STUDIO_RESEND_CONNECTOR;
+  const owner = process.env.STUDIO_RESEND_CONNECT_OWNER;
+  if (process.env.VERCEL !== '1' || process.env.VERCEL_ENV !== 'production' ||
+      (process.env.VERCEL_TARGET_ENV && process.env.VERCEL_TARGET_ENV !== 'production') ||
+      !domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain) || !connector || !owner ||
+      !integrationSettings.resendOAuth[0].parse(connector) || !integrationSettings.resendOAuth[1].parse(owner)) return null;
+  return { connector, owner, integrationUrl: `https://${domain.toLowerCase()}/integrations` };
+}
+
+export const outboundConfigured = () => Boolean(workerConfigured() && process.env.STUDIO_FROM_ADDRESS &&
+  (resendUsesOAuth() ? resendOAuthConfig() : resendSendingKey()));
 export const inboundConfigured = () => Boolean(workerConfigured() && process.env.RESEND_RECEIVE_API_KEY && process.env.RESEND_WEBHOOK_SECRET && process.env.STUDIO_INBOUND_ADDRESS);
 export const linkConfigured = () => Boolean(process.env.OWN_SOURCE_DATABASE_URL);
 export function monthlyTokenCap() {

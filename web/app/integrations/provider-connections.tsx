@@ -2,6 +2,8 @@ import { ArrowUpRight } from 'lucide-react';
 import { supabaseOAuthConfig, supabaseOAuthRedirectUri } from '../../lib/supabase-oauth';
 import type { SettingsStatus } from '../../lib/vercel-integration-settings';
 import { SettingsFields } from './settings-fields';
+import { resendOAuthConfig, resendUsesOAuth } from '../../lib/config';
+import { changeResendSending, checkResendConnection, connectResend } from './resend-actions';
 
 const notices = {
   saved: 'Supabase authorised the current Desk project. Its keys were saved in Vercel. Deploy saved settings to activate them.',
@@ -31,6 +33,50 @@ export function SupabaseConnection({ settings, notice }: { settings?: SettingsSt
       <p><a className="text-link" target="_blank" rel="noreferrer" href="https://supabase.com/dashboard/org/_/apps">Open Supabase OAuth apps <ArrowUpRight size={13} aria-hidden /></a></p>
       <SettingsFields group="supabaseOAuth" settings={settings} title="Enter OAuth app credentials" />
     </details>
+  </div>;
+}
+
+const resendNotices = {
+  returned: 'Check the connection to confirm that Resend granted sending access.',
+  connected: 'Vercel Connect confirmed Resend sending access.',
+  unavailable: 'Resend sending access could not be verified. Check the connector’s project access and send-only consent, then try again.',
+  setup: 'Use the designated Desk owner account and deploy the Resend connector settings and verified sender first.',
+  workspace: 'Confirm you are using the same Resend workspace for any replacement sending credentials.',
+  'queue-busy': 'Wait for queued client emails to finish before switching the sender.',
+  'queue-unavailable': 'The client email queue could not be checked. Try again when it is available.',
+  'no-key': 'Save and deploy a sending key for the same Resend workspace before selecting API key mode.',
+  save: 'Vercel could not save the sending mode. Check the Desk’s Vercel connection.',
+  saved: 'Sending mode saved in Vercel. Deploy saved settings to activate it.'
+};
+
+export function ResendConnection({ settings, notice, uid }: { settings?: SettingsStatus; notice?: string; uid: string }) {
+  const oauth = resendUsesOAuth();
+  const canConnect = resendOAuthConfig()?.owner === uid;
+  return <div className="provider-connection">
+    <p>Sending mode <strong>{oauth ? 'Resend OAuth' : 'Resend API key'}</strong></p>
+    {canConnect && <div className="project-buttons">
+      <form action={connectResend} className={oauth ? 'stack' : undefined}>
+        {oauth && <label className="checkbox"><input type="checkbox" name="same-workspace" value="yes" required /> I’ll reconnect the same Resend workspace.</label>}
+        <button className="button secondary">{oauth ? 'Reconnect Resend' : 'Log in with Resend'}</button>
+      </form>
+      <form action={checkResendConnection}><button className="button secondary">Check Resend connection</button></form>
+    </div>}
+    {notice && Object.hasOwn(resendNotices, notice) && <p className="notice" role={['returned', 'connected', 'saved'].includes(notice) ? 'status' : 'alert'}>
+      {resendNotices[notice as keyof typeof resendNotices]}
+    </p>}
+    {(canConnect || oauth) && settings?.state === 'ready' && <form action={changeResendSending} className="stack integration-settings">
+      <input type="hidden" name="mode" value={oauth ? 'api-key' : 'oauth'} />
+      <label className="checkbox"><input type="checkbox" name="same-workspace" value="yes" required /> I’ve checked the sender’s workspace and will pause approvals until deployment finishes.</label>
+      <button className="button secondary">{oauth ? 'Save API key sending mode' : 'Save OAuth sending mode'}</button>
+    </form>}
+    {!oauth && <details className="integration-settings">
+      <summary>Resend OAuth setup</summary>
+      <p>Create a custom OAuth connector in Vercel Connect with the Resend authorization-code flow and <strong>emails:send</strong>. Link it to this project’s Production environment. Save the connector UID and your Desk owner user ID, then deploy.</p>
+      <p>Your Desk owner user ID <code className="provider-callback">{uid}</code></p>
+      <p><a className="text-link" href="https://vercel.com/docs/connect/concepts/authentication" target="_blank" rel="noreferrer">Vercel Connect setup <ArrowUpRight size={13} aria-hidden /></a></p>
+      <SettingsFields group="resendOAuth" settings={settings} title="Enter connector settings" />
+    </details>}
+    <ProviderConnection group="outbound" />
   </div>;
 }
 

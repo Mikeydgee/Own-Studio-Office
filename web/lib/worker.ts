@@ -1,5 +1,6 @@
 import 'server-only';
-import { modelConfigured, monthlyTokenCap, outboundConfigured, resendSendingKey } from './config';
+import { modelConfigured, monthlyTokenCap, outboundConfigured } from './config';
+import { resendSendingToken } from './resend-sending';
 import { systemClient } from './supabase';
 import { fields, hasValue, verifiedProposal, type Field, type Project, type Proposal } from './project';
 import { team, type Task } from './studio';
@@ -138,10 +139,12 @@ export async function sendApprovedMail() {
   let reply: Response;
   const parent = messageId(mail.in_reply_to);
   try {
+    const bearer = await resendSendingToken();
+    if (!bearer) throw new Error('Resend bearer unavailable');
     reply = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${resendSendingKey()}`,
+        authorization: `Bearer ${bearer}`,
         'content-type': 'application/json',
         'idempotency-key': `studio-mail/${mail.id}`
       },
