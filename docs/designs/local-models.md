@@ -3,7 +3,7 @@
 Status: Draft, 2026-12-09. Not reviewed. Not built.
 Asked by: rumplin on issue #237 (LM Studio, unsloth or llama-server; Qwen3.8 or Qwen4; on
 the same machine or one on the network; no login or a token).
-Open on the issue: whether rumplin's server offers `/v1/messages` (asked 2026-12-09, no answer yet).
+Answered on the issue (rumplin, 2026-12-09): LM Studio, unsloth and llama-server all serve `/v1/messages`, so their setup needs no translator.
 
 ## Problem
 
@@ -333,7 +333,7 @@ Each is its own decision for the owner.
   case)? Recommendation: not in the first cut; revisit with data from local members.
 - **Q2.** Servers that speak only the OpenAI format: (a) not supported, the probe says so; (b)
   we document a third party translator the owner runs; (c) we ship a small translator in the
-  app. Recommendation: (a) in the first cut, waiting on rumplin's answer about `/v1/messages`.
+  app. Recommendation: (a) in the first cut; rumplin's servers all speak `/v1/messages` (2026-12-09), so the asker needs no translator.
 - **Q3.** Which addresses are allowed? Recommendation: this computer and private networks;
   public addresses only over `https`.
 - **Q4.** Plain `http` to another machine on the network: allow with one confirm per server,
