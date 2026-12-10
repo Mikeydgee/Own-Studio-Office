@@ -42,8 +42,12 @@ export async function saveIntegrationSettings(_: ActionState, form: FormData): P
     const authorizingOwner = values.find(({ field }) => field.key === 'STUDIO_RESEND_CONNECT_OWNER');
     if (authorizingOwner && authorizingOwner.value !== uid) return { error: true, message: 'Use your own Desk owner user ID.' };
   }
+  if (group === 'googleCalendar') {
+    const authorizingOwner = values.find(({ field }) => field.key === 'STUDIO_GOOGLE_CALENDAR_OWNER');
+    if (authorizingOwner && authorizingOwner.value !== uid) return { error: true, message: 'Use your own Desk owner user ID.' };
+  }
   try {
-    const saved = await writeSettings(values, group !== 'resendOAuth' && form.get('update-shared') === 'yes');
+    const saved = await writeSettings(values, !['resendOAuth', 'googleCalendar'].includes(group) && form.get('update-shared') === 'yes');
     if (saved.error) return { error: true, message: saved.error };
     if (saved.changedKeys?.length) {
       console.info('Studio Desk integration settings saved', { actor: uid, group, variables: saved.changedKeys });

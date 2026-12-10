@@ -74,6 +74,9 @@ const secret = { type: 'sensitive' } as const;
 const secretText = pattern(/^[!-~]{32,512}$/);
 const resendKey = pattern(/^re_[A-Za-z0-9_-]{12,}$/);
 const identifier = pattern(/^[A-Za-z0-9][A-Za-z0-9_-]{1,127}$/);
+const ownerId = pattern(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
+export const studioCalendarId = pattern(/^[a-z0-9._-]{1,180}@group\.calendar\.google\.com$/i);
+export const googleConnectorUid = pattern(/^google\/[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
 
 export const integrationSettings = {
   supabase: [
@@ -106,7 +109,12 @@ export const integrationSettings = {
   ],
   resendOAuth: [
     field('STUDIO_RESEND_CONNECTOR', 'Resend connector UID', pattern(/^oauth\/[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/)),
-    field('STUDIO_RESEND_CONNECT_OWNER', 'Desk owner user ID', pattern(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/))
+    field('STUDIO_RESEND_CONNECT_OWNER', 'Desk owner user ID', ownerId)
+  ],
+  googleCalendar: [
+    field('STUDIO_GOOGLE_CALENDAR_CONNECTOR', 'Google connector UID', googleConnectorUid),
+    field('STUDIO_GOOGLE_CALENDAR_OWNER', 'Desk owner user ID', ownerId),
+    field('STUDIO_GOOGLE_CALENDAR_ID', 'Shared studio calendar ID', studioCalendarId)
   ],
   notices: [
     field('STUDIO_OWNER_NOTIFICATION_EMAIL', 'Owner’s notification email', email, { maxLength: 254 }),

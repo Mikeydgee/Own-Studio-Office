@@ -6,6 +6,7 @@ import { ownerPushConfigured } from '../../lib/owner-push';
 import type { SettingsStatus } from '../../lib/vercel-integration-settings';
 import { SettingsConnection, SettingsFields } from './settings-fields';
 import { ProviderConnection, ResendConnection, SupabaseConnection } from './provider-connections';
+import { CalendarConnection } from './calendar-connection';
 
 const healthLabels = {
   never: ['Awaiting first run', 'queued'], starting: ['Running', 'running'], healthy: ['Healthy', 'done'],
@@ -20,8 +21,8 @@ interface Health {
   sentToday?: number;
 }
 
-export function Integrations({ preview, health, settings, supabaseNotice, resendNotice, ownerUid }: {
-  preview?: boolean; health?: Health; settings?: SettingsStatus; supabaseNotice?: string; resendNotice?: string; ownerUid?: string
+export function Integrations({ preview, health, settings, supabaseNotice, resendNotice, calendarNotice, ownerUid }: {
+  preview?: boolean; health?: Health; settings?: SettingsStatus; supabaseNotice?: string; resendNotice?: string; calendarNotice?: string; ownerUid?: string
 }) {
   const memoryKeySaved = !preview && (Boolean(process.env.MEM0_API_KEY || process.env.OWN_DESK_AGENT_STORE_MEM0_API_KEY) ||
     (settings?.state === 'ready' && settings.fields.OWN_DESK_AGENT_STORE_MEM0_API_KEY?.saved));
@@ -51,6 +52,7 @@ export function Integrations({ preview, health, settings, supabaseNotice, resend
         {!preview && (group === 'mem0' || group === 'inbound' || group === 'model') && <ProviderConnection group={group} connected={status} />}
         <SettingsFields group={group} settings={settings} title={['supabase', 'mem0', 'outbound'].includes(group) ? 'Enter credentials manually' : undefined} />
       </section>)}
+      {!preview && ownerUid && <CalendarConnection settings={settings} uid={ownerUid} notice={calendarNotice} />}
       <section className="panel integration">
         <div className="integration-head"><Timer size={21} strokeWidth={1.6} aria-hidden /><span className="status" data-status={workerStatus}>{workerLabel}</span></div>
         <h2>Scheduled queue</h2><p>Set the bearer secret used by the scheduler to check the review and email queues.</p>

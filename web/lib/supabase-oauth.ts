@@ -1,14 +1,12 @@
 import 'server-only';
-import { studioSupabaseSettings } from './config.ts';
+import { studioSupabaseSettings, vercelProductionOrigin } from './config.ts';
 import { integrationSettings, supabaseOrigin } from './integration-settings.ts';
 import { oauthCallbackPath, permitsProjectKeyRead } from './supabase-oauth-state.ts';
 import { writeSettings } from './vercel-integration-settings.ts';
 
 export function supabaseOAuthRedirectUri() {
-  const domain = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-  if (process.env.VERCEL !== '1' || process.env.VERCEL_ENV !== 'production' ||
-      (process.env.VERCEL_TARGET_ENV && process.env.VERCEL_TARGET_ENV !== 'production') || !domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) return null;
-  return `https://${domain.toLowerCase()}${oauthCallbackPath}`;
+  const origin = vercelProductionOrigin();
+  return origin ? `${origin}${oauthCallbackPath}` : null;
 }
 
 export function supabaseOAuthConfig() {

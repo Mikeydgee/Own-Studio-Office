@@ -25,15 +25,21 @@ export const modelConfigured = () => Boolean(workerConfigured() && process.env.A
 export const resendSendingKey = () => process.env.RESEND_SEND_API_KEY || process.env.RESEND_API_KEY;
 export const resendUsesOAuth = () => process.env.STUDIO_RESEND_AUTH_MODE === 'oauth';
 
-export function resendOAuthConfig() {
+export function vercelProductionOrigin() {
   const domain = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-  const connector = process.env.STUDIO_RESEND_CONNECTOR;
-  const owner = process.env.STUDIO_RESEND_CONNECT_OWNER;
   if (process.env.VERCEL !== '1' || process.env.VERCEL_ENV !== 'production' ||
       (process.env.VERCEL_TARGET_ENV && process.env.VERCEL_TARGET_ENV !== 'production') ||
-      !domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain) || !connector || !owner ||
+      !domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) return null;
+  return `https://${domain.toLowerCase()}`;
+}
+
+export function resendOAuthConfig() {
+  const origin = vercelProductionOrigin();
+  const connector = process.env.STUDIO_RESEND_CONNECTOR;
+  const owner = process.env.STUDIO_RESEND_CONNECT_OWNER;
+  if (!origin || !connector || !owner ||
       !integrationSettings.resendOAuth[0].parse(connector) || !integrationSettings.resendOAuth[1].parse(owner)) return null;
-  return { connector, owner, integrationUrl: `https://${domain.toLowerCase()}/integrations` };
+  return { connector, owner, integrationUrl: `${origin}/integrations` };
 }
 
 export const outboundConfigured = () => Boolean(workerConfigured() && process.env.STUDIO_FROM_ADDRESS &&
