@@ -224,6 +224,15 @@ test('#793: one member outbox that cannot be read skips only that member, and na
   assert.equal(seen[0][0], 'router-throw');
   assert.match(seen[0][1], /\bat HiveManager\.outboxNames\b/, 'the frame names the read that failed');
   assert.match(read('src/main/hive.ts'), /for \(const id of this\.agentFolders\(agentsDir\)\)/, 'the agents folder read names itself too');
+  // Extended by the /ship coverage audit (2026-12-10). Value: protects=a failure
+  // reporter that throws never ends the tick, so members after the unreadable one
+  // are still routed; fails_when=the guard around failureObserver in the outbox
+  // read catch is removed; why_new=the case above uses a reporter that never
+  // throws; seam=none; no_claim=none beyond protects
+  fs.writeFileSync(path.join(zoe, 'm2.json'), JSON.stringify({ to: 'god-1', act: 'inform', subject: 'Again', body: 'The second list is sent' }));
+  hive.failureObserver = () => { throw new Error('reporter down'); };
+  assert.equal(hive.routeOnce(), 1, 'Zoe was routed although the reporter threw');
+  assert.deepEqual(hive.inbox('god-1').map((m) => m.subject).sort(), ['Again', 'Done']);
 });
 
 test('#794: an office setup that throws at launch still opens the window, and is reported', () => {
