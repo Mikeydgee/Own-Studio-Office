@@ -15,6 +15,9 @@ reads/writes files under directories you register. What it listens on:
   events as a teammate; moving the secret out of the environment is planned.
 - **The integration broker**: an HTTP server bound to `127.0.0.1` that agents call to
   reach connected apps. Each call needs the agent's own capability token.
+- **The Google sign in listener**: during Sign in with Google only, an HTTP listener on
+  `127.0.0.1` at a random port takes Google's one return, checked by `state` and PKCE, then
+  closes after that request or after five minutes.
 - **The telemetry receiver**: an HTTP server bound to `127.0.0.1` for usage data from
   the agents.
 

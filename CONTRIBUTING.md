@@ -93,6 +93,14 @@ AppArmor profile. For development only, start it with
 `ELECTRON_DISABLE_SANDBOX=1 npm run dev`. The Linux AppImage does not start on
 stock Ubuntu 24.04 yet (#35).
 
+Google sign in (Settings, Connections, Google) needs a Google key that release
+builds get from repository secrets; the repo never holds one. Without it,
+Google shows as not in this build and everything else runs. To try it, make
+your own Google Cloud desktop OAuth client in Testing mode, with yourself as a
+test user, and set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in a git
+ignored `.env` or your shell before `npm run dev`
+([`docs/designs/google-workspace.md`](./docs/designs/google-workspace.md)).
+
 ## Screenshots help
 
 A before and an after make a change quick to review: screenshots, or a short

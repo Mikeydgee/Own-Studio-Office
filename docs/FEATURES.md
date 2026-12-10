@@ -55,7 +55,8 @@ moving, and brings you only the decisions that need you.
   read as plain text.
 - Ask Michael anything from the Talk to Michael box: he answers in a conversation that opens above
   it on your latest question, with older ones folded behind Show earlier, and each question shows
-  where it stands until it is answered. Scheduled outcomes, such as a
+  where it stands until it is answered. Waiting for you, and the red count, take you to Michael's
+  question back with your reply started. Scheduled outcomes, such as a
   weekly summary, arrive on Ask me as quiet Report cards you clear with Got it.
 - Anything a team member finds for you reaches Ask me, never only a line in a report: things only
   you can do wait on a card until you press Done, and notices with real stakes (money, a deadline,
@@ -230,7 +231,25 @@ moving, and brings you only the decisions that need you.
 - Every connector on your Claude account (HubSpot, Google Drive, QuickBooks and the rest) shows up
   in Settings by itself, off. Turn one on, then give it to the team members who need it. Nobody
   else can reach it, and your own Claude Code servers stay yours.
-- GitHub through the app's own GitHub integration: add GitHub under Integrations with a token from any
+- Settings, Connections opens with Don't Be Michael connections, the ones the app signs in and
+  keeps itself: Mailboxes, Google, GitHub, WhatsApp and Other services, one line each with its
+  state, a short summary and its main button, its screen folded in place. The header counts what
+  is connected and what needs you, even folded. Claude connectors stay their own group below.
+  Michael can link any of these lines.
+- Google Calendar and Drive on any Google account, through the app's own Google sign in: Sign in
+  with Google in Settings, Connections, Google finishes in your browser, as many accounts as you
+  like, none tied to your Claude login. On each member's Access tab, give Calendar or Drive per
+  account: Off, Read only or Can change. Members read and plan with your calendar, give an event
+  a Google Meet link, and read and write the Drive files the office makes or you share with it.
+  Event invites go out only when the work asks for it, and text from outside the business is
+  screened as with email. For members on Claude; a build without the app's Google key shows
+  Google as not in this build.
+- Calendar guests outside the business follow the member's email Sending choice, since guests see
+  an event's title, place and notes. Can send invites them as asked. Send on approval makes the
+  event without them and puts a card on Needs you listing who to add; Draft only, or no email,
+  makes it without them and the member tells Michael. Changing what outside guests see, or
+  emailing them about an event, waits the same way. A new time or a Meet link always goes through.
+- GitHub through the app's own GitHub integration: connect GitHub on its own line in Settings, Connections, with a token from any
   GitHub account, limited to the repos the team may use, then give it to a member. The app keeps the token, and the member
   reaches GitHub without ever seeing it. Under GitHub on a member's Access tab, add the repos they may
   use, each as Pull only, Pull and push, or Push on approval. Pull and push writes only to agent/
@@ -240,7 +259,7 @@ moving, and brings you only the decisions that need you.
   always waits for you, and your own GitHub, git, npm and Claude login files are walled from every
   member. When work needs GitHub, Michael points you at this integration, never at Claude's GitHub
   connector. Team members also hear which other Claude connectors they could ask you for.
-- Connect any MCP server with a token: add it under Integrations with its address and token; the app
+- Connect any MCP server with a token: add it under Other services in Settings, Connections, with its address and token; the app
   keeps the token, and team members you give it to reach the server without ever seeing it.
 - Give one team member access to one outside service: a custom REST integration reaches only the
   members you name on their Access tab, at Read only or Can change. A new one starts with nobody,

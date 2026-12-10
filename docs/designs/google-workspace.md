@@ -1,6 +1,10 @@
 # Google Workspace through the app's own Google sign-in
 
-Status: decided, 2026-12-09. Owner decisions G1 to G9 taken in conversation. Not built.
+Status: decided, 2026-12-09. Owner decisions G1 to G9 taken in conversation. Build order step 1
+(Claude end to end) is built, with the `release.yml` change; the build also gives events a Google
+Meet link and holds calendar guests outside the business to the member's email Sending choice
+(`src/shared/google.ts`). Steps 3 to 5, Share a file with the office and the Gmail mailbox InfoTip
+are not built yet (TODOS.md, Google Workspace).
 Related: `multi-mailbox.md` (MB-0, MB-1, MB-7), `claude-connectors.md`, `github-connector-modes.md`,
 `engine-neutral-background-checks.md`.
 

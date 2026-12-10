@@ -121,8 +121,16 @@ src/
                              email sends, freed when it leaves waiting or approved
     fileReader.ts / fileReaderCli.ts   reads one such file in a short lived process of its own, started inside the
                              member's own folder walls, with a time limit
-    integrationBroker.ts     loopback secret broker; answers md-mail calls, holds mailbox passwords, enforces Capabilities,
+    integrationBroker.ts     loopback secret broker; answers md-mail calls (md-git, md-whatsapp and md-google on their own
+                             routes, `POST /google/<tool>` for Google), holds mailbox passwords, enforces Capabilities,
                              and checks a member's integration grant and level live on every call
+    googleAuth.ts / google.ts   Google Calendar and Drive through the app's own Google sign in
+                             (docs/designs/google-workspace.md): googleAuth.ts signs an account in through the owner's
+                             browser (PKCE, a one use listener on 127.0.0.1 that closes after five minutes), keeps the
+                             refresh token in the secret store and the access token in memory; google.ts answers the
+                             md-google calls the broker passes on, checking googleAccess on each and screening text
+                             from outside the business. The build's Google key comes from release CI or a developer's
+                             git ignored .env (electron.vite.config.ts); without one Google shows as not in this build
     brokerThrottle.ts        rate limits from connected apps: when one answers 429, or 503 with Retry-After, the broker stops
                              calling it until the app's time is up; a short wait is held in the broker, a long one answered at
                              once with when to try again (TODOS: third-party rate-limit backoff)
@@ -258,6 +266,10 @@ src/
     agentDefinition.ts       each agent's levels and outward capabilities
     mailboxes.ts             mailbox and Capabilities types, providers, and mailAccess (the one mail rule,
                              Send only grants from another member's mailbox included: shared-mailboxes.md)
+    google.ts                Google accounts, the scope each service needs, each member's level per account and service,
+                             googleAccess (the one Google rule, checked in Claude's PreToolUse hook and again in the
+                             broker) and the rule for calendar guests outside the business (outsideGuests,
+                             guestSending: they follow the member's email Sending choice)
     attachmentKind.ts        what an attachment really is, from its bytes; only the kinds a member needs to read pass
     integrations.ts          integration records and templates, each member's grants (Read only or Can change), and a
                              custom REST connection's one saved call, where the member's message fills {{message}}
@@ -389,7 +401,14 @@ src/
                              it uses: the one inbox it watches and the one it sends only from, each with
                              Can send / Send on approval / Draft only, and Add a mailbox), the Claude connectors card (a switch per
                              connector the owner turned on; QuickBooks keeps Read only / Can make changes),
-                             Integrations (Off / Read only / Can change per integration) and the On a schedule section
+                             Integrations (Off / Read only / Can change per integration), Google (GoogleAccessCard:
+                             Off / Read only / Can change per account for Calendar and Drive) and the On a schedule section
+    AppConnections,          Settings > Connections > Don't Be Michael connections, first on the page: Mailboxes, Google,
+                             GitHub, WhatsApp and Other services, one line each (ConnectionLine) with its screen folded
+                             in place; IntegrationsRegistry draws the GitHub and Other services lines
+                             (docs/designs/connections-grouped-mockup.html)
+    GoogleSettings,          Settings > Connections > Google: Sign in with Google, Reopen, one row per account with the
+                             services it allowed, Allow for one it did not, Sign in again and Remove
     MailboxesSettings,       Settings > Connections > Mailboxes and AddMailboxDialog
     ClaudeConnectorsSettings, Settings > Connections > Claude connectors: every connector on the owner's Claude
                              account (main/claudeMcpList.ts runs `claude mcp list`), the owner's switch for each;
@@ -442,13 +461,16 @@ src/
                              their work back, stops them),
                              typedFirstTask.ts sends a First task the owner typed to Michael as a card,
                              MichaelDock.tsx is Michael's conversation dock above the Talk to Michael box (dockFold.ts
-                             picks what it shows, docs/designs/dock-latest-exchange.md), and
+                             picks what it shows, docs/designs/dock-latest-exchange.md; replyTargets.ts picks the replies
+                             Reply answers and the question back Waiting for you opens), and
                              ownerSend.ts files a question for it (a known slash command still types into his terminal)
     store/ · hooks/          zustand store, event loop, PTY parser, typewriter
     assets/                  fonts (see ATTRIBUTION.md)
 resources/packs/             bundled Office Packs (core + one per business type)
 resources/md-mail-mcp.cjs    md-mail MCP server: an agent's mail tools, forwarded to the broker
 resources/md-integrations-mcp.cjs   md-integrations MCP server: the integrations the owner gave a member, through the broker
+resources/md-google-mcp.cjs  md-google MCP server: a member's Calendar and Drive tools, forwarded to the broker; Claude
+                             members only for now
 docs/                        `model-catalog.json` and `hero.json` (fetched by the app at runtime)
 docs/demo/studio-lab.html    the studio lab, built by `npm run lab`
 tools/studio-lab/            the studio lab and the reference screens (`npm run lab`, `npm run shoot`)
