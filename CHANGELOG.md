@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
-## [Unreleased]
+## [0.5.8] (2026-12-10)
 
 ### Fixed
 - **The office window opens even when a file it sets up is held at launch.** Antivirus or a sync tool holding one of the office's own files used to stop the launch before the window, with every member and Michael's checks waiting behind it. Now the window opens on the files the office already has, and the failure is reported. While the office's list of private files cannot be updated, nothing is saved to its shared history, so your own messages, crash output and Research's notes never land there.

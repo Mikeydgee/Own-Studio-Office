@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.5.7). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.5.8). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -392,6 +392,18 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.5.8 (2026-12-10)
+- The office window opens even when antivirus or a sync tool holds one of its setup files. The
+  failure is reported, and nothing is saved to the office's shared history while its list of
+  private files is missing a rule, so your messages, crash output and Research's notes stay out.
+- One member's outbox that cannot be read skips only that member; the rest of the team's messages
+  keep moving.
+- A failed automatic update download is handled once, including when the update check answers
+  after its 30 second wait.
+- Automatic failure reports name a Windows member's crash code, a Claude engine crash, the part a
+  Work style answer left out, and the system call behind a file error with no other clue. A clean
+  stop below a member's own crashed build stays a stop.
 
 ### 0.5.7 (2026-12-10)
 - Google Calendar and Drive through the app's own Sign in with Google, on any Google account and as

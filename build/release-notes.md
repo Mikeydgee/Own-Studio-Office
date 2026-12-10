@@ -1,3 +1,3 @@
-- **Google Calendar and Drive,** on any Google account.
-- Outside calendar guests follow each member's Sending choice.
-- The app's own connections sit in one group in Settings.
+- **The office opens even when a setup file is held.**
+- One unreadable member folder no longer stops the team.
+- Automatic failure reports name what broke.
