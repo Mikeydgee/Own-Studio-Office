@@ -43,8 +43,8 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.5.7: Google Calendar and Drive.** Sign in with any Google account in Settings, then
-> choose which members can read or change your calendar and files.
+> **New in 0.5.8: the office opens even when a setup file is held.** One member's unreadable
+> folder no longer stops the team, and automatic failure reports say what broke.
 
 ## Contents
 
