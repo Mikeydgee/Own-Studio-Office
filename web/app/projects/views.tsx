@@ -40,7 +40,10 @@ export function ProjectIndex({ rows, preview, unavailable, notice }: {
   return <>
     <header className="page-heading">
       <div><p className="eyebrow">Studio work</p><h1>Projects<span className="period">.</span></h1><p>Design stages, project details and decisions.</p></div>
-      {!preview && <Link className="button" href="/projects/new"><Plus size={16} aria-hidden /> New project</Link>}
+      {!preview && <div className="project-buttons">
+        <Link className="button secondary" href="/projects/decisions">Open decisions</Link>
+        <Link className="button" href="/projects/new"><Plus size={16} aria-hidden /> New project</Link>
+      </div>}
     </header>
     <ProjectNotice notice={notice} />
     <section className="panel" aria-labelledby="project-list">

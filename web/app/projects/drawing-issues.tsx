@@ -39,7 +39,9 @@ export function DrawingIssues({ project, issues, owner, notice, page }: {
             <strong>{issue.drawing_ref} · Rev {issue.revision}</strong>
             <time dateTime={issue.issued_on}>{issue.voided_at ? 'Entered date' : 'Emailed'} {showProjectDate(issue.issued_on)}</time>
             {issue.email_subject && <span>{issue.email_subject}</span>}
-            {issue.voided_at ? <span className="muted">Recorded in error</span> : owner && <details className="project-source">
+            {issue.voided_at ? <span className="muted">Recorded in error</span> : <Link className="text-link"
+              href={`/projects/${project}?decisionDrawing=${issue.id}#decisions`}>Add decision for this revision</Link>}
+            {!issue.voided_at && owner && <details className="project-source">
               <summary>Correct this entry</summary>
               <form action={voidDrawingIssue} className="stack project-action">
                 <input type="hidden" name="project" value={project} />

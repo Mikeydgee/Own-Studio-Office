@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { londonTime } from '../lib/studio-time.ts';
 import { projectQuestions, verifiedProposal } from '../lib/project.ts';
+import { decisionCostPence } from '../lib/project-decisions.ts';
 import { enquiryLane, isEnquiryId, studioDate } from '../lib/studio.ts';
 import { verifyBriefSignature } from '../lib/signed-event.ts';
 import { workerState, type WorkerRun } from '../lib/worker-health.ts';
@@ -71,7 +72,7 @@ test('migrations apply in order to a clean Postgres database', async () => {
       "select tablename, rowsecurity from pg_tables where schemaname = 'public' and tablename like 'studio_%'"
     );
     for (const name of ['studio_members', 'studio_tasks', 'studio_outbox', 'studio_projects', 'studio_project_activity',
-      'studio_drawing_issues', 'studio_notifications', 'studio_runs']) {
+      'studio_drawing_issues', 'studio_project_decisions', 'studio_notifications', 'studio_runs']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
   } finally {
@@ -387,6 +388,71 @@ test('drawing issues record client deliveries for verified staff and preserve ow
     await assume(db, 'authenticated', ids.staff, 'aal2');
     const { rows: [replacement] } = await db.query<{ id: string }>(insert, args);
     assert.notEqual(replacement.id, issue.id);
+  } finally {
+    await db.close();
+  }
+});
+
+test('project decision costs distinguish unknown, no change and signed amounts in GBP', () => {
+  assert.equal(decisionCostPence(''), null);
+  assert.equal(decisionCostPence('0'), 0);
+  assert.equal(decisionCostPence('1234.59'), 123459);
+  assert.equal(decisionCostPence('-1234.59'), -123459);
+  for (const value of ['£12', '1e3', '0.001', '10000000', '2.']) assert.equal(decisionCostPence(value), undefined);
+});
+
+test('project decisions link same-project issues, require owner evidence and reject stale outcomes', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const { rows: [project, other] } = await db.query<{ id: string }>(`insert into studio_projects(title,project_type)
+      values ('Studio test','Residential'), ('Other project','Commercial') returning id`);
+    const { rows: [drawing] } = await db.query<{ id: string }>(`insert into studio_drawing_issues(project_id,drawing_ref,revision,issued_on)
+      values ($1,'OWN-101','P03','2025-12-08') returning id`, [project.id]);
+    const insert = `insert into studio_project_decisions(project_id,drawing_issue_id,title,detail,kind,cost_impact_pence)
+      values ($1,$2,'Move pendant','Move the pendant over the island.','scope_change',45000) returning id,version`;
+    await assert.rejects(db.query(insert, [other.id, drawing.id]), /current drawing issue/);
+    const { rows: [decision] } = await db.query<{ id: string; version: number }>(insert, [project.id, drawing.id]);
+    assert.equal(decision.version, 1);
+    const outcome = async (version: number, note = 'Client approved issue P03 by email.', type = 'approved', entry = decision.id) =>
+      (await db.query<{ saved: boolean }>('select studio_resolve_project_decision($1,$2,$3,$4,$5,$6) saved',
+        [project.id, entry, version, type, '2025-12-08', note])).rows[0].saved;
+    assert.equal(await outcome(1), false);
+    await assert.rejects(db.query("update studio_project_decisions set status='approved' where id=$1", [decision.id]), /permission denied/);
+    await db.query('update studio_project_decisions set programme_days=3 where id=$1', [decision.id]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal1');
+    assert.equal(await outcome(2), false);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal(await outcome(1), false);
+    assert.equal(await outcome(2, ''), false);
+    assert.equal(await outcome(2), true);
+    assert.equal(await outcome(2), false);
+    await db.query('select studio_void_drawing_issue($1,$2)', [project.id, drawing.id]);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const edited = await db.query('update studio_project_decisions set programme_days=4 where id=$1 returning id', [decision.id]);
+    assert.deepEqual(edited.rows, []);
+    await assert.rejects(db.query(insert, [project.id, drawing.id]), /current drawing issue/);
+    const { rows: [replacement] } = await db.query<{ id: string }>(insert, [project.id, null]);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal(await outcome(1, 'Client declined the change.', 'declined', replacement.id), true);
+    assert.deepEqual((await db.query(`select status,version,programme_days,cost_impact_pence,resolved_by
+      from studio_project_decisions where id=$1`, [decision.id])).rows,
+      [{ status: 'approved', version: 3, programme_days: 3, cost_impact_pence: 45000, resolved_by: ids.owner }]);
+    assert.deepEqual((await db.query('select budget,target_date,version from studio_projects where id=$1', [project.id])).rows,
+      [{ budget: null, target_date: null, version: 1 }]);
+    assert.ok((await db.query<{ text: string }>('select text from studio_project_activity where project_id=$1', [project.id])).rows
+      .some(({ text }) => text === 'Recorded approval for a project decision.'));
+
+    for (const [account, aal] of [[ids.staff, 'aal1'], [ids.customer, 'aal2']]) {
+      await assume(db, 'authenticated', account, aal);
+      assert.deepEqual((await db.query('select id from studio_project_decisions')).rows, []);
+      await assert.rejects(db.query(insert, [project.id, null]), /row-level security/);
+    }
+    await assume(db, 'anon');
+    await assert.rejects(db.query('select id from studio_project_decisions'), /permission denied/);
+    await assert.rejects(outcome(2), /permission denied/);
   } finally {
     await db.close();
   }

@@ -2,23 +2,30 @@ import { notFound } from 'next/navigation';
 import { requireMember } from '../../../lib/access';
 import { modelConfigured } from '../../../lib/config';
 import type { Project, ProjectActivity, ProjectReview } from '../../../lib/project';
+import type { DrawingReference, ProjectDecision } from '../../../lib/project-decisions';
 import { isEnquiryId } from '../../../lib/studio';
 import { Shell } from '../../shell';
 import { ProjectOverview } from '../views';
 import { ClientLinkForm } from '../client-link-form';
 import { DrawingIssues, drawingPageSize } from '../drawing-issues';
+import { DecisionRegister, decisionPageSize } from '../decision-register';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ProjectDetail({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string; drawing?: string; issues?: string }>
+  params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string; drawing?: string; issues?: string;
+    decisions?: string; decisionNotice?: string; decisionDrawing?: string }>
 }) {
   const { db, owner } = await requireMember();
-  const [{ id }, { notice, drawing, issues }] = await Promise.all([params, searchParams]);
+  const [{ id }, { notice, drawing, issues, decisions, decisionNotice, decisionDrawing }] = await Promise.all([params, searchParams]);
   if (!isEnquiryId(id)) notFound();
   const drawingPage = issues && /^\d{1,6}$/.test(issues) ? Number(issues) : 0;
   const firstIssue = drawingPage * drawingPageSize;
-  const [project, activity, review, clientLink, drawingIssues] = await Promise.all([
+  const decisionPage = decisions && /^\d{1,6}$/.test(decisions) ? Number(decisions) : 0;
+  const firstDecision = decisionPage * decisionPageSize;
+  const activeDrawings = () => db.from('studio_drawing_issues').select('id,drawing_ref,revision,voided_at')
+    .eq('project_id', id).is('voided_at', null);
+  const [project, activity, review, clientLink, drawingIssues, decisionRows, drawingOptions, selectedDrawing] = await Promise.all([
     db.from('studio_projects').select('*').eq('id', id).maybeSingle(),
     db.from('studio_project_activity').select('id,actor,text,created_at')
       .eq('project_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(8),
@@ -28,7 +35,14 @@ export default async function ProjectDetail({ params, searchParams }: {
     owner ? db.from('studio_client_links').select('next_step').eq('project_id', id).maybeSingle() : null,
     db.from('studio_drawing_issues').select('id,drawing_ref,revision,issued_on,email_subject,voided_at').eq('project_id', id)
       .order('issued_on', { ascending: false }).order('recorded_at', { ascending: false }).order('id', { ascending: false })
-      .range(firstIssue, firstIssue + drawingPageSize)
+      .range(firstIssue, firstIssue + drawingPageSize),
+    db.from('studio_project_decisions').select(`id,title,detail,kind,needed_by,blocks_work,cost_impact_pence,programme_days,status,
+      outcome_evidence,outcome_on,version,drawing:studio_drawing_issues!studio_decision_project_drawing(id,drawing_ref,revision,voided_at)`)
+      .eq('project_id', id).order('resolved_at', { ascending: false, nullsFirst: true }).order('blocks_work', { ascending: false })
+      .order('needed_by', { ascending: true, nullsFirst: false }).order('created_at', { ascending: false }).order('id', { ascending: false })
+      .range(firstDecision, firstDecision + decisionPageSize).overrideTypes<ProjectDecision[], { merge: false }>(),
+    activeDrawings().order('issued_on', { ascending: false }).order('recorded_at', { ascending: false }).limit(40),
+    isEnquiryId(decisionDrawing) ? activeDrawings().eq('id', decisionDrawing).maybeSingle<DrawingReference>() : null
   ]);
   if (project.error || activity.error || review.error) {
     return <Shell active="projects" owner={owner}><p className="notice" role="alert">The project could not be loaded. Check the Studio Desk database and refresh.</p></Shell>;
@@ -37,6 +51,8 @@ export default async function ProjectDetail({ params, searchParams }: {
   return <Shell active="projects" owner={owner}>
     <ProjectOverview project={project.data as Project} activity={(activity.data ?? []) as ProjectActivity[]}
       review={review.data as ProjectReview | null} model={modelConfigured()} owner={owner} notice={notice} />
+    <DecisionRegister project={id} entries={decisionRows.error ? null : decisionRows.data ?? []} drawings={drawingOptions.data ?? []}
+      preferred={selectedDrawing?.data ?? null} owner={owner} notice={decisionNotice} page={decisionPage} />
     <DrawingIssues project={id} issues={drawingIssues.error ? null : drawingIssues.data ?? []} owner={owner} notice={drawing} page={drawingPage} />
     {owner && <ClientLinkForm id={id} step={clientLink?.data?.next_step} />}
   </Shell>;

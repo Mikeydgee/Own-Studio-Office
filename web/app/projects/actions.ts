@@ -7,6 +7,7 @@ import { modelConfigured } from '../../lib/config';
 import { fields, isField, projectTypes, projectValue, type Field, type Project } from '../../lib/project';
 import { isEnquiryId, studioDate } from '../../lib/studio';
 import { londonTime } from '../../lib/studio-time';
+import { decisionCostPence, decisionKinds, decisionOutcomes } from '../../lib/project-decisions';
 
 const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
 
@@ -169,4 +170,58 @@ export async function voidDrawingIssue(form: FormData) {
   if (!owner || !isEnquiryId(issue)) redirect(drawingIssueUrl(id, 'invalid'));
   const { data, error } = await db.rpc('studio_void_drawing_issue', { project: id, issue });
   redirect(drawingIssueUrl(id, error || !data ? 'failed' : 'voided'));
+}
+
+const decisionUrl = (project: string, notice: string, id?: string) =>
+  `/projects/${project}?decisionNotice=${notice}#${id ? `decision-${id}` : 'decisions'}`;
+
+export async function saveProjectDecision(form: FormData) {
+  const { db } = await requireMember();
+  const project = projectId(form);
+  const id = value(form, 'decision_id');
+  const version = revision(form);
+  const editing = value(form, 'operation') === 'edit';
+  const title = value(form, 'title');
+  const detail = value(form, 'detail');
+  const kind = value(form, 'kind');
+  const drawing_issue_id = value(form, 'drawing_issue_id') || null;
+  const needed_by = value(form, 'needed_by') || null;
+  const cost_impact_pence = decisionCostPence(value(form, 'cost_impact'));
+  const programme = value(form, 'programme_days');
+  if (!isEnquiryId(id) || (editing && !version) || !Object.hasOwn(decisionKinds, kind) || !title || title.length > 160 ||
+      !detail || detail.length > 2000 || (drawing_issue_id && !isEnquiryId(drawing_issue_id)) || (needed_by && !studioDate(needed_by)) ||
+      cost_impact_pence === undefined || (programme && !/^[+-]?\d{1,4}$/.test(programme))) {
+    redirect(decisionUrl(project, 'invalid'));
+  }
+  const decision = {
+    title, detail, kind, drawing_issue_id, needed_by, cost_impact_pence, programme_days: programme ? Number(programme) : null,
+    blocks_work: form.get('blocks_work') === 'yes'
+  };
+  if (editing) {
+    const { data, error } = await db.from('studio_project_decisions').update(decision)
+      .eq('project_id', project).eq('id', id).eq('version', version).eq('status', 'open').select('id').maybeSingle();
+    redirect(decisionUrl(project, error ? (error.code === '23514' ? 'drawing' : 'failed') : data ? 'saved' : 'changed', data?.id));
+  }
+  const { error } = await db.from('studio_project_decisions').insert({ ...decision, project_id: project, id });
+  if (error?.code === '23505') redirect(decisionUrl(project, 'duplicate', id));
+  redirect(decisionUrl(project, error ? (error.code === '23514' ? 'drawing' : 'failed') : 'created', error ? undefined : id));
+}
+
+export async function resolveProjectDecision(form: FormData) {
+  const { db, owner } = await requireMember();
+  const project = projectId(form);
+  if (!owner) redirect(decisionUrl(project, 'owner'));
+  const id = value(form, 'decision_id');
+  const version = revision(form);
+  const outcome = value(form, 'outcome');
+  const evidence = value(form, 'evidence');
+  const date = value(form, 'outcome_on');
+  if (!isEnquiryId(id) || !version || !Object.hasOwn(decisionOutcomes, outcome) || !evidence || evidence.length > 1000 ||
+      !studioDate(date) || date > londonTime().date) {
+    redirect(decisionUrl(project, 'outcome'));
+  }
+  const { data, error } = await db.rpc('studio_resolve_project_decision', {
+    project, decision: id, prior_version: version, outcome, decision_date: date, evidence
+  });
+  redirect(decisionUrl(project, error ? (error.code === '23514' ? 'drawing' : 'failed') : data ? 'closed' : 'changed'));
 }

@@ -99,6 +99,8 @@ Meredith can review a brief when the model is configured. Proposed facts carry a
 
 After emailing an AutoCAD drawing to the client, open **Drawing issues** on the project and record the drawing reference or DWG filename, revision and date emailed. Add the subject to help the team find the message in Sent mail. The register shows recent issues first. Owners can mark a mistaken entry as recorded in error and staff can then record the corrected revision. The register is available to MFA-verified Desk staff and is excluded from public project links.
 
+Use **Decisions and changes** to record a design decision or scope change, optionally with a deadline, cost and programme impact, and a link to an issued drawing. Staff can edit open decisions. Owners record an outcome with its date and evidence. **Projects → Open decisions** surfaces blockers across the studio. See the [project operations plan](docs/project-workflow.md) for the follow-on procurement, finance, client pack and Michael workflows.
+
 The sign-off panel tracks requests internally. It opens for eligible projects once the recorded open snag count is zero. The owner records the client's approval evidence and completes the project.
 
 ## Email, brief intake and AI
