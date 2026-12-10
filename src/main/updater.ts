@@ -300,6 +300,11 @@ async function runCheck(): Promise<{ ok: boolean; error?: string }> {
       CHECK_TIMEOUT_MS,
       'update check'
     );
+    // With autoDownload on, the check starts the download itself and hands it
+    // back here; electron-updater emits 'error' for a failed download (handled
+    // in initAutoUpdater) and then rejects this promise too. Left alone, that
+    // second copy reached unhandledRejection as an anonymous EPERM (#795).
+    void result?.downloadPromise?.catch(() => undefined);
     if (!result || !isNewerRelease(result.updateInfo.version, app.getVersion())) {
       emit({ state: 'not-available' });
       // An rc build asks the native updater for prereleases, and GitHubProvider

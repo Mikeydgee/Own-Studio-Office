@@ -47,3 +47,14 @@ test('withTimeout arms a rejecting timer and clears it on settle', () => {
   assert.ok(/clearTimeout\(/.test(wt),
     'it must clear the timer on settle, or a slow-but-successful check leaks a handle');
 });
+
+test('#795: the download the check starts is caught, so a failed one is not an unhandled rejection', () => {
+  // Value: protects=a failed automatic update download is handled once, by the updater's error listener, and not also filed as an anonymous main-rejection; fails_when=runCheck stops catching result.downloadPromise, or electron-updater stops handing the download back; why_new=#795 (main-rejection EPERM with no stack, on a Windows office stuck on 0.5.5); seam=source pins (updater.ts imports electron) plus the installed electron-updater; no_claim=why Windows refused the file
+  const src = read('src/main/updater.ts');
+  const runCheck = src.slice(src.indexOf('async function runCheck'), src.indexOf('async function runDownload'));
+  assert.match(runCheck, /void result\?\.downloadPromise\?\.catch\(\(\) => undefined\);\n\s*if \(!result \|\|/, 'caught right after the check, before anything can return');
+  assert.match(src, /autoUpdater\.autoDownload = true;/, 'the check starts the download only while autoDownload is on');
+  assert.match(src, /autoUpdater\.on\('error', \(err\) => \{/, 'the error listener is what handles a failed download');
+  const lib = read('node_modules/electron-updater/out/AppUpdater.js');
+  assert.match(lib, /downloadPromise: this\.autoDownload \? this\.downloadUpdate\(cancellationToken\) : null/, 'electron-updater still hands the download back from the check');
+});

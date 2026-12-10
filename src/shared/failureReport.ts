@@ -334,10 +334,22 @@ const CONTEXT_ANY: Readonly<Record<string, (v: string) => boolean>> = {
  *  stack. A package name counts only inside the app bundle, so no folder of
  *  the owner's can reach a report. */
 export const ORIGIN_RE = /^(node|electron|app|other|none|pkg:(@[a-z0-9][a-z0-9._-]{0,40}\/)?[a-z0-9][a-z0-9._-]{0,60})$/;
+/** The system calls a crash report may name: Node's file and network calls,
+ *  each a fixed word. `spawn` stands for Node's `spawn <command>`, whose
+ *  command is never sent. */
+export const SYSCALLS = [
+  'access', 'chmod', 'chown', 'close', 'copyfile', 'fchmod', 'fdatasync', 'fstat', 'fsync', 'ftruncate', 'futime',
+  'link', 'lstat', 'lutime', 'mkdir', 'mkdtemp', 'open', 'opendir', 'read', 'readdir', 'readlink', 'realpath',
+  'rename', 'rm', 'rmdir', 'scandir', 'stat', 'statfs', 'symlink', 'unlink', 'utime', 'watch', 'write',
+  'bind', 'connect', 'getaddrinfo', 'listen', 'spawn', 'kill'
+] as const;
+
 const crashContext: Readonly<Record<string, (v: string) => boolean>> = {
   origin: (v) => ORIGIN_RE.test(v),
   // What was thrown or rejected: a real Error, a string, another object, nothing.
-  reason: oneOf('error', 'string', 'object', 'none', 'other')
+  reason: oneOf('error', 'string', 'object', 'none', 'other'),
+  // The system call that failed, for an error with no stack (#795).
+  syscall: oneOf(...SYSCALLS)
 };
 
 const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) => boolean>>>> = {
@@ -407,7 +419,17 @@ export function errorOrigin(stack: unknown): string {
 /** The context of a main process crash or unhandled rejection (issue 675). */
 export function crashContextFor(err: unknown): Record<string, string> {
   const stack = err && typeof err === 'object' ? (err as { stack?: unknown }).stack : undefined;
-  return { origin: errorOrigin(stack), reason: reasonKind(err) };
+  const syscall = syscallOf(err);
+  return { origin: errorOrigin(stack), reason: reasonKind(err), ...(syscall ? { syscall } : {}) };
+}
+
+/** The failed system call as a fixed word, or null: an async file error has
+ *  no stack, so this is all that says which call it was (#795). */
+export function syscallOf(err: unknown): string | null {
+  const raw = err && typeof err === 'object' ? (err as { syscall?: unknown }).syscall : undefined;
+  if (typeof raw !== 'string') return null;
+  const word = raw.startsWith('spawn ') ? 'spawn' : raw;
+  return (SYSCALLS as readonly string[]).includes(word) ? word : null;
 }
 
 /** What the breaker knows when it trips one arm (CircuitBreaker.diagnosis).

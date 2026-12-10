@@ -325,7 +325,10 @@ an error storm `codes` (up to five HTTP statuses), `errorSpan` and
 error's first stack frame is (`node`, `electron`, `app`, `pkg:<name>` for one of
 the app's packages inside the bundle, `other`, or `none` with no stack), and
 `reason`, what was thrown (`error`, `string`, `object`, `none`, `other`), so a
-failure with no app frame can be told apart (issue 675). `screen-crash` adds
+failure with no app frame can be told apart (issue 675), and `syscall`, the
+Node system call that failed (`rename`, `unlink`, `open` and the other file and
+network calls in `SYSCALLS`; `spawn` without its command), because an async
+file error has no stack at all (#795). `screen-crash` adds
 `component`, the React component the screen crashed in (the innermost named
 one in React's component stack, a code identifier only), because its frames
 are bundle line numbers that need a rebuild of that release to read (issue

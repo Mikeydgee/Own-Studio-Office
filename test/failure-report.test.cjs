@@ -456,3 +456,26 @@ test('a main crash or rejection with no app frame says where it came from and wh
   assert.match(src, /failures\.reportFailure\('main-uncaught', err, \{ context: crashContextFor\(err\) \}\);/);
   assert.match(src, /failures\.reportFailure\('main-rejection', reason, \{ context: crashContextFor\(reason\) \}\);/);
 });
+
+test('#795: a failure with no stack names the system call that failed, from a fixed list', async () => {
+  // Value: protects=an async file error, which has no stack, still says which call failed; fails_when=syscall is dropped, a command from spawn reaches the report, or a word outside the list passes; why_new=#795 (main-rejection EPERM, origin none, nothing else to trace); seam=a real fs error from Node; no_claim=why the call failed
+  const F = loadTs('src/shared/failureReport.ts');
+  const tmp = require('node:os').tmpdir();
+  // The callback API, which fs-extra (and so electron-updater) uses: its errors carry no frames.
+  const real = await new Promise((done) => require('node:fs').rename(path.join(tmp, 'md-no-such-file-795'), path.join(tmp, 'md-795-b'), done));
+  assert.equal(F.errorOrigin(real.stack), 'none', 'a callback file error has no frames');
+  assert.deepEqual(F.crashContextFor(real), { origin: 'none', reason: 'error', syscall: 'rename' });
+  const spawnErr = Object.assign(new Error('spawn /Users/bob/bin/tool ENOENT'), { syscall: 'spawn /Users/bob/bin/tool' });
+  assert.equal(F.syscallOf(spawnErr), 'spawn', 'the command is never sent');
+  assert.equal(F.syscallOf(Object.assign(new Error('x'), { syscall: 'secret-project' })), null);
+  assert.equal(F.syscallOf(Object.assign(new Error('x'), { syscall: 5 })), null);
+  assert.equal(F.syscallOf('text'), null);
+  assert.equal('syscall' in F.crashContextFor(new Error('plain')), false, 'no field when there is no call');
+  const { r, files } = make();
+  r.reportFailure('main-rejection', real, { context: F.crashContextFor(real) });
+  r.reportFailure('main-uncaught', new Error('y'), { context: { origin: 'none', reason: 'error', syscall: 'spawn /Users/bob' } });
+  r.flush();
+  const rows = ledger(files);
+  assert.equal(rows.find((x) => x.kind === 'main-rejection').context.syscall, 'rename');
+  assert.equal('syscall' in rows.find((x) => x.kind === 'main-uncaught').context, false, 'a value outside the list is dropped');
+});
