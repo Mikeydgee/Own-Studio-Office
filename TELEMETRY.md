@@ -20,8 +20,8 @@ They are always on; there is no switch in Settings.
 **What counts.** A crash of the app or of a screen, a team member's terminal
 ending abnormally, a message the router could not deliver because of a bug, a
 team member stuck in a loop, and failures in the app's own plumbing (its hook
-channel, a provider bridge, a background check whose answer could not be read,
-and on Windows a background check that stalls).
+channel, a provider bridge, the office's setup at launch, a background check
+whose answer could not be read, and on Windows a background check that stalls).
 Anything you or your team can fix (a sign in, credit, your own spending caps,
 a wrong recipient, Research being off) is never reported.
 

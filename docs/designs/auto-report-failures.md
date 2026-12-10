@@ -249,7 +249,7 @@ the mode: PR1 (D1 B), AP1 (D2 A).
 | `screen-crash` | `ErrorBoundary.componentDidCatch` (`ErrorBoundary.tsx:17`) | repo |
 | `renderer-error` | renderer `error` / `unhandledrejection` (new listeners, one IPC) | repo |
 | `agent-exit` | abnormal exit (`recordAgentExit`, `hive.ts:5971`). Exits the app starts never reach it: `PtyManager.kill` deletes the session before the exit lands (`pty.ts:792`); a test proves it for owner stop, respawn, quit and breaker `stopped`. Not reported while an office break is active (`officeBreak`, office wide; there is no per member StopFailure store, and none is added) | repo |
-| `router-throw` | `routeOnce` throws (`hive.ts:3644`); one report per distinct fingerprint per run, not per tick | repo |
+| `router-throw` | `routeOnce` throws (`hive.ts:3644`); one report per distinct fingerprint per run, not per tick. Also a member's outbox folder the router cannot read (`outboxNames`), which skips only that member instead of ending the tick (#793) | repo |
 | `hive-setup` | the office's setup at launch throws (`ensureHive`, or the rest of `bootstrapHiveServices`), caught so the window still opens and the office starts on the files it has (#794: a held file left the app running with no window) | repo |
 | `loop-messages` | `drop` `hop-cap` (`hive.ts:3403`) | repo |
 | `loop-agent` | breaker reaches `constrained` or `stopped` (`breaker.ts`) | repo |

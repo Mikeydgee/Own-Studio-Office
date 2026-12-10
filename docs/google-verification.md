@@ -2,8 +2,8 @@
 
 What to paste into Google's verification form for the Don't Be Michael desktop app (Google Cloud
 project `dontbemichael1`, Desktop app client "Don't Be Michael desktop app"), and the shot list for
-the demo video Google asks for. Submit only after the branding check passes (see the website fixes in
-`TODOS.md`).
+the demo video Google asks for. The branding check passed on 2026-12-10, after the website fixes in
+`TODOS.md`, so this part can be submitted now.
 
 ## The scopes the app asks for
 
