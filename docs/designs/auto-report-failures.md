@@ -250,6 +250,7 @@ the mode: PR1 (D1 B), AP1 (D2 A).
 | `renderer-error` | renderer `error` / `unhandledrejection` (new listeners, one IPC) | repo |
 | `agent-exit` | abnormal exit (`recordAgentExit`, `hive.ts:5971`). Exits the app starts never reach it: `PtyManager.kill` deletes the session before the exit lands (`pty.ts:792`); a test proves it for owner stop, respawn, quit and breaker `stopped`. Not reported while an office break is active (`officeBreak`, office wide; there is no per member StopFailure store, and none is added) | repo |
 | `router-throw` | `routeOnce` throws (`hive.ts:3644`); one report per distinct fingerprint per run, not per tick | repo |
+| `hive-setup` | the office's setup at launch throws (`ensureHive`, or the rest of `bootstrapHiveServices`), caught so the window still opens and the office starts on the files it has (#794: a held file left the app running with no window) | repo |
 | `loop-messages` | `drop` `hop-cap` (`hive.ts:3403`) | repo |
 | `loop-agent` | breaker reaches `constrained` or `stopped` (`breaker.ts`) | repo |
 | `outbox-bad` | `drop` `malformed-json`, `outbox-not-a-file`, `outbox-not-a-member` (`hive.ts:3736,3798`, `noteStrayOutbox`) | repo |
@@ -271,7 +272,7 @@ Every kind carries a closed `detail` value (part of the fingerprint):
 
 | kind | detail values |
 |---|---|
-| `main-uncaught`, `main-rejection`, `screen-crash`, `renderer-error`, `router-throw`, `bridge-install`, `hook-server` | the Node error `code` if it matches `^[A-Z][A-Z0-9_]{1,23}$`, else `none` |
+| `main-uncaught`, `main-rejection`, `screen-crash`, `renderer-error`, `router-throw`, `bridge-install`, `hook-server`, `hive-setup` | the Node error `code` if it matches `^[A-Z][A-Z0-9_]{1,23}$`, else `none` |
 | `agent-exit` | the signal name (`SIGSEGV`, `SIGABRT`, ...) if `^SIG[A-Z0-9]{2,8}$`, else `code-1` to `code-255`, else on Windows a crash code with the top bit set as `ntstatus-` and 8 uppercase hex digits (`ntstatus-C0000005`; node-pty gives it as a signed number, #790), else `other`; then `:` and what its last lines said: `unknown-option`, `signed-out`, `not-found`, `engine-crash` (the engine's own crash banner: a Bun panic or Node out of memory, #791), `stopped` (Claude's own goodbye, a clean stop on request, #771) or `other` |
 | `loop-messages` | `hop-cap` |
 | `loop-agent` | `repeat`, `error-storm`, `velocity`, `no-progress` (the breaker arm), joined with the level `constrained` or `stopped` |

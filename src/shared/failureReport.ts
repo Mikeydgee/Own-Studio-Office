@@ -19,7 +19,7 @@ export const FAILURE_KINDS = [
   'main-uncaught', 'main-rejection', 'screen-crash', 'renderer-error', 'agent-exit',
   'router-throw', 'loop-messages', 'loop-agent', 'outbox-bad', 'research-inbox',
   'canary', 'proxy-degraded', 'owner-outbox-unrouted', 'hook-server', 'cmd-fallback',
-  'bridge-install', 'hidden-call-failed', 'trust-check-failed'
+  'bridge-install', 'hidden-call-failed', 'trust-check-failed', 'hive-setup'
 ] as const;
 export type FailureKind = (typeof FAILURE_KINDS)[number];
 
@@ -179,6 +179,7 @@ const DETAIL: Readonly<Record<FailureKind, (d: string) => boolean>> = {
   'screen-crash': (d) => ERROR_CODE.test(d),
   'renderer-error': (d) => ERROR_CODE.test(d),
   'router-throw': (d) => ERROR_CODE.test(d),
+  'hive-setup': (d) => ERROR_CODE.test(d),
   'bridge-install': (d) => ERROR_CODE.test(d),
   'hook-server': (d) => ERROR_CODE.test(d),
   'agent-exit': (d) => /^(SIG[A-Z0-9]{2,8}|code-([1-9]\d?|1\d\d|2[0-4]\d|25[0-5])|ntstatus-[89A-F][0-9A-F]{7}|other)(:(unknown-option|signed-out|not-found|engine-crash|stopped|other))?$/.test(d),
@@ -472,6 +473,7 @@ export const KIND_SOURCE: Readonly<Record<FailureKind, string>> = {
   'renderer-error': 'src/renderer/src/main.tsx (window error listeners)',
   'agent-exit': 'src/main/hive.ts (recordAgentExit)',
   'router-throw': 'src/main/hive.ts (routeOnce)',
+  'hive-setup': 'src/main/index.ts (bootstrapHiveServices)',
   'loop-messages': 'src/main/hive.ts (hop-cap drop)',
   'loop-agent': 'src/main/breaker.ts (evaluate), reported from src/main/index.ts',
   'outbox-bad': 'src/main/hive.ts (outbox drop)',

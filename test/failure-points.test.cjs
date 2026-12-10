@@ -225,3 +225,19 @@ test('#793: one member outbox that cannot be read skips only that member, and na
   assert.match(seen[0][1], /\bat HiveManager\.outboxNames\b/, 'the frame names the read that failed');
   assert.match(read('src/main/hive.ts'), /for \(const id of this\.agentFolders\(agentsDir\)\)/, 'the agents folder read names itself too');
 });
+
+test('#794: an office setup that throws at launch still opens the window, and is reported', () => {
+  // Value: protects=a file the office cannot write at launch never leaves the app running with no window, and the office still starts; fails_when=any bootstrapHiveServices call or the ensureHive call inside it is unguarded again, or the failure goes unreported; why_new=#794 (EPERM in ensureHive at launch, reported as an unhandled rejection; createWindow came after it); seam=source pins (the launch callback is Electron only); no_claim=why Windows refused the write
+  const index = read('src/main/index.ts');
+  const calls = index.split('\n').filter((l) => /\bbootstrapHiveServices\(\);/.test(l));
+  assert.ok(calls.length >= 3, 'every caller is found');
+  for (const l of calls) assert.match(l, /try \{ bootstrapHiveServices\(\); \} catch \((e2?)\) \{ console\.error\([^)]*\); failures\.reportFailure\('hive-setup', \1\); \}/, l.trim());
+  assert.match(index, /try \{ hive\.ensureHive\(\); \} catch \(e\) \{ console\.error\('\[hive\] setup:', e\); failures\.reportFailure\('hive-setup', e\); \}/, 'one held file does not stop the rest of the office starting');
+  // The launch call comes before the window, inside the same callback.
+  const launch = index.indexOf("try { bootstrapHiveServices(); } catch (e) { console.error('[hive] bootstrap:', e);");
+  assert.ok(launch > 0 && launch < index.indexOf('  createWindow();\n  app.on(\'activate\''), 'the guarded launch call is the one before createWindow');
+  const S = loadTs('src/shared/failureReport.ts');
+  assert.ok(S.FAILURE_KINDS.includes('hive-setup'));
+  assert.equal(S.KIND_CLASS['hive-setup'], 'repo');
+  assert.equal(S.validateReport({ kind: 'hive-setup', detail: 'EPERM', errorName: 'Error', frames: ['out/main/index.js:writeFileAtomic:2538'], fingerprint: '0123456789ab', appVersion: '0.5.8', os: 'win32', osVersion: '10.0.26300', arch: 'x64', engine: 'claude', engineVersion: 'unknown', count: 1 }), null);
+});
