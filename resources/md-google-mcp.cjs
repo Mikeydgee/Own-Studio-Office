@@ -38,6 +38,7 @@ const eventFields = {
   description: { type: 'string', description: 'Notes on the event.' },
   location: { type: 'string', description: 'Where it is.' },
   attendees: { type: 'array', items: { type: 'string' }, description: 'Email addresses to invite.' },
+  add_meet_link: { type: 'boolean', description: 'true to give the event a Google Meet video link. The link comes back as meet; on a change, an event that has one keeps it.' },
   notify_attendees: notify
 };
 const fileId = { type: 'string', description: 'The file id from drive_list_files.' };

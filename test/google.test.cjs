@@ -235,6 +235,39 @@ test('calendar: events read with outside text screened, Michael told; writes nev
   assert.equal(g.seen.filter((s) => s.method === 'POST').length, 1, 'a refused call never reaches Google');
 });
 
+test('calendar: add_meet_link asks Google for a Meet link and returns it; an event that has one keeps it', async () => {
+  const g = fakeApi({
+    'POST /calendar/v3/calendars/primary/events': (u, init) => {
+      const b = JSON.parse(init.body);
+      return { body: { id: 'm1', htmlLink: 'https://calendar.google.com/m1', ...(b.conferenceData ? { hangoutLink: 'https://meet.google.com/abc-defg-hij' } : {}) } };
+    },
+    'GET /calendar/v3/calendars/primary/events/m1': () => ({ body: { id: 'm1', htmlLink: 'https://calendar.google.com/m1', hangoutLink: 'https://meet.google.com/abc-defg-hij' } }),
+    'GET /calendar/v3/calendars/primary/events/p1': () => ({ body: { id: 'p1', htmlLink: 'https://calendar.google.com/p1' } }),
+    'PATCH /calendar/v3/calendars/primary/events/p1': () => ({ body: { id: 'p1', htmlLink: 'https://calendar.google.com/p1', conferenceData: { createRequest: { status: { statusCode: 'pending' } } } } })
+  });
+  const deps = { getConfig: () => office({ ana: { google: { g1: { calendar: 'change' } } } }), tokens: tokensFor(), fetchImpl: g.fetchImpl, calendarApi: 'https://g.test/calendar/v3', tellMichael: () => {}, sleep: async () => {} };
+  const made = await google.handleGoogleRequest(deps, 'ana', 'calendar_create_event', { title: 'Intro', start: '2026-12-11T11:00:00-06:00', end: '2026-12-11T11:30:00-06:00', add_meet_link: true });
+  assert.equal(made.status, 200);
+  assert.equal(made.body.created.meet, 'https://meet.google.com/abc-defg-hij');
+  const sent = g.seen.at(-1);
+  assert.equal(sent.query.conferenceDataVersion, '1', 'Google makes a link only with conferenceDataVersion=1');
+  assert.equal(sent.query.sendUpdates, 'none', 'still nobody is emailed');
+  assert.equal(JSON.parse(sent.body).conferenceData.createRequest.conferenceSolutionKey.type, 'hangoutsMeet');
+  assert.ok(JSON.parse(sent.body).conferenceData.createRequest.requestId);
+
+  const plain = await google.handleGoogleRequest(deps, 'ana', 'calendar_create_event', { title: 'Plain', start: '2026-12-11', end: '2026-12-12' });
+  assert.equal(plain.body.created.meet, undefined);
+  assert.equal(g.seen.at(-1).query.conferenceDataVersion, undefined, 'no Meet unless asked');
+
+  const kept = await google.handleGoogleRequest(deps, 'ana', 'calendar_update_event', { event_id: 'm1', add_meet_link: true });
+  assert.equal(kept.body.updated.meet, 'https://meet.google.com/abc-defg-hij');
+  assert.equal(g.seen.filter((s) => s.method === 'PATCH').length, 0, 'an event with a link is not given a second one');
+
+  const later = await google.handleGoogleRequest(deps, 'ana', 'calendar_update_event', { event_id: 'p1', add_meet_link: true });
+  assert.equal(later.status, 200);
+  assert.match(later.body.updated.meet_pending, /still making/);
+});
+
 test('API calls: a 401 gets one fresh token, a 500 one retry, then plain words', async () => {
   let n = 0;
   const g = fakeApi({ 'GET /calendar/v3/users/me/calendarList': () => (++n === 1 ? { status: 401 } : { body: { items: [{ id: 'primary', summary: 'Office', primary: true }] } }) });

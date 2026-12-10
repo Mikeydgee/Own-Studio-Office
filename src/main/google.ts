@@ -17,6 +17,7 @@ import {
 } from '../shared/google';
 import { FLAGGED_NOTE, UNTRUSTED_NOTE, flagInstructionLike } from '../shared/untrustedText';
 import { GoogleAuthError, type GoogleTokens } from './googleAuth';
+import { randomUUID } from 'node:crypto';
 
 export const CALENDAR_API = 'https://www.googleapis.com/calendar/v3';
 export const DRIVE_API = 'https://www.googleapis.com/drive/v3';
@@ -95,6 +96,7 @@ interface GEvent {
   organizer?: { email?: string; self?: boolean }; creator?: { email?: string };
   attendees?: Array<{ email?: string; displayName?: string; responseStatus?: string; self?: boolean; organizer?: boolean }>;
   hangoutLink?: string; recurringEventId?: string;
+  conferenceData?: { createRequest?: { status?: { statusCode?: string } }; entryPoints?: Array<{ entryPointType?: string; uri?: string }> };
 }
 
 /** An event as the member reads it. Title, place, notes and names may come
@@ -135,13 +137,27 @@ function eventBody(b: Record<string, unknown>, creating: boolean): { body?: Reco
     if (!Array.isArray(b.attendees) || b.attendees.length > 50 || !b.attendees.every((a) => typeof a === 'string' && /^[^\s@]+@[^\s@]+$/.test(a))) return { error: 'attendees must be a list of email addresses (at most 50).' };
     out.attendees = (b.attendees as string[]).map((email) => ({ email }));
   }
+  // Google makes the Meet link only when asked, with a request id of our own.
+  if (b.add_meet_link === true) out.conferenceData = { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
   if (creating && (!out.summary || !out.start || !out.end)) return { error: 'An event needs title, start and end.' };
-  if (!creating && !Object.keys(out).length) return { error: 'Nothing to change: give title, start, end, description, location or attendees.' };
+  if (!creating && !Object.keys(out).length) return { error: 'Nothing to change: give title, start, end, description, location, attendees or add_meet_link.' };
   return { body: out };
 }
 
 /** Google mail goes to attendees only when the member asks for it. */
 const sendUpdates = (b: Record<string, unknown>): string => (b.notify_attendees === true ? 'all' : 'none');
+
+/** The query for a create or update: who Google tells, and Meet when asked. */
+const writeQuery = (b: Record<string, unknown>): string => `sendUpdates=${sendUpdates(b)}${b.add_meet_link === true ? '&conferenceDataVersion=1' : ''}`;
+
+/** The Meet link on a written event, or why it is not there yet. */
+function meetOf(r: GEvent | undefined, asked: boolean): Record<string, unknown> {
+  const video = r?.hangoutLink ?? r?.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri;
+  if (video) return { meet: video };
+  if (!asked) return {};
+  if (r?.conferenceData?.createRequest?.status?.statusCode === 'pending') return { meet_pending: 'Google is still making the Meet link. Read the event again in a moment.' };
+  return { meet_missing: 'Google did not add a Meet link. This account may not have Google Meet.' };
+}
 
 const GOOGLE_EXPORT: Record<string, string> = {
   'application/vnd.google-apps.document': 'text/plain',
@@ -212,16 +228,25 @@ export async function handleGoogleRequest(deps: GoogleRequestDeps, agentId: stri
         case 'calendar_create_event': {
           const e = eventBody(body, true);
           if (e.error) return { status: 400, body: { error: e.error } };
-          const r = await api(deps, acct.id, `${cal}/calendars/${calendarId}/events?sendUpdates=${sendUpdates(body)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e.body) }) as GEvent;
-          return { status: 200, body: { account: acct.email, created: { id: r?.id, link: r?.htmlLink }, attendees_told: sendUpdates(body) === 'all' } };
+          const r = await api(deps, acct.id, `${cal}/calendars/${calendarId}/events?${writeQuery(body)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e.body) }) as GEvent;
+          return { status: 200, body: { account: acct.email, created: { id: r?.id, link: r?.htmlLink, ...meetOf(r, body.add_meet_link === true) }, attendees_told: sendUpdates(body) === 'all' } };
         }
         case 'calendar_update_event': {
           const id = str(body.event_id, 1024);
           if (!id) return { status: 400, body: { error: 'Give event_id (from calendar_list_events).' } };
           const e = eventBody(body, false);
           if (e.error) return { status: 400, body: { error: e.error } };
-          const r = await api(deps, acct.id, `${cal}/calendars/${calendarId}/events/${enc(id)}?sendUpdates=${sendUpdates(body)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e.body) }) as GEvent;
-          return { status: 200, body: { account: acct.email, updated: { id: r?.id, link: r?.htmlLink }, attendees_told: sendUpdates(body) === 'all' } };
+          if (e.body?.conferenceData) {
+            // An event with a Meet link keeps it; asking again changes nothing.
+            const now = await api(deps, acct.id, `${cal}/calendars/${calendarId}/events/${enc(id)}`) as GEvent;
+            const has = meetOf(now, false);
+            if (has.meet) {
+              delete e.body.conferenceData;
+              if (!Object.keys(e.body).length) return { status: 200, body: { account: acct.email, updated: { id: now?.id, link: now?.htmlLink, ...has }, attendees_told: false } };
+            }
+          }
+          const r = await api(deps, acct.id, `${cal}/calendars/${calendarId}/events/${enc(id)}?${writeQuery(body)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e.body) }) as GEvent;
+          return { status: 200, body: { account: acct.email, updated: { id: r?.id, link: r?.htmlLink, ...meetOf(r, body.add_meet_link === true) }, attendees_told: sendUpdates(body) === 'all' } };
         }
         case 'calendar_delete_event': {
           const id = str(body.event_id, 1024);
