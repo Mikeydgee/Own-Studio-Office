@@ -19,8 +19,9 @@ const readline = require('node:readline');
 
 const BROKER = process.env.MD_BROKER_URL || '';
 const TOKEN = process.env.MD_BROKER_TOKEN || '';
-// Longer than the slowest broker call (a Drive upload with one retry).
-const CALL_TIMEOUT_MS = 90_000;
+// Longer than the slowest broker call: two Google calls of 30 s each with one
+// retry, plus a token refresh of up to 20 s.
+const CALL_TIMEOUT_MS = 180_000;
 const SERVER = 'md-google';
 const ROUTE = 'google';
 const WHAT = 'Google';
@@ -37,7 +38,7 @@ const eventFields = {
   time_zone: { type: 'string', description: 'An IANA time zone such as America/New_York, used with start and end.' },
   description: { type: 'string', description: 'Notes on the event.' },
   location: { type: 'string', description: 'Where it is.' },
-  attendees: { type: 'array', items: { type: 'string' }, description: 'Email addresses to invite.' },
+  attendees: { type: 'array', items: { type: 'string' }, description: 'Email addresses to invite. People outside the business are invited only when your email is set to Can send; under Send on approval the owner is asked on Needs you, under Draft only you tell Michael.' },
   add_meet_link: { type: 'boolean', description: 'true to give the event a Google Meet video link. The link comes back as meet; on a change, an event that has one keeps it.' },
   notify_attendees: notify
 };

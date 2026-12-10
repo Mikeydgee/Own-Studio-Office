@@ -11,6 +11,7 @@
  * Shared by the main process and the renderer: no node or electron imports.
  */
 import { RESEARCH_ID } from './research';
+import { sendingMode, type SendingMode } from './mailboxes';
 
 export type GoogleService = 'calendar' | 'drive';
 export type GoogleLevel = 'read' | 'change';
@@ -53,7 +54,9 @@ export type GoogleCapability = { [accountId: string]: Partial<Record<GoogleServi
 
 export interface GoogleAccessConfig {
   google?: GoogleAccount[];
-  agentCapabilities?: { [agentId: string]: { google?: GoogleCapability } };
+  /** The office's own mailboxes: their addresses count as inside the business. */
+  mailboxes?: Array<{ address: string }>;
+  agentCapabilities?: { [agentId: string]: { google?: GoogleCapability; email?: { enabled?: boolean; send?: boolean; sending?: SendingMode } } };
 }
 
 export interface GoogleTool { service: GoogleService | null; op: GoogleOp }
@@ -170,4 +173,31 @@ export function withoutAccount<C extends { google?: GoogleCapability }>(caps: { 
     } else out[id] = c;
   }
   return { caps: out, affected };
+}
+
+// ─── Calendar guests outside the business (owner, 2026-12-10) ─────────────────
+// An event's guests get its title, place and notes on their own calendars, so
+// inviting people outside the business is sending, like an email. It follows
+// the member's email Sending choice: Can send invites; Send on approval makes
+// the event without them and asks the owner on Needs you; Draft only (or no
+// email) makes it without them and the member tells Michael.
+
+/** Mail services anyone can sign up for: a shared domain there is not a business. */
+const PUBLIC_MAIL = new Set(['gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'yahoo.com', 'ymail.com', 'icloud.com', 'me.com', 'mac.com', 'aol.com', 'proton.me', 'protonmail.com', 'pm.me', 'gmx.com', 'gmx.net', 'zoho.com', 'yandex.com', 'mail.com', 'fastmail.com']);
+
+const domainOf = (email: string): string => email.slice(email.lastIndexOf('@') + 1).toLowerCase();
+
+/** The guests in `emails` who are outside the business: not one of its own
+ *  Google accounts or mailboxes, and not at a business domain one of those uses. */
+export function outsideGuests(cfg: Pick<GoogleAccessConfig, 'google' | 'mailboxes'>, emails: readonly string[]): string[] {
+  const own = [...(cfg.google ?? []).map((a) => a.email), ...(cfg.mailboxes ?? []).map((m) => m.address)].filter((e) => typeof e === 'string' && e.includes('@')).map((e) => e.toLowerCase());
+  const ownSet = new Set(own);
+  const domains = new Set(own.map(domainOf).filter((d) => !PUBLIC_MAIL.has(d)));
+  return [...new Set(emails.map((e) => e.trim()).filter(Boolean))].filter((e) => !ownSet.has(e.toLowerCase()) && !domains.has(domainOf(e)));
+}
+
+/** How a member may reach people outside the business from the calendar: its email Sending choice. */
+export function guestSending(cfg: GoogleAccessConfig, agentId: string): SendingMode {
+  const email = cfg.agentCapabilities?.[agentId]?.email;
+  return email && email.enabled !== false ? sendingMode({ send: email.send === true, sending: email.sending }) : 'draft';
 }

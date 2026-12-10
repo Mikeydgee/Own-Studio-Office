@@ -19,6 +19,8 @@ export function GoogleAccessCard({ agent, name }: { agent: Agent; name: string }
   const [failed, setFailed] = useState(false);
   const pendingReason = useStore((s) => s.pendingRestart[agent.id]?.reason);
   if (!config) return null;
+  // Google tools reach Claude members only for now (design G7, Claude first).
+  const onClaude = (agent.provider ?? 'claude') === 'claude';
   const accounts = config.google ?? [];
   const grants = config.agentCapabilities?.[agent.id]?.google ?? {};
 
@@ -27,7 +29,7 @@ export function GoogleAccessCard({ agent, name }: { agent: Agent; name: string }
     try {
       const res = await window.cth.googleSetCapability(agent.id, accountId, service, level);
       if (!res.ok) { setFailed(true); return; }
-      if (res.restartNeeded && agent.ptyId) useStore.getState().setPendingRestart(agent.id, { at: Date.now(), reason: 'google' });
+      if (res.restartNeeded && agent.ptyId && onClaude) useStore.getState().setPendingRestart(agent.id, { at: Date.now(), reason: 'google' });
       const stillHas = level !== null || Object.entries(grants).some(([id, g]) => Object.entries(g ?? {}).some(([s, l]) => l && !(id === accountId && s === service)));
       if (!stillHas && useStore.getState().pendingRestart[agent.id]?.reason === 'google') useStore.getState().setPendingRestart(agent.id, undefined);
     } catch { setFailed(true); }
@@ -36,6 +38,7 @@ export function GoogleAccessCard({ agent, name }: { agent: Agent; name: string }
   return (
     <div data-google-group>
       <TriggerCard title={t('google.access')} blurb={t('google.accessBlurb')}>
+        {!onClaude && <div style={hint}>{t('google.claudeOnly', { name })}</div>}
         {!accounts.length && <div style={hint}>{t('google.accessNone')}</div>}
         {accounts.map((a) => (
           <div key={a.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

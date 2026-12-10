@@ -439,7 +439,8 @@ test('index.ts starts a granted member with md-google, and the server is package
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
   assert.match(src, /ipcMain\.handle\('google:reopen'[\s\S]{0,200}shell\.openExternal\(googleSignInUrl\)/, 'Reopen opens the waiting sign in page again');
   assert.match(src, /onUrl: \(url\) => \{ googleSignInUrl = url; \}/);
-  assert.match(src, /const wantsGoogle = SHOW_GOOGLE && hasGoogleTools\(cfg\.agentCapabilities\?\.\[agentId\]\);/);
+  // A build without the Google key never attaches the tools (they could only fail).
+  assert.match(src, /const wantsGoogle = SHOW_GOOGLE && !!googleClient && hasGoogleTools\(cfg\.agentCapabilities\?\.\[agentId\]\);/);
   assert.match(src, /\[GOOGLE_MCP_SERVER\]: \{ command: hive\.nodeCommand\(\), args: \[mdGoogleScriptPath\(\)\], env \}/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'electron-builder.yml'), 'utf8'), /from: resources\/md-google-mcp\.cjs/);
   const vite = fs.readFileSync(path.join(__dirname, '..', 'electron.vite.config.ts'), 'utf8');

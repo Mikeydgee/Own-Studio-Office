@@ -159,9 +159,9 @@ import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { resolveGodName } from '../shared/godIdentity';
 import { SHOW_DELIVERY_SWITCH, SHOW_GOOGLE, SHOW_LOCAL_GIT, SHOW_MAILBOXES, SHOW_WHATSAPP } from '../shared/buildFeatures';
-import { GOOGLE_SERVICES, hasGoogleTools, scopesFor, secretRefForGoogle, type GoogleLevel, type GoogleService } from '../shared/google';
-import { checkKeyFingerprints, handleGoogleRequest, markGoogleNeedsAttention, removeGoogleAccount, saveGoogleSignIn, setGoogleCapability, type GoogleAdminDeps } from './google';
-import { GoogleTokens, googleClientFrom, keyFingerprint, revokeToken, signIn as googleSignIn } from './googleAuth';
+import { GOOGLE_SERVICES, hasGoogleTools, scopesFor, secretRefForGoogle, type GoogleAccount, type GoogleLevel, type GoogleService } from '../shared/google';
+import { OTHER_BUILD_REASON, checkKeyFingerprints, handleGoogleRequest, markGoogleNeedsAttention, removeGoogleAccount, saveGoogleSignIn, setGoogleCapability, type GoogleAdminDeps } from './google';
+import { GoogleAuthError, GoogleTokens, googleClientFrom, keyFingerprint, revokeToken, signIn as googleSignIn } from './googleAuth';
 import { hasWhatsAppTools, secretRefForWhatsApp, whatsappChatLink, whatsappHolder, windowOpen } from '../shared/whatsapp';
 import { BIRD_ERROR_WORDS, BirdClient, BirdError, WhatsAppSeenStore, birdAddress, WhatsAppService, handleWhatsAppRequest, removeWhatsApp, saveWhatsAppKey, setWhatsAppCapability, whatsappAddedNote, whatsappGrantedNote, type WhatsAppAdminDeps } from './whatsapp';
 import { LocalGit } from './localGit';
@@ -1442,19 +1442,41 @@ const googleAdmin: GoogleAdminDeps = {
   deleteSecret: (ref) => integrations.deleteSecret(ref),
   revoke: (token) => (googleClient ? revokeToken({ client: googleClient }, token) : Promise.resolve(false)),
   forgetToken: (id) => { googleTokens.forget(id); },
-  newId: () => `g_${randomBytes(4).toString('hex')}`
+  newId: () => `g_${randomBytes(4).toString('hex')}`,
+  usedElsewhere: (email) => {
+    try {
+      const stored = readStoredConfig();
+      const open = currentOfficeId();
+      const want = email.toLowerCase();
+      return Object.entries(stored.offices ?? {}).some(([id, e]) => id !== open && ((e?.settings as { google?: Array<{ email?: string }> } | undefined)?.google ?? []).some((a) => a?.email?.toLowerCase() === want));
+    } catch { return false; }
+  }
 };
 const googleTokens = new GoogleTokens({
   auth: () => (googleClient ? { client: googleClient } : null),
-  refreshToken: (id) => integrations.getSecret(secretRefForGoogle(id)),
-  refused: (id) => { markGoogleStatus(id, 'Google no longer accepts this sign in. Sign in again.'); }
+  refreshToken: (id) => {
+    const ref = secretRefForGoogle(id);
+    const v = integrations.getSecret(ref);
+    // Stored but unreadable right now (a locked keychain): not a revoked sign in.
+    if (v === undefined && integrations.hasSecret(ref)) throw new GoogleAuthError('network', 'The stored Google sign in could not be read on this computer right now.');
+    return v;
+  },
+  refused: (id, kind) => {
+    markGoogleStatus(id, kind === 'invalid_client'
+      ? 'Google refused this build\'s Google key. Signing in again will not help; update the app from dontbemichael.com.'
+      : 'Google no longer accepts this sign in. Sign in again.');
+  }
 });
 
 /** MB-7 for Google: the account shows "needs you" in Settings and one Ask me
  *  card is raised; a new sign in closes it. */
 function markGoogleStatus(id: string, reason: string): void {
   const acct = markGoogleNeedsAttention(googleAdmin, id, reason);
-  if (!acct) return;
+  if (acct) raiseGoogleCard(acct, reason);
+}
+
+function raiseGoogleCard(acct: GoogleAccount, reason: string): void {
+  const id = acct.id;
   try {
     const cardId = `google-attention-${id}`;
     const q = { q: `**${acct.email} stopped working with Google: ${reason}**\n\nOpen [Settings, Connections, Google](dbm:settings/connections/google) and choose Sign in again.`, askedAt: new Date().toISOString(), raisedBy: 'god' };
@@ -1473,7 +1495,12 @@ function closeGoogleCard(id: string, result: string): void {
 
 // A sign in another build's key made can't be refreshed with this one.
 if (SHOW_GOOGLE) {
-  try { for (const id of checkKeyFingerprints(googleAdmin, googleClient ? keyFingerprint(googleClient) : null)) markGoogleStatus(id, 'This sign in was made by another build of the app. Sign in again.'); } catch (e) { console.error('[google] key check:', e); }
+  try {
+    for (const id of checkKeyFingerprints(googleAdmin, googleClient ? keyFingerprint(googleClient) : null)) {
+      const acct = (readConfig().google ?? []).find((a) => a.id === id);
+      if (acct) raiseGoogleCard(acct, OTHER_BUILD_REASON);
+    }
+  } catch (e) { console.error('[google] key check:', e); }
 }
 
 // GitHub with per member modes (docs/designs/github-connector-modes.md): the
@@ -1745,6 +1772,14 @@ const integrationBroker = new IntegrationBroker({
     getConfig: () => readConfig(),
     tokens: googleTokens,
     tellMichael: (subject, text) => { try { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject: subject.slice(0, 200), body: text }, 'integrations'); } catch (e) { console.error('[google] tell', e); } },
+    // Outside guests under Send on approval: a card on Needs you for the owner.
+    askOwner: (agentId, title, text) => {
+      try {
+        const name = silentName(agentId);
+        const q = { q: `**${name} ${text}`.replace('\n', '**\n'), askedAt: new Date().toISOString(), raisedBy: agentId };
+        hive.addTask({ id: `google-guests-${randomBytes(4).toString('hex')}`, title: `${name}: ${title}`.slice(0, 200), status: 'blocked', dependsOn: [], priority: 1, createdAt: new Date().toISOString(), humanQA: [q] });
+      } catch (e) { console.error('[google] ask owner', e); }
+    },
     audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
   }, agentId, op, body) : undefined,
   mail: SHOW_MAILBOXES ? (agentId, op, body) => handleMailRequest(mailService, { outgoing: outgoingFiles, memberFolder: attachmentFolder, documentText: attachmentText, getConfig: () => readConfig(), audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }, organized: (moved) => hive.recordOrganized(moved), proposals: mailApprovals, fitCheck: standingFit, present: memberPresent, log: (line) => console.log(line), tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail'); } }, agentId, op, body) : undefined
@@ -4252,7 +4287,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     // WhatsApp (docs/designs/whatsapp-channel.md): the member who holds it.
     const wantsWhatsApp = SHOW_WHATSAPP && hasWhatsAppTools(cfg.agentCapabilities?.[agentId]);
     // Google (docs/designs/google-workspace.md): any account and service given.
-    const wantsGoogle = SHOW_GOOGLE && hasGoogleTools(cfg.agentCapabilities?.[agentId]);
+    const wantsGoogle = SHOW_GOOGLE && !!googleClient && hasGoogleTools(cfg.agentCapabilities?.[agentId]);
     if (home && root && (wantsMail || wantsIntegrations || mcpIds.length > 0 || wantsGit || wantsWhatsApp || wantsGoogle)) {
       try {
         // Fresh token every spawn (#63 rotate on respawn); old path under agents/

@@ -140,7 +140,8 @@ export function emailFromIdToken(idToken: string | undefined): string | null {
   const part = idToken?.split('.')[1];
   if (!part) return null;
   try {
-    const claims = JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as { email?: unknown };
+    const claims = JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as { email?: unknown; email_verified?: unknown };
+    if (claims.email_verified === false || claims.email_verified === 'false') return null;
     return typeof claims.email === 'string' && claims.email.includes('@') ? claims.email : null;
   } catch { return null; }
 }

@@ -71,6 +71,7 @@ export function GoogleSettings({ focus, onAvailable }: { focus?: { seq: number }
     try {
       const res = await window.cth.googleRemove(id);
       if (!res.ok) setError(t('capabilities.saveFailed'));
+      else if (res.keptElsewhere) setNote(t('google.keptElsewhere'));
       else if (!res.revoked) setNote(t('google.notRevoked'));
     } catch { setError(t('capabilities.saveFailed')); }
   };
