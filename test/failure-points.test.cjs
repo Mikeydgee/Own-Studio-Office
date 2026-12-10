@@ -200,3 +200,28 @@ test('DO_NOT_TRACK set in the login shell counts, fails closed, and is read away
   assert.match(shell, /captureFromLoginShell\('printenv DO_NOT_TRACK'\)/);
   assert.match(shell, /if \(out === null\) return null;/, 'a failed read is not cached as unset');
 });
+
+test('#793: one member outbox that cannot be read skips only that member, and names itself', async (t) => {
+  // Value: protects=a member folder that cannot be read never stops routing for the members listed after it, and the report says which read failed; fails_when=the outbox read throws out of routeOnce again, the failure is not reported, or the read is folded back into routeOnce so the frame says only routeOnce; why_new=#793 (router-throw UNKNOWN on Windows, placed only by rebuilding 0.5.5); seam=an outbox that is a file, so the read fails on every platform; no_claim=why Windows refused the read
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'md-router-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'god-1', name: 'Michael', provider: 'claude', cwd: home, isGod: true });
+  await hive.ensureAgent({ id: 'aa-1', name: 'Ann', provider: 'claude', cwd: home });
+  await hive.ensureAgent({ id: 'zz-1', name: 'Zoe', provider: 'claude', cwd: home });
+  const agents = path.join(hive.root(), 'agents');
+  // Ann's outbox is a file: it exists, and reading it as a folder fails.
+  fs.rmSync(path.join(agents, 'aa-1', 'outbox'), { recursive: true, force: true });
+  fs.writeFileSync(path.join(agents, 'aa-1', 'outbox'), 'not a folder');
+  const zoe = path.join(agents, 'zz-1', 'outbox');
+  fs.mkdirSync(zoe, { recursive: true });
+  fs.writeFileSync(path.join(zoe, 'm1.json'), JSON.stringify({ to: 'god-1', act: 'inform', subject: 'Done', body: 'The list is sent' }));
+  const seen = [];
+  hive.failureObserver = (kind, e) => seen.push([kind, String(e && e.stack)]);
+  assert.equal(hive.routeOnce(), 1, 'Zoe was routed although Ann came first');
+  assert.deepEqual(hive.inbox('god-1').map((m) => [m.from, m.subject]), [['zz-1', 'Done']]);
+  assert.equal(seen.length, 1, 'the failed read was reported once');
+  assert.equal(seen[0][0], 'router-throw');
+  assert.match(seen[0][1], /\bat HiveManager\.outboxNames\b/, 'the frame names the read that failed');
+  assert.match(read('src/main/hive.ts'), /for \(const id of this\.agentFolders\(agentsDir\)\)/, 'the agents folder read names itself too');
+});

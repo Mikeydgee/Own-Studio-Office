@@ -3983,7 +3983,7 @@ export class HiveManager {
     let reg: Registry | undefined;
     let researchName: string | undefined;
     let routed = 0;
-    for (const id of readdirSync(agentsDir)) {
+    for (const id of this.agentFolders(agentsDir)) {
       // agents/human is the owner's folder, written only by the app; a file an
       // agent drops in its outbox would reach Michael as the owner's own words.
       if (id === 'human') { this.rejectOwnerOutbox(join(agentsDir, id, 'outbox')); continue; }
@@ -3996,8 +3996,14 @@ export class HiveManager {
       const outbox = research ? this.researchDir('outbox') : join(agentsDir, id, 'outbox');
       if (!outbox || !existsSync(outbox)) continue;
       const badDir = home ? join(privateRoot(home), 'research-outbox', 'refused') : join(outbox, '.sent');
-      if (home) mkdirSync(badDir, { recursive: true });
-      const names = readdirSync(outbox);
+      // One member's folder that cannot be read skips that member only, and
+      // is reported; before, the throw ended the whole tick, so every member
+      // listed after it was never routed while it lasted (#793).
+      let names: string[];
+      try { names = this.outboxNames(outbox, home ? badDir : null); } catch (e) {
+        try { this.failureObserver?.('router-throw', e); } catch { /* never stop the router */ }
+        continue;
+      }
       // Only a team member's own folder sends. An agent can make a folder of
       // any name, and one named like the app (system, scheduler, mail) would
       // reach Michael as the app's own words. Its files are left as they are,
@@ -4207,6 +4213,18 @@ export class HiveManager {
     }
     if (routed > 0) this.commit(`hive: routed ${routed} message(s)`);
     return routed;
+  }
+
+  /** The router's disk reads, each its own method so a failed one names
+   *  itself in a failure report's frames: #793 said only routeOnce, and
+   *  placing it took a rebuild of that release. */
+  private agentFolders(agentsDir: string): string[] {
+    return readdirSync(agentsDir);
+  }
+  /** A member's outbox file names; Research's refused folder is made first. */
+  private outboxNames(outbox: string, refusedDir: string | null): string[] {
+    if (refusedDir) mkdirSync(refusedDir, { recursive: true });
+    return readdirSync(outbox);
   }
 
   // — read helpers (for IPC / UI) —
