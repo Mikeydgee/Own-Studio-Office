@@ -139,7 +139,11 @@ A schedule runs one of your jobs on a clock. You never change a schedule yoursel
 `;
 
 export type MessageAct = 'request' | 'inform' | 'propose' | 'query' | 'agree' | 'refuse' | 'done';
-const MESSAGE_ACTS: readonly string[] = ['request', 'inform', 'propose', 'query', 'agree', 'refuse', 'done'];
+/** What the hive repo never takes in (why each, in ensureHive), and what a
+ *  commit needs in place first. */
+const HIVE_IGNORES: readonly string[] = ['fleet.json', 'hooks.sock', 'cost-ledger.jsonl', 'crashes/', '.DS_Store', 'agents/human/', `agents/${RESEARCH_ID}/`, 'agents/*/memory.md', 'agents/*/memory/', '/backups/', '*.tmp'];
+
+const MESSAGE_ACTS: readonly string[] =['request', 'inform', 'propose', 'query', 'agree', 'refuse', 'done'];
 
 export interface HiveMessage {
   id: string;
@@ -1287,10 +1291,8 @@ export class HiveManager {
     // Members' notes and the tidy up's copies stay out too: each member's
     // memory is private (owner, 2026-10-16 and 2026-10-22; untrackNotes).
     // A temp file a crash left before its rename (atomicFile.ts) is no record.
-    const want = ['fleet.json', 'hooks.sock', 'cost-ledger.jsonl', 'crashes/', '.DS_Store', 'agents/human/', `agents/${RESEARCH_ID}/`, 'agents/*/memory.md', 'agents/*/memory/', '/backups/', '*.tmp'];
-    let lines: string[] = [];
-    if (existsSync(gitignore)) { try { lines = readFileSync(gitignore, 'utf8').split('\n'); } catch { lines = []; } }
-    const missing = want.filter((w) => !lines.includes(w));
+    const lines = this.ignoreLines(root);
+    const missing = HIVE_IGNORES.filter((w) => !lines.includes(w));
     if (missing.length) this.atomicWriteText(gitignore, [...lines.filter(Boolean), ...missing].join('\n') + '\n');
 
     // The hook shim: a dumb pipe between a `claude` hook and our UDS. Refreshed
@@ -6359,6 +6361,14 @@ export class HiveManager {
   commit(message: string): void {
     const root = this.root();
     if (!root || !existsSync(join(root, '.git'))) return;
+    // `git add -A` takes every file the ignore rules do not name. When the
+    // .gitignore could not be brought up to date (a held file at launch, #794,
+    // and the office starts anyway), a commit now would put the owner's own
+    // messages, crash output or Research's notes into history every agent can
+    // read, for good. Skip it: the files stay on disk, and the next setup
+    // (every spawn) writes the rules and the commit after it takes them in.
+    const lines = this.ignoreLines(root);
+    if (HIVE_IGNORES.some((w) => !lines.includes(w))) { console.warn('[hive] commit skipped: the hive .gitignore is missing rules'); return; }
     this.untrackCostLedger(root);
     this.untrackCodexHomes(root);
     this.untrackNotes(root);
@@ -6373,6 +6383,13 @@ export class HiveManager {
       return;
     }
     console.warn('[hive] commit gave up after 5 attempts');
+  }
+
+  /** The hive .gitignore's lines, empty when it is missing or unreadable. */
+  private ignoreLines(root: string): string[] {
+    const gitignore = join(root, '.gitignore');
+    if (!existsSync(gitignore)) return [];
+    try { return readFileSync(gitignore, 'utf8').split('\n'); } catch { return []; }
   }
 
   private clearStaleLock(root: string): void {

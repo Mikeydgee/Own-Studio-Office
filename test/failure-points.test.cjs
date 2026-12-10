@@ -235,6 +235,28 @@ test('#793: one member outbox that cannot be read skips only that member, and na
   assert.deepEqual(hive.inbox('god-1').map((m) => m.subject).sort(), ['Again', 'Done']);
 });
 
+test('#794: while the hive .gitignore lacks a rule, nothing is committed, so private files never reach history', async (t) => {
+  // Value: protects=an office that started although setup could not write its .gitignore never commits the owner's messages, crash output or Research's notes into the history every agent reads; fails_when=commit() runs git add -A without the ignore rules in place, or the guard stops lifting once the rules are back; why_new=the #794 launch guard lets the router start after a failed setup, and its commits would take every file the missing rule names; seam=none (a .gitignore with a rule removed stands in for one that could not be written); no_claim=which file Windows held
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'md-ignore-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'god-1', name: 'Michael', provider: 'claude', cwd: home, isGod: true });
+  const root = hive.root();
+  const tracked = () => require('node:child_process').execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' });
+  const ignore = path.join(root, '.gitignore');
+  fs.writeFileSync(ignore, fs.readFileSync(ignore, 'utf8').split('\n').filter((l) => l !== 'agents/human/').join('\n'));
+  fs.mkdirSync(path.join(root, 'agents', 'human'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'agents', 'human', 'note.md'), 'the owner\'s own words');
+  fs.writeFileSync(path.join(root, 'shared-note.md'), 'office notes');
+  hive.commit('while the rule is missing');
+  assert.doesNotMatch(tracked(), /agents\/human\/note\.md/, 'the owner\'s file stayed out of history');
+  assert.doesNotMatch(tracked(), /shared-note\.md/, 'nothing was committed while a rule was missing');
+  hive.ensureHive();
+  hive.commit('rules back');
+  assert.match(tracked(), /shared-note\.md/, 'once the rules are back, commits go on');
+  assert.doesNotMatch(tracked(), /agents\/human\/note\.md/, 'and the owner\'s file is still ignored');
+});
+
 test('#794: an office setup that throws at launch still opens the window, and is reported', () => {
   // Value: protects=a file the office cannot write at launch never leaves the app running with no window, and the office still starts; fails_when=any bootstrapHiveServices call or the ensureHive call inside it is unguarded again, or the failure goes unreported; why_new=#794 (EPERM in ensureHive at launch, reported as an unhandled rejection; createWindow came after it); seam=source pins (the launch callback is Electron only); no_claim=why Windows refused the write
   const index = read('src/main/index.ts');
