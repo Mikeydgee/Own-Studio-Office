@@ -43,8 +43,8 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.5.6: an answer that comes early reaches you.** A card's check back time no longer
-> holds a client's reply, and the team starts a few at a time when the office opens.
+> **New in 0.5.7: Google Calendar and Drive.** Sign in with any Google account in Settings, then
+> choose which members can read or change your calendar and files.
 
 ## Contents
 

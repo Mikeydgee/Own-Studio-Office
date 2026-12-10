@@ -1,3 +1,3 @@
-- **An early answer reaches you,** even before its check back time.
-- The team starts a few at a time when the office opens.
-- A reply card shows the email it answers, from any mailbox.
+- **Google Calendar and Drive,** on any Google account.
+- Outside calendar guests follow each member's Sending choice.
+- The app's own connections sit in one group in Settings.

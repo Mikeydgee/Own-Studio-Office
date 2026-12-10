@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.5.6). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.5.7). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -392,6 +392,21 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.5.7 (2026-12-10)
+- Google Calendar and Drive through the app's own Sign in with Google, on any Google account and as
+  many accounts as you like, none tied to your Claude login. Members on Claude get them per account:
+  Off, Read only or Can change for each service.
+- Calendar tools list, read, find free time, add, change and delete events, answer invitations and
+  add a Google Meet link. Drive covers files the office creates or opens.
+- Calendar guests outside the business follow the member's email Sending choice: Can send invites
+  them, Send on approval brings you a card listing who to add, Draft only leaves them off.
+- Lines in events and files that try to steer a member go to Michael, once each.
+- Settings, Connections opens with one Don't Be Michael connections group: Mailboxes, Google,
+  GitHub, WhatsApp and Other services, each unfolding in place. A build without the Google key says
+  so.
+- If the Google sign in tab is closed, Reopen brings it back.
+- Waiting for you in the dock, and the red count, open Michael's question with your reply started.
 
 ### 0.5.6 (2026-12-09)
 - A card's check back time is a reminder, not a hold: an answer that arrives first makes the next

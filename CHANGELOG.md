@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
-## [Unreleased]
+## [0.5.7] (2026-12-10)
 
 ### Added
 - **Google Calendar and Drive, on any Google account.** Settings, Connections has a Google section: sign in with Google in your browser, as many accounts as you like, none tied to your Claude login. On each member's Access tab, give Calendar or Drive per account: Off, Read only or Can change. Members read and plan with your calendar, and read and write the Drive files the office makes or you share with it. Event invites go out only when the work asks for it, and text from outside the business is screened as with email. Claude members first; Codex and Gemini follow. Needs a build with the app's Google key: until the official one ships it, Google shows as not in this build.
