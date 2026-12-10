@@ -197,7 +197,7 @@ Go with it: keep only the owner's own words (the answer, the edit, the note) in 
 
 ### Owner tasks for Google verification
 
-**What:** Prove dontbemichael.com in Search Console, then submit the app for Google verification with a demo video.
+**What:** Submit the app for Google verification with a demo video. dontbemichael.com is proven in Search Console (domain property, verified through the domain name provider, 2026-12-10, on the hello@dontbemichael.com account).
 
 **Why:** Until then owners see the unverified app screen and at most 100 Google accounts can ever sign in.
 
