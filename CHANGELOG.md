@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [Unreleased]
+
+### Fixed
+- **The office window opens even when a file it sets up is held at launch.** Antivirus or a sync tool holding one of the office's own files used to stop the launch before the window, with every member and Michael's checks waiting behind it. Now the window opens on the files the office already has, and the failure is reported. While the office's list of private files cannot be updated, nothing is saved to its shared history, so your own messages, crash output and Research's notes never land there.
+- **One member's folder that cannot be read no longer stops messages for the whole team.** Only that member is skipped until its folder can be read again, and the report names the read that failed.
+- **A failed automatic update download is handled once.** It used to also surface as a second, nameless error, including when the update check answered after its 30 second wait.
+
+### Changed
+- **Automatic failure reports say more about what went wrong.** A member that crashes on Windows is reported with its crash code. A Claude engine crash is reported as an engine crash, not as an unknown exit, and a clean stop after a member's own crashed build stays a stop. A Work style answer that is missing something names the part it left out: the instructions, the plain summary, or the list of changes. A file error with no other clue names the system call that failed, as one word from a fixed list, never a path.
+
 ## [0.5.7] (2026-12-10)
 
 ### Added
