@@ -236,7 +236,10 @@ test('an unreadable answer says which check failed, and the report carries it (i
     [okReply({ kind: 'done' }), 'shape'],
     [okReply({ instructions: 'You answer customers.' }), 'opening'],
     [okReply({ instructions: T.instructionsOpening({ name: 'Other Shop' }) + '\n\nWork.' }), 'opening'],
-    [okReply({ plain: '' }), 'missing-part'],
+    [okReply({ plain: '' }), 'missing-plain'],
+    [okReply({ instructions: '' }), 'missing-instructions'],
+    [okReply({ instructions: T.instructionsOpening(ctx.business) }), 'missing-instructions'],
+    [okReply({ summary: [] }), 'missing-summary'],
     [JSON.stringify({ kind: 'question', question: 'Q?', choices: [{ label: 'only one' }] }), 'question'],
     [JSON.stringify({ kind: 'home', question: 'Where should Pam keep hours?' }), 'home']
   ]) assert.deepEqual(T.readRevise(reply, ctx), { fail }, reply);
@@ -246,6 +249,10 @@ test('an unreadable answer says which check failed, and the report carries it (i
   assert.deepEqual(logs, [{ kind: 'work-style-revise-failed', reason: 'unreadable: opening' }]);
   const R = loadTs('src/shared/failureReport.ts');
   assert.deepEqual(R.classifyLogEvent(logs[0]), { kind: 'hidden-call-failed', detail: 'work-style-revise-failed:answer-wrong-opening' });
+  // Each missing part is its own report (#792), and the old code still reads.
+  for (const part of ['instructions', 'plain', 'summary', 'part']) {
+    assert.deepEqual(R.classifyLogEvent({ kind: 'work-style-revise-failed', reason: `unreadable: missing-${part}` }), { kind: 'hidden-call-failed', detail: `work-style-revise-failed:answer-missing-${part}` }, part);
+  }
 });
 
 test('a change that can never work on a retry says why, and the app hears of a run that ended or threw', async () => {
@@ -297,7 +304,7 @@ test('an update the job already covers reads as no change, not a broken answer',
   // Value: protects=a pack update card whose duty the job already covers shows "nothing changes" instead of failing on every try; fails_when=the empty summary the update prompt asks for is refused as missing-part again; why_new=owner 2026-11-27, Ryan's update card failed 5 times with unreadable: missing-part; seam=stubbed hidden model; no_claim=the rendered card
   const prompt = T.toRevisePrompt({ ctx, instructions: 'x', handles: '', changes: ['c'], update: true });
   assert.match(prompt, /already covers the duty, return the current instructions unchanged, "handles": null and "summary": \[\]/);
-  assert.deepEqual(T.readRevise(okReply({ summary: [] }), ctx), { fail: 'missing-part' }, 'the owner\'s own change still needs its summary');
+  assert.deepEqual(T.readRevise(okReply({ summary: [] }), ctx), { fail: 'missing-summary' }, 'the owner\'s own change still needs its summary');
   assert.equal(T.readRevise(okReply({ summary: [] }), ctx, false, { update: true }).answer.kind, 'ok');
   stub({ ok: true, text: okReply({ summary: [] }) });
   const res = await W.reviseWorkStyle({ ctx, current: { instructions: 'x', handles: '' }, changes: ['c'], update: true }, deps);

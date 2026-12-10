@@ -58,7 +58,11 @@ export const HIDDEN_ERRORS: Readonly<Record<string, string | null>> = {
   'unreadable: json': 'answer-not-json',
   'unreadable: shape': 'answer-wrong-shape',
   'unreadable: opening': 'answer-wrong-opening',
+  // 0.5.7 and earlier sent all three as missing-part (#792).
   'unreadable: missing-part': 'answer-missing-part',
+  'unreadable: missing-instructions': 'answer-missing-instructions',
+  'unreadable: missing-plain': 'answer-missing-plain',
+  'unreadable: missing-summary': 'answer-missing-summary',
   'unreadable: question': 'answer-bad-question',
   'unreadable: home': 'answer-unasked-home',
   // A Work style change that ended with nothing written, or whose call threw
