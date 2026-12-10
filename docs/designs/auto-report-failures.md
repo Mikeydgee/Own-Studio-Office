@@ -272,7 +272,7 @@ Every kind carries a closed `detail` value (part of the fingerprint):
 | kind | detail values |
 |---|---|
 | `main-uncaught`, `main-rejection`, `screen-crash`, `renderer-error`, `router-throw`, `bridge-install`, `hook-server` | the Node error `code` if it matches `^[A-Z][A-Z0-9_]{1,23}$`, else `none` |
-| `agent-exit` | the signal name (`SIGSEGV`, `SIGABRT`, ...) if `^SIG[A-Z0-9]{2,8}$`, else `code-1` to `code-255`, else `other`; then `:` and what its last lines said: `unknown-option`, `signed-out`, `not-found`, `stopped` (Claude's own goodbye, a clean stop on request, #771) or `other` |
+| `agent-exit` | the signal name (`SIGSEGV`, `SIGABRT`, ...) if `^SIG[A-Z0-9]{2,8}$`, else `code-1` to `code-255`, else on Windows a crash code with the top bit set as `ntstatus-` and 8 uppercase hex digits (`ntstatus-C0000005`; node-pty gives it as a signed number, #790), else `other`; then `:` and what its last lines said: `unknown-option`, `signed-out`, `not-found`, `stopped` (Claude's own goodbye, a clean stop on request, #771) or `other` |
 | `loop-messages` | `hop-cap` |
 | `loop-agent` | `repeat`, `error-storm`, `velocity`, `no-progress` (the breaker arm), joined with the level `constrained` or `stopped` |
 | `outbox-bad` | `malformed-json`, `outbox-not-a-file`, `outbox-not-a-member` |

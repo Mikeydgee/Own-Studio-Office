@@ -148,6 +148,29 @@ test('office log events classify into reported kinds, or nothing', () => {
   assert.equal(S.classifyLogEvent({ kind: 'drop', reason: 'research-off' }), null);
   assert.deepEqual(S.classifyLogEvent({ kind: 'agent-exit', signal: 11, exitCode: 0 }, (n) => (n === 11 ? 'SIGSEGV' : undefined)), { kind: 'agent-exit', detail: 'SIGSEGV' });
   assert.deepEqual(S.classifyLogEvent({ kind: 'agent-exit', exitCode: 1 }), { kind: 'agent-exit', detail: 'code-1' });
+});
+
+test('a Windows crash code is named, not reported as other (#790)', () => {
+  // Value: protects=a Windows member crash says which crash it was; fails_when=a signed NTSTATUS code collapses to other again; why_new=issue 790 arrived as other:other; seam=none; no_claim=none beyond protects
+  const exit = (exitCode, platform, cause) => S.classifyLogEvent({ kind: 'agent-exit', exitCode, ...(cause ? { cause } : {}) }, undefined, platform);
+  // node-pty on Windows hands the code over as a signed 32 bit number.
+  assert.deepEqual(exit(-1073741819, 'win32', 'other'), { kind: 'agent-exit', detail: 'ntstatus-C0000005:other' });
+  assert.deepEqual(exit(-1073740791, 'win32'), { kind: 'agent-exit', detail: 'ntstatus-C0000409' });
+  assert.deepEqual(exit(0xC000001D, 'win32'), { kind: 'agent-exit', detail: 'ntstatus-C000001D' });
+  assert.deepEqual(exit(-1, 'win32'), { kind: 'agent-exit', detail: 'ntstatus-FFFFFFFF' });
+  // A plain code keeps its form, and no other platform changes.
+  assert.deepEqual(exit(1, 'win32'), { kind: 'agent-exit', detail: 'code-1' });
+  assert.deepEqual(exit(300, 'win32'), { kind: 'agent-exit', detail: 'other' });
+  assert.deepEqual(exit(-1073741819, 'darwin'), { kind: 'agent-exit', detail: 'other' });
+  assert.deepEqual(exit(-1073741819, undefined), { kind: 'agent-exit', detail: 'other' });
+  assert.deepEqual(exit(2 ** 33, 'win32'), { kind: 'agent-exit', detail: 'other' });
+  // Every value it makes passes the closed detail list.
+  for (const d of ['ntstatus-C0000005', 'ntstatus-C0000005:other', 'ntstatus-80000003:stopped', 'ntstatus-FFFFFFFF']) {
+    assert.equal(S.validateReport(goodReport({ kind: 'agent-exit', detail: d, os: 'win32', osVersion: '10.0.22631' })), null, d);
+  }
+  for (const d of ['ntstatus-00000005', 'ntstatus-c0000005', 'ntstatus-C000000', 'ntstatus-C0000005A']) {
+    assert.equal(S.validateReport(goodReport({ kind: 'agent-exit', detail: d, os: 'win32', osVersion: '10.0.22631' })), 'detail', d);
+  }
   assert.deepEqual(S.classifyLogEvent({ kind: 'hook-server-error', code: 'EADDRINUSE' }), { kind: 'hook-server', detail: 'EADDRINUSE' });
   assert.deepEqual(S.classifyLogEvent({ kind: 'hire-check-fallback', reason: 'no verdict' }), { kind: 'hidden-call-failed', detail: 'hire-check-fallback:answer-unparseable' });
   assert.equal(S.classifyLogEvent({ kind: 'hire-check-fallback', reason: 'hidden session timed out' }), null);

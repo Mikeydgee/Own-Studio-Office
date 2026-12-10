@@ -176,7 +176,7 @@ const DETAIL: Readonly<Record<FailureKind, (d: string) => boolean>> = {
   'router-throw': (d) => ERROR_CODE.test(d),
   'bridge-install': (d) => ERROR_CODE.test(d),
   'hook-server': (d) => ERROR_CODE.test(d),
-  'agent-exit': (d) => /^(SIG[A-Z0-9]{2,8}|code-([1-9]\d?|1\d\d|2[0-4]\d|25[0-5])|other)(:(unknown-option|signed-out|not-found|stopped|other))?$/.test(d),
+  'agent-exit': (d) => /^(SIG[A-Z0-9]{2,8}|code-([1-9]\d?|1\d\d|2[0-4]\d|25[0-5])|ntstatus-[89A-F][0-9A-F]{7}|other)(:(unknown-option|signed-out|not-found|stopped|other))?$/.test(d),
   'loop-messages': (d) => d === 'hop-cap',
   'loop-agent': (d) => /^(repeat|error-storm|velocity|no-progress):(constrained|stopped)$/.test(d),
   'outbox-bad': (d) => d === 'malformed-json' || d === 'outbox-not-a-file' || d === 'outbox-not-a-member',
@@ -204,6 +204,20 @@ export function errorCodeDetail(code: unknown): string {
   return typeof code === 'string' && ERROR_CODE.test(code) ? code : 'none';
 }
 
+/** A Windows crash code as a detail (`ntstatus-C0000005`), or null. Windows
+ *  has no signals: a process that crashes ends with an NTSTATUS code, which
+ *  node-pty hands over as a signed 32 bit number (0xC0000005 arrives as
+ *  -1073741819). Before this, every one of them read `other` (#790), so an
+ *  access violation, a stack overflow and a Bun panic looked the same. Only
+ *  codes with the top bit set qualify; a plain exit code stays as it was. */
+export function windowsStatus(code: number | null, platform?: string): string | null {
+  if (platform !== 'win32' || code === null || !Number.isInteger(code)) return null;
+  if (code < -0x80000000 || code > 0xffffffff) return null;
+  const u = code >>> 0;
+  if (u < 0x80000000) return null;
+  return `ntstatus-${u.toString(16).toUpperCase().padStart(8, '0')}`;
+}
+
 /** What an office log event reports, if anything. `signalName` turns a
  *  node-pty signal number into its name (main passes os.constants.signals). */
 export function classifyLogEvent(
@@ -225,7 +239,7 @@ export function classifyLogEvent(
     const code = typeof e.exitCode === 'number' ? e.exitCode : null;
     const detail = sig && /^SIG[A-Z0-9]{2,8}$/.test(sig) ? sig
       : code !== null && Number.isInteger(code) && code >= 1 && code <= 255 ? `code-${code}`
-      : 'other';
+      : windowsStatus(code, platform) ?? 'other';
     // What its output said (agentExit.ts), so each cause is its own report
     // (owner, 2026-10-30: "code-1" alone could not tell an unknown option from
     // a sign in).
