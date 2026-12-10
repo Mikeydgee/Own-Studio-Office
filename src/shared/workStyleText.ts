@@ -294,7 +294,7 @@ export interface ReviseParseOpts {
 
 /** Why an answer did not read (issue 676): a fixed code the failure report
  *  carries, so the next report says which check failed, never the text. */
-export type ReviseParseFail = 'json' | 'shape' | 'opening' | 'missing-part' | 'question' | 'home';
+export type ReviseParseFail = 'json' | 'shape' | 'opening' | 'missing-instructions' | 'missing-plain' | 'missing-summary' | 'question' | 'home';
 
 /** Typographic quotes and spacing as plain ones, for finding the house line. */
 const plainQuotes = (t: string): string => t.replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/[ \t ]+/g, ' ');
@@ -362,7 +362,11 @@ export function readRevise(answer: string, ctx: WorkStyleContext, lead = false, 
   const oneTimeTask = line(o.oneTimeTask, 1500) || undefined;
   // An update the job already covers comes back with no summary, as the prompt
   // asks; refusing it failed that card on every try (owner, 2026-11-27: Ryan).
-  if (!instructions || instructions === opening || !plain || (summary.length === 0 && !opts.update)) return { fail: 'missing-part' };
+  // Each missing part by its own code (#792): one "missing-part" for all
+  // four could not say which the model left out.
+  if (!instructions || instructions === opening) return { fail: 'missing-instructions' };
+  if (!plain) return { fail: 'missing-plain' };
+  if (summary.length === 0 && !opts.update) return { fail: 'missing-summary' };
   const handoffs = lead ? [] : readHandoffs(o.handoffs, opts.teammates ?? []);
   const drops = lead ? [] : readDrops(o.drops, opts.handoffList ?? []);
   return {

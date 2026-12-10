@@ -295,8 +295,13 @@ async function runCheck(): Promise<{ ok: boolean; error?: string }> {
     // Hard-capped so a stalled feed request cannot leave the badge on 'checking'
     // forever (see withTimeout above); a timeout falls through to the catch,
     // which logs it, shows an error state, and runs the notify-only fallback.
+    // A failed auto download is handled by the 'error' listener; its promise
+    // also rejects, and uncaught that was an anonymous EPERM (#795). Caught in
+    // the timed promise, so a check answering after the timeout is caught too.
     const result = await withTimeout(
-      loadAutoUpdater().then((autoUpdater) => autoUpdater.checkForUpdates()),
+      loadAutoUpdater()
+        .then((autoUpdater) => autoUpdater.checkForUpdates())
+        .then((r) => { void r?.downloadPromise?.catch(() => undefined); return r; }),
       CHECK_TIMEOUT_MS,
       'update check'
     );

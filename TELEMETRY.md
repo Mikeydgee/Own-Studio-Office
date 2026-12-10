@@ -20,8 +20,8 @@ They are always on; there is no switch in Settings.
 **What counts.** A crash of the app or of a screen, a team member's terminal
 ending abnormally, a message the router could not deliver because of a bug, a
 team member stuck in a loop, and failures in the app's own plumbing (its hook
-channel, a provider bridge, a background check whose answer could not be read,
-and on Windows a background check that stalls).
+channel, a provider bridge, the office's setup at launch, a background check
+whose answer could not be read, and on Windows a background check that stalls).
 Anything you or your team can fix (a sign in, credit, your own spending caps,
 a wrong recipient, Research being off) is never reported.
 
@@ -38,7 +38,7 @@ a wrong recipient, Research being off) is never reported.
 | `engine`, `engineVersion` | `claude`, `2.1.309` | The engine the failure ran on; the version only when the app has read it (Claude Code), else `unknown` |
 | `count` | `3` | How often it happened in this version |
 | `context.role`, `context.uptime` | `member`, `1-4h` | Which kind of team member it was (`michael`, `research` or `member`, never a name) and how long the app had been running, in rough bands |
-| `context.origin`, `context.reason` for an app crash | `pkg:better-sqlite3`, `error` | Where the crash's first stack frame was (`node`, `electron`, `app`, one of the app's own bundled packages by its name, `other` or `none`) and what was thrown (`error`, `string`, `object`, `none` or `other`); a path outside the app never names anything |
+| `context.origin`, `context.reason`, `context.syscall` for an app crash | `pkg:better-sqlite3`, `error` | Where the crash's first stack frame was (`node`, `electron`, `app`, one of the app's own bundled packages by its name, `other` or `none`) and what was thrown (`error`, `string`, `object`, `none` or `other`), and the system call that failed (`rename`, `open`, ... from a fixed list, never a command); a path outside the app never names anything |
 | `context.component` for a screen crash | `ScheduleList` | The screen component the crash happened in, by its name in the code (a code identifier only, never anything you typed) |
 | `context.*` for a stuck team member | `limit` `5`, `limitSet` `invalid`, `codes` `529-529`, `sinceSuccess` `never` | The breaker's limit and whether it is the default or yours, how many times it was reached, Hard stop on or off, how long since the last new step, the tool name if it is one of Claude Code's own (any other tool is only `mcp` or `other`), and for errors the HTTP status numbers and rough times |
 

@@ -97,6 +97,27 @@ test('#771: Claude shutting down on a stop request is reported as stopped, never
   assert.equal(hiddenErrorClass('ended without an answer: stopped'), 'session-ended-stopped', 'a background check stopped the same way keeps its own report');
 });
 
+test('#791: the engine crashing is reported as engine-crash, never as other', () => {
+  // Value: protects=a report tells an engine crash from a plain exit; fails_when=a Bun panic or Node out of memory banner reads as other, loose talk of a crash in the last lines reads as one, the report rejects the cause, or a background check ending this way goes unreported; why_new=#791 arrived as code-3:other from Windows; seam=none; no_claim=the exact banner of every engine version
+  const bun = '\x1b[31m============================================================\x1b[0m\r\nBun v1.3.1 (89fa0f34) Windows x64\r\npanic(main thread): Segmentation fault at address 0x18\r\noh no: Bun has crashed. This indicates a bug in Bun, not your code.\r\n\r\nTo send a redacted crash report to Bun\'s team,\r\nplease file a GitHub issue using the link below:\r\n\r\n https://bun.report/1.3.1/wa189fa0f3AggggE+7X\r\n';
+  assert.equal(exitCause(bun), 'engine-crash');
+  assert.equal(exitCause('panic(thread 7212): integer overflow\r\n'), 'engine-crash', 'a panic off the main thread');
+  assert.equal(exitCause('<--- Last few GCs --->\r\nFATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\r\n'), 'engine-crash', 'Node out of memory');
+  assert.equal(exitCause('The build server has crashed again, I will retry tomorrow.\r\n'), 'other', 'talk of a crash is business text');
+  assert.equal(exitCause('Segmentation fault'), 'other', 'a bare shell line stays other');
+  assert.equal(exitCause(`error: unknown option '--x'\r\n${bun}`), 'unknown-option', 'an earlier real cause still wins');
+  assert.equal(exitCause('panic(main thread): x\r\n' + 'line\r\n'.repeat(20)), 'other', 'a banner long before the end is not this exit');
+  assert.equal(exitCause('FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\r\nnpm ERR! build failed\r\nResume this session with:\r\nclaude --resume 1234\r\n'), 'stopped', 'a member\'s own build running out of memory, then a clean goodbye, is a stop');
+
+  const c = classifyLogEvent({ kind: 'agent-exit', exitCode: 3, cause: 'engine-crash' });
+  assert.deepEqual(c, { kind: 'agent-exit', detail: 'code-3:engine-crash' });
+  const report = { kind: 'agent-exit', detail: c.detail, errorName: 'Error', frames: [], fingerprint: 'abcdef012345', appVersion: '0.5.8', os: 'win32', osVersion: '10.0.22631', arch: 'x64', engine: 'claude', engineVersion: '2.1.303', count: 1 };
+  assert.equal(validateReport(report), null);
+  assert.equal(validateReport({ ...report, detail: 'ntstatus-C0000409:engine-crash' }), null, 'with a Windows crash code too (#790)');
+  const { hiddenErrorClass } = loadTs('src/shared/failureReport.ts');
+  assert.equal(hiddenErrorClass('ended without an answer: engine-crash'), 'session-ended-engine-crash', 'a background check whose engine crashed is still reported');
+});
+
 test('main keeps who stopped by itself, and forgets them on their next start or report', () => {
   // Value: protects=the window learns Michael stopped; fails_when=an exit is not recorded, a clean exit of a member is shown as stopped, Michael's clean exit is not, or a member who started again stays stopped; why_new=the floor never learned Michael died; seam=source pins (the exit handler lives in index.ts); no_claim=explicit kills (they never reach the exit handler)
   const main = read('src/main/index.ts');

@@ -19,7 +19,7 @@ export const FAILURE_KINDS = [
   'main-uncaught', 'main-rejection', 'screen-crash', 'renderer-error', 'agent-exit',
   'router-throw', 'loop-messages', 'loop-agent', 'outbox-bad', 'research-inbox',
   'canary', 'proxy-degraded', 'owner-outbox-unrouted', 'hook-server', 'cmd-fallback',
-  'bridge-install', 'hidden-call-failed', 'trust-check-failed'
+  'bridge-install', 'hidden-call-failed', 'trust-check-failed', 'hive-setup'
 ] as const;
 export type FailureKind = (typeof FAILURE_KINDS)[number];
 
@@ -58,7 +58,11 @@ export const HIDDEN_ERRORS: Readonly<Record<string, string | null>> = {
   'unreadable: json': 'answer-not-json',
   'unreadable: shape': 'answer-wrong-shape',
   'unreadable: opening': 'answer-wrong-opening',
+  // 0.5.7 and earlier sent all three as missing-part (#792).
   'unreadable: missing-part': 'answer-missing-part',
+  'unreadable: missing-instructions': 'answer-missing-instructions',
+  'unreadable: missing-plain': 'answer-missing-plain',
+  'unreadable: missing-summary': 'answer-missing-summary',
   'unreadable: question': 'answer-bad-question',
   'unreadable: home': 'answer-unasked-home',
   // A Work style change that ended with nothing written, or whose call threw
@@ -71,6 +75,7 @@ export const HIDDEN_ERRORS: Readonly<Record<string, string | null>> = {
   'ended without an answer: unknown-option': 'session-ended-unknown-option',
   'ended without an answer: not-found': 'session-ended-not-found',
   'ended without an answer: stopped': 'session-ended-stopped',
+  'ended without an answer: engine-crash': 'session-ended-engine-crash',
   'ended without an answer: signed-out': null,
   'threw': 'call-threw',
   'empty': 'answer-unparseable',
@@ -174,9 +179,10 @@ const DETAIL: Readonly<Record<FailureKind, (d: string) => boolean>> = {
   'screen-crash': (d) => ERROR_CODE.test(d),
   'renderer-error': (d) => ERROR_CODE.test(d),
   'router-throw': (d) => ERROR_CODE.test(d),
+  'hive-setup': (d) => ERROR_CODE.test(d),
   'bridge-install': (d) => ERROR_CODE.test(d),
   'hook-server': (d) => ERROR_CODE.test(d),
-  'agent-exit': (d) => /^(SIG[A-Z0-9]{2,8}|code-([1-9]\d?|1\d\d|2[0-4]\d|25[0-5])|other)(:(unknown-option|signed-out|not-found|stopped|other))?$/.test(d),
+  'agent-exit': (d) => /^(SIG[A-Z0-9]{2,8}|code-([1-9]\d?|1\d\d|2[0-4]\d|25[0-5])|ntstatus-[89A-F][0-9A-F]{7}|other)(:(unknown-option|signed-out|not-found|engine-crash|stopped|other))?$/.test(d),
   'loop-messages': (d) => d === 'hop-cap',
   'loop-agent': (d) => /^(repeat|error-storm|velocity|no-progress):(constrained|stopped)$/.test(d),
   'outbox-bad': (d) => d === 'malformed-json' || d === 'outbox-not-a-file' || d === 'outbox-not-a-member',
@@ -204,6 +210,20 @@ export function errorCodeDetail(code: unknown): string {
   return typeof code === 'string' && ERROR_CODE.test(code) ? code : 'none';
 }
 
+/** A Windows crash code as a detail (`ntstatus-C0000005`), or null. Windows
+ *  has no signals: a process that crashes ends with an NTSTATUS code, which
+ *  node-pty hands over as a signed 32 bit number (0xC0000005 arrives as
+ *  -1073741819). Before this, every one of them read `other` (#790), so an
+ *  access violation, a stack overflow and a Bun panic looked the same. Only
+ *  codes with the top bit set qualify; a plain exit code stays as it was. */
+export function windowsStatus(code: number | null, platform?: string): string | null {
+  if (platform !== 'win32' || code === null || !Number.isInteger(code)) return null;
+  if (code < -0x80000000 || code > 0xffffffff) return null;
+  const u = code >>> 0;
+  if (u < 0x80000000) return null;
+  return `ntstatus-${u.toString(16).toUpperCase().padStart(8, '0')}`;
+}
+
 /** What an office log event reports, if anything. `signalName` turns a
  *  node-pty signal number into its name (main passes os.constants.signals). */
 export function classifyLogEvent(
@@ -225,11 +245,11 @@ export function classifyLogEvent(
     const code = typeof e.exitCode === 'number' ? e.exitCode : null;
     const detail = sig && /^SIG[A-Z0-9]{2,8}$/.test(sig) ? sig
       : code !== null && Number.isInteger(code) && code >= 1 && code <= 255 ? `code-${code}`
-      : 'other';
+      : windowsStatus(code, platform) ?? 'other';
     // What its output said (agentExit.ts), so each cause is its own report
     // (owner, 2026-10-30: "code-1" alone could not tell an unknown option from
     // a sign in).
-    const cause = typeof e.cause === 'string' && /^(unknown-option|signed-out|not-found|stopped|other)$/.test(e.cause) ? `:${e.cause}` : '';
+    const cause = typeof e.cause === 'string' && /^(unknown-option|signed-out|not-found|engine-crash|stopped|other)$/.test(e.cause) ? `:${e.cause}` : '';
     return { kind: 'agent-exit', detail: detail + cause };
   }
   if (kind === 'proxy-degraded') return { kind: 'proxy-degraded', detail: 'proxy-bind' };
@@ -314,10 +334,22 @@ const CONTEXT_ANY: Readonly<Record<string, (v: string) => boolean>> = {
  *  stack. A package name counts only inside the app bundle, so no folder of
  *  the owner's can reach a report. */
 export const ORIGIN_RE = /^(node|electron|app|other|none|pkg:(@[a-z0-9][a-z0-9._-]{0,40}\/)?[a-z0-9][a-z0-9._-]{0,60})$/;
+/** The system calls a crash report may name: Node's file and network calls,
+ *  each a fixed word. `spawn` stands for Node's `spawn <command>`, whose
+ *  command is never sent. */
+export const SYSCALLS = [
+  'access', 'chmod', 'chown', 'close', 'copyfile', 'fchmod', 'fdatasync', 'fstat', 'fsync', 'ftruncate', 'futime',
+  'link', 'lstat', 'lutime', 'mkdir', 'mkdtemp', 'open', 'opendir', 'read', 'readdir', 'readlink', 'realpath',
+  'rename', 'rm', 'rmdir', 'scandir', 'stat', 'statfs', 'symlink', 'unlink', 'utime', 'watch', 'write',
+  'bind', 'connect', 'getaddrinfo', 'listen', 'spawn', 'kill'
+] as const;
+
 const crashContext: Readonly<Record<string, (v: string) => boolean>> = {
   origin: (v) => ORIGIN_RE.test(v),
   // What was thrown or rejected: a real Error, a string, another object, nothing.
-  reason: oneOf('error', 'string', 'object', 'none', 'other')
+  reason: oneOf('error', 'string', 'object', 'none', 'other'),
+  // The system call that failed, for an error with no stack (#795).
+  syscall: oneOf(...SYSCALLS)
 };
 
 const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) => boolean>>>> = {
@@ -387,7 +419,17 @@ export function errorOrigin(stack: unknown): string {
 /** The context of a main process crash or unhandled rejection (issue 675). */
 export function crashContextFor(err: unknown): Record<string, string> {
   const stack = err && typeof err === 'object' ? (err as { stack?: unknown }).stack : undefined;
-  return { origin: errorOrigin(stack), reason: reasonKind(err) };
+  const syscall = syscallOf(err);
+  return { origin: errorOrigin(stack), reason: reasonKind(err), ...(syscall ? { syscall } : {}) };
+}
+
+/** The failed system call as a fixed word, or null: an async file error has
+ *  no stack, so this is all that says which call it was (#795). */
+export function syscallOf(err: unknown): string | null {
+  const raw = err && typeof err === 'object' ? (err as { syscall?: unknown }).syscall : undefined;
+  if (typeof raw !== 'string') return null;
+  const word = raw.startsWith('spawn ') ? 'spawn' : raw;
+  return (SYSCALLS as readonly string[]).includes(word) ? word : null;
 }
 
 /** What the breaker knows when it trips one arm (CircuitBreaker.diagnosis).
@@ -453,6 +495,7 @@ export const KIND_SOURCE: Readonly<Record<FailureKind, string>> = {
   'renderer-error': 'src/renderer/src/main.tsx (window error listeners)',
   'agent-exit': 'src/main/hive.ts (recordAgentExit)',
   'router-throw': 'src/main/hive.ts (routeOnce)',
+  'hive-setup': 'src/main/index.ts (bootstrapHiveServices)',
   'loop-messages': 'src/main/hive.ts (hop-cap drop)',
   'loop-agent': 'src/main/breaker.ts (evaluate), reported from src/main/index.ts',
   'outbox-bad': 'src/main/hive.ts (outbox drop)',

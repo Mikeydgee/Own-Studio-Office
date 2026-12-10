@@ -4584,7 +4584,7 @@ ipcMain.handle('config:update', (_evt, patch: Partial<HarnessConfig>) => {
   if (patch && typeof patch === 'object' && 'companyProfile' in patch) { try { foundations.profileChanged(profileBefore); } catch (e) { console.error('[foundations] profile', e); } }
   if (!hiveWasEnabled && hive.enabled()) {
     console.log('[hive] harnessHome configured — bootstrapping hive services');
-    try { bootstrapHiveServices(); } catch (e) { console.error('[hive] bootstrap after onboarding:', e); }
+    try { bootstrapHiveServices(); } catch (e) { console.error('[hive] bootstrap after onboarding:', e); failures.reportFailure('hive-setup', e); }
   }
   return next;
 });
@@ -4697,7 +4697,7 @@ function switchOffice(newHome: string, mode: 'move' | 'fresh', oldHome: string |
     } catch (e) {
       // Copy failed: recover IN PLACE against the unchanged old home (config never
       // repointed) so the user loses nothing, and surface the error — no relaunch.
-      bootstrapHiveServices();
+      try { bootstrapHiveServices(); } catch (e2) { console.error('[hive] bootstrap after a failed move:', e2); failures.reportFailure('hive-setup', e2); }
       return { ok: false, error: `Could not copy data: ${e instanceof Error ? e.message : String(e)}` };
     }
   }
@@ -7530,7 +7530,10 @@ function bootstrapHiveServices(): void {
     const cfg = readConfig();
     if (!cfg.research) writeConfig({ research: { on: false, notice: !!cfg.onboardingComplete } });
   }
-  hive.ensureHive();
+  // A file the office cannot write at launch (antivirus or a sync tool holding
+  // it, #794) is reported, and the office starts on the files it already has:
+  // one held file used to stop the router, the beats and everything below.
+  try { hive.ensureHive(); } catch (e) { console.error('[hive] setup:', e); failures.reportFailure('hive-setup', e); }
   try { sweepOrphanAgentMcp(); } catch (e) { console.error('[mail] orphan agent-mcp sweep failed', e); }
   // A screenshot a queued message still points at stays, however long it waits.
   sweepOldPastes(officeDataPath('pastes'), PASTE_KEEP_MS, Date.now(), JSON.stringify(roster.read()?.queues ?? {}));
@@ -7984,7 +7987,10 @@ app.whenReady().then(() => {
   const firstOpen = neverOpenedBusiness(readStoredConfig());
   const homeReady = homeReadyAtLaunch(readConfig(), firstOpen);
   if (homeReady) {
-    bootstrapHiveServices();
+    // Never out of this callback: a throw here skipped createWindow below and
+    // left the app running with no window, and opening it again only focused
+    // the window that was never made (#794).
+    try { bootstrapHiveServices(); } catch (e) { console.error('[hive] bootstrap:', e); failures.reportFailure('hive-setup', e); }
     if (firstOpen) { try { adoptOpenOffice(); } catch (e) { console.error('[offices] first open:', e); } }
     if (settingsMovedThisLaunch) hive.appendLog({ kind: 'office-settings-moved', officeId: currentOfficeId(), appVersion: app.getVersion() });
     // An office set up before office.json existed gets one now, if the config's

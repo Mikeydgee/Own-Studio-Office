@@ -197,7 +197,7 @@ Go with it: keep only the owner's own words (the answer, the edit, the note) in 
 
 ### Owner tasks for Google verification
 
-**What:** Prove dontbemichael.com in Search Console, then submit the app for Google verification with a demo video.
+**What:** Submit the app's data access for Google verification: the Calendar scope reason and an unlisted YouTube demo video, both laid out in docs/google-verification.md. Done so far (2026-12-10): dontbemichael.com proven in Search Console on the hello@dontbemichael.com account; branding verified and published after the website fixes.
 
 **Why:** Until then owners see the unverified app screen and at most 100 Google accounts can ever sign in.
 
