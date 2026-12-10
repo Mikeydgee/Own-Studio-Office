@@ -49,10 +49,11 @@ test('withTimeout arms a rejecting timer and clears it on settle', () => {
 });
 
 test('#795: the download the check starts is caught, so a failed one is not an unhandled rejection', () => {
-  // Value: protects=a failed automatic update download is handled once, by the updater's error listener, and not also filed as an anonymous main-rejection; fails_when=runCheck stops catching result.downloadPromise, or electron-updater stops handing the download back; why_new=#795 (main-rejection EPERM with no stack, on a Windows office stuck on 0.5.5); seam=source pins (updater.ts imports electron) plus the installed electron-updater; no_claim=why Windows refused the file
+  // Value: protects=a failed automatic update download is handled once, by the updater's error listener, and not also filed as an anonymous main-rejection; fails_when=runCheck stops catching the check's downloadPromise, or catches it only after the timeout wait (a late answer then goes uncaught), or electron-updater stops handing the download back; why_new=#795 (main-rejection EPERM with no stack, on a Windows office stuck on 0.5.5); seam=source pins (updater.ts imports electron) plus the installed electron-updater; no_claim=why Windows refused the file
   const src = read('src/main/updater.ts');
   const runCheck = src.slice(src.indexOf('async function runCheck'), src.indexOf('async function runDownload'));
-  assert.match(runCheck, /void result\?\.downloadPromise\?\.catch\(\(\) => undefined\);\n\s*if \(!result \|\|/, 'caught right after the check, before anything can return');
+  const timed = runCheck.slice(runCheck.indexOf('withTimeout('), runCheck.indexOf('CHECK_TIMEOUT_MS'));
+  assert.match(timed, /\.then\(\(r\) => \{ void r\?\.downloadPromise\?\.catch\(\(\) => undefined\); return r; \}\)/, 'caught inside the timed promise, so a check that answers after the timeout is caught too');
   assert.match(src, /autoUpdater\.autoDownload = true;/, 'the check starts the download only while autoDownload is on');
   assert.match(src, /autoUpdater\.on\('error', \(err\) => \{/, 'the error listener is what handles a failed download');
   const lib = read('node_modules/electron-updater/out/AppUpdater.js');
