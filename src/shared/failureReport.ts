@@ -71,6 +71,7 @@ export const HIDDEN_ERRORS: Readonly<Record<string, string | null>> = {
   'ended without an answer: unknown-option': 'session-ended-unknown-option',
   'ended without an answer: not-found': 'session-ended-not-found',
   'ended without an answer: stopped': 'session-ended-stopped',
+  'ended without an answer: engine-crash': 'session-ended-engine-crash',
   'ended without an answer: signed-out': null,
   'threw': 'call-threw',
   'empty': 'answer-unparseable',
@@ -176,7 +177,7 @@ const DETAIL: Readonly<Record<FailureKind, (d: string) => boolean>> = {
   'router-throw': (d) => ERROR_CODE.test(d),
   'bridge-install': (d) => ERROR_CODE.test(d),
   'hook-server': (d) => ERROR_CODE.test(d),
-  'agent-exit': (d) => /^(SIG[A-Z0-9]{2,8}|code-([1-9]\d?|1\d\d|2[0-4]\d|25[0-5])|ntstatus-[89A-F][0-9A-F]{7}|other)(:(unknown-option|signed-out|not-found|stopped|other))?$/.test(d),
+  'agent-exit': (d) => /^(SIG[A-Z0-9]{2,8}|code-([1-9]\d?|1\d\d|2[0-4]\d|25[0-5])|ntstatus-[89A-F][0-9A-F]{7}|other)(:(unknown-option|signed-out|not-found|engine-crash|stopped|other))?$/.test(d),
   'loop-messages': (d) => d === 'hop-cap',
   'loop-agent': (d) => /^(repeat|error-storm|velocity|no-progress):(constrained|stopped)$/.test(d),
   'outbox-bad': (d) => d === 'malformed-json' || d === 'outbox-not-a-file' || d === 'outbox-not-a-member',
@@ -243,7 +244,7 @@ export function classifyLogEvent(
     // What its output said (agentExit.ts), so each cause is its own report
     // (owner, 2026-10-30: "code-1" alone could not tell an unknown option from
     // a sign in).
-    const cause = typeof e.cause === 'string' && /^(unknown-option|signed-out|not-found|stopped|other)$/.test(e.cause) ? `:${e.cause}` : '';
+    const cause = typeof e.cause === 'string' && /^(unknown-option|signed-out|not-found|engine-crash|stopped|other)$/.test(e.cause) ? `:${e.cause}` : '';
     return { kind: 'agent-exit', detail: detail + cause };
   }
   if (kind === 'proxy-degraded') return { kind: 'proxy-degraded', detail: 'proxy-bind' };
