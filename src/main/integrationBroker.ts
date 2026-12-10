@@ -107,6 +107,8 @@ export interface IntegrationBrokerDeps {
   git?: MailRouteHandler;
   /** md-whatsapp tool calls, `POST /whatsapp/<tool>` (docs/designs/whatsapp-channel.md). Same shape as mail. */
   whatsapp?: MailRouteHandler;
+  /** md-google tool calls, `POST /google/<tool>` (docs/designs/google-workspace.md). Same shape as mail. */
+  google?: MailRouteHandler;
   /** A second check on each MCP tool call to an owner-added server (kind 'mcp'),
    *  for calls that skip the hook (Windows has no shell sandbox). Null allows. */
   mcpToolGate?: (agentId: string, integrationId: string, tool: string, args: unknown) => string | null;
@@ -294,6 +296,15 @@ export class IntegrationBroker {
       if (!this.deps.whatsapp || !cap.agentId) return IntegrationBroker.sendError(res, 404, 'not_found', 'WhatsApp is not available');
       if (req.method !== 'POST') return IntegrationBroker.sendError(res, 405, 'method', 'use POST');
       void this.mail(req, res, cap.agentId, waMatch[1], this.deps.whatsapp);
+      return;
+    }
+    // 3a''') Google tools: POST /google/<tool>, checked per call against the
+    //        member's Google grants (googleAccess). Team members only.
+    const gMatch = /^\/google\/([a-z_]{1,32})$/.exec(rawUrl);
+    if (gMatch) {
+      if (!this.deps.google || !cap.agentId) return IntegrationBroker.sendError(res, 404, 'not_found', 'Google is not available');
+      if (req.method !== 'POST') return IntegrationBroker.sendError(res, 405, 'method', 'use POST');
+      void this.mail(req, res, cap.agentId, gMatch[1], this.deps.google);
       return;
     }
     // 3b) What this member was given, and the screen for what it reads back.

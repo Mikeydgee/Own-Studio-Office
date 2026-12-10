@@ -7,7 +7,8 @@ import { OpenFailed, WhatsAppSetupSteps } from './WhatsAppSetupSteps';
 import { useHarnessConfig } from '@/hooks/useHarnessConfig';
 import { useStore } from '@/store/store';
 import { pickableMembers, whatsappHolder } from '@shared/whatsapp';
-import { groupName, hint, panelStyle } from './fieldText';
+import { hint } from './fieldText';
+import { LineGlyph, StatePill, connectionLine, lineHead, lineName } from './ConnectionLine';
 
 /**
  * Settings > Connections > WhatsApp (docs/designs/whatsapp-channel.md,
@@ -124,12 +125,14 @@ export function WhatsAppSettings({ focus }: { focus?: { seq: number } } = {}) {
   );
 
   return (
-    <div ref={rootRef} style={{ ...panelStyle, gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span ref={titleRef} tabIndex={-1} style={groupName}>{t('whatsapp.title')}</span>
+    <div ref={rootRef} style={connectionLine}>
+      <div style={lineHead}>
+        <span aria-hidden="true" style={{ width: 16 }} />
+        <LineGlyph kind="whatsapp" />
+        <span ref={titleRef} tabIndex={-1} style={lineName}>{t('whatsapp.title')}</span>
         {acct
           ? <span style={{ ...badge, ...(needsYou ? needsBadge : okBadge) }}><Dot color={needsYou ? 'var(--cth-coral)' : 'var(--cth-mint)'} />{needsYou ? t('mailboxes.statusNeeds') : t('mailboxes.statusConnected')}</span>
-          : <span style={hint}>{t('whatsapp.notConnected')}</span>}
+          : <StatePill state="off">{t('whatsapp.notConnected')}</StatePill>}
         <InfoTip label={t('whatsapp.title')} text={`${t('whatsapp.intro')} ${t('whatsapp.costs')}`} />
         <span style={{ flex: 1 }} />
         {!acct && (

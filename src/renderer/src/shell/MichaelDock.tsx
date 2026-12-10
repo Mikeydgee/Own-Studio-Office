@@ -10,7 +10,7 @@ import { FileText } from '@/components/FileChip';
 import { Icon } from '@/components/Icon';
 import { foldedItems, nextFold, type DockFold } from './dockFold';
 import { dockKeys } from './dockKeys';
-import { replyTargets } from './replyTargets';
+import { firstSentence, replyTargets, waitingQuestion } from './replyTargets';
 import { WideButton } from './PanelChrome';
 import { dockEscAction } from './wideCenter';
 import { isComposingKey } from '@shared/imeGuard';
@@ -276,8 +276,11 @@ export function MichaelDock({ dock, refresh, godId, onFillComposer, onReply, com
           lastDay = day;
           if (it.kind === 'owner') {
             prevQuestion = it.id;
+            // Waiting for you opens Michael's question back, with Reply started on it.
+            const asked = waitingQuestion(dock.items, it.id);
             return [divider, <OwnerBubble key={key} dataKey={key} q={it} wide={wide} ahead={ahead(it.id)} onCancel={() => void cancel(it)} onRetry={() => void retry(it)}
-              onNudge={() => void window.cth.ownerNudge(it.id).then(refresh)} onAskAgain={() => onFillComposer(it.text)} />];
+              onNudge={() => void window.cth.ownerNudge(it.id).then(refresh)} onAskAgain={() => onFillComposer(it.text)}
+              onAnswer={asked ? () => { scroll.showReply(asked.id); onReply({ inReplyTo: asked.id, conversation: it.conversation, text: firstSentence(asked.text) }); } : undefined} />];
           }
           const quote = prevQuestion !== it.replyTo ? dock.items.find((q): q is DockQuestion => q.kind === 'owner' && q.id === it.replyTo) : undefined;
           prevQuestion = it.replyTo;
@@ -307,14 +310,9 @@ export function MichaelDock({ dock, refresh, godId, onFillComposer, onReply, com
   );
 }
 
-function firstSentence(text: string): string {
-  const one = text.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
-  const m = /^(.+?[.!?])(\s|$)/.exec(one);
-  return (m ? m[1] : one).slice(0, 160);
-}
-
-function OwnerBubble({ dataKey, q, wide, ahead, onCancel, onRetry, onNudge, onAskAgain }: {
+function OwnerBubble({ dataKey, q, wide, ahead, onCancel, onRetry, onNudge, onAskAgain, onAnswer }: {
   dataKey: string; q: DockQuestion; wide: boolean; ahead: number; onCancel: () => void; onRetry: () => void; onNudge: () => void; onAskAgain: () => void;
+  onAnswer?: () => void;
 }) {
   const { t } = useTranslation();
   const godName = useResolvedGodName();
@@ -329,7 +327,7 @@ function OwnerBubble({ dataKey, q, wide, ahead, onCancel, onRetry, onNudge, onAs
       }}>{q.text}</div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: STATUS_COLOR[q.status], fontWeight: q.status === 'waiting-for-you' ? 600 : 400 }}>
         <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor', flexShrink: 0 }} />
-        {label}
+        {onAnswer ? <button onClick={onAnswer} style={{ ...linkBtn, marginInlineStart: 0, fontSize: 'inherit' }}>{label}</button> : label}
         {q.status === 'late' && <button onClick={onNudge} style={linkBtn}>{t('dock.nudge')}</button>}
         {q.status === 'couldnt-finish' && <button onClick={onAskAgain} style={linkBtn}>{t('dock.askAgain')}</button>}
         {q.status === 'not-sent' && <button onClick={onRetry} style={linkBtn}>{t('dock.tryAgain')}</button>}
@@ -385,7 +383,7 @@ function ReplyBubble({ dataKey, r, wide, godId, godName, quote, expanded, onMore
     placed.current = true;
   }, [folded]);
   return (
-    <div data-k={dataKey} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', maxWidth: '92%' }}>
+    <div data-k={dataKey} data-r={r.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', maxWidth: '92%' }}>
       <AgentAvatar id={godId} name={godName} size={22} />
       <div style={{
         ['--dock-reply-bg' as string]: r.notes ? 'var(--cth-card-2)' : 'var(--cth-card)',

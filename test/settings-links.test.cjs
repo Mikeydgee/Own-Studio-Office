@@ -223,7 +223,11 @@ test('wiring: a button opens Settings at the group or a member\'s Access tab at 
   const modal = read('src/renderer/src/components/SettingsModal.tsx');
   assert.match(modal, /\}, \[place\?\.seq\]\);/, 'a new request moves an open Settings');
   assert.match(modal, /<div data-settings-group="claude-connectors"/);
-  assert.match(modal, /<div data-settings-group="mailboxes"[^>]*>\s+<MailboxesSettings focus=\{groupFocus\?\.group === 'mailboxes' \? groupFocus : undefined\} \/>/);
+  assert.match(modal, /<AppConnections focus=\{groupFocus \?\? undefined\} \/>/);
+  const group = read('src/renderer/src/components/AppConnections.tsx');
+  assert.match(group, /<div data-settings-group=\{group\}/, 'each line is a place');
+  assert.match(group, /<Line group="mailboxes"><MailboxesSettings focus=\{at\('mailboxes'\)\} \/><\/Line>/);
+  assert.match(group, /useEffect\(\(\) => \{ if \(focus && MINE\.has\(focus\.group\)\) setOpen\(true\); \}, \[focus\?\.seq\]\);/, 'a link into the group opens it');
   // The owner's own section switch ends the place: coming back never reopens Add a mailbox or highlights again (review, 2026-10-27).
   assert.match(modal, /onClick=\{\(\) => \{ setActiveSection\(section\); setGroupFocus\(null\); \}\}/);
   assert.match(modal, /classList\.add\('cth-place-highlight'\)/);

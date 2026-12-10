@@ -478,3 +478,25 @@ test('the count sits on the conversation button, one button that names what is n
   assert.doesNotMatch(button, /<button/, 'no second button');
   assert.match(bar, /count === 0 \? t\('dock\.label'[^\n]*\n\s+: waiting \? t\('dock\.countWaiting'[^\n]*t\('dock\.countNew'/, 'the name says what the number means');
 });
+
+test('Waiting for you and the count open on Michael\'s question back, with Reply started on it', () => {
+  // Value: protects=an owner can find what Michael asked them; fails_when=Waiting for you stays plain text, the count opens on the owner's own message, or the latest question back is not the one answered; why_new=an owner saw Waiting for you under a long first reply and could not tell what it waited on (2026-12-09); seam=pure helper plus source pins
+  const { waitingQuestion } = loadTs('src/renderer/src/shell/replyTargets.ts');
+  const q = (id, status) => ({ kind: 'owner', id, status, conversation: `owner:${id}`, text: id, at: '2026-12-09T06:06:00.000Z' });
+  const r = (id, replyTo, act, notes = false) => ({ kind: 'michael', id, replyTo, act, notes, text: id, at: '2026-12-09T06:07:00.000Z' });
+  const items = [q('b', 'waiting-for-you'), r('b1', 'b', 'inform'), r('b2', 'b', 'query'), r('b3', 'b', 'query'), r('b4', 'b', 'query', true), q('c', 'has-it'), r('c1', 'c', 'query')];
+  assert.equal(waitingQuestion(items, 'b')?.id, 'b3', 'his latest question back, never an inform or a note');
+  assert.equal(waitingQuestion(items, 'c'), undefined, 'only a question that waits on the owner');
+  assert.equal(waitingQuestion(items, 'missing'), undefined);
+  const dock = read('src/renderer/src/shell/MichaelDock.tsx');
+  assert.match(dock, /const asked = waitingQuestion\(dock\.items, it\.id\);/);
+  assert.match(dock, /onAnswer=\{asked \? \(\) => \{ scroll\.showReply\(asked\.id\); onReply\(\{ inReplyTo: asked\.id, conversation: it\.conversation, text: firstSentence\(asked\.text\) \}\); \} : undefined\}/);
+  assert.match(dock, /\{onAnswer \? <button onClick=\{onAnswer\}[^>]*>\{label\}<\/button> : label\}/);
+  assert.match(dock, /<div data-k=\{dataKey\} data-r=\{r\.id\}/);
+  const scroll = read('src/renderer/src/shell/useDockScroll.ts');
+  assert.match(scroll, /\[data-q="\$\{CSS\.escape\(pendingFocus\.current\)\}"\], \[data-r="\$\{CSS\.escape\(pendingFocus\.current\)\}"\]/);
+  assert.match(scroll, /showReply: \(id: string\) => \{[\s\S]*?toTop\(el, row\);/);
+  const bar = read('src/renderer/src/shell/BottomBar.tsx');
+  assert.match(bar, /const asked = waiting && target\?\.kind === 'owner' \? waitingQuestion\(dock\.items, target\.id\) : undefined;\n\s*setDock\(true, asked\?\.id \?\? target\?\.id\);/);
+  assert.match(bar, /if \(asked && target\?\.kind === 'owner'\) setReplyTo\(\{ inReplyTo: asked\.id, conversation: target\.conversation, text: firstSentence\(asked\.text\) \}\);/);
+});
