@@ -145,6 +145,80 @@ Go with it: keep only the owner's own words (the answer, the edit, the note) in 
 **Priority:** P3
 **Depends on:** the Edit agent version shipping
 
+## Google Workspace (deferred from the 0.5.7 ship of docs/designs/google-workspace.md, 2026-12-10)
+
+### Google tools for Codex and Gemini members
+
+**What:** Attach the md-google tool server to members running on Codex and Gemini, with the same broker checks.
+
+**Why:** Today only Claude members get Google; others see a Claude only note on their Access tab (G7).
+
+**Context:** Deferred from plan: docs/designs/google-workspace.md. The owner chose to ship Calendar and Drive for Claude members first and defer this (2026-12-10).
+
+**Effort:** M (human) / M (CC)
+**Priority:** P1
+**Depends on:** Engine neutral tool servers (design step 1)
+
+### Point a Gmail mailbox at Google sign in
+
+**What:** An info tip on a Gmail mailbox row in Settings saying Calendar and Drive come from Sign in with Google, not the mailbox.
+
+**Why:** An owner who added Gmail asked why its calendar was out of reach; the mailbox screen never says.
+
+**Context:** Deferred from plan: docs/designs/google-workspace.md. The owner chose to ship Calendar and Drive for Claude members first and defer this (2026-12-10).
+
+**Effort:** S (human) / S (CC)
+**Priority:** P1
+**Depends on:** None
+
+### Electron screen tests for the Google settings section
+
+**What:** Real Electron tests for the Google line: sign in waiting, Reopen, needs you, not in this build, remove.
+
+**Why:** Coverage of the GoogleSettings screen is only through unit tests today.
+
+**Context:** Deferred from plan: docs/designs/google-workspace.md. The owner chose to ship Calendar and Drive for Claude members first and defer this (2026-12-10).
+
+**Effort:** S (human) / S (CC)
+**Priority:** P1
+**Depends on:** None
+
+### Share a file with the office
+
+**What:** A Drive file picker so the owner can share an existing file with the office under the drive.file scope.
+
+**Why:** Without it Drive only sees files the office itself created.
+
+**Context:** Deferred from plan: docs/designs/google-workspace.md. The owner chose to ship Calendar and Drive for Claude members first and defer this (2026-12-10).
+
+**Effort:** M (human) / S (CC)
+**Priority:** P1
+**Depends on:** None
+
+### Owner tasks for Google verification
+
+**What:** Prove dontbemichael.com in Search Console, then submit the app for Google verification with a demo video.
+
+**Why:** Until then owners see the unverified app screen and at most 100 Google accounts can ever sign in.
+
+**Context:** Deferred from plan: docs/designs/google-workspace.md. The owner chose to ship Calendar and Drive for Claude members first and defer this (2026-12-10).
+
+**Effort:** S (human) / S (CC)
+**Priority:** P1
+**Depends on:** None
+
+### Business domain from positive evidence
+
+**What:** Count a domain as inside the business only when the Google sign in carries a Workspace hd claim or the owner confirms it, not by a public mail list.
+
+**Why:** A public provider missing from the list makes its strangers count as inside for calendar guests (review 2026-12-10).
+
+**Context:** Deferred from plan: docs/designs/google-workspace.md. The owner chose to ship Calendar and Drive for Claude members first and defer this (2026-12-10).
+
+**Effort:** S (human) / S (CC)
+**Priority:** P1
+**Depends on:** None
+
 ## Connections
 
 ### One call at a time per connected app, and a throttle notice
