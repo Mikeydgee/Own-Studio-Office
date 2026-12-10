@@ -5,7 +5,8 @@ import { requireMember } from '../../lib/access';
 import { getEnquiry } from '../../lib/enquiries';
 import { modelConfigured } from '../../lib/config';
 import { fields, isField, projectTypes, projectValue, type Field, type Project } from '../../lib/project';
-import { isEnquiryId } from '../../lib/studio';
+import { isEnquiryId, studioDate } from '../../lib/studio';
+import { londonTime } from '../../lib/studio-time';
 
 const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
 
@@ -142,4 +143,30 @@ export async function projectSignoff(form: FormData) {
   }
   const { data, error } = await db.rpc('studio_project_signoff', { project: id, action, note });
   redirect(projectUrl(id, error || !data ? 'signoff-blocked' : action === 'record' ? 'signed' : 'signoff-requested', '#sign-off'));
+}
+
+const drawingIssueUrl = (id: string, notice: string) => `/projects/${id}?drawing=${notice}#drawing-issues`;
+
+export async function recordDrawingIssue(form: FormData) {
+  const { db } = await requireMember();
+  const id = projectId(form);
+  const drawing_ref = value(form, 'drawing_ref');
+  const revision = value(form, 'revision');
+  const issued_on = value(form, 'issued_on');
+  const email_subject = value(form, 'email_subject') || null;
+  if (!drawing_ref || drawing_ref.length > 120 || !revision || revision.length > 32 ||
+      !studioDate(issued_on) || issued_on > londonTime().date || (email_subject?.length ?? 0) > 180) {
+    redirect(drawingIssueUrl(id, 'invalid'));
+  }
+  const { error } = await db.from('studio_drawing_issues').insert({ project_id: id, drawing_ref, revision, issued_on, email_subject });
+  redirect(drawingIssueUrl(id, error?.code === '23505' ? 'duplicate' : error ? 'failed' : 'recorded'));
+}
+
+export async function voidDrawingIssue(form: FormData) {
+  const { db, owner } = await requireMember();
+  const id = projectId(form);
+  const issue = value(form, 'issue');
+  if (!owner || !isEnquiryId(issue)) redirect(drawingIssueUrl(id, 'invalid'));
+  const { data, error } = await db.rpc('studio_void_drawing_issue', { project: id, issue });
+  redirect(drawingIssueUrl(id, error || !data ? 'failed' : 'voided'));
 }

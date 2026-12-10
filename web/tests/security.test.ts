@@ -70,7 +70,8 @@ test('migrations apply in order to a clean Postgres database', async () => {
     const { rows } = await db.query<{ tablename: string; rowsecurity: boolean }>(
       "select tablename, rowsecurity from pg_tables where schemaname = 'public' and tablename like 'studio_%'"
     );
-    for (const name of ['studio_members', 'studio_tasks', 'studio_outbox', 'studio_projects', 'studio_project_activity', 'studio_notifications', 'studio_runs']) {
+    for (const name of ['studio_members', 'studio_tasks', 'studio_outbox', 'studio_projects', 'studio_project_activity',
+      'studio_drawing_issues', 'studio_notifications', 'studio_runs']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
   } finally {
@@ -344,6 +345,48 @@ test('project review is fenced, preserves confirmed facts, and final sign-off re
       [{status:'completed',signoff_status:'signed',progress:100}]);
     assert.ok((await db.query<{text:string}>('select text from studio_project_activity where project_id=$1',[project.id])).rows
       .some((row)=>row.text === 'Recorded final sign-off.'));
+  } finally {
+    await db.close();
+  }
+});
+
+test('drawing issues record client deliveries for verified staff and preserve owner corrections', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const { rows: [project, other] } = await db.query<{ id: string }>(`insert into studio_projects(title,project_type)
+      values ('Studio test','Residential'), ('Other project','Commercial') returning id`);
+    const insert = `insert into studio_drawing_issues(project_id,drawing_ref,revision,issued_on,email_subject)
+      values ($1,$2,$3,$4,'Client issue') returning id, recorded_by`;
+    const args = [project.id, 'OWN-101.dwg', 'P01', '2025-12-08'];
+    const { rows: [issue] } = await db.query<{ id: string; recorded_by: string }>(insert, args);
+    assert.equal(issue.recorded_by, ids.staff);
+    await assert.rejects(db.query(insert, [project.id, 'own-101.DWG', 'p01', '2025-12-08']), /duplicate key/);
+    await assert.rejects(db.query(insert, [project.id, 'OWN-101.dwg', 'P02', 'infinity']), /check constraint/);
+    await db.query(insert, [other.id, 'OWN-101.dwg', 'P01', '2025-12-08']);
+    const correct = async (projectId = project.id) => (await db.query<{ corrected: boolean }>(
+      'select studio_void_drawing_issue($1,$2) as corrected', [projectId, issue.id]
+    )).rows[0].corrected;
+    assert.equal(await correct(), false);
+    await assert.rejects(db.query("update studio_drawing_issues set revision='P03' where id=$1", [issue.id]), /permission denied/);
+
+    await assume(db, 'authenticated', ids.staff, 'aal1');
+    assert.deepEqual((await db.query('select id from studio_drawing_issues')).rows, []);
+    await assert.rejects(db.query(insert, args), /row-level security/);
+    await assume(db, 'authenticated', ids.customer, 'aal2');
+    assert.deepEqual((await db.query('select id from studio_drawing_issues')).rows, []);
+    await assume(db, 'anon');
+    await assert.rejects(db.query('select id from studio_drawing_issues'), /permission denied/);
+    await assert.rejects(correct(), /permission denied/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal(await correct(other.id), false);
+    assert.equal(await correct(), true);
+    assert.equal(await correct(), false);
+    assert.deepEqual((await db.query('select voided_by from studio_drawing_issues where id=$1', [issue.id])).rows, [{ voided_by: ids.owner }]);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const { rows: [replacement] } = await db.query<{ id: string }>(insert, args);
+    assert.notEqual(replacement.id, issue.id);
   } finally {
     await db.close();
   }

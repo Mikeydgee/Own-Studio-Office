@@ -97,6 +97,8 @@ Create a project in Studio Desk or start it from an enquiry. The project form ca
 
 Meredith can review a brief when the model is configured. Proposed facts carry a passage from the source brief and stay in review until a staff member applies them. The review adds missing facts and preserves existing values. The Project Supervisor panel asks John for the gaps, and his answers update the relevant fields. The Projects overview shows rooms, the seven design stages, progress, key facts, team, final sign-off and recent activity.
 
+After emailing an AutoCAD drawing to the client, open **Drawing issues** on the project and record the drawing reference or DWG filename, revision and date emailed. Add the subject to help the team find the message in Sent mail. The register shows recent issues first. Owners can mark a mistaken entry as recorded in error and staff can then record the corrected revision. The register is available to MFA-verified Desk staff and is excluded from public project links.
+
 The sign-off panel tracks requests internally. It opens for eligible projects once the recorded open snag count is zero. The owner records the client's approval evidence and completes the project.
 
 ## Email, brief intake and AI
