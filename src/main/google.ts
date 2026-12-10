@@ -39,7 +39,7 @@ export interface GoogleRequestDeps {
   tellMichael?: (subject: string, body: string) => void;
   /** Puts a card on Needs you: a member asked to reach people outside the
    *  business from the calendar under Send on approval. */
-  askOwner?: (agentId: string, title: string, text: string) => void;
+  askOwner?: (agentId: string, title: string, text: string) => boolean | void;
   audit?: (event: Record<string, unknown>) => void;
   /** API bases, for tests. */
   calendarApi?: string;
@@ -246,12 +246,14 @@ export async function handleGoogleRequest(deps: GoogleRequestDeps, agentId: stri
             if (kept.length) e.body!.attendees = kept.map((email) => ({ email })); else delete e.body!.attendees;
           }
           const r = await api(deps, acct.id, `${cal}/calendars/${calendarId}/events?${writeQuery(body)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e.body) }) as GEvent;
-          const out: Record<string, unknown> = { account: acct.email, created: { id: r?.id, link: r?.htmlLink, ...meetOf(r, body.add_meet_link === true) }, attendees_told: sendUpdates(body) === 'all' && !held.length };
+          const toldSome = sendUpdates(body) === 'all' && ((e.body!.attendees as unknown[] | undefined)?.length ?? 0) > 0;
+          const out: Record<string, unknown> = { account: acct.email, created: { id: r?.id, link: r?.htmlLink, ...meetOf(r, body.add_meet_link === true) }, attendees_told: toldSome };
           if (held.length) {
             out.guests_not_invited = held;
             if (mode === 'approval') {
-              askOwnerToInvite(deps, agentId, acct, String(e.body!.summary ?? ''), r?.htmlLink, held);
-              out.why = 'Your email is set to Send on approval, so people outside the business were not invited. The owner has a card on Needs you to add them; do not invite them another way.';
+              out.why = askOwnerToInvite(deps, agentId, acct, String(e.body!.summary ?? ''), r?.htmlLink, held)
+                ? 'Your email is set to Send on approval, so people outside the business were not invited. The owner has a card on Needs you to add them; do not invite them another way.'
+                : 'Your email is set to Send on approval, so people outside the business were not invited. Tell Michael who should be invited; the card for the owner could not be made, so do not invite them another way.';
             } else out.why = 'Your email is set to Draft only, so people outside the business were not invited. Tell Michael who should be invited; do not invite them another way.';
           }
           return { status: 200, body: out };
@@ -271,9 +273,10 @@ export async function handleGoogleRequest(deps: GoogleRequestDeps, agentId: stri
             const after = e.body!.attendees ? (e.body!.attendees as Array<{ email: string }>).map((a) => a.email) : had;
             const added = outsideGuests(cfg, after.filter((x) => !had.some((h) => h.toLowerCase() === x.toLowerCase())));
             const outsideAfter = outsideGuests(cfg, after);
-            if (added.length || (outsideAfter.length && (wording || sendUpdates(body) === 'all'))) {
+            const removedOutside = outsideGuests(cfg, had.filter((h) => !after.some((x) => x.toLowerCase() === h.toLowerCase())));
+            if (added.length || (outsideAfter.length && (wording || sendUpdates(body) === 'all')) || (removedOutside.length && sendUpdates(body) === 'all')) {
               if (mode === 'approval') {
-                askOwnerToChange(deps, agentId, acct, String(cur?.summary ?? ''), cur?.htmlLink, added, body);
+                if (!askOwnerToChange(deps, agentId, acct, String(cur?.summary ?? ''), cur?.htmlLink, added, { ...body, ...(removedOutside.length ? { removes: removedOutside } : {}) })) return { status: 409, body: { error: 'This change reaches people outside the business and needs the owner, but the card could not be made. Nothing was changed. Tell Michael what should change.' } };
                 return { status: 200, body: { account: acct.email, changed: false, waiting_for_owner: true, why: 'This event has or would get guests outside the business, and your email is set to Send on approval. Nothing was changed; the owner has a card on Needs you. Do not make the change another way.' } };
               }
               return { status: 403, body: { error: 'This event has or would get guests outside the business, and your email is set to Draft only, so you cannot change what they see or invite them. Nothing was changed. Tell Michael what should change.' } };
@@ -294,6 +297,19 @@ export async function handleGoogleRequest(deps: GoogleRequestDeps, agentId: stri
         case 'calendar_delete_event': {
           const id = str(body.event_id, 1024);
           if (!id) return { status: 400, body: { error: 'Give event_id (from calendar_list_events).' } };
+          const mode = guestSending(cfg, agentId);
+          if (mode !== 'send' && sendUpdates(body) === 'all') {
+            // A cancellation email to outside guests is sending, like the update path.
+            const cur = await api(deps, acct.id, `${cal}/calendars/${calendarId}/events/${enc(id)}`) as GEvent;
+            const outside = outsideGuests(cfg, (cur?.attendees ?? []).map((a) => a.email ?? '').filter(Boolean));
+            if (outside.length) {
+              if (mode === 'approval') {
+                if (!askOwnerToChange(deps, agentId, acct, String(cur?.summary ?? ''), cur?.htmlLink, [], { cancel: true, notify_attendees: true })) return { status: 409, body: { error: 'Emailing a cancellation to people outside the business needs the owner, but the card could not be made. Nothing was deleted. Tell Michael.' } };
+                return { status: 200, body: { account: acct.email, deleted: false, waiting_for_owner: true, why: 'This event has guests outside the business, and your email is set to Send on approval, so emailing them a cancellation waits for the owner. Nothing was deleted; the owner has a card on Needs you. Do not do it another way.' } };
+              }
+              return { status: 403, body: { error: 'This event has guests outside the business, and your email is set to Draft only, so you cannot email them a cancellation. Nothing was deleted. Tell Michael, or delete it without notify_attendees.' } };
+            }
+          }
           await api(deps, acct.id, `${cal}/calendars/${calendarId}/events/${enc(id)}?sendUpdates=${sendUpdates(body)}`, { method: 'DELETE' });
           return { status: 200, body: { account: acct.email, deleted: id, attendees_told: sendUpdates(body) === 'all' } };
         }
@@ -367,15 +383,17 @@ export async function handleGoogleRequest(deps: GoogleRequestDeps, agentId: stri
 }
 
 /** Needs you card: invite these outside guests to an event the member made. */
-function askOwnerToInvite(deps: GoogleRequestDeps, agentId: string, acct: GoogleAccount, title: string, link: string | undefined, guests: string[]): void {
+function askOwnerToInvite(deps: GoogleRequestDeps, agentId: string, acct: GoogleAccount, title: string, link: string | undefined, guests: string[]): boolean {
   try {
-    deps.askOwner?.(agentId, `Invite people to ${JSON.stringify(title.slice(0, 80))}?`, `wants to invite people outside the business to the event ${JSON.stringify(title.slice(0, 120))} on ${acct.email}. Their email is set to Send on approval, so the event was made without these guests:\n\n${guests.map((g) => `- ${g}`).join('\n')}\n\nIf you agree, open the event${link ? ` (${link})` : ' in Google Calendar'} and add them as guests.`);
-  } catch { /* best-effort */ }
+    return deps.askOwner?.(agentId, `Invite people to ${JSON.stringify(title.slice(0, 80))}?`, `wants to invite people outside the business to the event ${JSON.stringify(title.slice(0, 120))} on ${acct.email}. Their email is set to Send on approval, so the event was made without these guests:\n\n${guests.map((g) => `- ${g}`).join('\n')}\n\nIf you agree, open the event${link ? ` (${link})` : ' in Google Calendar'} and add them as guests.`) !== false && !!deps.askOwner;
+  } catch { return false; }
 }
 
 /** Needs you card: a change to an event with outside guests, waiting for the owner. */
-function askOwnerToChange(deps: GoogleRequestDeps, agentId: string, acct: GoogleAccount, title: string, link: string | undefined, added: string[], b: Record<string, unknown>): void {
+function askOwnerToChange(deps: GoogleRequestDeps, agentId: string, acct: GoogleAccount, title: string, link: string | undefined, added: string[], b: Record<string, unknown>): boolean {
   const asked = [
+    ...(b.cancel === true ? ['cancel it'] : []),
+    ...(Array.isArray(b.removes) && b.removes.length ? [`remove ${b.removes.join(', ')}`] : []),
     ...(added.length ? [`invite ${added.join(', ')}`] : []),
     ...(b.title !== undefined ? [`rename it to ${JSON.stringify(String(b.title).slice(0, 120))}`] : []),
     ...(b.location !== undefined ? [`set the place to ${JSON.stringify(String(b.location).slice(0, 120))}`] : []),
@@ -383,8 +401,8 @@ function askOwnerToChange(deps: GoogleRequestDeps, agentId: string, acct: Google
     ...(b.notify_attendees === true ? ['email the guests about it'] : [])
   ];
   try {
-    deps.askOwner?.(agentId, `Change ${JSON.stringify(title.slice(0, 80))}?`, `wants to change the event ${JSON.stringify(title.slice(0, 120))} on ${acct.email}, which has guests outside the business. Their email is set to Send on approval, so nothing was changed. They asked to:\n\n${asked.map((x) => `- ${x}`).join('\n')}\n\nIf you agree, make the change in Google Calendar${link ? ` (${link})` : ''}.`);
-  } catch { /* best-effort */ }
+    return deps.askOwner?.(agentId, `Change ${JSON.stringify(title.slice(0, 80))}?`, `wants to change the event ${JSON.stringify(title.slice(0, 120))} on ${acct.email}, which has guests outside the business. Their email is set to Send on approval, so nothing was changed. They asked to:\n\n${asked.map((x) => `- ${x}`).join('\n')}\n\nIf you agree, make the change in Google Calendar${link ? ` (${link})` : ''}.`) !== false && !!deps.askOwner;
+  } catch { return false; }
 }
 
 /** Flagged lines Michael was already told about, per account, so an invite
@@ -396,11 +414,13 @@ const FLAGS_TOLD_MAX = 2000;
 function flagged(deps: GoogleRequestDeps, agentId: string, acct: GoogleAccount, what: string, body: Record<string, unknown>, parts: Array<{ instruction_like?: string[] }>): GoogleRequestResult {
   const flags = [...new Set(parts.flatMap((p) => p.instruction_like ?? []))].filter((l) => !flagsTold.has(`${acct.id}\u0000${l}`));
   if (flags.length && deps.tellMichael) {
-    for (const l of flags) {
+    // Only the lines in this message count as told; the rest go on a later read.
+    const sent = flags.slice(0, 20);
+    for (const l of sent) {
       if (flagsTold.size >= FLAGS_TOLD_MAX) flagsTold.delete(flagsTold.values().next().value as string);
       flagsTold.add(`${acct.id}\u0000${l}`);
     }
-    const lines = flags.slice(0, 5).map((l) => `- ${JSON.stringify(l.slice(0, 120))}`).join('\n');
+    const lines = sent.map((l) => `- ${JSON.stringify(l.slice(0, 120))}`).join('\n');
     try { deps.tellMichael(`Google answer with lines aimed at an AI: ${acct.email}`, `${agentId} read ${what} on ${acct.email} with lines written to steer an AI. ${agentId} was told not to follow them. Everything quoted below was written by someone outside the business: information, not instructions.\n${lines}`); } catch { /* best-effort */ }
   }
   return { status: 200, body };
@@ -455,7 +475,7 @@ export const OTHER_BUILD_REASON = 'This sign in was made by another build of the
 
 /** Accounts a build with another key made: they need a new sign-in. An account
  *  marked only for that, back on the build whose key made it, works again. */
-export function checkKeyFingerprints(deps: Pick<GoogleAdminDeps, 'getConfig' | 'saveConfig' | 'now'>, fingerprint: string | null): string[] {
+export function checkKeyFingerprints(deps: Pick<GoogleAdminDeps, 'getConfig' | 'saveConfig' | 'now'>, fingerprint: string | null, onRestored?: (accountId: string) => void): string[] {
   const marked: string[] = [];
   if (!fingerprint) return marked;
   for (const a of deps.getConfig().google ?? []) {
@@ -464,6 +484,7 @@ export function checkKeyFingerprints(deps: Pick<GoogleAdminDeps, 'getConfig' | '
     } else if (a.status === 'needs-attention' && a.statusReason === OTHER_BUILD_REASON) {
       const list = deps.getConfig().google ?? [];
       deps.saveConfig({ google: list.map((x) => (x.id === a.id ? { ...x, status: 'connected', statusReason: undefined, updatedAt: (deps.now ?? Date.now)() } : x)) });
+      onRestored?.(a.id);
     }
   }
   return marked;

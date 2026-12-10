@@ -1496,7 +1496,11 @@ function closeGoogleCard(id: string, result: string): void {
 // A sign in another build's key made can't be refreshed with this one.
 if (SHOW_GOOGLE) {
   try {
-    for (const id of checkKeyFingerprints(googleAdmin, googleClient ? keyFingerprint(googleClient) : null)) {
+    const restored = (id: string): void => {
+      const acct = (readConfig().google ?? []).find((a) => a.id === id);
+      if (acct) closeGoogleCard(id, `${acct.email} works again on this build.`);
+    };
+    for (const id of checkKeyFingerprints(googleAdmin, googleClient ? keyFingerprint(googleClient) : null, restored)) {
       const acct = (readConfig().google ?? []).find((a) => a.id === id);
       if (acct) raiseGoogleCard(acct, OTHER_BUILD_REASON);
     }
@@ -1777,8 +1781,8 @@ const integrationBroker = new IntegrationBroker({
       try {
         const name = silentName(agentId);
         const q = { q: `**${name} ${text}`.replace('\n', '**\n'), askedAt: new Date().toISOString(), raisedBy: agentId };
-        hive.addTask({ id: `google-guests-${randomBytes(4).toString('hex')}`, title: `${name}: ${title}`.slice(0, 200), status: 'blocked', dependsOn: [], priority: 1, createdAt: new Date().toISOString(), humanQA: [q] });
-      } catch (e) { console.error('[google] ask owner', e); }
+        return hive.addTask({ id: `google-guests-${randomBytes(4).toString('hex')}`, title: `${name}: ${title}`.slice(0, 200), status: 'blocked', dependsOn: [], priority: 1, createdAt: new Date().toISOString(), humanQA: [q] }) !== false;
+      } catch (e) { console.error('[google] ask owner', e); return false; }
     },
     audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
   }, agentId, op, body) : undefined,
