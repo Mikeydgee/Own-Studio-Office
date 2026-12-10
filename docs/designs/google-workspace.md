@@ -236,13 +236,18 @@ client ID copyable, and links Google's admin help. Nothing else to build.
 
 ## Build order
 
-1. **Engines** (section 8): app tool servers for Codex and Gemini. Useful alone.
-2. **Sign-in and tokens** (sections 4, 5) behind a `SHOW_GOOGLE` flag, with the fake server tests.
-3. **Calendar tools and grants** (sections 6, 7), Settings and Capabilities (section 9).
-4. **Owner tasks in parallel:** Google Cloud project, consent screen, privacy policy and terms on
-   the website, domain proof, the two GitHub secrets and the `release.yml` change.
-5. **`drive.file` tools.** Then submit for verification with Calendar and Drive in the demo video.
-6. Later slices: Docs, Sheets, Contacts.
+Owner, 2026-12-09: "make it working for claude first end to end". Codex and Gemini come after.
+
+1. **Claude end to end** behind `SHOW_GOOGLE`: sign-in and tokens (sections 4, 5), Calendar and
+   `drive.file` tools with grants checked in the broker and in Claude's PreToolUse hook
+   (sections 6, 7), Settings and Capabilities (section 9). Tested against a fake Google server.
+2. **Owner tasks in parallel:** Google Cloud project, consent screen, privacy policy and terms on
+   the website, domain proof, the two GitHub secrets and the `release.yml` change. Until then a
+   local `.env` key lets the owner try it in the dev office.
+3. **Engines** (section 8): app tool servers for Codex and Gemini, which brings mail, GitHub,
+   WhatsApp and Google to them together.
+4. Submit for verification with Calendar and Drive in the demo video.
+5. Later slices: Docs, Sheets, Contacts.
 
 ## Owner tasks
 

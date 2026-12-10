@@ -106,6 +106,7 @@ import type { GitHubHeldStore } from './githubConnector';
 import { accessLine, unheldMailboxesLine, agentAccessSummary, whatsappLineDelivery, whatsappSetupLine, type WhatsAppLineDelivered } from '../shared/agentAccess';
 import { MAIL_TOOL_OPS, mailAccess } from '../shared/mailboxes';
 import { WHATSAPP_TOOL_OPS, whatsappAccess } from '../shared/whatsapp';
+import { googleAccess } from '../shared/google';
 import { WEB_SETTINGS_UNREADABLE, WEB_TOOLS, webAccess } from '../shared/webAccess';
 import { isQuickBooksConnectorTool, isQuickBooksResourceCall, quickbooksAccess, quickbooksCapability } from '../shared/quickbooks';
 import { handoffContext } from '../shared/safeClear';
@@ -840,6 +841,19 @@ export class HookServer {
     if (event === 'PreToolUse' && agentId && /^mcp__md-whatsapp__/.test(p.tool_name ?? '')) {
       const m = /^mcp__md-whatsapp__([a-z_]+)$/.exec(p.tool_name ?? '');
       const d = whatsappAccess(mcpConfig(), agentId, m ? WHATSAPP_TOOL_OPS[m[1]] : undefined);
+      if (!d.ok) {
+        this.emitRefused(agentId, event, p, 'mail');
+        return mcpDeny(d.reason);
+      }
+    }
+
+    // Google (md-google, docs/designs/google-workspace.md): the member's
+    // level on the account and service the call names. The broker checks the
+    // same rule again. Refusals count with mail's on Pulse.
+    if (event === 'PreToolUse' && agentId && /^mcp__md-google__/.test(p.tool_name ?? '')) {
+      const m = /^mcp__md-google__([a-z_]+)$/.exec(p.tool_name ?? '');
+      const input = p.tool_input && typeof p.tool_input === 'object' ? p.tool_input as { account?: unknown } : {};
+      const d = googleAccess(mcpConfig(), agentId, m ? m[1] : '', input.account);
       if (!d.ok) {
         this.emitRefused(agentId, event, p, 'mail');
         return mcpDeny(d.reason);

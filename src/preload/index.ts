@@ -25,6 +25,7 @@ import type { ClaudeConnectorsState } from '../shared/claudeConnectors';
 import type { ScheduledMission, ScheduleRequest } from '../shared/missions';
 import type { MailProposal, ProposalDecision, StandingApproval } from '../shared/mailProposals';
 import type { WhatsAppAccount } from '../shared/whatsapp';
+import type { GoogleAccount } from '../shared/google';
 import type { GitHubCapability, HeldWrite } from '../shared/github';
 import type { OwnerDock } from '../shared/ownerRequests';
 import type { AgentProvider } from '../shared/agentProvider';
@@ -295,6 +296,10 @@ export interface HarnessConfig {
   godModel?: string;
   mailboxes?: MailboxRecord[];
   whatsapp?: WhatsAppAccount;
+  /** Google accounts signed in with the app's own Google sign-in
+   *  (shared/google.ts). Metadata only; each refresh token lives in the
+   *  secret store under `google:<id>`. */
+  google?: GoogleAccount[];
   agentCapabilities?: { [agentId: string]: AgentCapabilities };
   /** The QuickBooks row's switch under Settings > Connections > Claude connectors.
    *  Off or absent refuses everyone. Mirrors src/main/config.ts. */
@@ -1436,6 +1441,13 @@ const api = {
   decideWhatsApp: (id: string, how: 'send' | 'copy' | 'changes' | 'decline', body?: string, note?: string): Promise<{ ok: boolean; error?: string; opened?: boolean }> =>
     ipcRenderer.invoke('whatsapp:decide', id, how, body, note),
   /** The WhatsApp account (no key) and who holds it. */
+  /** Google through the app's own sign in (docs/designs/google-workspace.md). */
+  googleGet: (): Promise<{ available: boolean; accounts: GoogleAccount[] }> => ipcRenderer.invoke('google:get'),
+  googleSignIn: (services?: string[], loginHint?: string): Promise<{ ok: true; account: GoogleAccount } | { ok: false; reason: string; cancelled?: boolean }> =>
+    ipcRenderer.invoke('google:signIn', services, loginHint),
+  googleRemove: (accountId: string): Promise<{ ok: boolean; revoked: boolean; affected: string[] }> => ipcRenderer.invoke('google:remove', accountId),
+  googleSetCapability: (agentId: string, accountId: string, service: string, level: 'read' | 'change' | null): Promise<{ ok: boolean; restartNeeded: boolean; reason?: string }> =>
+    ipcRenderer.invoke('google:setCapability', agentId, accountId, service, level),
   whatsappGet: (): Promise<{ account: WhatsAppAccount | null; holder: string | null }> => ipcRenderer.invoke('whatsapp:get'),
   /** Tests a Bird key and saves it. */
   whatsappSave: (key: string): Promise<{ ok: true; account: WhatsAppAccount } | { ok: false; reason: string }> => ipcRenderer.invoke('whatsapp:save', key),

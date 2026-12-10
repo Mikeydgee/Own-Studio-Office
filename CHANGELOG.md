@@ -8,6 +8,9 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 
 ## [Unreleased]
 
+### Added
+- **Google Calendar and Drive, on any Google account.** Settings, Connections has a Google section: sign in with Google in your browser, as many accounts as you like, none tied to your Claude login. On each member's Access tab, give Calendar or Drive per account: Off, Read only or Can change. Members read and plan with your calendar, and read and write the Drive files the office makes or you share with it. Event invites go out only when the work asks for it, and text from outside the business is screened as with email. Claude members first; Codex and Gemini follow. Needs a build with the app's Google key: until the official one ships it, Google shows as not in this build.
+
 ### Changed
 - **Waiting for you takes you to Michael's question.** Under a message Michael answered with a question of his own, Waiting for you is now a link: it scrolls to his question and starts your reply to it. The red count opens there too, so you no longer land on your own message with his question out of view.
 

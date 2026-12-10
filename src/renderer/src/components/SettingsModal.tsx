@@ -2,6 +2,7 @@ import { ResearchPrivacySettings } from './ResearchPrivacySettings';
 import { cleanDataClassOverrides } from '../../../shared/dataClasses';
 import { MailboxesSettings } from './MailboxesSettings';
 import { WhatsAppSettings } from './WhatsAppSettings';
+import { GoogleSettings } from './GoogleSettings';
 import type { PlaceGroup } from '@shared/settingsPlaces';
 import { ClaudeConnectorsSettings } from './ClaudeConnectorsSettings';
 import { useState, useEffect, useRef, type CSSProperties } from 'react';
@@ -13,7 +14,7 @@ import { agentModels, type HarnessConfig } from '@/store/config';
 import { useStore } from '@/store/store';
 import { clearLocalState, restoreLocalState, snapshotLocalState } from '@/store/localState';
 import { plainReasonKey } from '@/store/plainReason';
-import { SHOW_MAILBOXES, SHOW_SIMPLE_MODE_SWITCH, SHOW_WHATSAPP } from '@shared/buildFeatures';
+import { SHOW_GOOGLE, SHOW_MAILBOXES, SHOW_SIMPLE_MODE_SWITCH, SHOW_WHATSAPP } from '@shared/buildFeatures';
 import { InfoTip } from './InfoTip';
 import { OfficeGuardNotice, type OfficeGuard } from './OfficeGuardNotice';
 import { YourBusinesses } from './YourBusinesses';
@@ -1203,6 +1204,13 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
                         )}
 
                       </>)}
+
+                      {/* Google through the app's own sign in (docs/designs/google-workspace.md). */}
+                      {SHOW_GOOGLE && (
+                        <div data-settings-group="google" style={{ scrollMarginTop: 8 }}>
+                          <GoogleSettings focus={groupFocus?.group === 'google' ? groupFocus : undefined} />
+                        </div>
+                      )}
 
                       {/* Connected-services registry (generic, registry-driven). */}
                       <IntegrationsRegistry />

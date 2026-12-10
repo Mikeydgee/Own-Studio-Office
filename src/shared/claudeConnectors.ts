@@ -76,6 +76,8 @@ export const INTEGRATIONS_MCP_SERVER = 'md-integrations';
 export const GIT_MCP_SERVER = 'md-git';
 /** The app's WhatsApp tools (docs/designs/whatsapp-channel.md); Capabilities decide each call, in the hook and the broker. */
 export const WHATSAPP_MCP_SERVER = 'md-whatsapp';
+/** The app's Google tools (docs/designs/google-workspace.md); Capabilities decide each call, in the hook and the broker. */
+export const GOOGLE_MCP_SERVER = 'md-google';
 
 const KEY_MAX = 80;
 const URL_MAX = 300;
@@ -225,7 +227,7 @@ export function mcpTarget(cfg: ConnectorConfig, toolName: string, input: unknown
     // A list with no server would show every server the session connected:
     // deny rules hide a server's tools, not its resources (owner, 2026-10-02).
     if (typeof s !== 'string' || !s) return { kind: 'all-servers' };
-    if (s === APP_MCP_SERVER || s === INTEGRATIONS_MCP_SERVER || s === GIT_MCP_SERVER || s === WHATSAPP_MCP_SERVER || s.startsWith(MCP_INTEGRATION_PREFIX)) return { kind: 'app' };
+    if (s === APP_MCP_SERVER || s === INTEGRATIONS_MCP_SERVER || s === GIT_MCP_SERVER || s === WHATSAPP_MCP_SERVER || s === GOOGLE_MCP_SERVER || s.startsWith(MCP_INTEGRATION_PREFIX)) return { kind: 'app' };
     const c = /^claude\.ai (.+)$/.exec(s);
     if (c) {
       const key = knownKeys(cfg).find((k) => k === c[1].trim());
@@ -238,7 +240,7 @@ export function mcpTarget(cfg: ConnectorConfig, toolName: string, input: unknown
   server = m[1];
   // An MCP server the owner added with a token: the broker checks the member's
   // grant on every call (integrationBroker mcpProxy).
-  if (server.startsWith(`${APP_MCP_SERVER}__`) || server.startsWith(`${INTEGRATIONS_MCP_SERVER}__`) || server.startsWith(`${GIT_MCP_SERVER}__`) || server.startsWith(`${WHATSAPP_MCP_SERVER}__`) || server.startsWith(MCP_INTEGRATION_PREFIX)) return { kind: 'app' };
+  if (server.startsWith(`${APP_MCP_SERVER}__`) || server.startsWith(`${INTEGRATIONS_MCP_SERVER}__`) || server.startsWith(`${GIT_MCP_SERVER}__`) || server.startsWith(`${WHATSAPP_MCP_SERVER}__`) || server.startsWith(`${GOOGLE_MCP_SERVER}__`) || server.startsWith(MCP_INTEGRATION_PREFIX)) return { kind: 'app' };
   // The longest matching prefix wins ("Google" vs "Google Drive"). Two names
   // that become the same tool prefix ("Foo Bar", "Foo_Bar") cannot be told
   // apart, so neither is (Codex adversarial review, 2026-10-02).
