@@ -125,6 +125,25 @@ test('sign in: PKCE and the loopback, a refresh token and the account\'s email',
   assert.equal(createHash('sha256').update(form.code_verifier).digest('base64url'), asked.get('code_challenge'), 'the verifier matches the challenge');
 });
 
+test('sign in: a closed tab can be reopened, and the reopened page still finishes', async () => {
+  const tok = fakeTokens({ body: { access_token: 'at', expires_in: 3600, refresh_token: 'rt', scope: 'openid email', id_token: idToken('office@example.com') } });
+  let page = null;
+  let opened = 0;
+  // The first tab is closed before the owner signs in: nothing comes back.
+  const pending = auth.signIn({
+    client, fetchImpl: tok.fetchImpl, scopes: ['openid'], timeoutMs: 5000,
+    onUrl: (url) => { page = url; },
+    openExternal: async (url) => { opened++; assert.equal(url, page, 'the page told to the app is the page opened'); }
+  });
+  while (!page) await new Promise((r) => setImmediate(r));
+  // Reopen opens the same page; this time the owner finishes.
+  await browser((q) => ({ code: 'the-code', state: q.get('state') }))(page);
+  const res = await pending;
+  assert.equal(opened, 1);
+  assert.equal(res.ok, true);
+  assert.equal(res.email, 'office@example.com');
+});
+
 test('sign in refuses a wrong state, and says why when Google or an admin says no', async () => {
   const tok = fakeTokens({ body: { access_token: 'at', refresh_token: 'rt', id_token: idToken('a@example.com') } });
   const run = (reply, extra = {}) => auth.signIn({ client, fetchImpl: tok.fetchImpl, scopes: ['openid'], timeoutMs: 3000, openExternal: browser(reply), ...extra });
@@ -385,6 +404,8 @@ test('Claude\'s hook refuses md-google calls the member was not given, before th
 test('index.ts starts a granted member with md-google, and the server is packaged', () => {
   const fs = require('node:fs');
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+  assert.match(src, /ipcMain\.handle\('google:reopen'[\s\S]{0,200}shell\.openExternal\(googleSignInUrl\)/, 'Reopen opens the waiting sign in page again');
+  assert.match(src, /onUrl: \(url\) => \{ googleSignInUrl = url; \}/);
   assert.match(src, /const wantsGoogle = SHOW_GOOGLE && hasGoogleTools\(cfg\.agentCapabilities\?\.\[agentId\]\);/);
   assert.match(src, /\[GOOGLE_MCP_SERVER\]: \{ command: hive\.nodeCommand\(\), args: \[mdGoogleScriptPath\(\)\], env \}/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'electron-builder.yml'), 'utf8'), /from: resources\/md-google-mcp\.cjs/);

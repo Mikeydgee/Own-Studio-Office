@@ -1445,6 +1445,8 @@ const api = {
   googleGet: (): Promise<{ available: boolean; accounts: GoogleAccount[] }> => ipcRenderer.invoke('google:get'),
   googleSignIn: (services?: string[], loginHint?: string): Promise<{ ok: true; account: GoogleAccount } | { ok: false; reason: string; cancelled?: boolean }> =>
     ipcRenderer.invoke('google:signIn', services, loginHint),
+  /** Opens the waiting sign in's page again, after its tab was closed. */
+  googleReopen: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('google:reopen'),
   googleRemove: (accountId: string): Promise<{ ok: boolean; revoked: boolean; affected: string[] }> => ipcRenderer.invoke('google:remove', accountId),
   googleSetCapability: (agentId: string, accountId: string, service: string, level: 'read' | 'change' | null): Promise<{ ok: boolean; restartNeeded: boolean; reason?: string }> =>
     ipcRenderer.invoke('google:setCapability', agentId, accountId, service, level),

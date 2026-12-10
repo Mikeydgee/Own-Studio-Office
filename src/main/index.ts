@@ -5217,6 +5217,8 @@ ipcMain.handle('mail:setSendOnly', (_evt, agentId: unknown, grant: unknown) => {
 // ─── IPC: Google (docs/designs/google-workspace.md) ───────────────────────────
 // Sign in runs in the owner's browser; tokens never reach the window.
 let googleSigningIn = false;
+// The page of the sign in now waiting, so a closed tab can be opened again.
+let googleSignInUrl: string | null = null;
 ipcMain.handle('google:get', () => {
   const cfg = readConfig();
   return { available: SHOW_GOOGLE && !!googleClient, accounts: SHOW_GOOGLE ? cfg.google ?? [] : [] };
@@ -5232,7 +5234,8 @@ ipcMain.handle('google:signIn', async (evt, services: unknown, loginHint: unknow
       client: googleClient,
       scopes: scopesFor(wanted.length ? wanted : GOOGLE_SERVICES),
       loginHint: typeof loginHint === 'string' && loginHint.includes('@') ? loginHint.slice(0, 320) : undefined,
-      openExternal: (url) => shell.openExternal(url)
+      openExternal: (url) => shell.openExternal(url),
+      onUrl: (url) => { googleSignInUrl = url; }
     });
     if (!res.ok) return { ok: false, reason: res.reason, cancelled: res.cancelled === true };
     const saved = saveGoogleSignIn(googleAdmin, res.email, res.tokens.refresh_token, res.tokens.scope, keyFingerprint(googleClient));
@@ -5240,7 +5243,12 @@ ipcMain.handle('google:signIn', async (evt, services: unknown, loginHint: unknow
     return saved;
   } finally {
     googleSigningIn = false;
+    googleSignInUrl = null;
   }
+});
+ipcMain.handle('google:reopen', async (evt) => {
+  if (!fromAppPage(evt) || !googleSignInUrl) return { ok: false };
+  try { await shell.openExternal(googleSignInUrl); return { ok: true }; } catch { return { ok: false }; }
 });
 ipcMain.handle('google:remove', async (evt, accountId: unknown) => {
   if (!fromAppPage(evt) || typeof accountId !== 'string') return { ok: false, revoked: false, affected: [] };

@@ -1553,6 +1553,7 @@
     "title": "Google",
     "signIn": "Sign in with Google",
     "signingIn": "Finish in your browser…",
+    "reopen": "Reopen",
     "addAnother": "Add another account",
     "unavailable": "Not in this build",
     "unavailableTip": "Official downloads include Google sign in.",

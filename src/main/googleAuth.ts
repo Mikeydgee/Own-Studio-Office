@@ -152,6 +152,8 @@ export type SignInResult =
 export interface SignInDeps extends AuthDeps {
   /** Opens the system browser. */
   openExternal: (url: string) => Promise<void>;
+  /** Told the sign-in page's address, so the owner can open it again. */
+  onUrl?: (url: string) => void;
   scopes: readonly string[];
   loginHint?: string;
   timeoutMs?: number;
@@ -206,6 +208,7 @@ export async function signIn(deps: SignInDeps): Promise<SignInResult> {
         redirectUri = `http://127.0.0.1:${port}/callback`;
         timer = setTimeout(() => resolve({ error: 'timeout' }), deps.timeoutMs ?? SIGN_IN_TIMEOUT_MS);
         const url = authUrl({ clientId: deps.client.clientId, redirectUri, scopes: deps.scopes, state, challenge: pkce.challenge, loginHint: deps.loginHint, base: deps.authBase });
+        deps.onUrl?.(url);
         deps.openExternal(url).catch(() => resolve({ error: 'open' }));
       });
     });

@@ -72,9 +72,17 @@ export function GoogleSettings({ focus }: { focus?: { seq: number } } = {}) {
           ? <><span style={hint}>{t('google.unavailable')}</span><InfoTip label={t('google.title')} text={t('google.unavailableTip')} /></>
           : <InfoTip label={t('google.title')} text={`${t('google.intro')} ${t('google.introTip')}`} />}
         <span style={{ flex: 1 }} />
-        {available && (
-          <PixelButton variant={accounts.length ? 'ghost' : 'secondary'} size="sm" disabled={busy} onClick={() => { void signIn(); }}>
-            {busy ? t('google.signingIn') : accounts.length ? t('google.addAnother') : t('google.signIn')}
+        {available && busy && (
+          <>
+            <span style={hint} role="status">{t('google.signingIn')}</span>
+            <PixelButton variant="secondary" size="sm" onClick={() => { void window.cth.googleReopen().catch(() => undefined); }}>
+              {t('google.reopen')}
+            </PixelButton>
+          </>
+        )}
+        {available && !busy && (
+          <PixelButton variant={accounts.length ? 'ghost' : 'secondary'} size="sm" onClick={() => { void signIn(); }}>
+            {accounts.length ? t('google.addAnother') : t('google.signIn')}
           </PixelButton>
         )}
       </div>
