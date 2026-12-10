@@ -1,6 +1,6 @@
 # Google Workspace through the app's own Google sign-in
 
-Status: draft, 2026-12-09. Owner decisions G1 to G4 taken in conversation; G5 to G9 open. Not built.
+Status: decided, 2026-12-09. Owner decisions G1 to G9 taken in conversation. Not built.
 Related: `multi-mailbox.md` (MB-0, MB-1, MB-7), `claude-connectors.md`, `github-connector-modes.md`,
 `engine-neutral-background-checks.md`.
 
@@ -30,11 +30,11 @@ Today the only path to those is Claude's own connectors on claude.ai. Two proble
 | G2 | Each business registering its own Google Cloud app is ruled out as too much setup. | Owner, 2026-12-09: "too much so lets take that out". |
 | G3 | One Google app, owned by the project, ships in official builds. Reverses MB-0 ("no central OAuth app", 2026-09-26) **for Google only**. Microsoft stays under MB-0 until the owner says otherwise. | Follows from G2; owner confirmed the direction when choosing it. |
 | G4 | The Google key never goes in the repo. CI adds it to official builds from GitHub secrets. Forks build without it and show Google as unavailable. No field in Settings to bring your own key. | Owner asked how secrets stay out of an open source repo and how forks behave; this was the answer given. |
-| G5 | First slice: Calendar plus Drive limited to files the app creates or the owner picks (`drive.file`). | **Open.** Recommendation. |
-| G6 | Gmail stays on the app password IMAP connection. No Gmail OAuth scope that reads mail. | **Open.** Recommendation: reading Gmail is a restricted scope, which needs a paid yearly outside security assessment. |
-| G7 | Google tools reach Codex and Gemini members too, which means app tool servers attach to every engine, not only Claude. | **Open.** Recommendation: yes, it is the reason for G1. |
-| G8 | Grant levels per member per Google service: Off, Read only, Can change. | **Open.** Recommendation, matching QuickBooks and integrations. |
-| G9 | Claude's own Google connectors stay listed in Claude connectors, unchanged. | **Open.** Recommendation, per `never-filter-connector-choices`. |
+| G5 | First slice: Calendar plus Drive limited to files the app creates or the owner picks (`drive.file`). | Owner, 2026-12-09: "Yes, take them all" (the recommendation). |
+| G6 | Gmail stays on the app password IMAP connection. No Gmail OAuth scope that reads mail. | Owner, 2026-12-09: "Yes, take them all" (the recommendation). Reading Gmail is a restricted scope, which needs a paid yearly outside security assessment. |
+| G7 | Google tools reach Codex and Gemini members too, which means app tool servers attach to every engine, not only Claude. | Owner, 2026-12-09: "Yes, take them all" (the recommendation). It is the reason for G1. |
+| G8 | Grant levels per member per Google service: Off, Read only, Can change. | Owner, 2026-12-09: "Yes, take them all" (the recommendation). Matches QuickBooks and integrations. |
+| G9 | Claude's own Google connectors stay listed in Claude connectors, unchanged. | Owner, 2026-12-09: "Yes, take them all" (the recommendation). Per `never-filter-connector-choices`. |
 
 ## The design
 
@@ -252,7 +252,6 @@ client ID copyable, and links Google's admin help. Nothing else to build.
 - [ ] Add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` as repository secrets; make or approve
       the `release.yml` change that passes them to the build.
 - [ ] Record the verification video once Calendar and Drive work.
-- [ ] Decide G5 to G9.
 
 ## Sources
 
