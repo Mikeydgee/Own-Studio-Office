@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
-import { MiniButton } from './triggers/ui';
+import { Disclosure, MiniButton } from './triggers/ui';
+import { LineGlyph, StatePill, connectionLine, lineHead, lineName } from './ConnectionLine';
 import { InfoTip } from './InfoTip';
 import { useHarnessConfig } from '@/hooks/useHarnessConfig';
 import { useStore } from '@/store/store';
 import { GOOGLE_SERVICES, type GoogleAccount, type GoogleService } from '@shared/google';
-import { groupName, hint, panelStyle } from './fieldText';
+import { hint } from './fieldText';
 
 /**
  * Settings > Connections > Google (docs/designs/google-workspace.md, section 9).
@@ -16,7 +17,7 @@ import { groupName, hint, panelStyle } from './fieldText';
  * the Google key shows the row as unavailable. Who may use an account is on
  * each member's Access tab.
  */
-export function GoogleSettings({ focus }: { focus?: { seq: number } } = {}) {
+export function GoogleSettings({ focus, onAvailable }: { focus?: { seq: number }; onAvailable?: (available: boolean) => void } = {}) {
   const { t } = useTranslation();
   const config = useHarnessConfig();
   const agents = useStore((s) => s.agents);
@@ -25,18 +26,28 @@ export function GoogleSettings({ focus }: { focus?: { seq: number } } = {}) {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const titleRef = useRef<HTMLSpanElement>(null);
+  const titleRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  // Unfold by itself once, when an account needs the owner (as Mailboxes).
+  const decided = useRef(false);
+  useEffect(() => {
+    if (decided.current || !config) return;
+    decided.current = true;
+    if ((config.google ?? []).some((a) => a.status === 'needs-attention')) setOpen(true);
+  }, [config]);
 
   useEffect(() => {
     let live = true;
-    window.cth.googleGet().then((r) => { if (live) setAvailable(r.available); }, () => { if (live) setAvailable(false); });
+    window.cth.googleGet().then((r) => { if (live) { setAvailable(r.available); onAvailable?.(r.available); } }, () => { if (live) { setAvailable(false); onAvailable?.(false); } });
     return () => { live = false; };
   }, []);
   // Michael's [Settings, Connections, Google] link lands here.
-  useEffect(() => { if (focus) titleRef.current?.focus(); }, [focus?.seq]);
+  useEffect(() => { if (!focus) return; setOpen(true); titleRef.current?.focus(); }, [focus?.seq]);
 
   if (!config) return null;
   const accounts: GoogleAccount[] = config.google ?? [];
+  const needs = accounts.filter((x) => x.status === 'needs-attention').length;
   const nameOf = (id: string): string => agents.find((a) => a.id === id)?.name ?? id;
   const holders = (accountId: string): string[] =>
     Object.entries(config.agentCapabilities ?? {}).filter(([, c]) => c?.google?.[accountId] && Object.values(c.google[accountId]).some(Boolean)).map(([id]) => nameOf(id));
@@ -65,12 +76,24 @@ export function GoogleSettings({ focus }: { focus?: { seq: number } } = {}) {
   };
 
   return (
-    <div style={{ ...panelStyle, gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span ref={titleRef} tabIndex={-1} style={groupName}>{t('google.title')}</span>
+    <div style={connectionLine}>
+      <div style={lineHead}>
+        <button ref={titleRef} type="button" aria-expanded={open} aria-controls={listId} disabled={!accounts.length} onClick={() => setOpen((o) => !o)} style={foldButton}>
+          <Disclosure open={open && accounts.length > 0} />
+          <LineGlyph kind="google" />
+          <span style={lineName}>{t('google.title')}</span>
+        </button>
         {available === false
-          ? <><span style={hint}>{t('google.unavailable')}</span><InfoTip label={t('google.title')} text={t('google.unavailableTip')} /></>
-          : <InfoTip label={t('google.title')} text={`${t('google.intro')} ${t('google.introTip')}`} />}
+          ? <StatePill state="off">{t('google.notInBuild')}</StatePill>
+          : needs > 0
+            ? <StatePill state="needs">{t('mailboxes.statusNeeds')}</StatePill>
+            : accounts.length > 0 && <StatePill state="ok">{t('mailboxes.statusConnected')}</StatePill>}
+        {accounts.length > 0 && (
+          <span style={{ ...hint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: '0 1 auto' }}>
+            {accounts.length === 1 ? `${accounts[0].email} · ${accounts[0].services.map(words).join(', ') || t('google.noneAllowed')}` : t('google.accounts', { count: accounts.length })}
+          </span>
+        )}
+        <InfoTip label={t('google.title')} text={available === false ? t('google.unavailableTip') : `${t('google.intro')} ${t('google.introTip')}`} />
         <span style={{ flex: 1 }} />
         {available && busy && (
           <>
@@ -86,6 +109,7 @@ export function GoogleSettings({ focus }: { focus?: { seq: number } } = {}) {
           </PixelButton>
         )}
       </div>
+      <div id={listId} hidden={!open || !accounts.length} style={{ display: open && accounts.length ? 'flex' : 'none', flexDirection: 'column', gap: 8 }}>
       {accounts.map((a) => {
         const needsYou = a.status === 'needs-attention';
         const missing = GOOGLE_SERVICES.filter((s) => !a.services.includes(s));
@@ -93,8 +117,10 @@ export function GoogleSettings({ focus }: { focus?: { seq: number } } = {}) {
         return (
           <div key={a.id} data-google-account={a.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ ...badge, ...(needsYou ? needsBadge : okBadge) }}><Dot color={needsYou ? 'var(--cth-coral)' : 'var(--cth-mint)'} />{needsYou ? t('mailboxes.statusNeeds') : t('mailboxes.statusConnected')}</span>
-              <span style={{ fontSize: 13, color: 'var(--cth-ink-900)' }}>{a.email}</span>
+              {available === false
+                ? <StatePill state="off">{t('google.kept')}</StatePill>
+                : <StatePill state={needsYou ? 'needs' : 'ok'}>{needsYou ? t('mailboxes.statusNeeds') : t('mailboxes.statusConnected')}</StatePill>}
+              <span style={{ fontSize: 13, color: 'var(--cth-ink-900)', opacity: available === false ? 0.6 : 1 }}>{a.email}</span>
               <span style={hint}>{a.services.length ? a.services.map(words).join(', ') : t('google.noneAllowed')}</span>
               <span style={{ flex: 1 }} />
               {available && needsYou && <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => { void signIn(undefined, a.email); }}>{t('google.signInAgain')}</PixelButton>}
@@ -114,17 +140,16 @@ export function GoogleSettings({ focus }: { focus?: { seq: number } } = {}) {
           </div>
         );
       })}
+      {available === false && accounts.length > 0 && <div style={hint}>{t('google.keptNote')}</div>}
+      </div>
       {error && <div role="alert" style={alertLine}>! {error}</div>}
       {note && <div role="status" style={hint}>{note}</div>}
     </div>
   );
 }
 
-function Dot({ color }: { color: string }) {
-  return <span aria-hidden="true" style={{ width: 8, height: 8, background: color, display: 'inline-block' }} />;
-}
-
 const alertLine: CSSProperties = { fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-900)' };
-const badge: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, lineHeight: '20px', padding: '0 6px', flexShrink: 0 };
-const okBadge: CSSProperties = { background: 'var(--cth-mint-light)', color: 'var(--cth-ink-900)' };
-const needsBadge: CSSProperties = { background: 'var(--cth-coral-light)', color: 'var(--cth-ink-900)' };
+const foldButton: CSSProperties = {
+  display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', border: 'none', background: 'transparent',
+  cursor: 'pointer', textAlign: 'start', fontFamily: 'var(--cth-font-ui)', color: 'var(--cth-ink-900)'
+};

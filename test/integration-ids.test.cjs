@@ -45,7 +45,8 @@ test('the next free id is still a valid id, at the 40 character cap too', () => 
 test('the Connections form gives a new integration an id the others do not have', () => {
   // Value: protects=both ways Settings sets a new integration's id pass the registered ids; fails_when=the template pick or a typed label slugs the id without them; why_new=neither passed them; seam=source pin, the form needs React
   const src = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/components/IntegrationsRegistry.tsx'), 'utf8');
-  assert.match(src, /const takenIds = records\.map\(\(r\) => r\.id\);/);
+  // Every integration's id, GitHub and other services alike: each line shows only its own, but ids are shared.
+  assert.match(src, /const takenIds = allRecords\.map\(\(r\) => r\.id\);/);
   assert.match(src, /draftFromTemplate\(t, Date\.now\(\), takenIds\)/);
   const newIds = [...src.matchAll(/\bid: slugify\(([^)]*)\)/g)].map((m) => m[1]);
   assert.equal(newIds.length, 2, 'the template pick and a typed label');

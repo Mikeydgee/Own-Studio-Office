@@ -1,10 +1,8 @@
 import { ResearchPrivacySettings } from './ResearchPrivacySettings';
 import { cleanDataClassOverrides } from '../../../shared/dataClasses';
-import { MailboxesSettings } from './MailboxesSettings';
-import { WhatsAppSettings } from './WhatsAppSettings';
-import { GoogleSettings } from './GoogleSettings';
 import type { PlaceGroup } from '@shared/settingsPlaces';
 import { ClaudeConnectorsSettings } from './ClaudeConnectorsSettings';
+import { AppConnections } from './AppConnections';
 import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { fieldLabel, groupName, hint, panelStyle } from './fieldText';
 import { useDialog } from '@/shell/useDialog';
@@ -29,7 +27,6 @@ import { cityLine, cleanCompanyProfile, mergeEditedProfile } from '@shared/compa
 import { SetupPanel } from './SetupPanel';
 import { ClaudeSignInSettings } from './ClaudeSignInSettings';
 import { Icon } from './Icon';
-import { IntegrationsRegistry } from './IntegrationsRegistry';
 
 export interface SettingsModalProps {
   config: HarnessConfig;
@@ -1181,39 +1178,19 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
 
                   {activeSection === 'Connections' && (
                     <>
-                      {/* Claude connectors first (docs/designs/claude-connectors.md,
+                      {/* The app's own connections first, as one group
+                          (docs/designs/connections-grouped-mockup.html, owner
+                          2026-12-09): Mailboxes, Google, GitHub, WhatsApp and
+                          other services, each a line with its screen folded in place. */}
+                      <AppConnections focus={groupFocus ?? undefined} />
+
+                      {/* Claude connectors (docs/designs/claude-connectors.md,
                           design D2): every connector on the owner's Claude account,
                           off until turned on here; who may use one is on each
                           agent's Access tab. QuickBooks and Gmail are rows in it. */}
                       <div data-settings-group="claude-connectors" style={{ scrollMarginTop: 8 }}>
                         <ClaudeConnectorsSettings />
                       </div>
-
-
-                      {/* The mailboxes added here (docs/designs/multi-mailbox.md).
-                          Hidden with SHOW_MAILBOXES. */}
-                      {SHOW_MAILBOXES && (<>
-                        <div data-settings-group="mailboxes" style={{ scrollMarginTop: 8 }}>
-                          <MailboxesSettings focus={groupFocus?.group === 'mailboxes' ? groupFocus : undefined} />
-                        </div>
-                        {/* WhatsApp through Bird (docs/designs/whatsapp-channel.md). */}
-                        {SHOW_WHATSAPP && (
-                          <div data-settings-group="whatsapp" style={{ scrollMarginTop: 8 }}>
-                            <WhatsAppSettings focus={groupFocus?.group === 'whatsapp' ? groupFocus : undefined} />
-                          </div>
-                        )}
-
-                      </>)}
-
-                      {/* Google through the app's own sign in (docs/designs/google-workspace.md). */}
-                      {SHOW_GOOGLE && (
-                        <div data-settings-group="google" style={{ scrollMarginTop: 8 }}>
-                          <GoogleSettings focus={groupFocus?.group === 'google' ? groupFocus : undefined} />
-                        </div>
-                      )}
-
-                      {/* Connected-services registry (generic, registry-driven). */}
-                      <IntegrationsRegistry />
 
                     </>
                   )}

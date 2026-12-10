@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Connections, grouped: mockup</title>
+<style>
+  :root {
+    --ink: #1E1B2E; --ink-2: #4A4660; --ink-3: #6C6884; --ink-4: #B4B1C6;
+    --line: #E8E6F2; --line-2: #DAD7EA; --bg: #F5F4FA; --paper: #FFFFFF;
+    --green: #1FB872; --green-soft: #E3F7EC; --green-text: #157D4D;
+    --coral: #FF5A5F; --coral-soft: #FFECEC; --coral-text: #C8303A;
+    --lilac: #8B5CF6; --lilac-soft: #F0EAFE;
+    --font: "Sora", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #E9E7F2; font-family: var(--font); color: var(--ink); }
+  .page { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; padding: 28px; max-width: 1500px; margin: 0 auto; }
+  .frame { background: var(--paper); border-radius: 18px; padding: 22px; box-shadow: 0 6px 24px rgba(30,27,46,.08); }
+  .cap { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--lilac); margin: 0 0 4px; }
+  .capnote { font-size: 13px; color: var(--ink-3); margin: 0 0 16px; line-height: 19px; }
+  h2.tab { font-size: 20px; margin: 0 0 14px; letter-spacing: -0.02em; }
+
+  .group { background: var(--bg); border-radius: 16px; padding: 14px 16px; margin-bottom: 14px; }
+  .ghead { display: flex; align-items: center; gap: 10px; }
+  .chev { width: 18px; color: var(--ink-3); font-size: 14px; }
+  .gname { font-size: 16px; font-weight: 600; letter-spacing: -0.02em; }
+  .gsum { font-size: 13px; color: var(--ink-3); }
+  .info { width: 17px; height: 17px; border-radius: 50%; border: 1.5px solid var(--ink-4); color: var(--ink-3); font-size: 10px; font-weight: 700; display: inline-grid; place-items: center; }
+  .spacer { flex: 1; }
+  .btn { font: 600 13px var(--font); border-radius: 10px; padding: 7px 13px; border: 1px solid var(--line-2); background: var(--paper); color: var(--ink); white-space: nowrap; }
+  .btn.dark { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--ink-2); }
+  .pill { font-size: 12px; font-weight: 600; border-radius: 6px; padding: 2px 8px; display: inline-flex; align-items: center; gap: 6px; }
+  .pill.ok { background: var(--green-soft); color: var(--green-text); }
+  .pill.ok::before { content: ""; width: 8px; height: 8px; background: var(--green); border-radius: 2px; }
+  .pill.need { background: var(--coral-soft); color: var(--coral-text); }
+  .pill.off { background: #EEEDF4; color: var(--ink-3); }
+
+  .rows { margin-top: 12px; background: var(--paper); border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+  .row { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-top: 1px solid var(--line); min-height: 52px; }
+  .row:first-child { border-top: 0; }
+  .glyph { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; flex: none; }
+  .rname { font-size: 14px; font-weight: 600; min-width: 92px; }
+  .rsum { font-size: 13px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .open { background: #FBFAFE; }
+  .detail { padding: 4px 12px 14px 50px; border-top: 1px dashed var(--line); }
+  .acct { display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 13px; }
+  .acct .who { font-weight: 600; }
+  .acct .what { color: var(--ink-3); }
+  .muted { opacity: .55; }
+  .note { font-size: 12px; color: var(--ink-3); margin: 6px 0 0; }
+
+  .legend { grid-column: 1 / -1; background: var(--paper); border-radius: 18px; padding: 18px 22px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+  .legend h3 { margin: 0 0 8px; font-size: 15px; color: var(--ink); }
+  .legend ol { margin: 0; padding-left: 20px; }
+  .legend li { margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- A: the page as it opens -->
+  <div class="frame">
+    <p class="cap">A. As the page opens</p>
+    <p class="capnote">The app's own connections become one group, first on the page. Each connection is one line with its state and its main button. Claude connectors stay their own group below, folded as today.</p>
+    <h2 class="tab">Connections</h2>
+
+    <div class="group">
+      <div class="ghead">
+        <span class="chev">⌄</span>
+        <span class="gname">Don't Be Michael connections</span>
+        <span class="gsum">3 connected</span>
+        <span class="info">i</span>
+      </div>
+      <div class="rows">
+        <div class="row">
+          <span class="chev">›</span>
+          <span class="glyph" style="background:#6B5878">✉</span>
+          <span class="rname">Mailboxes</span>
+          <span class="pill ok">1</span>
+          <span class="rsum">hello@dontbemichael.com</span>
+          <span class="spacer"></span>
+          <button class="btn">Add a mailbox</button>
+        </div>
+        <div class="row">
+          <span class="chev">›</span>
+          <span class="glyph" style="background:#4285F4">G</span>
+          <span class="rname">Google</span>
+          <span class="pill ok">connected</span>
+          <span class="rsum">hello@dontbemichael.com · Calendar, Drive</span>
+          <span class="spacer"></span>
+          <button class="btn ghost">Add another</button>
+        </div>
+        <div class="row">
+          <span class="chev">›</span>
+          <span class="glyph" style="background:#24292F">GH</span>
+          <span class="rname">GitHub</span>
+          <span class="pill ok">connected</span>
+          <span class="rsum">example-org</span>
+          <span class="spacer"></span>
+        </div>
+        <div class="row">
+          <span class="chev">›</span>
+          <span class="glyph" style="background:#25D366">W</span>
+          <span class="rname">WhatsApp</span>
+          <span class="pill off">not connected</span>
+          <span class="spacer"></span>
+          <button class="btn">Connect WhatsApp</button>
+        </div>
+        <div class="row">
+          <span class="chev">›</span>
+          <span class="glyph" style="background:#8B5CF6">+</span>
+          <span class="rname">Other services</span>
+          <span class="rsum">none yet</span>
+          <span class="spacer"></span>
+          <button class="btn ghost">Add a service</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="ghead">
+        <span class="chev">›</span>
+        <span class="gname">Claude connectors</span>
+        <span class="gsum">8 connectors, 0 on</span>
+        <span class="info">i</span>
+        <span class="spacer"></span>
+        <button class="btn ghost">Refresh</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- B: one connection open, and something needing the owner -->
+  <div class="frame">
+    <p class="cap">B. Google open, a mailbox needing you</p>
+    <p class="capnote">Clicking a line unfolds that connection's own screen in place, the same controls as today. A connection that needs the owner is marked on its line and in the group's count, so it shows even when folded.</p>
+    <h2 class="tab">Connections</h2>
+
+    <div class="group">
+      <div class="ghead">
+        <span class="chev">⌄</span>
+        <span class="gname">Don't Be Michael connections</span>
+        <span class="gsum">3 connected, <span style="color:var(--coral-text);font-weight:600">1 needs you</span></span>
+        <span class="info">i</span>
+      </div>
+      <div class="rows">
+        <div class="row">
+          <span class="chev">›</span>
+          <span class="glyph" style="background:#6B5878">✉</span>
+          <span class="rname">Mailboxes</span>
+          <span class="pill need">needs you</span>
+          <span class="rsum">sales@example.com: password refused</span>
+          <span class="spacer"></span>
+          <button class="btn">Add a mailbox</button>
+        </div>
+        <div class="row open">
+          <span class="chev">⌄</span>
+          <span class="glyph" style="background:#4285F4">G</span>
+          <span class="rname">Google</span>
+          <span class="pill ok">connected</span>
+          <span class="rsum">2 accounts</span>
+          <span class="spacer"></span>
+          <button class="btn ghost">Add another</button>
+        </div>
+        <div class="detail open">
+          <div class="acct">
+            <span class="pill ok">connected</span>
+            <span class="who">hello@dontbemichael.com</span>
+            <span class="what">Calendar, Drive</span>
+            <span class="spacer"></span>
+            <button class="btn ghost">Remove</button>
+          </div>
+          <div class="acct">
+            <span class="pill ok">connected</span>
+            <span class="who">office@example.com</span>
+            <span class="what">Calendar</span>
+            <span class="spacer"></span>
+            <button class="btn">Allow Drive</button>
+            <button class="btn ghost">Remove</button>
+          </div>
+        </div>
+        <div class="row">
+          <span class="chev">›</span>
+          <span class="glyph" style="background:#24292F">GH</span>
+          <span class="rname">GitHub</span>
+          <span class="pill ok">connected</span>
+          <span class="rsum">example-org</span>
+          <span class="spacer"></span>
+        </div>
+        <div class="row">
+          <span class="chev">›</span>
+          <span class="glyph" style="background:#25D366">W</span>
+          <span class="rname">WhatsApp</span>
+          <span class="pill off">not connected</span>
+          <span class="spacer"></span>
+          <button class="btn">Connect WhatsApp</button>
+        </div>
+        <div class="row">
+          <span class="chev">›</span>
+          <span class="glyph" style="background:#8B5CF6">+</span>
+          <span class="rname">Other services</span>
+          <span class="rsum">none yet</span>
+          <span class="spacer"></span>
+          <button class="btn ghost">Add a service</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="ghead">
+        <span class="chev">›</span>
+        <span class="gname">Claude connectors</span>
+        <span class="gsum">8 connectors, 0 on</span>
+        <span class="info">i</span>
+        <span class="spacer"></span>
+        <button class="btn ghost">Refresh</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- C: a build without the Google key -->
+  <div class="frame">
+    <p class="cap">C. A build without Google (a fork, or the dev office)</p>
+    <p class="capnote">Today the screen says "Not in this build" and "connected" at the same time. Here the line says only that the build can't use Google, and an account signed in elsewhere is shown faded, kept but not usable.</p>
+    <div class="group">
+      <div class="rows">
+        <div class="row open">
+          <span class="chev">⌄</span>
+          <span class="glyph" style="background:#4285F4">G</span>
+          <span class="rname">Google</span>
+          <span class="pill off">not in this build</span>
+          <span class="info">i</span>
+          <span class="spacer"></span>
+        </div>
+        <div class="detail open">
+          <div class="acct muted">
+            <span class="pill off">kept</span>
+            <span class="who">hello@dontbemichael.com</span>
+            <span class="what">Calendar, Drive</span>
+            <span class="spacer"></span>
+            <button class="btn ghost">Remove</button>
+          </div>
+          <p class="note">Members can't use it in this build.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- D: the info tips -->
+  <div class="frame">
+    <p class="cap">D. The two group info tips</p>
+    <p class="capnote">Short text behind the info icon, so the page itself stays fields only.</p>
+    <div class="group">
+      <div class="ghead"><span class="gname">Don't Be Michael connections</span><span class="info">i</span></div>
+      <p class="note" style="font-size:13px;color:var(--ink-2)">Signed in by this app and kept on this computer. Every member can use them, whichever AI runs the member, once you allow it on their Access tab.</p>
+    </div>
+    <div class="group">
+      <div class="ghead"><span class="gname">Claude connectors</span><span class="info">i</span></div>
+      <p class="note" style="font-size:13px;color:var(--ink-2)">Connected on your Claude account at claude.ai. Only members running on Claude can use them.</p>
+    </div>
+  </div>
+
+  <div class="legend">
+    <h3>What changes</h3>
+    <ol>
+      <li>The app's own connections (Mailboxes, Google, GitHub, WhatsApp, other services) move into one group, <b>Don't Be Michael connections</b>, first on the page and open by default. Each is one line: name, state, a short summary, its main button.</li>
+      <li>Each line folds. Opening it shows that connection's screen as it is today, so the setup and controls do not change.</li>
+      <li>GitHub gets its own line instead of sitting inside Integrations. Custom REST and MCP services become <b>Other services</b>.</li>
+      <li>Anything needing the owner shows on its line and in the group's count, even when folded.</li>
+      <li><b>Claude connectors</b> stays its own group below, folded, as today.</li>
+      <li>Links from Michael, such as Settings, Connections, Google, open the group and unfold that line.</li>
+      <li>Fix along the way: a build without the Google key no longer shows "connected" next to "Not in this build".</li>
+    </ol>
+  </div>
+
+</div>
+</body>
+</html>

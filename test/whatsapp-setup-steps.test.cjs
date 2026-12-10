@@ -91,7 +91,7 @@ test('Settings: folded by default, Connect WhatsApp unfolds, Michael\'s link ope
   assert.match(src, /setAnnounce\(t\('whatsapp\.connectedNow'\)\)/);
   assert.match(src, /\(pickRef\.current \?\? titleRef\.current\)\?\.focus\(\)/);
   assert.doesNotMatch(src, /whatsapp\.steps'/);
-  assert.match(read('src/renderer/src/components/SettingsModal.tsx'), /<WhatsAppSettings focus=\{groupFocus\?\.group === 'whatsapp' \? groupFocus : undefined\} \/>/);
+  assert.match(read('src/renderer/src/components/AppConnections.tsx'), /<WhatsAppSettings focus=\{at\('whatsapp'\)\} \/>/);
   // The mailbox dialog keeps its steps through the shared card.
   const dialog = read('src/renderer/src/components/AddMailboxDialog.tsx');
   assert.match(dialog, /import \{ Step \} from '\.\/SetupStep';/);
