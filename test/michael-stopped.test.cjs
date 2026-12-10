@@ -107,6 +107,7 @@ test('#791: the engine crashing is reported as engine-crash, never as other', ()
   assert.equal(exitCause('Segmentation fault'), 'other', 'a bare shell line stays other');
   assert.equal(exitCause(`error: unknown option '--x'\r\n${bun}`), 'unknown-option', 'an earlier real cause still wins');
   assert.equal(exitCause('panic(main thread): x\r\n' + 'line\r\n'.repeat(20)), 'other', 'a banner long before the end is not this exit');
+  assert.equal(exitCause('FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\r\nnpm ERR! build failed\r\nResume this session with:\r\nclaude --resume 1234\r\n'), 'stopped', 'a member\'s own build running out of memory, then a clean goodbye, is a stop');
 
   const c = classifyLogEvent({ kind: 'agent-exit', exitCode: 3, cause: 'engine-crash' });
   assert.deepEqual(c, { kind: 'agent-exit', detail: 'code-3:engine-crash' });
