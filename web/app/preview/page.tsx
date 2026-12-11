@@ -2,12 +2,14 @@ import { notFound } from 'next/navigation';
 import { Dashboard, type DashboardParams } from '../dashboard';
 import { Integrations } from '../integrations/view';
 import { Enquiries } from '../enquiries/view';
+import { OfficeView } from '../office/view';
 import { ProjectIndex, ProjectOverview } from '../projects/views';
 import type { Project } from '../../lib/project';
 import { Shell } from '../shell';
 import { sampleEnabled } from '../../lib/web-security';
 import { studioAuthConfigured } from '../../lib/config';
 import type { Enquiry, Task } from '../../lib/studio';
+import type { OfficeWork } from '../../lib/office';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +27,13 @@ const tasks: Task[] = [
     title: 'Review the portal release notes', detail: 'Confirm that the sample project flows and notification templates have been checked.',
     result: 'The preview is ready for John to review. Confirm the intended release window and rollback plan.' }
 ];
+
+const officeSampleTime = new Date('2026-12-10T10:00:00Z');
+const officeWork: OfficeWork[] = tasks.flatMap(({ id, title, lane, agent, status, due_at }) => {
+  if (status === 'done') return [];
+  return [{ agent, open_tasks: 1, task: { id, title, lane, status, due_at,
+    claimed_at: status === 'running' ? '2026-12-10T09:59:48Z' : null }, typical_draft_seconds: status === 'running' ? 26 : null }];
+});
 
 const enquiries: Enquiry[] = [
   { id: 'sample-enquiry-home', reference: 'ENQ-024', contact_name: 'Alex Sample',
@@ -52,7 +61,7 @@ export default async function Preview({ searchParams }: { searchParams: Promise<
   if (!sampleEnabled(process.env.NODE_ENV, process.env.STUDIO_DEMO_ENABLED, studioAuthConfigured())) notFound();
   const params = await searchParams;
   const active = params.view === 'integrations' ? 'integrations' :
-    params.view === 'enquiries' || params.view === 'projects' ? params.view : 'today';
+    params.view === 'office' || params.view === 'enquiries' || params.view === 'projects' ? params.view : 'today';
   return <Shell active={active} owner preview>
     {active === 'enquiries' ? <Enquiries rows={enquiries} configured preview requested={Boolean(params.enquiry)}
       selected={enquiries.find((enquiry) => enquiry.id === params.enquiry)} /> : active === 'projects' ? params.project === sampleProject.id
@@ -61,6 +70,7 @@ export default async function Preview({ searchParams }: { searchParams: Promise<
         { id: 1, actor: 'Studio team', text: 'Created the project.', created_at: '2026-12-07T15:00:00Z' }
       ]} review={null} owner model={false} preview /> : <ProjectIndex rows={[sampleProject]} preview />
       : active === 'integrations' ? <Integrations preview />
+      : active === 'office' ? <OfficeView work={officeWork} owner now={officeSampleTime} preview />
       : <Dashboard tasks={tasks} mail={[]} params={params} owner model={false} outbound={false} preview />}
   </Shell>;
 }

@@ -2,7 +2,7 @@ import { requireMember } from '../lib/access';
 import { modelConfigured, outboundConfigured } from '../lib/config';
 import type { Mail, Task } from '../lib/studio';
 import { Dashboard, type DashboardParams } from './dashboard';
-import { RefreshToday } from './refresh-today';
+import { RefreshWorkspace } from './refresh-workspace';
 import type { StudioEvent } from './task-history';
 import type { StudioFile } from '../lib/intake-files';
 import { Shell } from './shell';
@@ -36,7 +36,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     else queue[index] = selectedTask;
   }
   return <Shell active="today" owner={owner}>
-    <RefreshToday />
+    <RefreshWorkspace />
     <Dashboard tasks={queue} complete={(complete?.data ?? []) as Task[]} history={(history?.data ?? []) as StudioEvent[]} viewer={uid}
       files={(files?.data ?? []) as StudioFile[]}
       mail={(mail?.data ?? []) as Mail[]} owner={owner} params={params}

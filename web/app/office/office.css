@@ -1,0 +1,106 @@
+.office-heading h1 { margin-bottom: 7px; }
+.office-floor { border: 1px solid var(--rule); }
+.office-floor-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  padding: 12px 20px;
+  background: var(--walnut);
+  color: var(--paper);
+}
+.office-floor-header h2 { font-size: 1.85rem; }
+.office-floor-header small { color: var(--linen); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.office-plan {
+  list-style: none;
+  margin: 0;
+  padding: clamp(12px, 2vw, 26px);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(10px, 1.3vw, 18px);
+  background-color: var(--plaster);
+  background-image: linear-gradient(to right, var(--linen) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--linen) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.office-desk {
+  --desk-edge: var(--stone);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 17px 13px;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--desk-edge);
+}
+.office-desk[data-desk='michael'] { --desk-edge: var(--walnut); grid-column: span 2; background: var(--paper); }
+.office-desk[data-desk='meredith'] { --desk-edge: var(--clay); }
+.office-desk[data-desk='pam'] { --desk-edge: #a9907d; }
+.office-desk[data-status='running'] { --desk-edge: var(--clay); }
+.office-desk-header { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+.office-person h3 { font-size: clamp(1.85rem, 3vw, 2.35rem); letter-spacing: -.035em; }
+.office-person p { color: var(--soft); font-size: .84rem; margin-top: 3px; }
+.office-desk-icon {
+  display: grid;
+  place-items: center;
+  width: 49px;
+  height: 42px;
+  color: var(--walnut);
+  background: var(--linen);
+  border: 1px solid var(--stone);
+  box-shadow: 0 3px 0 var(--stone);
+  flex: none;
+}
+.office-desk[data-status='running'] .office-desk-icon { background: var(--blush); color: var(--accent); }
+.office-assignment { padding: 14px 0 10px; flex: 1; }
+.office-status { display: flex; align-items: center; gap: 7px; color: var(--soft); font-size: .75rem; font-weight: 600; }
+.office-status > span { width: 7px; height: 7px; border-radius: 50%; background: var(--stone); }
+.office-desk[data-status='running'] .office-status > span { background: var(--clay); box-shadow: 0 0 0 3px var(--blush); }
+.office-desk[data-status='review'] .office-status > span { background: var(--walnut); }
+.office-desk:is([data-status='failed'], [data-status='delayed']) .office-status > span { background: var(--accent); }
+.office-task {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 0;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.office-task:hover > span { text-decoration: underline; text-underline-offset: 3px; }
+.office-task svg { color: var(--accent); flex-shrink: 0; }
+.office-timing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  color: var(--soft);
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+}
+.office-timing strong { color: var(--ink); font-weight: 600; }
+.office-status + .office-timing { margin-top: 8px; }
+.office-desk-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-top: 1px solid var(--rule);
+  padding-top: 8px;
+  color: var(--soft);
+  font-size: .73rem;
+}
+.office-due[data-overdue='true'] { color: var(--accent); font-weight: 600; }
+.office-note { margin-top: 12px; color: var(--soft); font-size: .83rem; }
+
+.office-plan[data-finance='false'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.office-plan[data-finance='false'] [data-desk='michael'] { grid-column: auto; }
+@media (max-width: 1150px) {
+  .office-plan { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 570px) {
+  .office-plan, .office-plan[data-finance='false'] { grid-template-columns: minmax(0, 1fr); }
+  .office-desk[data-desk='michael'] { grid-column: auto; }
+}

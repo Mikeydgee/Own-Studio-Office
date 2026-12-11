@@ -14,6 +14,8 @@ STUDIO_DEMO_ENABLED=true npm run dev
 
 Open `/preview` on the development server for a sample-only walkthrough. Production builds return 404 for this route even when the sample flag is set. The real routes require a configured Supabase project and staff account. The fixture never reads the database and turns off when the studio Auth settings are present.
 
+The Office tab shows each role's current task and open workload. Finance stays visible only to owners. A running draft gets a remaining-time estimate once its role has at least three usable completed drafts from the past 30 days. Queued tasks and review decisions show their state and any review date.
+
 ## Set up Supabase and Vercel
 
 1. Create or select a **dedicated Studio Desk** Supabase project. Apply the numbered [Studio Desk migrations](supabase/migrations) using the workflow below. They create the Desk tables, explicit Data API grants, row policies and queue functions. It does not alter any existing Own. website tables.

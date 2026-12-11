@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowUpRight, Inbox, CalendarDays, Globe, Plug, LogOut, BriefcaseBusiness } from 'lucide-react';
+import { ArrowUpRight, Inbox, CalendarDays, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { signOut } from './auth-actions';
 import { RegisterStudioWorker } from './register-studio-worker';
@@ -13,10 +13,11 @@ export function Wordmark() {
 }
 
 export function Shell({ active, owner, preview, children }: {
-  active: 'today' | 'enquiries' | 'projects' | 'own-site' | 'integrations'; owner: boolean; preview?: boolean; children: ReactNode;
+  active: 'today' | 'office' | 'enquiries' | 'projects' | 'own-site' | 'integrations'; owner: boolean; preview?: boolean; children: ReactNode;
 }) {
   const items = [
     { key: 'today', label: 'Today', icon: CalendarDays, path: preview ? '/preview' : '/' },
+    { key: 'office', label: 'Office', icon: LayoutGrid, path: preview ? '/preview?view=office' : '/office' },
     { key: 'enquiries', label: 'Enquiries', icon: Inbox, path: preview ? '/preview?view=enquiries' : '/enquiries' },
     { key: 'projects', label: 'Projects', icon: BriefcaseBusiness, path: preview ? '/preview?view=projects' : '/projects' },
     ...(owner && !preview ? [{ key: 'own-site', label: 'own.site', icon: Globe, path: '/own.site' }] : []),

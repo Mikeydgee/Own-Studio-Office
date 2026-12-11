@@ -85,6 +85,53 @@ async function assume(db: PGlite, role: 'authenticated' | 'anon' | 'service_role
   await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal })]);
 }
 
+test('office shows the highest-priority visible work, with estimates from successful drafts only', async () => {
+  const db = await install();
+  const office = async () => (await db.query<{
+    agent: string; open_tasks: number; task: { title: string }; typical_draft_seconds: number | null;
+  }>('select * from studio_office_work() order by agent')).rows;
+  try {
+    await db.exec(`
+      insert into studio_tasks (title, detail, lane, agent, status, claimed_at) values
+        ('Finance work','Private brief','Studio','oscar','review',null),
+        ('Queued design','Private brief','Home','meredith','queued',null),
+        ('Decide design','Private brief','Home','meredith','review',null),
+        ('Delayed draft','Private brief','Home','meredith','running',now() - interval '5 minutes'),
+        ('Current design','Private brief','Home','meredith','running',now() - interval '10 seconds'),
+        ('Client response','Private brief','Home','pam','running',now() - interval '10 seconds');
+
+      with history as (
+        insert into studio_tasks (title, detail, lane, agent, status, claimed_at, result)
+        select 'Draft history','Private brief','Home', agent, 'done', now() - interval '1 day', 'Draft'
+        from (values ('meredith', 3), ('pam', 2)) as roles(agent, samples), generate_series(1,samples)
+        returning id, agent, claimed_at
+      ), numbered as (
+        select *, row_number() over (partition by agent order by id) as sample from history
+      )
+      insert into studio_events (task_id, action, at, actor)
+      select id, 'Review ready', claimed_at + sample * interval '10 seconds', null from numbered
+      union all select id, 'Review ready', claimed_at + interval '1 second', '${ids.staff}'::uuid from numbered
+      union all select id, 'Review ready', claimed_at + interval '5 minutes', null from numbered;
+    `);
+    await assume(db, 'anon');
+    await assert.rejects(office(), /permission denied/);
+    await assume(db, 'authenticated', ids.customer, 'aal2');
+    assert.deepEqual(await office(), []);
+    await assume(db, 'authenticated', ids.owner, 'aal1');
+    assert.deepEqual(await office(), []);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const staffWork = await office();
+    assert.deepEqual(staffWork.map(({ agent, open_tasks, task, typical_draft_seconds }) =>
+      [agent, open_tasks, task.title, typical_draft_seconds]),
+    [['meredith', 4, 'Current design', 20], ['pam', 1, 'Client response', null]]);
+    assert.deepEqual(Object.keys(staffWork[0].task).sort(), ['claimed_at', 'due_at', 'id', 'lane', 'status', 'title']);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.ok((await office()).some((desk) => desk.agent === 'oscar' && desk.task.title === 'Finance work'));
+  } finally {
+    await db.close();
+  }
+});
+
 test('task actions enforce MFA and Finance, require a reopen reason, and leave approved mail untouched', async () => {
   const db = await install();
   try {
