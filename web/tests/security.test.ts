@@ -72,7 +72,7 @@ test('migrations apply in order to a clean Postgres database', async () => {
       "select tablename, rowsecurity from pg_tables where schemaname = 'public' and tablename like 'studio_%'"
     );
     for (const name of ['studio_members', 'studio_tasks', 'studio_outbox', 'studio_projects', 'studio_project_activity',
-      'studio_drawing_issues', 'studio_project_decisions', 'studio_notifications', 'studio_runs']) {
+      'studio_drawing_issues', 'studio_project_decisions', 'studio_notifications', 'studio_runs', 'studio_site_scan', 'studio_site_suggestions']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
   } finally {
@@ -453,6 +453,51 @@ test('project decisions link same-project issues, require owner evidence and rej
     await assume(db, 'anon');
     await assert.rejects(db.query('select id from studio_project_decisions'), /permission denied/);
     await assert.rejects(outcome(2), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('own.site holds and dismissals survive scans, requests are deduplicated, and a preview queues one owner notice', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const claim = async () => (await db.query<{ id: string | null }>('select studio_claim_site_scan() as id')).rows[0].id;
+    const scan = async (id: string, findings: object) => (await db.query<{ saved: boolean }>(
+      'select studio_finish_site_scan($1,$2) as saved', [id, JSON.stringify(findings)])).rows[0].saved;
+    const lease = await claim();
+    assert.ok(lease);
+    assert.equal(await claim(), null);
+    assert.equal(await scan(lease, { security_nosniff: 'Header absent', seo_title: 'Missing title', customer_alt: 'Missing alt' }), true);
+    assert.equal(await scan(lease, {}), false);
+    await db.exec("update studio_site_suggestions set state='held' where code='seo_title'; update studio_site_suggestions set state='dismissed' where code='customer_alt';");
+    await db.exec("update studio_site_scan set last_attempt_at = now() - interval '20 minutes';");
+    assert.equal(await scan((await claim())!, { security_nosniff: 'Still absent', customer_alt: 'Found again' }), true);
+    assert.deepEqual((await db.query('select code,state,present from studio_site_suggestions order by code')).rows, [
+      { code: 'customer_alt', state: 'dismissed', present: true }, { code: 'security_nosniff', state: 'new', present: true },
+      { code: 'seo_title', state: 'held', present: false }
+    ]);
+    const request = async (actor: string) => (await db.query<{ id: string | null }>(
+      "select studio_request_site_work('security_nosniff',$1,'Public header','Prepare repair and preview') as id", [actor])).rows[0].id;
+    assert.equal(await request(ids.staff), null);
+    assert.ok(await request(ids.owner));
+    assert.equal(await request(ids.owner), null);
+    assert.equal((await db.query<{ n: number }>("select count(*)::int as n from studio_tasks where agent='nick' and source_ref='own.site'")).rows[0].n, 1);
+    const update = "update studio_site_suggestions set state='ready', preview_sha=$1, preview_url='https://example.vercel.app' where code='security_nosniff'";
+    await db.query(update, ['a'.repeat(40)]);
+    await db.query(update, ['a'.repeat(40)]);
+    assert.equal((await db.query<{ n: number }>("select count(*)::int as n from studio_notifications where kind='site_preview'")).rows[0].n, 1);
+    await db.exec("insert into studio_notifications(event_key,kind,created_at) values ('other-notice','worker_failed', now() - interval '1 minute')");
+    assert.deepEqual((await db.query("select kind from studio_claim_notification('owner@example.com','site_preview')")).rows, [{ kind: 'site_preview' }]);
+    assert.deepEqual((await db.query("select kind from studio_claim_notification('owner@example.com')")).rows, [{ kind: 'worker_failed' }]);
+    for (const [account, aal] of [[ids.owner, 'aal1'], [ids.staff, 'aal2']]) {
+      await assume(db, 'authenticated', account, aal);
+      assert.deepEqual((await db.query('select code from studio_site_suggestions')).rows, []);
+    }
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query('select code from studio_site_suggestions')).rows.length, 3);
+    await assert.rejects(db.query("update studio_site_suggestions set state='approved'"), /permission denied/);
+    await assert.rejects(request(ids.owner), /permission denied/);
   } finally {
     await db.close();
   }

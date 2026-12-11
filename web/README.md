@@ -52,6 +52,21 @@ In the Desk's **Approved email → Resend OAuth setup**, save the connector UID 
 
 Projects shows up to eight event titles and times from the next 30 days to signed-in Desk staff and owners. The read is limited to the configured studio calendar. Private, confidential and cancelled events are omitted. Calendar data is requested on demand for the staff view and is excluded from Desk storage, agent prompts and public project links. Keep details suitable for staff sharing on the selected calendar. To end access, use **Disconnect Google** and revoke the app's access in your Google account if the provider grant remains active.
 
+## own.site website improvements
+
+The owner-only **own.site** page runs public GET checks against the Own. homepage, `robots.txt` and `sitemap.xml`. It checks browser security headers, title, description, canonical URL, viewport, language and missing image alt attributes. The scheduler requests a check daily at 08:00 UTC when `CRON_SECRET` is configured. The page also has a manual check and shows the last successful scan. Held suggestions remain orange and dismissed suggestions stay hidden when the same check recurs.
+
+**Implement now** creates a work item for Nick. For the two supported header edits, the Desk can also create an `own-site/` branch and a draft pull request when the website connection is verified and the Next.js config matches the expected structure. For other changes, link the implementation's pull request from own.site once it has been prepared. Website previews should use Vercel's Preview environment with test services, test data and restricted access.
+
+### Connect the website
+
+1. Register a GitHub App and install it on the website repository only. Use **Contents read/write**, **Pull requests read/write** and the default metadata permission. In Vercel Connect, create a custom OAuth connector using that GitHub App's client ID and secret. Add the callback URL supplied by Vercel Connect to the GitHub App's user authorisation settings. Link the connector to the Desk project's Production environment.
+2. In own.site, enter the verified website repository, Vercel Production branch, website Vercel project and team IDs, and the connector UID (`oauth/…`). Supply a Vercel token that can read the website project, domain and deployments. Store it as Sensitive. The Desk verifies that the Vercel project owns `www.own-id.co.uk` and is Git-linked to that repository and branch. Use the account that can write to the website repository when selecting **Sign in with GitHub**.
+3. Allow Preview deploys for website branches beginning `own-site/`. Keep the live Vercel project linked to its verified Production branch. Use GitHub's pull request checks and protection for that branch, including dismissing prior approvals on a new push where available.
+4. In the Desk, wait for **Preview ready** or select **Check preview status**. The Desk checks the Vercel project, branch and commit before linking the preview. A new ready commit queues an owner notification through the Desk's configured email and push delivery. Test that preview, approve the displayed commit, then review and merge the pull request in GitHub. The website's Vercel Git integration handles the release from the Production branch.
+
+The initial scan is a limited review of public responses. Use the repository's normal validation for application behaviour, dependencies and changes to the client portal.
+
 ## Manage Studio Desk migrations
 
 ### Isolated staging

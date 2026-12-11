@@ -1,9 +1,11 @@
+import { after } from 'next/server';
 import { workerConfigured } from '../../../lib/config';
 import { cronRejection } from '../../../lib/cron-access';
 import { sendOwnerNudge } from '../../../lib/owner-notifications';
 import { sendOwnerPush } from '../../../lib/owner-push';
 import { removeExpiredFiles } from '../../../lib/intake-files';
 import { systemClient } from '../../../lib/supabase';
+import { refreshSitePreviews, siteReleaseConfig } from '../../../lib/site-release';
 import { runTask, sendApprovedMail } from '../../../lib/worker';
 import type { WorkerError } from '../../../lib/worker-health';
 
@@ -24,6 +26,14 @@ export async function GET(request: Request) {
   const rejection = cronRejection(request);
   if (rejection) return rejection;
   if (!workerConfigured()) return Response.json({ ok: false }, { status: 503 });
+  if (siteReleaseConfig()) after(async () => {
+    try {
+      await refreshSitePreviews();
+      await sendOwnerNudge('site_preview');
+    } catch {
+      console.error('Studio Desk could not check website previews');
+    }
+  });
   const db = systemClient();
   const { data: run, error: startError } = await db.rpc('studio_start_run');
   if (startError || !run) {

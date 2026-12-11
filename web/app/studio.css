@@ -107,6 +107,10 @@ h3{font-size:1.55rem}
 .enquiry-contact dd{margin:0;overflow-wrap:anywhere}
 .text-link{display:inline-flex;align-items:center;gap:6px;color:#7f4427;background:none;border:0;padding:0;text-decoration:underline;text-underline-offset:4px;cursor:pointer}
 .integrations-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px}
+.site-suggestions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:16px}
+.site-suggestion{border-radius:18px;overflow-wrap:anywhere}
+.site-suggestion[data-held='true']{border-color:var(--clay);background:#f6e4d0}
+.site-suggestion .integration-head{gap:8px;flex-wrap:wrap}
 .integration{padding:20px}
 .integration-head{display:flex;justify-content:space-between;gap:10px;align-items:center;color:var(--accent);margin-bottom:19px}
 .integration p{margin-top:9px;color:var(--soft)}

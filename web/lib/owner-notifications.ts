@@ -10,7 +10,8 @@ const notes = {
   worker_failed: ['Studio Desk processing needs attention', 'Three scheduled runs failed consecutively. Open Integrations to check the worker.'],
   usage_near_cap: ['Studio Desk is approaching its model limit', 'This month’s confirmed model usage has reached 80% of the token budget.'],
   usage_cap: ['Studio Desk model budget reached', 'The monthly token budget cannot admit more drafting work. Tasks can still be reviewed manually.'],
-  mail_attention: ['An approved email needs attention', 'Check the email status in Studio Desk and verify delivery in Resend before sending again.']
+  mail_attention: ['An approved email needs attention', 'Check the email status in Studio Desk and verify delivery in Resend before sending again.'],
+  site_preview: ['An own.site preview is ready', 'Open own.site in Studio Desk to view and test the website change before approving it.']
 } as const;
 
 export function ownerNoticeCopy(kind: string, payload: { decisions?: number; due?: number }) {
@@ -23,20 +24,21 @@ export function ownerNotificationConfigured() {
   return outboundConfigured() && isEmail((process.env.STUDIO_OWNER_NOTIFICATION_EMAIL ?? '').trim());
 }
 
-function studioLink() {
+function studioLink(kind: string) {
   try {
     const url = new URL(process.env.STUDIO_DESK_URL ?? '');
+    if (kind === 'site_preview') url.pathname = '/own.site';
     return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash ? `\n\nOpen Studio Desk: ${url.href}` : '';
   } catch {
     return '';
   }
 }
 
-export async function sendOwnerNudge() {
+export async function sendOwnerNudge(onlyKind?: 'site_preview') {
   if (!ownerNotificationConfigured()) return false;
   const db = systemClient();
   const destination = process.env.STUDIO_OWNER_NOTIFICATION_EMAIL!.trim().toLowerCase();
-  const { data, error } = await db.rpc('studio_claim_notification', { destination });
+  const { data, error } = await db.rpc('studio_claim_notification', { destination, ...(onlyKind ? { only_kind: onlyKind } : {}) });
   if (error) throw new Error('Owner notification claim failed');
   const notice = data?.[0];
   if (!notice) return false;
@@ -54,7 +56,7 @@ export async function sendOwnerNudge() {
         'idempotency-key': `studio-notice/${notice.id}`
       },
       signal: AbortSignal.timeout(15_000),
-      body: JSON.stringify({ from: process.env.STUDIO_FROM_ADDRESS, to: [destination], subject, text: text + studioLink() })
+      body: JSON.stringify({ from: process.env.STUDIO_FROM_ADDRESS, to: [destination], subject, text: text + studioLink(notice.kind) })
     });
   } catch {
     throw new Error('Owner notification delivery failed');

@@ -116,6 +116,14 @@ export const integrationSettings = {
     field('STUDIO_GOOGLE_CALENDAR_OWNER', 'Desk owner user ID', ownerId),
     field('STUDIO_GOOGLE_CALENDAR_ID', 'Shared studio calendar ID', studioCalendarId)
   ],
+  ownSite: [
+    field('STUDIO_SITE_REPO', 'Website GitHub repository (owner/name)', pattern(/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/)),
+    field('STUDIO_SITE_BRANCH', 'Website Vercel Production branch', pattern(/^[A-Za-z0-9][A-Za-z0-9_./-]{0,119}$/)),
+    field('STUDIO_SITE_GITHUB_CONNECTOR', 'GitHub App OAuth connector UID', pattern(/^oauth\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/)),
+    field('STUDIO_SITE_VERCEL_PROJECT', 'Website Vercel project ID', pattern(/^prj_[A-Za-z0-9]+$/)),
+    field('STUDIO_SITE_VERCEL_TEAM', 'Website Vercel team ID', pattern(/^team_[A-Za-z0-9]+$/)),
+    field('STUDIO_SITE_VERCEL_TOKEN', 'Website deployment status token', secretText, { ...secret, maxLength: 512 })
+  ],
   notices: [
     field('STUDIO_OWNER_NOTIFICATION_EMAIL', 'Owner’s notification email', email, { maxLength: 254 }),
     field('STUDIO_DESK_URL', 'Studio Desk link', (value) => httpsUrl(value)?.href ?? null, { maxLength: 2048 })
