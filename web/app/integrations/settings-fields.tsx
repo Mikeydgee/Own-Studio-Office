@@ -33,10 +33,15 @@ export function SettingsFields({ group, settings, title }: { group: IntegrationG
       return <label key={field.key}>
         {field.label}
         {hint && <small className="muted">{hint}{current?.shared && ' · shared across environments'}</small>}
-        {field.multiline
-          ? <textarea name={field.key} disabled={current?.blocked} rows={4} maxLength={field.maxLength} autoComplete="off" spellCheck={false} />
-          : <input name={field.key} disabled={current?.blocked} type={field.type === 'sensitive' ? 'password' : 'text'} maxLength={field.maxLength}
-            autoComplete={field.type === 'sensitive' ? 'new-password' : 'off'} autoCapitalize="none" spellCheck={false} />}
+        {field.choices
+          ? <select name={field.key} disabled={current?.blocked} defaultValue="">
+            <option value="">Choose a provider</option>
+            {field.choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+          </select>
+          : field.multiline
+            ? <textarea name={field.key} disabled={current?.blocked} rows={4} maxLength={field.maxLength} autoComplete="off" spellCheck={false} />
+            : <input name={field.key} disabled={current?.blocked} type={field.type === 'sensitive' ? 'password' : 'text'} maxLength={field.maxLength}
+              autoComplete={field.type === 'sensitive' ? 'new-password' : 'off'} autoCapitalize="none" spellCheck={false} />}
       </label>;
     })}
   </SettingsForm>;

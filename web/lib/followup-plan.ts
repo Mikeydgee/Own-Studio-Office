@@ -1,0 +1,191 @@
+import { formatPounds, shiftDate } from './growth.ts';
+import type { AutomaticFollowup, Followup } from './followups.ts';
+
+export interface CompletedProject {
+  id: string;
+  title: string;
+  client_name: string | null;
+  location: string | null;
+  completed_on: string | null;
+}
+
+export interface EnquirySource {
+  id: string;
+  contact_name: string | null;
+  email?: string | null;
+  enquiry_type: string | null;
+  brief: string | null;
+  received_at?: string | null;
+}
+
+export interface EnquiryStatusRow {
+  enquiry_id: string;
+  status: string;
+  status_changed_at: string;
+  quote_pence?: number | null;
+  quote_sent_on?: string | null;
+}
+
+export interface FollowupSources {
+  projects: CompletedProject[];
+  enquiries: EnquirySource[];
+  pipeline: EnquiryStatusRow[];
+}
+
+/** At most this many automatic entries can sit in today's due list. */
+export const automaticFollowupLimit = 5;
+export const checkInAfterDays = 42;
+export const reviewAskAfterDays = 56;
+export const quietAfterDays: Record<'brief_sent' | 'quoted', number> = {
+  brief_sent: 3,
+  quoted: 5
+};
+
+const automaticKey = (source: string, sourceId: string, reason: string) =>
+  `${source}:${sourceId}:${reason}`;
+
+const isAutomatic = (row: Followup) => row.source === 'project' || row.source === 'enquiry';
+
+const dayFormat = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'long', timeZone: 'Europe/London'
+});
+
+const londonDay = (value: string) => {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(date);
+};
+
+const plainDate = (value: string) => dayFormat.format(new Date(`${value.slice(0, 10)}T12:00:00Z`));
+
+const shorten = (value: string, max: number) =>
+  value.length <= max ? value : `${value.slice(0, max - 1).trimEnd()}…`;
+
+const daysBetween = (from: string, to: string) =>
+  Math.max(0, Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000));
+
+const cleanName = (value: string | null | undefined) => (value ?? '').trim().replace(/\s+/g, ' ');
+
+const detailText = (value: string) => value.slice(0, 500);
+
+/**
+ * Plan the automatic follow-ups that are missing. The same input returns an
+ * empty list, and a closed entry stays closed because its source key is kept.
+ */
+export function planAutomaticFollowups(
+  sources: FollowupSources,
+  existing: Followup[],
+  today: string
+): AutomaticFollowup[] {
+  const seen = new Set(existing
+    .filter((row) => row.source_id)
+    .map((row) => automaticKey(row.source, row.source_id!, row.reason)));
+  const candidates: AutomaticFollowup[] = [];
+
+  for (const project of sources.projects) {
+    if (!project.completed_on?.trim()) continue;
+    const completedOn = project.completed_on.slice(0, 10);
+    const title = cleanName(project.title) || 'Project';
+    const location = cleanName(project.location);
+    const name = cleanName(project.client_name) || title;
+    const checkKey = automaticKey('project', project.id, 'check_in');
+    if (!seen.has(checkKey)) {
+      seen.add(checkKey);
+      candidates.push({
+        source: 'project',
+        source_id: project.id,
+        reason: 'check_in',
+        customer_name: name.slice(0, 120),
+        customer_email: null,
+        detail: detailText(`The ${title}${location ? ` in ${location}` : ''} was finished on ${plainDate(completedOn)}. Ask how it is settling in, and whether anything needs a small fix.`),
+        due_on: shiftDate(completedOn, checkInAfterDays)
+      });
+    }
+    const reviewKey = automaticKey('project', project.id, 'referral');
+    if (!seen.has(reviewKey)) {
+      seen.add(reviewKey);
+      candidates.push({
+        source: 'project',
+        source_id: project.id,
+        reason: 'referral',
+        customer_name: name.slice(0, 120),
+        customer_email: null,
+        detail: detailText(`The ${title}${location ? ` in ${location}` : ''} was finished on ${plainDate(completedOn)}. Only send this if the client seems happy: ask for a short review or a referral.`),
+        due_on: shiftDate(completedOn, reviewAskAfterDays)
+      });
+    }
+  }
+
+  const pipeline = new Map(sources.pipeline.map((row) => [row.enquiry_id, row]));
+
+  for (const enquiry of sources.enquiries) {
+    const name = cleanName(enquiry.contact_name) || 'Website enquiry';
+    const status = pipeline.get(enquiry.id);
+
+    if (!status) {
+      const key = automaticKey('enquiry', enquiry.id, 'reply');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const type = cleanName(enquiry.enquiry_type).toLowerCase();
+      const asked = cleanName(enquiry.brief).replace(/[.!?]+$/, '');
+      candidates.push({
+        source: 'enquiry',
+        source_id: enquiry.id,
+        reason: 'reply',
+        customer_name: name.slice(0, 120),
+        customer_email: null,
+        detail: detailText(`New ${type ? `${type} ` : ''}enquiry from ${name}.${asked ? ` Asked about: ${shorten(asked, 170)}.` : ''} Reply today.`),
+        due_on: today
+      });
+      continue;
+    }
+
+    const threshold = quietAfterDays[status.status as keyof typeof quietAfterDays];
+    if (!threshold) continue;
+    const changedOn = londonDay(status.status_changed_at);
+    // A quote has its own sent date. Count from it when it exists, even if the
+    // pipeline status moved later. Fall back to the status change date only
+    // when the quote date is missing or invalid.
+    const quoteOn = status.status === 'quoted' && status.quote_sent_on
+      ? londonDay(status.quote_sent_on) : null;
+    const countedFrom = quoteOn ?? changedOn;
+    if (!countedFrom) continue;
+    const dueOn = shiftDate(countedFrom, threshold);
+    if (dueOn > today) continue;
+
+    const key = automaticKey('enquiry', enquiry.id, 'quiet');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const waited = daysBetween(countedFrom, today);
+    const brief = status.status === 'brief_sent';
+    const quote = !brief && status.quote_pence != null ? `The ${formatPounds(status.quote_pence)} quote` : 'The quote';
+    candidates.push({
+      source: 'enquiry',
+      source_id: enquiry.id,
+      reason: 'quiet',
+      customer_name: name.slice(0, 120),
+      customer_email: null,
+      detail: detailText(`${brief ? 'The brief' : quote} went out on ${plainDate(countedFrom)}. There has been no reply for ${waited} days. ${brief ? 'A short nudge may help.' : 'A short call may help.'}`),
+      due_on: dueOn
+    });
+  }
+
+  const sorted = candidates.sort((a, b) =>
+    a.due_on.localeCompare(b.due_on) || a.source.localeCompare(b.source) || a.source_id.localeCompare(b.source_id));
+  const automaticToday = existing
+    .filter((row) => isAutomatic(row) && row.status === 'open' && row.due_on <= today).length;
+
+  let space = Math.max(0, automaticFollowupLimit - automaticToday);
+  let overflow = 0;
+  return sorted.map((row) => {
+    if (row.due_on > today) return row;
+    if (space > 0) {
+      space -= 1;
+      return row;
+    }
+    overflow += 1;
+    return { ...row, due_on: shiftDate(today, overflow) };
+  });
+}

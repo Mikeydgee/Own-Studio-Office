@@ -84,10 +84,14 @@ const providerLinks = {
   mem0: { name: 'Connect Mem0 via Vercel', href: 'https://vercel.com/marketplace/mem0' },
   outbound: { name: 'Connect Resend via Vercel', href: 'https://vercel.com/marketplace/resend' },
   inbound: { name: 'Open Resend webhooks', href: 'https://resend.com/webhooks' },
-  model: { name: 'Open Anthropic Console', href: 'https://console.anthropic.com/settings/keys' }
+  model: { name: 'Open provider console', href: '' }
 };
 
-export function ProviderConnection({ group, connected }: { group: keyof typeof providerLinks; connected?: boolean }) {
-  const { name, href } = group === 'mem0' && connected ? { name: 'Open Mem0 dashboard', href: 'https://app.mem0.ai/dashboard' } : providerLinks[group];
-  return <div className="provider-connection"><a className="button secondary" href={href} target="_blank" rel="noreferrer">{name} <ArrowUpRight size={13} aria-hidden /></a></div>;
+export function ProviderConnection({ group, connected, name, href }: {
+  group: keyof typeof providerLinks; connected?: boolean; name?: string; href?: string;
+}) {
+  const preset = group === 'mem0' && connected ? { name: 'Open Mem0 dashboard', href: 'https://app.mem0.ai/dashboard' } : providerLinks[group];
+  const link = { name: name ?? preset.name, href: href ?? preset.href };
+  if (!link.href) return null;
+  return <div className="provider-connection"><a className="button secondary" href={link.href} target="_blank" rel="noreferrer">{link.name} <ArrowUpRight size={13} aria-hidden /></a></div>;
 }

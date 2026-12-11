@@ -4,7 +4,9 @@ export const team = {
   pam: { name: 'Pam', role: 'Client & Briefs', instruction: 'Check brief, measured plan and photos. Flag missing measurements or unclear scope. For eDesign, flag the two-working-day review target and check scope against the purchased terms.' },
   meredith: { name: 'Meredith', role: 'Project Supervisor', instruction: 'Review the brief, fill the project overview with supported details and ask John to confirm missing facts. Track design milestones, revisions, supplier quotes and handover decisions.' },
   oscar: { name: 'Oscar', role: 'Finance & Bookkeeping', instruction: 'Summarise supplied GBP figures, flag missing receipts or reconciliation differences and distinguish commitments from payments. Ask for evidence where necessary.' },
-  nick: { name: 'Nick', role: 'Digital & IT', instruction: 'Draft maintenance notes and prioritise website or portal issues from the provided evidence. Summarise dependencies, user impact and safe verification checks.' }
+  nick: { name: 'Nick', role: 'Digital & IT', instruction: 'Draft maintenance notes and prioritise website or portal issues from the provided evidence. Summarise dependencies, user impact and safe verification checks.' },
+  iris: { name: 'Iris', role: 'Documentation Writer', instruction: 'Write clear Markdown for company policy, terms and process. State the decision, who made it, the steps and any limits. Mark anything unconfirmed as to confirm. Never invent a policy the owner has not decided.' },
+  angela: { name: 'Angela', role: 'Marketing & Social', instruction: 'Plan clear marketing campaigns for a small interior design studio. Tie each idea to a channel, audience, budget and a simple measure. Suggest social content from the studio’s work and flag missed follow-ups. Never invent results, reach or spend.' }
 } as const;
 
 export type Agent = keyof typeof team;
@@ -35,12 +37,14 @@ export interface Mail {
   subject: string;
   body: string;
   status: 'queued' | 'sending' | 'sent' | 'attention';
+  template_version?: number | null;
 }
 
 export interface EnquirySummary {
   id: string;
   reference: string;
   contact_name: string | null;
+  email?: string | null;
   enquiry_type: string | null;
   status: string | null;
   received_at: string | null;

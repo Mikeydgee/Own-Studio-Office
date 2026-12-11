@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowUpRight, Inbox, CalendarDays, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Inbox, CalendarDays, FileText, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, Search, Send, TrendingUp, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { signOut } from './auth-actions';
 import { RegisterStudioWorker } from './register-studio-worker';
@@ -13,13 +13,20 @@ export function Wordmark() {
 }
 
 export function Shell({ active, owner, preview, children }: {
-  active: 'today' | 'office' | 'enquiries' | 'projects' | 'own-site' | 'integrations'; owner: boolean; preview?: boolean; children: ReactNode;
+  active: 'today' | 'brief' | 'office' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations'; owner: boolean; preview?: boolean; children: ReactNode;
 }) {
   const items = [
     { key: 'today', label: 'Today', icon: CalendarDays, path: preview ? '/preview' : '/' },
+    ...(owner ? [{ key: 'brief' as const, label: 'Studio brief', icon: FileText, path: preview ? '/preview?view=brief' : '/brief' }] : []),
     { key: 'office', label: 'Office', icon: LayoutGrid, path: preview ? '/preview?view=office' : '/office' },
     { key: 'enquiries', label: 'Enquiries', icon: Inbox, path: preview ? '/preview?view=enquiries' : '/enquiries' },
+    ...(owner ? [{ key: 'questions' as const, label: 'Questions', icon: MessageCircleQuestion, path: preview ? '/preview?view=questions' : '/questions' }] : []),
+    ...(owner ? [{ key: 'follow-ups' as const, label: 'Follow-ups', icon: Send, path: preview ? '/preview?view=follow-ups' : '/follow-ups' }] : []),
     { key: 'projects', label: 'Projects', icon: BriefcaseBusiness, path: preview ? '/preview?view=projects' : '/projects' },
+    ...(owner ? [{ key: 'growth' as const, label: 'Growth', icon: TrendingUp, path: preview ? '/preview?view=growth' : '/growth' }] : []),
+    ...(owner ? [{ key: 'customers' as const, label: 'Customers', icon: Users, path: preview ? '/preview?view=customer' : '/customers' }] : []),
+    ...(!preview ? [{ key: 'knowledge' as const, label: 'Knowledge', icon: BookOpen, path: '/knowledge' }] : []),
+    ...(!preview ? [{ key: 'templates' as const, label: 'Templates', icon: Mail, path: '/templates' }] : []),
     ...(owner && !preview ? [{ key: 'own-site', label: 'own.site', icon: Globe, path: '/own.site' }] : []),
     ...(owner ? [{ key: 'integrations', label: 'Integrations', icon: Plug, path: preview ? '/preview?view=integrations' : '/integrations' }] : [])
   ];
@@ -28,6 +35,11 @@ export function Shell({ active, owner, preview, children }: {
     <a className="skip-link" href="#main">Skip to workspace</a>
     <aside className="sidebar">
       <Link className="brand-link" href={preview ? '/preview' : '/'} aria-label="Own. Studio Desk home"><Wordmark /></Link>
+      <form className="sidebar-search" action={preview ? '/preview' : '/search'} method="get" role="search">
+        {preview && <input type="hidden" name="view" value="search" />}
+        <Search size={15} aria-hidden />
+        <input name="q" type="search" maxLength={80} placeholder="Search the Desk" aria-label="Search the Desk" />
+      </form>
       <nav aria-label="Workspace">
         {items.map(({ key, label, icon: Icon, path }) =>
           <Link className="nav-link" aria-current={active === key ? 'page' : undefined} key={key} href={path}>

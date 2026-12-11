@@ -1,0 +1,211 @@
+'use server';
+
+import { redirect } from 'next/navigation';
+import { requireMember } from '../../lib/access';
+import {
+  formatPounds, growthChannels, growthMoneyPence, isCampaignStatus, isGrowthChannel,
+  isOpportunityStage, isSocialPostStatus
+} from '../../lib/growth';
+import { isEnquiryId, studioDate, type Agent } from '../../lib/studio';
+
+const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
+const growthUrl = (notice: string, anchor: string) => `/growth?notice=${notice}#${anchor}`;
+
+function money(raw: string): number | null | undefined {
+  const pence = growthMoneyPence(raw);
+  if (pence === undefined || (pence !== null && pence > 100_000_000)) return undefined;
+  return pence;
+}
+
+function dateValue(raw: string): string | null | undefined {
+  if (!raw) return null;
+  const date = studioDate(raw);
+  return date ? date.slice(0, 10) : undefined;
+}
+
+function campaignValue(form: FormData): string | null | undefined {
+  const campaign = value(form, 'campaign');
+  if (!campaign) return null;
+  return isEnquiryId(campaign) ? campaign : undefined;
+}
+
+export async function createOpportunity(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/?notice=denied');
+  const name = value(form, 'name');
+  const channel = value(form, 'channel');
+  const stage = value(form, 'stage');
+  const contact = value(form, 'contact_name');
+  const nextStep = value(form, 'next_step');
+  const source = value(form, 'source_note');
+  const nextOn = dateValue(value(form, 'next_on'));
+  const pence = money(value(form, 'value'));
+  const campaign = campaignValue(form);
+  if (!name || name.length > 120 || !isGrowthChannel(channel) || !isOpportunityStage(stage) ||
+      contact.length > 120 || nextStep.length > 300 || source.length > 200 || nextOn === undefined ||
+      pence === undefined || campaign === undefined) {
+    redirect(growthUrl('invalid', 'pipeline'));
+  }
+  const { data, error } = await db.rpc('studio_create_opportunity', {
+    op_name: name, op_channel: channel, op_stage: stage, op_value_pence: pence,
+    op_contact: contact || null, op_next_step: nextStep || null, op_next_on: nextOn, op_source: source || null
+  });
+  const id = typeof data === 'string' ? data : null;
+  if (error || !id) redirect(growthUrl('failed', 'pipeline'));
+
+  let linked = true;
+  if (campaign) {
+    const { data: set, error: linkError } = await db.rpc('studio_set_lead_campaign', { op: id, camp: campaign });
+    linked = !linkError && set === true;
+  }
+  redirect(growthUrl(linked ? 'lead-added' : 'campaign-failed', 'pipeline'));
+}
+
+export async function updateOpportunity(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/?notice=denied');
+  const id = value(form, 'lead');
+  const stage = value(form, 'stage');
+  const nextStep = value(form, 'next_step');
+  const lesson = value(form, 'lesson');
+  const nextOn = dateValue(value(form, 'next_on'));
+  const lastContact = dateValue(value(form, 'last_contact_on'));
+  const pence = money(value(form, 'value'));
+  const campaign = campaignValue(form);
+  if (!isEnquiryId(id) || !isOpportunityStage(stage) || nextStep.length > 300 || lesson.length > 800 ||
+      nextOn === undefined || lastContact === undefined || pence === undefined || campaign === undefined) {
+    redirect(growthUrl('invalid', 'pipeline'));
+  }
+  const { data, error } = await db.rpc('studio_update_opportunity', {
+    op: id, op_stage: stage, op_value_pence: pence, op_next_step: nextStep || null,
+    op_next_on: nextOn, op_last_contact: lastContact, op_lesson: lesson || null
+  });
+  if (error || !data) redirect(growthUrl('failed', 'pipeline'));
+
+  const { data: set, error: linkError } = await db.rpc('studio_set_lead_campaign', { op: id, camp: campaign });
+  redirect(growthUrl(!linkError && set === true ? 'lead-updated' : 'campaign-failed', 'pipeline'));
+}
+
+export async function createCampaign(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/?notice=denied');
+  const name = value(form, 'name');
+  const goal = value(form, 'goal');
+  const channel = value(form, 'channel');
+  const status = value(form, 'status');
+  const starts = dateValue(value(form, 'starts_on'));
+  const ends = dateValue(value(form, 'ends_on'));
+  const notes = value(form, 'notes');
+  const budget = money(value(form, 'budget'));
+  if (!name || name.length > 120 || !goal || goal.length > 500 || !isGrowthChannel(channel) ||
+      !isCampaignStatus(status) || starts === undefined || ends === undefined || notes.length > 800 ||
+      budget === undefined || (starts && ends && ends < starts)) {
+    redirect(growthUrl('invalid', 'campaigns'));
+  }
+  const { data, error } = await db.rpc('studio_create_campaign', {
+    c_name: name, c_goal: goal, c_channel: channel, c_status: status,
+    c_starts: starts, c_ends: ends, c_budget_pence: budget, c_notes: notes || null
+  });
+  redirect(error || !data ? growthUrl('failed', 'campaigns') : growthUrl('campaign-added', 'campaigns'));
+}
+
+export async function updateCampaign(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/?notice=denied');
+  const id = value(form, 'campaign');
+  const status = value(form, 'status');
+  const notes = value(form, 'notes');
+  if (!isEnquiryId(id) || !isCampaignStatus(status) || notes.length > 800) {
+    redirect(growthUrl('invalid', 'campaigns'));
+  }
+  const { data, error } = await db.rpc('studio_update_campaign', {
+    camp: id, c_status: status, c_notes: notes || null
+  });
+  redirect(error || !data ? growthUrl('failed', 'campaigns') : growthUrl('campaign-updated', 'campaigns'));
+}
+
+export async function createSocialPost(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/?notice=denied');
+  const channel = value(form, 'channel');
+  const idea = value(form, 'idea');
+  const planned = dateValue(value(form, 'planned_on'));
+  const campaign = campaignValue(form);
+  if (!isGrowthChannel(channel) || !idea || idea.length > 500 || planned === undefined || planned === null
+    || campaign === undefined) {
+    redirect(growthUrl('social-invalid', 'social-plan'));
+  }
+  const { data, error } = await db.rpc('studio_create_social_post', {
+    s_channel: channel, s_idea: idea, s_planned: planned, s_campaign: campaign
+  });
+  redirect(error || !data ? growthUrl('failed', 'social-plan') : growthUrl('post-added', 'social-plan'));
+}
+
+export async function updateSocialPost(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/?notice=denied');
+  const id = value(form, 'post');
+  const status = value(form, 'status');
+  const result = value(form, 'result');
+  if (!isEnquiryId(id) || !isSocialPostStatus(status) || result.length > 500) {
+    redirect(growthUrl('social-invalid', 'social-plan'));
+  }
+  const { data, error } = await db.rpc('studio_update_social_post', {
+    p: id, s_status: status, s_result: result || null
+  });
+  redirect(error || !data ? growthUrl('failed', 'social-plan') : growthUrl('post-updated', 'social-plan'));
+}
+
+export async function saveGrowthReview(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/?notice=denied');
+  const month = value(form, 'month');
+  const focus = value(form, 'focus');
+  const date = studioDate(month);
+  if (!date || !/^\d{4}-\d{2}-01$/.test(month) || !focus || focus.length > 500) {
+    redirect(growthUrl('review-invalid', 'missed'));
+  }
+  const { data, error } = await db.rpc('studio_save_growth_review', {
+    review_month: month, review_focus: focus
+  });
+  redirect(error || !data ? growthUrl('failed', 'missed') : growthUrl('review-saved', 'missed'));
+}
+
+export async function queueAngela(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/?notice=denied');
+  const campaignId = value(form, 'campaign');
+  const focus = value(form, 'focus');
+  if ((campaignId && !isEnquiryId(campaignId)) || focus.length > 500) redirect(growthUrl('invalid', 'campaigns'));
+
+  let campaign: {
+    name: string; goal: string; channel: keyof typeof growthChannels; status: string;
+    starts_on: string | null; ends_on: string | null; budget_pence: number | null; notes: string | null;
+  } | null = null;
+  if (campaignId) {
+    const { data, error } = await db.from('studio_campaigns')
+      .select('name,goal,channel,status,starts_on,ends_on,budget_pence,notes')
+      .eq('id', campaignId).maybeSingle();
+    if (error || !data) redirect(growthUrl('failed', 'campaigns'));
+    campaign = data;
+  }
+
+  const detail = [
+    campaign ? `Campaign: ${campaign.name}` : 'New campaign plan for the studio.',
+    campaign ? `Goal: ${campaign.goal}` : '',
+    campaign ? `Channel: ${growthChannels[campaign.channel]}` : '',
+    campaign ? `Status: ${campaign.status}` : '',
+    campaign?.starts_on ? `Starts: ${campaign.starts_on}` : '',
+    campaign?.ends_on ? `Ends: ${campaign.ends_on}` : '',
+    campaign?.budget_pence !== null && campaign?.budget_pence !== undefined ? `Budget: ${formatPounds(campaign.budget_pence)}` : '',
+    campaign?.notes ? `Notes: ${campaign.notes}` : '',
+    focus ? `John asks: ${focus}` : '',
+    'Return a short plan for John: who to reach, the channel, three content ideas, one simple measure and the next action. Do not invent results, reach or spend.'
+  ].filter(Boolean).join('\n').slice(0, 8000);
+
+  const { error } = await db.from('studio_tasks').insert({
+    title: (campaign ? `Marketing plan: ${campaign.name}` : 'Plan the next marketing campaign').slice(0, 160),
+    detail, lane: 'Studio', agent: 'angela' satisfies Agent, source_ref: 'growth'
+  });
+  redirect(error ? growthUrl('failed', 'campaigns') : growthUrl('angela', 'campaigns'));
+}

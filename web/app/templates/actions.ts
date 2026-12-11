@@ -1,0 +1,108 @@
+'use server';
+
+import { redirect } from 'next/navigation';
+import { requireMember } from '../../lib/access';
+import { outboundConfigured } from '../../lib/config';
+import {
+  hasInvalidMergeToken, isEmailUseCase, maxMergeFields, maxMergeValue, mergeFields,
+  normaliseMergeTokens
+} from '../../lib/email-template';
+import { isEmail, isEnquiryId } from '../../lib/studio';
+
+const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
+
+const templatesUrl = (notice: string) => `/templates?notice=${notice}`;
+
+function cleanText(form: FormData) {
+  const subject = normaliseMergeTokens(value(form, 'subject'));
+  const body = normaliseMergeTokens(value(form, 'body'));
+  const note = value(form, 'change_note');
+  if (!subject || subject.length > 160 || /[\u0000-\u001f\u007f]/.test(subject) ||
+      !body || body.length > 10000 || note.length < 3 || note.length > 400 ||
+      hasInvalidMergeToken(subject) || hasInvalidMergeToken(body) ||
+      mergeFields(subject, body).length > maxMergeFields) return null;
+  return { subject, body, note };
+}
+
+function cleanTemplate(form: FormData) {
+  const text = cleanText(form);
+  const name = value(form, 'name');
+  const useCase = value(form, 'use_case');
+  if (!text || !name || name.length > 120 || !isEmailUseCase(useCase)) return null;
+  return { ...text, name, useCase };
+}
+
+export async function createTemplate(form: FormData) {
+  const { db } = await requireMember();
+  const clean = cleanTemplate(form);
+  if (!clean) redirect(templatesUrl('invalid'));
+  const { data, error } = await db.rpc('studio_create_email_template', {
+    tpl_name: clean.name, tpl_use_case: clean.useCase, tpl_subject: clean.subject,
+    tpl_body: clean.body, tpl_note: clean.note
+  });
+  redirect(error || !data ? templatesUrl('failed') : templatesUrl('created'));
+}
+
+export async function reviseTemplate(form: FormData) {
+  const { db } = await requireMember();
+  const id = value(form, 'template');
+  const clean = cleanText(form);
+  if (!isEnquiryId(id) || !clean) redirect(templatesUrl('invalid'));
+  const { data, error } = await db.rpc('studio_revise_email_template', {
+    tpl: id, tpl_subject: clean.subject, tpl_body: clean.body, tpl_note: clean.note
+  });
+  redirect(error || !data ? templatesUrl('failed') : templatesUrl('revised'));
+}
+
+export async function reviewTemplate(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect(templatesUrl('denied'));
+  const id = value(form, 'template');
+  const revision = Number(value(form, 'revision'));
+  const decision = value(form, 'decision');
+  const note = value(form, 'note') || null;
+  if (!isEnquiryId(id) || !Number.isSafeInteger(revision) || revision < 1 ||
+      !['approve', 'reject'].includes(decision) || (note?.length ?? 0) > 800) {
+    redirect(templatesUrl('invalid'));
+  }
+  const { data, error } = await db.rpc('studio_review_email_template', {
+    tpl: id, rev: revision, decision, note
+  });
+  redirect(error || !data ? templatesUrl('failed') : templatesUrl(decision === 'approve' ? 'approved' : 'rejected'));
+}
+
+function mergeValues(raw: string): Record<string, string> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const entries = Object.entries(parsed);
+    if (entries.length > maxMergeFields) return null;
+    const clean: Record<string, string> = {};
+    for (const [key, input] of entries) {
+      if (!/^[a-z][a-z0-9_]{0,39}$/.test(key) || typeof input !== 'string') return null;
+      const text = input.trim();
+      if (!text || text.length > maxMergeValue || /[\u0000-\u001f\u007f]/.test(text)) return null;
+      clean[key] = text;
+    }
+    return clean;
+  } catch {
+    return null;
+  }
+}
+
+export async function queueTemplateEmail(form: FormData) {
+  const { db, owner } = await requireMember();
+  const task = value(form, 'task');
+  if (!isEnquiryId(task)) redirect('/?notice=invalid');
+  if (!owner || !outboundConfigured()) redirect(`/?task=${task}&notice=denied#review`);
+  const template = value(form, 'template');
+  const recipient = value(form, 'recipient').toLowerCase();
+  const values = mergeValues(value(form, 'values'));
+  if (!isEnquiryId(template) || !isEmail(recipient) || value(form, 'confirmed') !== 'yes' || !values) {
+    redirect(`/?task=${task}&notice=invalid#review`);
+  }
+  const { data, error } = await db.rpc('studio_queue_template_mail', {
+    task, tpl: template, recipient, merge_values: values
+  });
+  redirect(error || !data ? `/?task=${task}&notice=failed#review` : `/?task=${task}&notice=approved#review`);
+}

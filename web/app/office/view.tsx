@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowUpRight, ClipboardList, DraftingCompass, Laptop, MessagesSquare, ReceiptText } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ClipboardList, DraftingCompass, Laptop, Megaphone, MessagesSquare, ReceiptText } from 'lucide-react';
 import { draftTiming, reviewOverdue, type OfficeWork } from '../../lib/office';
 import { team, ukDate, type Agent } from '../../lib/studio';
 import './office.css';
@@ -9,7 +9,9 @@ const desks = {
   pam: MessagesSquare,
   meredith: DraftingCompass,
   oscar: ReceiptText,
-  nick: Laptop
+  nick: Laptop,
+  iris: BookOpen,
+  angela: Megaphone
 };
 
 const statuses = {

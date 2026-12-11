@@ -1,8 +1,15 @@
 import { notFound } from 'next/navigation';
+import type { ComponentProps } from 'react';
 import { Dashboard, type DashboardParams } from '../dashboard';
 import { Integrations } from '../integrations/view';
 import { Enquiries } from '../enquiries/view';
+import { GrowthView } from '../growth/view';
+import { QuestionsView } from '../questions/view';
+import { FollowupsView } from '../follow-ups/view';
 import { OfficeView } from '../office/view';
+import { BriefView } from '../brief/view';
+import { CustomerLookup, CustomerView } from '../customers/view';
+import { SearchView } from '../search/view';
 import { ProjectIndex, ProjectOverview } from '../projects/views';
 import type { Project } from '../../lib/project';
 import { Shell } from '../shell';
@@ -10,6 +17,15 @@ import { sampleEnabled } from '../../lib/web-security';
 import { studioAuthConfigured } from '../../lib/config';
 import type { Enquiry, Task } from '../../lib/studio';
 import type { OfficeWork } from '../../lib/office';
+import type { Campaign, GrowthReviewRecord, Opportunity, SocialPost } from '../../lib/growth';
+import type { WeeklyBrief } from '../../lib/brief';
+import { demoCustomer } from '../../lib/customer';
+import { demoSearch } from '../../lib/search';
+import type { EnquiryWatch } from '../growth/view';
+import { demoWaitingCount, loadDemoQuestions, loadDraftKnowledge } from '../../lib/question-data';
+import { demoDueFollowupCount, getFollowupRepository, loadDemoFollowups } from '../../lib/followup-data';
+import { syncFollowups } from '../../lib/followup-sync';
+import { suggestAnswer, type AnswerDraft } from '../../lib/questions';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,6 +62,107 @@ const enquiries: Enquiry[] = [
     status: 'New', received_at: '2026-12-07T10:00:00Z', company: 'Sample Shop', account_status: 'active', account_match: 'matched' }
 ];
 
+const rawOpportunities: Opportunity[] = [
+  { id: 'sample-lead-garden', name: 'Garden room, West Bridgford', channel: 'website', stage: 'scoping',
+    value_pence: 1_850_000, contact_name: 'Alex Sample', source_note: 'Website enquiry, 8 December',
+    next_step: 'Send the fee proposal', next_on: '2026-12-12', last_contact_on: '2026-12-08',
+    lesson: null, outcome_on: null, created_at: '2026-12-08T10:00:00Z', updated_at: '2026-12-10T10:00:00Z' },
+  { id: 'sample-lead-retail', name: 'Shop refit, Derby', channel: 'referral', stage: 'proposal',
+    value_pence: 4_200_000, contact_name: 'Sam Sample', source_note: 'Referred by Alex',
+    next_step: 'Call after the proposal', next_on: '2026-12-10', last_contact_on: '2026-12-09',
+    lesson: null, outcome_on: null, created_at: '2026-12-02T10:00:00Z', updated_at: '2026-12-09T10:00:00Z' },
+  { id: 'sample-lead-let', name: 'Holiday let styling', channel: 'instagram', stage: 'new',
+    value_pence: 800_000, contact_name: 'Mia Sample', source_note: 'Instagram message, 10 December',
+    next_step: 'Ask for photos and dates', next_on: '2026-12-15', last_contact_on: null,
+    lesson: null, outcome_on: null, created_at: '2026-12-10T10:00:00Z', updated_at: '2026-12-10T10:00:00Z' },
+  { id: 'sample-lead-kitchen', name: 'Kitchen and snug', channel: 'repeat_client', stage: 'won',
+    value_pence: 2_400_000, contact_name: 'Alex Sample', source_note: 'Previous client, 2024',
+    next_step: null, next_on: null, last_contact_on: '2026-12-04',
+    lesson: 'A short check-in call opened the next room.', outcome_on: '2026-12-04',
+    created_at: '2026-11-20T10:00:00Z', updated_at: '2026-12-04T10:00:00Z' },
+  { id: 'sample-lead-office', name: 'Office refresh, Nottingham', channel: 'google', stage: 'lost',
+    value_pence: 1_500_000, contact_name: 'Chris Sample', source_note: 'Google search',
+    next_step: null, next_on: null, last_contact_on: '2026-11-18',
+    lesson: 'Our quote arrived late. They chose a local firm.', outcome_on: '2026-12-09',
+    created_at: '2026-11-10T10:00:00Z', updated_at: '2026-12-09T10:00:00Z' }
+];
+
+const opportunities: Opportunity[] = rawOpportunities.map((lead) => ({
+  ...lead,
+  campaign_id: lead.id === 'sample-lead-garden' || lead.id === 'sample-lead-let' ? 'sample-campaign-winter'
+    : lead.id === 'sample-lead-retail' || lead.id === 'sample-lead-kitchen' ? 'sample-campaign-open' : null,
+  source_enquiry_id: lead.id === 'sample-lead-garden' ? 'sample-enquiry-home' : null
+}));
+
+const campaigns: Campaign[] = [
+  { id: 'sample-campaign-winter', name: 'Winter room refresh', goal: 'Book three January consultations',
+    channel: 'instagram', status: 'live', starts_on: '2026-12-01', ends_on: '2026-12-20',
+    budget_pence: 60_000, notes: 'Three posts and one reel. The Friday post worked best.',
+    created_at: '2026-11-25T10:00:00Z', updated_at: '2026-12-09T10:00:00Z' },
+  { id: 'sample-campaign-open', name: 'Christmas open house', goal: 'Meet past clients and neighbours',
+    channel: 'event', status: 'live', starts_on: '2026-12-12', ends_on: '2026-12-18',
+    budget_pence: 45_000, notes: 'Invites sent to the last 40 clients.',
+    created_at: '2026-11-28T10:00:00Z', updated_at: '2026-12-08T10:00:00Z' },
+  { id: 'sample-campaign-build', name: 'New build outreach', goal: 'Meet two local developers',
+    channel: 'linkedin', status: 'planned', starts_on: '2027-01-05', ends_on: null,
+    budget_pence: 30_000, notes: null,
+    created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z' }
+];
+
+const socialPosts: SocialPost[] = [
+  { id: 'sample-social-garden', channel: 'instagram',
+    idea: 'Show the finished garden room and the window seat. Ask what room is next.',
+    planned_on: '2026-12-12', status: 'planned', campaign_id: 'sample-campaign-winter', result_note: null,
+    created_at: '2026-12-08T10:00:00Z', updated_at: '2026-12-08T10:00:00Z' },
+  { id: 'sample-social-reel', channel: 'instagram',
+    idea: 'A 20-second reel: before, in progress, after. Keep the sound low.',
+    planned_on: '2026-12-16', status: 'idea', campaign_id: 'sample-campaign-winter', result_note: null,
+    created_at: '2026-12-09T10:00:00Z', updated_at: '2026-12-09T10:00:00Z' },
+  { id: 'sample-social-open', channel: 'event',
+    idea: 'Post the open house invitation and ask past clients to bring a neighbour.',
+    planned_on: '2026-12-10', status: 'posted', campaign_id: 'sample-campaign-open',
+    result_note: 'Six replies. Two said they will come.',
+    created_at: '2026-12-05T10:00:00Z', updated_at: '2026-12-10T10:00:00Z' }
+];
+
+const reviewFocus: GrowthReviewRecord = {
+  month: '2026-12-01', focus: 'Reply to every new enquiry within one working day.',
+  updated_at: '2026-12-10T10:00:00Z'
+};
+
+const watch: EnquiryWatch[] = [
+  { id: 'sample-enquiry-home', name: 'Alex Sample', reference: 'ENQ-024', reason: 'reply', days: 3, quotePence: null },
+  { id: 'sample-enquiry-retail', name: 'Sam Sample', reference: 'ENQ-025', reason: 'quote', days: 7, quotePence: 4_200_000 }
+];
+
+const sampleBrief: WeeklyBrief = {
+  window: { from: '2026-12-05', to: '2026-12-11', weekStart: '2026-12-07', aheadTo: '2026-12-18', label: '5 – 11 December 2026' },
+  enquiries: 3, enquiriesWaiting: 1,
+  waitingEnquiries: [{ id: 'sample-enquiry-home', name: 'Alex Sample', reference: 'ENQ-024', received_at: '2026-12-08T10:00:00Z' }],
+  questionsWaiting: 3, questionsAnswered: 4, questionsEmailed: 2,
+  followupsDue: 9, followupsContacted: 3, followupsAhead: 2,
+  won: [{ id: 'sample-lead-kitchen', name: 'Kitchen and snug', valuePence: 2_400_000,
+    channel: 'repeat_client', lesson: 'A short check-in call opened the next room.' }],
+  wonPence: 2_400_000,
+  lost: [{ id: 'sample-lead-office', name: 'Office refresh, Nottingham', valuePence: 1_500_000,
+    channel: 'google', lesson: 'Our quote arrived late. They chose a local firm.' }],
+  lostPence: 1_500_000, openPence: 6_850_000, openLeads: 3,
+  completed: 5, emailsSent: 7, liveCampaigns: 2, siteIdeas: 3,
+  leadsAhead: [
+    { id: 'sample-lead-garden', name: 'Garden room, West Bridgford', next_on: '2026-12-12',
+      next_step: 'Send the fee proposal', value_pence: 1_850_000 },
+    { id: 'sample-lead-retail', name: 'Shop refit, Derby', next_on: '2026-12-10',
+      next_step: 'Call after the proposal', value_pence: 4_200_000 }
+  ],
+  focus: 'Answer 3 customer questions first. They are waiting on you.',
+  feedConfigured: true, feedAvailable: true, unavailable: false
+};
+
+const sampleProgress = {
+  'sample-enquiry-home': { enquiry_id: 'sample-enquiry-home', status: 'quoted' as const,
+    owner_note: 'Sent the fee proposal after the site visit.', quote_pence: 2_400_000, quote_sent_on: '2026-12-05' }
+};
+
 const sampleProject: Project = {
   id: 'sample-residential', title: 'Garden Room Residence', project_type: 'Residential',
   description: 'A considered refresh of a family home, opening up the ground floor and bringing warmth and texture into the rooms used most often.',
@@ -57,20 +174,50 @@ const sampleProject: Project = {
   version: 1
 };
 
-export default async function Preview({ searchParams }: { searchParams: Promise<DashboardParams & { project?: string }> }) {
+export default async function Preview({ searchParams }: {
+  searchParams: Promise<DashboardParams & { project?: string; q?: string; name?: string; email?: string }>;
+}) {
   if (!sampleEnabled(process.env.NODE_ENV, process.env.STUDIO_DEMO_ENABLED, studioAuthConfigured())) notFound();
+  await syncFollowups(await getFollowupRepository());
   const params = await searchParams;
-  const active = params.view === 'integrations' ? 'integrations' :
-    params.view === 'office' || params.view === 'enquiries' || params.view === 'projects' ? params.view : 'today';
-  return <Shell active={active} owner preview>
-    {active === 'enquiries' ? <Enquiries rows={enquiries} configured preview requested={Boolean(params.enquiry)}
-      selected={enquiries.find((enquiry) => enquiry.id === params.enquiry)} /> : active === 'projects' ? params.project === sampleProject.id
+  const view = params.view ?? '';
+  const active = ['integrations', 'office', 'enquiries', 'questions', 'follow-ups', 'projects',
+    'growth', 'brief', 'search', 'customer'].includes(view) ? view : 'today';
+  const shellActive = (active === 'customer' ? 'customers' : active) as ComponentProps<typeof Shell>['active'];
+  const demoBoard = active === 'questions' ? await loadDemoQuestions() : null;
+  const demoKnowledge = active === 'questions' ? await loadDraftKnowledge(null) : [];
+  const demoFollowups = active === 'follow-ups' ? await loadDemoFollowups() : [];
+  const waitingQuestions = active === 'today' ? await demoWaitingCount() : 0;
+  const dueFollowups = active === 'today' ? await demoDueFollowupCount('2026-12-11') : 0;
+  const pastAnswers = (demoBoard ?? []).flatMap((question) => question.status === 'answered' && question.answer
+    ? [{ question: question.question, answer: question.answer }] : []);
+  const drafts: Record<string, AnswerDraft> = Object.fromEntries((demoBoard ?? [])
+    .filter((question) => question.status === 'waiting')
+    .map((question): [string, AnswerDraft] =>
+      [question.id, suggestAnswer(question.question, question.category, demoKnowledge, pastAnswers)]));
+  return <Shell active={shellActive} owner preview>
+    {active === 'brief' ? <BriefView brief={sampleBrief} notice={params.notice} emailReady={false} />
+      : active === 'search' ? <SearchView groups={demoSearch(params.q ?? '')} query={params.q ?? ''} owner action="/preview?view=search" />
+      : active === 'customer' ? (params.name || params.email
+        ? <CustomerView profile={demoCustomer(params.name ?? 'Alex Sample')} today="2026-12-11"
+          searchPath="/preview?view=search" lookupPath="/preview?view=customer" />
+        : <CustomerLookup action="/preview?view=customer" />)
+      : active === 'enquiries' ? <Enquiries rows={enquiries} configured preview owner requested={Boolean(params.enquiry)}
+        progress={sampleProgress} today="2026-12-11"
+        selected={enquiries.find((enquiry) => enquiry.id === params.enquiry)} /> : active === 'projects' ? params.project === sampleProject.id
       ? <ProjectOverview project={sampleProject} activity={[
         { id: 2, actor: 'Studio owner', text: 'Updated the design stage or progress.', created_at: '2026-12-08T10:00:00Z' },
         { id: 1, actor: 'Studio team', text: 'Created the project.', created_at: '2026-12-07T15:00:00Z' }
       ]} review={null} owner model={false} preview /> : <ProjectIndex rows={[sampleProject]} preview />
       : active === 'integrations' ? <Integrations preview />
+      : active === 'questions' && demoBoard ? <QuestionsView questions={demoBoard} drafts={drafts} today="2026-12-11" origin="preview" />
+      : active === 'follow-ups' ? <FollowupsView rows={demoFollowups} today="2026-12-11" notice={params.notice} sample />
+      : active === 'growth' ? <GrowthView opportunities={opportunities} campaigns={campaigns} socialPosts={socialPosts}
+        reviewFocus={reviewFocus} watch={watch} feedAvailable today="2026-12-11" preview />
       : active === 'office' ? <OfficeView work={officeWork} owner now={officeSampleTime} preview />
-      : <Dashboard tasks={tasks} mail={[]} params={params} owner model={false} outbound={false} preview />}
+      : <Dashboard tasks={tasks} mail={[]} params={params} owner model={false} outbound={false} preview
+        briefing={{ reviewTasks: 2, reviewTitle: 'Review the bedroom brief', pendingDocuments: 1,
+          pendingTemplates: 1, waitingQuestions, dueFollowups, openOpportunities: 3, openPipelinePence: 6_850_000,
+          dueOpportunities: 2, liveCampaigns: 2, siteIdeas: 3, sentThisWeek: 7, completedThisWeek: 5 }} />}
   </Shell>;
 }

@@ -38,7 +38,7 @@ Bootstrap Vercel management once for the dedicated Desk project. Enable Vercel�
 
 Sign in to the current Desk domain as an MFA-verified owner and open **Integrations → Configure**. Enter the settings you want to update and select **Save to Vercel**. Blank fields keep existing values. Existing values are write-only in the Desk, and secrets are saved as Sensitive in Vercel. The app confirms before updating a variable shared across environments and preserves its scope. Choose **Deploy saved settings** to rebuild the current source deployment with the saved settings. A prebuilt deployment requires a new source deployment from Vercel.
 
-The Desk validates new Supabase keys against its current Auth project. A manual key for a Marketplace-managed Supabase setting is written to a Desk override variable so Vercel can keep syncing the original. The Own. enquiry connection accepts the dedicated read-only role on a hosted Supabase endpoint. Provider-side steps, such as setting the hosted Supabase email template, verifying a Resend sender and registering webhook destinations, take place in the provider account. The Mem0 section saves credentials for the agent memory integration.
+The Desk validates new Supabase keys against its current Auth project. A manual key for a Marketplace-managed Supabase setting is written to a Desk override variable so Vercel can keep syncing the original. The Own. enquiry connection accepts the dedicated read-only role on a hosted Supabase endpoint. Provider-side steps, such as setting the hosted Supabase email template, verifying a Resend sender and registering webhook destinations, take place in the provider account. The Mem0 section saves credentials for agent memory. Mem0 stores extracted memories, not documents or source files.
 
 #### Provider sign-in
 
@@ -120,6 +120,81 @@ Use **Decisions and changes** to record a design decision or scope change, optio
 
 The sign-off panel tracks requests internally. It opens for eligible projects once the recorded open snag count is zero. The owner records the client's approval evidence and completes the project.
 
+## Company knowledge and documentation
+
+The **Knowledge** tab holds company policy, terms, process notes and templates. It is available to every signed-in member. Documents live in the dedicated Studio Desk database, not in GitHub. Vercel runs the app but does not keep files between requests; the database is the persistent store.
+
+- A new document is saved as **needs review**. Agents do not receive it until an owner approves it for general use.
+- A revision keeps the approved copy in use while the new text waits for review. Each revision has a change note, author and approval record. Approval supersedes the earlier revision.
+- Only an owner can approve or reject. A rejection keeps the previous approved copy in use.
+- Agents receive approved documents as reference in their drafting prompt. They are told not to invent policy or terms when the reference does not answer a question.
+- **Iris**, the Documentation Writer, drafts a document from a decision. Send a task to Iris from the task review, or ask her from the Knowledge tab. Save her draft as a review document when it is ready.
+
+Database storage keeps every revision private and auditable. If a document needs a file, such as a signed PDF, keep it in the existing private attachment bucket and link it from the document text.
+
+## Email templates
+
+The **Templates** tab holds reusable email text by use case: enquiry reply, consultation booking, quote, project update, payment, handover and general messages. A template has a name, a use case, a subject and a message. Field names in double braces, such as `{{client_name}}`, become inputs when someone sends from the template.
+
+- A new template or revision starts as **needs review**. Only an owner approves it, and only an approved version can send. A revision waits while the approved copy stays in use. Each change keeps its note, author and approval record.
+- Open a task on Today and choose **Send from a template**. Fill the recipient and fields. The form shows the exact subject and message before approval. The owner confirms the exact message, and the queue records the template version.
+- Template email uses the existing approved-email queue and Resend sender. The exact-message approval, retry lease and idempotency key still apply.
+
+Templates live in the Studio Desk database, not GitHub. The fields are filled at send time; the stored template keeps its field names.
+
+## Growth, marketing and missed opportunities
+
+The owner-only **Growth** tab is the commercial view of the studio. It keeps four records in one place:
+
+- **Leads** have a name, channel, possible value, next step and next date. Move a lead through New, Scoping, Proposal, Won or Lost. Record a lesson when the work is won or lost.
+- **Campaigns** have a goal, channel, dates, budget and status. Mark one live while the work runs. Notes record what happened; the system does not invent results.
+- **Channels** count leads, possible value, won value and win rate for each channel. Record the channel on every lead, including Instagram, Pinterest, referral and repeat clients. The table then shows where work really comes from.
+- **Keep in touch** lists open leads with no contact for 14 days. Use an approved email template to send a short note.
+
+The **Owner briefing** at the top of Today uses these records. It gives John the next useful actions in plain English: work decisions, words to approve, leads to follow up and website ideas. The week strip shows work finished, emails sent and possible work in the pipeline.
+
+**Angela**, the Marketing & Social agent, writes a short campaign plan for review. Ask her from Growth. She does not post, spend or invent reach.
+
+## Customer questions and public answers
+
+The owner-only **Questions** tab is where every customer question waits. A question can come from email, the website, a phone call or a conversation. Each one gets a suggested reply built only from approved Knowledge documents and earlier approved answers. The suggestion is always marked **Not sent**. John can change the public wording and the answer, publish it with **Approve and publish**, or close it with **No answer needed**. Publishing removes it from the waiting list and adds it to the public answers page. The Today briefing shows how many questions are waiting.
+
+The public page is `/answers`. It is a plain, mobile-first help page grouped by topic and searchable by word. It reads only the public question and answer, category and answer date. Customer names, email addresses and internal notes are never returned. The public question is editable before publishing so an email address or private detail can be removed; the server rejects a public question that still contains an email address.
+
+Real data lives in **`studio_questions`**. Apply [20261211193000_customer_questions.sql](supabase/migrations/20261211193000_customer_questions.sql) before deploying. The migration adds owner-only row policies, owner review functions and the read-only `studio_public_questions` function. The same view and actions run against the preview demo store when `STUDIO_DEMO_ENABLED=true` and real authentication is absent, so the sample flow approves and publishes without separate mock code.
+
+## Customer follow-ups
+
+The owner-only **Follow-ups** tab keeps every customer who needs a word from John in one calm list. Each person has a reason: **Waiting on a reply**, **Due a check-in** after a past job, or **Went quiet** after asking. The page groups the due list by reason and says in plain English why each person is there.
+
+Each entry has one primary action, **Mark as contacted**. It records the date, removes the person from the due list and moves them to **Recently contacted**. **Snooze** offers 7, 14 or 30 days and brings the person back on that date. **Close** ends the thread. The Today owner briefing shows how many customers are due today and links straight to the list.
+
+Most entries make themselves. When final sign-off records a project as **Completed**, one check-in appears six weeks after the finish date, named for the client. A new enquiry with no pipeline row yet makes one **Waiting on a reply** for today. A brief unanswered for three days, or a quote unanswered for five, makes one gentle nudge. **Won** and **Lost** enquiries make none. Automatic cards say **From a finished project** or **From a new enquiry**, so John can see why they are there. The rules run when Follow-ups opens and in the scheduled worker. They never duplicate an entry, and a closed entry stays closed. No more than five automatic entries sit in today’s list; the rest wait in **Due soon**.
+
+Real data lives in **`studio_followups`**. Apply [20261211203000_customer_followups.sql](supabase/migrations/20261211203000_customer_followups.sql) and [20261211230000_followup_automation.sql](supabase/migrations/20261211230000_followup_automation.sql) before deploying. The first migration adds owner-only row policies and security-definer functions for create, contact, snooze and close. The second adds the finish date to projects, the status change date to enquiries and the source fields that make automatic entries safe. Customer emails and notes stay in this table and are never returned by a public function. The same view, actions and rules run against the preview demo store when `STUDIO_DEMO_ENABLED=true` and real authentication is absent, so the sample flow works without separate mock code. Delete `/tmp/studio-demo-followups.json` to reseed the sample list.
+
+## The business loop
+
+The owner-only **Studio brief** at `/brief` is the Monday read. It counts new enquiries, questions waiting, follow-ups due, work won and lost, and the next seven days. It names the first useful action in plain English. John can read it on screen or queue it as an approved email from the page. The worker queues one brief each Monday morning as an owner notice. It never sends without the same exact-message approval as every other email.
+
+**Questions** now records the customer email and shows the exact reply before approval. **Approve, send and publish** adds the answer to the public page and puts the email in the approved-email queue in one step. The reply state follows the queue: queued, sent or needs attention. If no email is on record, the answer publishes and the page says why no email was sent.
+
+**Follow-ups** can send a message from the card. The draft is editable, the exact recipient, subject and body are shown before approval, and the message uses the approved-email queue. A separate review ask appears 56 days after a finished project, after the six-week check-in. It is a second entry and can be closed. The card names the quote when one was sent.
+
+**Enquiries** store a quote amount and date on the pipeline row. The follow-up nudge names the amount. **Not a lead** removes the automatic lead and remembers the choice, so a repeated sync does not bring it back.
+
+**Growth** has campaign results, a monthly **What we missed** review with one saved focus, a **Slipping through** watch list, and a simple social plan. Campaign results link leads to a campaign and count leads, possible value, won value and win rate. The social plan records the idea, date, channel and result; the Desk does not post or invent reach.
+
+**Customers** at `/customers` shows one person across enquiries, projects, questions, follow-ups and leads, with a single next action. Names on Follow-ups, Questions, Enquiries and Growth open the record. The sidebar search at `/search` finds tasks, projects, questions, follow-ups and leads, and opens a matching customer.
+
+Apply [20261212090000_business_loop.sql](supabase/migrations/20261212090000_business_loop.sql). It adds the question reply and follow-up message columns, the outbox links, the enquiry-to-lead source and skip records, quotes, social posts, monthly reviews and the two owner-notice kinds. All new records are owner-only, and every write goes through a security-definer function with the existing membership and MFA check. The preview shows the same screens with sample records.
+
+## Choose an AI provider
+
+An owner saves the provider, key, model and optional base URL in **Integrations → Agent drafts**. The Desk uses the provider’s OpenAI-compatible Chat Completions endpoint for every provider except Anthropic Claude, which uses the native Messages API. The provider’s own token usage is recorded against the monthly budget. A custom endpoint must use HTTPS; HTTP is accepted only for loopback addresses such as a local Ollama install.
+
+Model IDs change. Leave the model blank to use the provider default, or enter the current ID from the provider. Switching provider does not change queued work: the next draft uses the new settings after the saved settings deploy.
+
 ## Email, brief intake and AI
 
 | Connection | Setup |
@@ -127,7 +202,7 @@ The sign-off panel tracks requests internally. It opens for eligible projects on
 | **Email intake** | Give Resend a separate receiving address, and forward only the mail you want the studio to process. Configure an `email.received` webhook to `/api/mail/inbound`, its signing secret, the exact receiving address, and a server key that can retrieve received mail. Plain text becomes a review item. Forwarding rules and mailbox access remain in your mail provider. |
 | **Approved email** | Verify the sender in Resend. Configure a sending-only key and `STUDIO_FROM_ADDRESS`. An MFA-verified owner enters or edits the exact email, confirms it, and queues it. The worker reads that immutable approval and uses a stable provider idempotency key. If the outcome is uncertain past the retry window, check Resend before sending again. |
 | **eDesign brief intake** | The source website can POST approved brief summaries to `/api/brief`. Set matching `STUDIO_BRIEF_WEBHOOK_SECRET` values in the two services, and follow the event contract below. Both brief and email intake await staff review before entering the AI queue. |
-| **Model** | Set `ANTHROPIC_API_KEY` and an available `ANTHROPIC_MODEL`. Queued tasks send the task title, service lane and supplied brief text to the model. The agents produce text for review. Staff can move tasks to manual review from Today. |
+| **Model** | Set `STUDIO_AI_PROVIDER`, `STUDIO_AI_API_KEY` and `STUDIO_AI_MODEL`. Supported providers: Anthropic Claude, OpenAI, DeepSeek, OpenCode Zen, OpenRouter, Google Gemini, Groq, Ollama and any custom OpenAI-compatible endpoint (`STUDIO_AI_BASE_URL`). The old `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` still work. Queued tasks send the task title, service lane, supplied brief text and approved company reference to the model. The agents produce text for review. Staff can move tasks to manual review from Today. |
 | **Owner notifications** | Set one internal recipient in `STUDIO_OWNER_NOTIFICATION_EMAIL` and use the existing verified Resend sender. Optionally set `STUDIO_DESK_URL` to the HTTPS desk address. Notices contain only generic action text or counts. Alerts are deduplicated per task or email. The digest runs once per day at 8 am Europe/London. |
 | **Scheduler** | Set `CRON_SECRET` with at least 32 random characters. Vercel calls `/api/cron` every five minutes in production. A staging run can call the endpoint with `Authorization: Bearer <staging cron secret>`. Jobs are leased, checked against their lease token, and retried within bounded limits. Check the Vercel run logs if queue items are delayed. |
 

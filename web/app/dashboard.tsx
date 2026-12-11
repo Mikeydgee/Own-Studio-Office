@@ -1,6 +1,11 @@
 import Link from 'next/link';
 import { ArrowRight, CalendarClock, Check, CircleAlert, Clock3, Inbox, Plus, Sparkles } from 'lucide-react';
 import { approveEmail, changeTask, createTask, deleteFinishedTask, modifyTask } from './studio-actions';
+import { forwardDecision } from './knowledge/actions';
+import { TemplateEmailForm } from './template-email-form';
+import type { EmailTemplate } from '../lib/email-template';
+import { OwnerBriefing } from './owner-briefing';
+import type { BriefingCounts } from '../lib/briefing';
 import { isEnquiryId, lanes, team, ukDate, type Mail, type Task } from '../lib/studio';
 import { TaskHistory, type StudioEvent } from './task-history';
 import type { StudioFile } from '../lib/intake-files';
@@ -31,8 +36,9 @@ export interface DashboardParams {
   notice?: string;
 }
 
-function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files }: {
-  task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean; owner: boolean; history: StudioEvent[]; viewer?: string; files: StudioFile[];
+function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates }: {
+  task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean; owner: boolean;
+  history: StudioEvent[]; viewer?: string; files: StudioFile[]; templates: EmailTemplate[];
 }) {
   return <section className="review panel" aria-labelledby="review-title" id="review">
     <div className="panel-heading">
@@ -91,11 +97,16 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
         {model && task.status === 'review' && (task.source_email || task.source_ref) && !task.result && !mail &&
           <button className="button secondary" name="transition" value="draft">Ask for a draft</button>}
       </form>}
+      {!preview && task.status === 'review' && task.agent !== 'iris' && <form action={forwardDecision}>
+        <input type="hidden" name="task" value={task.id} />
+        <button className="button secondary">Send to documentation writer</button>
+      </form>}
       {mail ? <details className="mail">
         <summary>Email {mail.status === 'attention' ? 'needs attention' : mail.status}</summary>
         <p><strong>{mail.recipient}</strong> · {mail.subject}</p><p className="prose">{mail.body}</p>
+        {mail.template_version ? <p className="muted">From an approved template, version {mail.template_version}.</p> : null}
         {mail.status === 'attention' && <p className="muted">Check the sending provider before trying again.</p>}
-      </details> : outbound && task.status === 'review' &&
+      </details> : outbound && task.status === 'review' && <>
         <details className="mail">
           <summary>Prepare an email</summary>
           <form action={approveEmail} className="stack">
@@ -107,7 +118,13 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
             <label className="checkbox"><input name="confirmed" type="checkbox" value="yes" required /> I approve this exact message and recipient.</label>
             <button className="button">Approve and queue send</button>
           </form>
+        </details>
+        {templates.length > 0 && <details className="mail">
+          <summary>Send from a template</summary>
+          <p className="muted">Fill the fields. The preview shows the exact subject and message. Only an owner can approve and queue it.</p>
+          <TemplateEmailForm task={task.id} defaultRecipient={task.source_email ?? ''} templates={templates} />
         </details>}
+      </>}
       <details className="mail"><summary>History</summary><TaskHistory events={history} viewer={viewer} /></details>
       {owner && task.status === 'done' && <details className="mail">
         <summary>Delete finished task</summary>
@@ -144,9 +161,9 @@ function WorkForm({ params, owner }: { params: DashboardParams; owner: boolean }
   </section>;
 }
 
-export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer, files = [] }: {
+export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer, files = [], templates = [], briefing }: {
   tasks: Task[]; complete?: Task[]; mail: Mail[]; params: DashboardParams; owner: boolean; model: boolean; outbound: boolean; preview?: boolean; unavailable?: boolean;
-  history?: StudioEvent[]; viewer?: string; files?: StudioFile[];
+  history?: StudioEvent[]; viewer?: string; files?: StudioFile[]; templates?: EmailTemplate[]; briefing?: BriefingCounts | null;
 }) {
   const open = tasks.filter((t) => t.status !== 'done');
   const decisions = open.filter((t) => t.status === 'review' || t.status === 'failed');
@@ -159,7 +176,7 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
   const filtered = Object.hasOwn(team, params.agent ?? '') ? shown.filter((t) => t.agent === params.agent) : shown;
   const today = new Intl.DateTimeFormat('en-GB', {
     weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London'
-  }).format(preview ? new Date('2026-12-08T10:00:00Z') : new Date());
+  }).format(preview ? new Date('2026-12-11T10:00:00Z') : new Date());
   const metrics = [
     { id: 'review', label: 'Needs a decision', count: decisions.length, icon: CircleAlert, note: decisions[0]?.title ?? 'Awaiting a studio decision' },
     { id: 'due', label: 'Due next', count: due.length, icon: CalendarClock, note: due[0]?.due_at ? ukDate.format(new Date(due[0].due_at)) : 'No review deadlines' },
@@ -170,11 +187,12 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
       <div><p className="eyebrow">{today}</p><h1>Today<span className="period">.</span></h1><p>Decisions, deadlines and work across the studio.</p></div>
       {!preview && <Link href="/?new=1#new-task" className="button"><Plus size={16} aria-hidden /> New task</Link>}
     </header>
+    {briefing && <OwnerBriefing counts={briefing} />}
     {params.notice && Object.hasOwn(notices, params.notice) && <p role="status" className="notice">{notices[params.notice]}</p>}
     {unavailable && <p role="alert" className="notice">Studio records could not be loaded. Refresh to try again.</p>}
     {!preview && params.new === '1' && <WorkForm params={params} owner={owner} />}
     {selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} owner={owner}
-      history={history} viewer={viewer} files={files} />}
+      history={history} viewer={viewer} files={files} templates={templates} />}
     <div className="metrics">
       {metrics.map(({ id, label, count, icon: Icon, note }) =>
         <Link href={`${root}?filter=${id}#work-queue`} className="metric" key={id} data-tone={id}>

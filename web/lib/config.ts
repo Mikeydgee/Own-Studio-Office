@@ -1,5 +1,6 @@
 import 'server-only';
 import { integrationSettings } from './integration-settings.ts';
+import { resolveModelSettings } from './ai-providers.ts';
 
 export function studioSupabaseSettings() {
   const marketplaceUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -21,7 +22,7 @@ export const workerConfigured = () => {
   const { url, secretKey } = studioSupabaseSettings();
   return Boolean(url && secretKey);
 };
-export const modelConfigured = () => Boolean(workerConfigured() && process.env.ANTHROPIC_API_KEY && process.env.ANTHROPIC_MODEL);
+export const modelConfigured = () => Boolean(workerConfigured() && resolveModelSettings(process.env));
 export const resendSendingKey = () => process.env.RESEND_SEND_API_KEY || process.env.RESEND_API_KEY;
 export const resendUsesOAuth = () => process.env.STUDIO_RESEND_AUTH_MODE === 'oauth';
 

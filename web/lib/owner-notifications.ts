@@ -11,13 +11,43 @@ const notes = {
   usage_near_cap: ['Studio Desk is approaching its model limit', 'This month’s confirmed model usage has reached 80% of the token budget.'],
   usage_cap: ['Studio Desk model budget reached', 'The monthly token budget cannot admit more drafting work. Tasks can still be reviewed manually.'],
   mail_attention: ['An approved email needs attention', 'Check the email status in Studio Desk and verify delivery in Resend before sending again.'],
-  site_preview: ['An own.site preview is ready', 'Open own.site in Studio Desk to view and test the website change before approving it.']
+  site_preview: ['An own.site preview is ready', 'Open own.site in Studio Desk to view and test the website change before approving it.'],
+  new_enquiry: ['New website enquiry', 'A new enquiry has arrived. Reply today to keep the lead warm.'],
+  weekly_brief: ['Your studio brief for this week', 'Open the brief for the week ahead.']
 } as const;
 
-export function ownerNoticeCopy(kind: string, payload: { decisions?: number; due?: number }) {
-  return kind === 'daily_summary'
-    ? ['Studio Desk morning summary', `${Number(payload.decisions)} open decisions. ${Number(payload.due)} items due today or overdue.`] as const
-    : notes[kind as keyof typeof notes];
+export interface OwnerNoticePayload {
+  decisions?: number;
+  due?: number;
+  name?: string;
+  reference?: string;
+  enquiries?: number;
+  questions?: number;
+  followups?: number;
+  won?: number;
+  lost?: number;
+  pipeline?: string;
+  focus?: string;
+}
+
+export function ownerNoticeCopy(kind: string, payload: OwnerNoticePayload) {
+  if (kind === 'daily_summary') {
+    return ['Studio Desk morning summary', `${Number(payload.decisions)} open decisions. ${Number(payload.due)} items due today or overdue.`] as const;
+  }
+  if (kind === 'new_enquiry') {
+    const name = payload.name?.trim() || 'A visitor';
+    const reference = payload.reference?.trim();
+    return ['New website enquiry', `${name} sent a new enquiry${reference ? ` (${reference})` : ''}. Reply today to keep the lead warm.`] as const;
+  }
+  if (kind === 'weekly_brief') {
+    const focus = payload.focus?.trim();
+    return ['Your studio brief for this week',
+      `${Number(payload.enquiries ?? 0)} new enquiries. ${Number(payload.questions ?? 0)} customer questions waiting. `
+      + `${Number(payload.followups ?? 0)} customers to follow up. ${Number(payload.won ?? 0)} won and `
+      + `${Number(payload.lost ?? 0)} lost this week.${payload.pipeline ? ` Possible work: ${payload.pipeline}.` : ''}`
+      + `${focus ? ` Focus: ${focus}` : ''}`] as const;
+  }
+  return notes[kind as keyof typeof notes];
 }
 
 export function ownerNotificationConfigured() {
@@ -28,6 +58,8 @@ function studioLink(kind: string) {
   try {
     const url = new URL(process.env.STUDIO_DESK_URL ?? '');
     if (kind === 'site_preview') url.pathname = '/own.site';
+    if (kind === 'weekly_brief') url.pathname = '/brief';
+    if (kind === 'new_enquiry') url.pathname = '/growth';
     return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash ? `\n\nOpen Studio Desk: ${url.href}` : '';
   } catch {
     return '';

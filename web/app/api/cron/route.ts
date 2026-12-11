@@ -1,5 +1,9 @@
 import { after } from 'next/server';
 import { workerConfigured } from '../../../lib/config';
+import { systemFollowupRepository } from '../../../lib/followup-data';
+import { syncFollowups } from '../../../lib/followup-sync';
+import { syncEnquiryLeads } from '../../../lib/enquiry-lead-sync';
+import { queueWeeklyBriefEmail } from '../../../lib/brief';
 import { cronRejection } from '../../../lib/cron-access';
 import { sendOwnerNudge } from '../../../lib/owner-notifications';
 import { sendOwnerPush } from '../../../lib/owner-push';
@@ -34,6 +38,7 @@ export async function GET(request: Request) {
       console.error('Studio Desk could not check website previews');
     }
   });
+  const weeklyBrief = await queueWeeklyBriefEmail().catch(() => false);
   const db = systemClient();
   const { data: run, error: startError } = await db.rpc('studio_start_run');
   if (startError || !run) {
@@ -41,9 +46,11 @@ export async function GET(request: Request) {
     return Response.json({ ok: false }, { status: 503 });
   }
 
-  const [reviews, mail, notices, push, files] = await Promise.all([
+  const [reviews, mail, notices, push, files, followups, leads] = await Promise.all([
     drain(runTask, 'reviews'), drain(sendApprovedMail, 'client_mail'), drain(sendOwnerNudge, 'owner_mail'), drain(sendOwnerPush, 'owner_mail'),
-    removeExpiredFiles().then((count) => ({ count, failure: undefined })).catch(() => ({ count: 0, failure: 'storage' as const }))
+    removeExpiredFiles().then((count) => ({ count, failure: undefined })).catch(() => ({ count: 0, failure: 'storage' as const })),
+    syncFollowups(systemFollowupRepository()).then((count) => ({ count })).catch(() => ({ count: 0 })),
+    syncEnquiryLeads().then((count) => ({ count })).catch(() => ({ count: 0 }))
   ]);
   const errors = [...new Set([reviews.failure, mail.failure, notices.failure, push.failure, files.failure].filter((failure) => failure !== undefined))];
   const { data: finished, error: finishError } = await db.rpc('studio_finish_run', {
@@ -53,5 +60,5 @@ export async function GET(request: Request) {
     console.error('Studio Desk scheduled processing failed', errors);
     return Response.json({ ok: false }, { status: 500 });
   }
-  return Response.json({ reviews: reviews.count, sent: mail.count, notified: notices.count, pushed: push.count, expiredFiles: files.count });
+  return Response.json({ reviews: reviews.count, sent: mail.count, notified: notices.count, pushed: push.count, expiredFiles: files.count, followups: followups.count, leads: leads.count, weeklyBrief: weeklyBrief ? 1 : 0 });
 }

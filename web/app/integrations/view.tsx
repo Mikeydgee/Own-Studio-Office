@@ -1,6 +1,7 @@
 import { ownerNotificationConfigured } from '../../lib/owner-notifications';
 import { Bell, Database, Inbox, Mail, Sparkles, Timer } from 'lucide-react';
 import { inboundConfigured, linkConfigured, modelConfigured, outboundConfigured, studioAuthConfigured, workerConfigured } from '../../lib/config';
+import { resolveModelSettings } from '../../lib/ai-providers';
 import { workerErrors, type workerState, type WorkerError } from '../../lib/worker-health';
 import { ownerPushConfigured } from '../../lib/owner-push';
 import type { SettingsStatus } from '../../lib/vercel-integration-settings';
@@ -24,18 +25,19 @@ interface Health {
 export function Integrations({ preview, health, settings, supabaseNotice, resendNotice, calendarNotice, ownerUid }: {
   preview?: boolean; health?: Health; settings?: SettingsStatus; supabaseNotice?: string; resendNotice?: string; calendarNotice?: string; ownerUid?: string
 }) {
+  const model = !preview ? resolveModelSettings(process.env) : null;
   const memoryKeySaved = !preview && (Boolean(process.env.MEM0_API_KEY || process.env.OWN_DESK_AGENT_STORE_MEM0_API_KEY) ||
     (settings?.state === 'ready' && settings.fields.OWN_DESK_AGENT_STORE_MEM0_API_KEY?.saved));
   const entries = [
     { group: 'supabase', label: 'Desk database and sign-in', status: !preview && studioAuthConfigured() && workerConfigured(), icon: Database, detail: 'Manages the keys for the current Studio Desk Supabase project.' },
     { group: 'enquiries', label: 'Own. enquiry feed', status: !preview && linkConfigured(), icon: Database, detail: 'Reads website enquiries, briefs and matching account details from a restricted view.' },
-    { group: 'model', label: 'Agent drafts', status: !preview && modelConfigured(), icon: Sparkles, detail: 'Produces a review draft from the details supplied in a queued task.' },
+    { group: 'model', label: 'Agent drafts', status: !preview && modelConfigured(), icon: Sparkles, detail: model ? `Drafts run on ${model.label} with ${model.model}.` : 'Produces a review draft from the details supplied in a queued task.' },
     { group: 'brief', label: 'eDesign brief intake', status: !preview && workerConfigured() && (process.env.STUDIO_BRIEF_WEBHOOK_SECRET?.length ?? 0) >= 32, icon: Inbox, detail: 'Accepts signed brief events from the Own. website.' },
     { group: 'inbound', label: 'Email intake', status: !preview && inboundConfigured(), icon: Inbox, detail: 'Routes email and supported attachments through the verified Resend webhook.' },
     { group: 'outbound', label: 'Approved email', status: !preview && outboundConfigured(), icon: Mail, detail: 'Sends approved messages from the verified studio sender.' },
     { group: 'notices', label: 'Owner notifications', status: !preview && ownerNotificationConfigured(), icon: Bell, detail: 'Emails review and delivery decisions, worker alerts and a daily 8 am London summary.' },
     { group: 'push', label: 'Web push delivery', status: !preview && ownerPushConfigured(), icon: Bell, detail: 'Supplies VAPID credentials for notifications on opted-in devices.' },
-    { group: 'mem0', label: 'Mem0 credentials', status: Boolean(memoryKeySaved), icon: Database, detail: 'Stores the connection details for a future agent memory integration.' }
+    { group: 'mem0', label: 'Mem0 credentials', status: Boolean(memoryKeySaved), icon: Database, detail: 'Stores credentials for agent memory. Mem0 keeps extracted facts and decisions, not documents.' }
   ] as const;
   const scheduled = !preview && (process.env.CRON_SECRET?.length ?? 0) >= 32 && workerConfigured();
   const [workerLabel, workerStatus] = scheduled && health ? healthLabels[health.state] : ['Setup required', 'queued'];
@@ -49,7 +51,8 @@ export function Integrations({ preview, health, settings, supabaseNotice, resend
         <h2>{label}</h2><p>{detail}</p>
         {!preview && group === 'supabase' && <SupabaseConnection settings={settings} notice={supabaseNotice} />}
         {!preview && group === 'outbound' && ownerUid && <ResendConnection settings={settings} notice={resendNotice} uid={ownerUid} />}
-        {!preview && (group === 'mem0' || group === 'inbound' || group === 'model') && <ProviderConnection group={group} connected={status} />}
+        {!preview && (group === 'mem0' || group === 'inbound' || group === 'model') && <ProviderConnection group={group} connected={status}
+          name={group === 'model' && model ? `Open ${model.label} console` : undefined} href={group === 'model' ? model?.consoleUrl : undefined} />}
         <SettingsFields group={group} settings={settings} title={['supabase', 'mem0', 'outbound'].includes(group) ? 'Enter credentials manually' : undefined} />
       </section>)}
       {!preview && ownerUid && <CalendarConnection settings={settings} uid={ownerUid} notice={calendarNotice} />}

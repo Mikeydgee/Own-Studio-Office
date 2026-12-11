@@ -37,6 +37,7 @@
 .office-desk[data-desk='michael'] { --desk-edge: var(--walnut); grid-column: span 2; background: var(--paper); }
 .office-desk[data-desk='meredith'] { --desk-edge: var(--clay); }
 .office-desk[data-desk='pam'] { --desk-edge: #a9907d; }
+.office-desk[data-desk='angela'] { --desk-edge: #6d7a5a; }
 .office-desk[data-status='running'] { --desk-edge: var(--clay); }
 .office-desk-header { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
 .office-person h3 { font-size: clamp(1.85rem, 3vw, 2.35rem); letter-spacing: -.035em; }

@@ -1,4 +1,5 @@
 import { createECDH, X509Certificate } from 'node:crypto';
+import { aiBaseUrl, aiProviders, isAiProvider } from './ai-providers.ts';
 
 type Validator = (value: string) => string | null;
 type SettingType = 'plain' | 'sensitive';
@@ -10,6 +11,7 @@ export interface SettingField {
   parse: Validator;
   override?: string;
   multiline?: boolean;
+  choices?: { value: string; label: string }[];
   maxLength: number;
 }
 
@@ -66,7 +68,7 @@ function sender(value: string) {
   return email(address) ? value : null;
 }
 
-function field(key: string, label: string, parse: Validator, options: Partial<Pick<SettingField, 'type' | 'maxLength' | 'override' | 'multiline'>> = {}): SettingField {
+function field(key: string, label: string, parse: Validator, options: Partial<Pick<SettingField, 'type' | 'maxLength' | 'override' | 'multiline' | 'choices'>> = {}): SettingField {
   return { key, label, parse, type: 'plain', maxLength: 300, ...options };
 }
 
@@ -93,8 +95,12 @@ export const integrationSettings = {
     field('OWN_SOURCE_CA_CERT', 'Database CA certificate (PEM)', certificate, { ...secret, multiline: true, maxLength: 16384 })
   ],
   model: [
-    field('ANTHROPIC_API_KEY', 'Anthropic API key', pattern(/^sk-ant-[A-Za-z0-9_-]{12,}$/), secret),
-    field('ANTHROPIC_MODEL', 'Anthropic model ID', pattern(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/)),
+    field('STUDIO_AI_PROVIDER', 'AI provider', (value) => isAiProvider(value) ? value : null, {
+      choices: Object.entries(aiProviders).map(([value, preset]) => ({ value, label: preset.label }))
+    }),
+    field('STUDIO_AI_API_KEY', 'Provider API key', pattern(/^[!-~]{4,512}$/), { ...secret, maxLength: 512 }),
+    field('STUDIO_AI_MODEL', 'Model ID', pattern(/^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,127}$/)),
+    field('STUDIO_AI_BASE_URL', 'API base URL (custom endpoints only)', aiBaseUrl, { maxLength: 2048 }),
     field('STUDIO_MONTHLY_TOKEN_CAP', 'Monthly token budget', (value) => /^\d{1,9}$/.test(value) && Number(value) >= 1 && Number(value) <= 100_000_000 ? String(Number(value)) : null)
   ],
   brief: [field('STUDIO_BRIEF_WEBHOOK_SECRET', 'Shared signing secret', secretText, { ...secret, maxLength: 512 })],

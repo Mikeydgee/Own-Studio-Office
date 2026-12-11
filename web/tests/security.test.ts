@@ -72,7 +72,10 @@ test('migrations apply in order to a clean Postgres database', async () => {
       "select tablename, rowsecurity from pg_tables where schemaname = 'public' and tablename like 'studio_%'"
     );
     for (const name of ['studio_members', 'studio_tasks', 'studio_outbox', 'studio_projects', 'studio_project_activity',
-      'studio_drawing_issues', 'studio_project_decisions', 'studio_notifications', 'studio_runs', 'studio_site_scan', 'studio_site_suggestions']) {
+      'studio_drawing_issues', 'studio_project_decisions', 'studio_notifications', 'studio_runs', 'studio_site_scan', 'studio_site_suggestions',
+      'studio_documents', 'studio_document_revisions', 'studio_email_templates', 'studio_email_template_revisions',
+      'studio_opportunities', 'studio_campaigns', 'studio_questions', 'studio_followups',
+      'studio_social_posts', 'studio_growth_reviews', 'studio_enquiry_lead_skips']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
   } finally {
@@ -84,6 +87,376 @@ async function assume(db: PGlite, role: 'authenticated' | 'anon' | 'service_role
   await db.exec(`set role ${role}`);
   await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal })]);
 }
+
+test('company documents stay hidden until the owner approves each revision', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const created = await db.query<{ doc: string }>(
+      "select studio_create_document($1,$2,$3,$4,null) as doc",
+      ['Refund policy', 'policy', 'Refunds within 14 days of delivery.', 'Agreed by the owner on 1 December.']
+    );
+    const doc = created.rows[0].doc;
+    assert.match(doc, /^[0-9a-f-]{36}$/);
+    assert.equal((await db.query("select * from studio_search_documents('')")).rows.length, 0);
+
+    const selfApproval = await db.query<{ ok: boolean }>(
+      "select studio_review_document($1,1,'approve','Not allowed') as ok", [doc]
+    );
+    assert.equal(selfApproval.rows[0].ok, false);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const approved = await db.query<{ ok: boolean }>(
+      "select studio_review_document($1,1,'approve','Checked') as ok", [doc]
+    );
+    assert.equal(approved.rows[0].ok, true);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await db.query<{ body: string }>("select body from studio_search_documents('refund')")).rows[0].body,
+      'Refunds within 14 days of delivery.');
+
+    const revised = await db.query<{ rev: number }>(
+      "select studio_revise_document($1,$2,$3) as rev", [doc, 'Refunds within 30 days.', 'Owner extended the window.']
+    );
+    assert.equal(revised.rows[0].rev, 2);
+    assert.equal((await db.query<{ body: string }>("select body from studio_search_documents('refund')")).rows[0].body,
+      'Refunds within 14 days of delivery.');
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_review_document($1,2,'approve','Checked') as ok", [doc]
+    )).rows[0].ok, true);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await db.query<{ body: string }>("select body from studio_search_documents('refund')")).rows[0].body,
+      'Refunds within 30 days.');
+  } finally {
+    await db.close();
+  }
+});
+
+test('email templates need owner approval and send only the approved revision', async () => {
+  const db = await install();
+  try {
+    await db.query("insert into studio_tasks(title,detail,lane,agent,status) values ('Reply to Alex','Brief','Home','pam','review')");
+    const { rows: [{ id: task }] } = await db.query<{ id: string }>('select id from studio_tasks');
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const { rows: [{ tpl }] } = await db.query<{ tpl: string }>(
+      'select studio_create_email_template($1,$2,$3,$4,$5) as tpl',
+      ['Enquiry reply', 'enquiry_reply', 'Your enquiry with {{studio_name}}',
+        'Hello {{client_name}}, thank you for your enquiry. We will reply by {{reply_by}}.', 'First reply.']
+    );
+    assert.match(tpl, /^[0-9a-f-]{36}$/);
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_review_email_template($1,1,'approve',null) as ok", [tpl])).rows[0].ok, false);
+
+    const values = { client_name: 'Alex', reply_by: 'Friday', studio_name: 'Own.' };
+    const queue = (input: object, template = tpl, recipient = 'alex@example.com', taskId = task) =>
+      db.query<{ id: string | null }>('select studio_queue_template_mail($1,$2,$3,$4) as id',
+        [taskId, template, recipient, input]);
+    assert.equal((await queue(values)).rows[0].id, null);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await queue(values)).rows[0].id, null);
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_review_email_template($1,1,'approve','Checked') as ok", [tpl])).rows[0].ok, true);
+    assert.equal((await queue({ client_name: 'Alex' })).rows[0].id, null);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await queue(values)).rows[0].id, null);
+    assert.equal((await db.query<{ rev: number }>(
+      'select studio_revise_email_template($1,$2,$3,$4) as rev',
+      [tpl, 'Your enquiry with {{studio_name}}', 'Hello {{client_name}}, we will reply by {{reply_by}}.', 'Shorter reply.']
+    )).rows[0].rev, 2);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.match((await queue(values)).rows[0].id ?? '', /^[0-9a-f-]{36}$/);
+    assert.deepEqual((await db.query(
+      'select subject, body, template_version from studio_outbox')).rows,
+      [{ subject: 'Your enquiry with Own.', body: 'Hello Alex, thank you for your enquiry. We will reply by Friday.', template_version: 1 }]);
+
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_review_email_template($1,2,'approve','Checked') as ok", [tpl])).rows[0].ok, true);
+    await assume(db, 'service_role');
+    await db.query("insert into studio_tasks(title,detail,lane,agent,status) values ('Second reply','Brief','Home','pam','review')");
+    const { rows: [{ id: next }] } = await db.query<{ id: string }>(
+      "select id from studio_tasks where title = 'Second reply'");
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.match((await queue({ client_name: 'Sam', reply_by: 'Monday', studio_name: 'Own.' },
+      tpl, 'sam@example.com', next)).rows[0].id ?? '', /^[0-9a-f-]{36}$/);
+    assert.equal((await db.query<{ body: string }>(
+      "select body from studio_outbox where recipient = 'sam@example.com'")).rows[0].body,
+      'Hello Sam, we will reply by Monday.');
+  } finally {
+    await db.close();
+  }
+});
+
+test('growth records stay owner-only and keep the lesson from a lost lead', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual((await db.query('select * from studio_opportunities')).rows, []);
+    assert.deepEqual((await db.query('select * from studio_campaigns')).rows, []);
+    const staffAttempt = await db.query<{ id: string | null }>(
+      'select studio_create_opportunity($1,$2,$3,$4,$5,$6,$7,$8) as id',
+      ['Shop refit', 'referral', 'new', 4_200_000, 'Sam Sample', 'Send proposal', '2026-12-20', 'Referred by Alex']
+    );
+    assert.deepEqual(staffAttempt.rows, [{ id: null }]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const { rows: [{ id }] } = await db.query<{ id: string }>(
+      'select studio_create_opportunity($1,$2,$3,$4,$5,$6,$7,$8) as id',
+      ['Shop refit', 'referral', 'new', 4_200_000, 'Sam Sample', 'Send proposal', '2026-12-20', 'Referred by Alex']
+    );
+    assert.match(id, /^[0-9a-f-]{36}$/);
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_update_opportunity($1,'lost',$2,$3,$4,$5,$6) as ok",
+      [id, 4_200_000, 'Send proposal', '2026-12-20', '2026-12-18', 'The quote arrived late.']
+    )).rows[0].ok, true);
+    assert.deepEqual((await db.query('select stage, value_pence, lesson from studio_opportunities')).rows,
+      [{ stage: 'lost', value_pence: 4_200_000, lesson: 'The quote arrived late.' }]);
+
+    const { rows: [{ id: campaign }] } = await db.query<{ id: string }>(
+      'select studio_create_campaign($1,$2,$3,$4,$5,$6,$7,$8) as id',
+      ['Winter refresh', 'Book three consultations', 'instagram', 'live', '2026-12-01', '2026-12-20', 60_000, 'Three posts.']
+    );
+    assert.match(campaign, /^[0-9a-f-]{36}$/);
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_update_campaign($1,'done',null) as ok", [campaign])).rows[0].ok, true);
+
+    await assume(db, 'service_role');
+    await db.query("insert into studio_tasks(title,detail,lane,agent,status) values ('Plan a campaign','Brief','Studio','angela','review')");
+    assert.deepEqual((await db.query("select agent from studio_tasks where agent = 'angela'")).rows, [{ agent: 'angela' }]);
+  } finally {
+    await db.close();
+  }
+});
+
+test('customer messages, quotes and owner-only planning records stay fenced', async () => {
+  const db = await install();
+  try {
+    const enquiry = '90000000-0000-4000-8000-000000000010';
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    for (const table of ['studio_social_posts', 'studio_growth_reviews', 'studio_enquiry_lead_skips']) {
+      assert.deepEqual((await db.query(`select * from ${table}`)).rows, [], `${table} hides staff`);
+    }
+    assert.deepEqual((await db.query<{ id: string | null }>(
+      "select studio_create_social_post('instagram','A reel','2026-12-12',null) as id")).rows, [{ id: null }]);
+    assert.deepEqual((await db.query<{ ok: boolean }>(
+      "select studio_save_growth_review('2026-12-01','Reply faster') as ok")).rows, [{ ok: false }]);
+    assert.deepEqual((await db.query<{ ok: boolean }>(
+      "select studio_record_enquiry_quote($1,2400000,'2026-12-05') as ok", [enquiry])).rows, [{ ok: false }]);
+    assert.deepEqual((await db.query<{ ok: boolean }>(
+      'select studio_skip_enquiry_lead($1) as ok', [enquiry])).rows, [{ ok: false }]);
+    await assert.rejects(db.query(
+      "insert into studio_social_posts(channel,idea,planned_on) values ('instagram','A reel','2026-12-12')"
+    ), /permission denied|row-level security/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const question = (await db.query<{ id: string }>(
+      "select studio_create_question('Do you work in Derby?','Sam','sam@example.com','website','services') as id"
+    )).rows[0].id;
+    assert.match(question, /^[0-9a-f-]{36}$/);
+    assert.deepEqual((await db.query<{ state: string }>(
+      "select studio_answer_question_reply($1,'Yes, we do.','Do you work in Derby?','Your Derby question',true) as state",
+      [question]
+    )).rows, [{ state: 'queued' }]);
+    assert.deepEqual((await db.query(
+      'select q.reply_status, o.recipient, o.subject from studio_questions q join studio_outbox o on o.question_id = q.id'
+    )).rows, [{ reply_status: 'queued', recipient: 'sam@example.com', subject: 'Your Derby question' }]);
+    assert.deepEqual((await db.query<{ state: string | null }>(
+      "select studio_answer_question_reply($1,'Again','Again','Again',true) as state", [question]
+    )).rows, [{ state: null }]);
+
+    const followup = (await db.query<{ id: string }>(
+      "select studio_create_followup('Sam Sample','sam@example.com','referral','Ask for a review','2026-12-12') as id"
+    )).rows[0].id;
+    assert.match(followup, /^[0-9a-f-]{36}$/);
+    assert.deepEqual((await db.query<{ queued: boolean }>(
+      'select studio_queue_followup_message($1,$2,$3,$4) as queued',
+      [followup, 'sam@example.com', 'A quick note', 'Thank you for the kind words.']
+    )).rows, [{ queued: true }]);
+    assert.deepEqual((await db.query<{ queued: boolean }>(
+      'select studio_queue_followup_message($1,$2,$3,$4) as queued',
+      [followup, 'sam@example.com', 'A quick note', 'Thank you again.']
+    )).rows, [{ queued: false }]);
+    assert.deepEqual((await db.query('select message_status from studio_followups where id=$1', [followup])).rows,
+      [{ message_status: 'queued' }]);
+
+    await assume(db, 'service_role');
+    await db.exec("update studio_outbox set status='sent', sent_at=now()");
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query(
+      'select reply_status, reply_sent_at is not null as dated from studio_questions'
+    )).rows, [{ reply_status: 'sent', dated: true }]);
+    assert.deepEqual((await db.query('select message_status, message_sent_at is not null as dated from studio_followups')).rows,
+      [{ message_status: 'sent', dated: true }]);
+
+    const campaign = (await db.query<{ id: string }>(
+      'select studio_create_campaign($1,$2,$3,$4,$5,$6,$7,$8) as id',
+      ['December social', 'Three posts', 'instagram', 'live', '2026-12-01', '2026-12-20', 0, null]
+    )).rows[0].id;
+    const social = (await db.query<{ id: string }>(
+      'select studio_create_social_post($1,$2,$3,$4) as id',
+      ['instagram', 'Show the garden room.', '2026-12-12', campaign]
+    )).rows[0].id;
+    assert.match(social, /^[0-9a-f-]{36}$/);
+    assert.deepEqual((await db.query<{ ok: boolean }>(
+      "select studio_update_social_post($1,'posted','Two replies.') as ok", [social]
+    )).rows, [{ ok: true }]);
+    assert.deepEqual((await db.query('select status,result_note from studio_social_posts')).rows,
+      [{ status: 'posted', result_note: 'Two replies.' }]);
+
+    assert.deepEqual((await db.query<{ ok: boolean }>(
+      "select studio_save_growth_review('2026-12-01','Answer every enquiry within a day.') as ok"
+    )).rows, [{ ok: true }]);
+    assert.deepEqual((await db.query<{ ok: boolean }>(
+      "select studio_save_growth_review('2026-12-01','Send three proposals.') as ok"
+    )).rows, [{ ok: true }]);
+    assert.deepEqual((await db.query('select focus from studio_growth_reviews')).rows,
+      [{ focus: 'Send three proposals.' }]);
+    assert.deepEqual((await db.query<{ ok: boolean }>(
+      "select studio_save_growth_review('2026-12-02','Not a month') as ok"
+    )).rows, [{ ok: false }]);
+
+    await db.query('insert into studio_enquiries(enquiry_id) values ($1)', [enquiry]);
+    await assume(db, 'service_role');
+    const lead = (await db.query<{ id: string }>(
+      "insert into studio_opportunities(name,channel,stage,source_enquiry_id) values ('Garden room','website','new',$1) returning id",
+      [enquiry]
+    )).rows[0].id;
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query<{ ok: boolean }>('select studio_set_lead_campaign($1,$2) as ok', [lead, campaign])).rows,
+      [{ ok: true }]);
+    assert.deepEqual((await db.query('select campaign_id from studio_opportunities where id=$1', [lead])).rows,
+      [{ campaign_id: campaign }]);
+    assert.deepEqual((await db.query<{ ok: boolean }>('select studio_skip_enquiry_lead($1) as ok', [enquiry])).rows,
+      [{ ok: true }]);
+    assert.deepEqual((await db.query('select id from studio_opportunities')).rows, []);
+    assert.deepEqual((await db.query('select enquiry_id from studio_enquiry_lead_skips')).rows, [{ enquiry_id: enquiry }]);
+    assert.deepEqual((await db.query<{ ok: boolean }>('select studio_skip_enquiry_lead($1) as ok', [enquiry])).rows,
+      [{ ok: true }]);
+
+    assert.deepEqual((await db.query<{ ok: boolean }>(
+      "select studio_record_enquiry_quote($1,4200000,'2026-12-05') as ok", [enquiry]
+    )).rows, [{ ok: true }]);
+    assert.deepEqual((await db.query('select status,quote_pence,quote_sent_on::text as quote_sent_on from studio_enquiries')).rows,
+      [{ status: 'quoted', quote_pence: 4200000, quote_sent_on: '2026-12-05' }]);
+    assert.deepEqual((await db.query<{ ok: boolean }>(
+      "select studio_record_enquiry_quote($1,4200000,'2026-12-05') as ok", [enquiry]
+    )).rows, [{ ok: true }]);
+    await db.query("update studio_enquiries set status='won' where enquiry_id=$1", [enquiry]);
+    assert.deepEqual((await db.query<{ ok: boolean }>(
+      "select studio_record_enquiry_quote($1,999,'2026-12-06') as ok", [enquiry]
+    )).rows, [{ ok: false }]);
+    assert.deepEqual((await db.query('select status,quote_pence from studio_enquiries')).rows,
+      [{ status: 'won', quote_pence: 4200000 }]);
+
+    await assume(db, 'service_role');
+    await db.exec("insert into studio_notifications(event_key,kind) values ('enquiry:x','new_enquiry'),('brief:2026-12-07','weekly_brief')");
+    assert.deepEqual((await db.query('select kind from studio_notifications order by kind')).rows,
+      [{ kind: 'new_enquiry' }, { kind: 'weekly_brief' }]);
+    await assert.rejects(db.exec("insert into studio_notifications(event_key,kind) values ('x','unknown')"), /check constraint/);
+
+    await assume(db, 'authenticated', ids.customer, 'aal2');
+    for (const table of ['studio_social_posts', 'studio_growth_reviews', 'studio_enquiry_lead_skips', 'studio_questions', 'studio_followups']) {
+      assert.deepEqual((await db.query(`select * from ${table}`)).rows, [], `${table} hides customers`);
+    }
+    await assume(db, 'anon');
+    await assert.rejects(db.query('select * from studio_social_posts'), /permission denied/);
+    await assert.rejects(db.query('select studio_save_growth_review($1,$2)', ['2026-12-01', 'Focus']), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('customer follow-ups stay owner-only and move through contact, snooze and close', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual((await db.query('select * from studio_followups')).rows, []);
+    assert.deepEqual((await db.query(
+      "select studio_create_followup('Alex Sample','alex@example.com','reply','Asked about fees','2026-12-09') as id"
+    )).rows, [{ id: null }]);
+    await assert.rejects(db.query(
+      "insert into studio_followups(customer_name,reason,detail,due_on) values ('Alex','reply','Asked','2026-12-09')"
+    ), /permission denied|row-level security/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const create = async (name: string, reason: string, due: string) => (await db.query<{ id: string }>(
+      'select studio_create_followup($1,$2,$3,$4,$5) as id',
+      [name, `${name.split(' ')[0].toLowerCase()}@example.com`, reason, 'A short note about the work.', due]
+    )).rows[0].id;
+    const first = await create('Alex Sample', 'reply', '2026-12-09');
+    assert.match(first, /^[0-9a-f-]{36}$/);
+    assert.deepEqual((await db.query('select customer_name,status,due_on::text from studio_followups')).rows,
+      [{ customer_name: 'Alex Sample', status: 'open', due_on: '2026-12-09' }]);
+
+    assert.equal((await db.query<{ ok: boolean }>('select studio_contact_followup($1) as ok', [first])).rows[0].ok, true);
+    assert.deepEqual((await db.query('select status,last_contact_on is not null as dated from studio_followups')).rows,
+      [{ status: 'contacted', dated: true }]);
+    assert.equal((await db.query<{ ok: boolean }>('select studio_contact_followup($1) as ok', [first])).rows[0].ok, false);
+    assert.equal((await db.query<{ ok: boolean }>('select studio_snooze_followup($1,$2) as ok', [first, 7])).rows[0].ok, false);
+    assert.equal((await db.query<{ ok: boolean }>('select studio_close_followup($1) as ok', [first])).rows[0].ok, true);
+    assert.deepEqual((await db.query('select status,closed_on is not null as dated from studio_followups')).rows,
+      [{ status: 'closed', dated: true }]);
+
+    const second = await create('Sam Sample', 'check_in', '2026-12-10');
+    assert.equal((await db.query<{ ok: boolean }>('select studio_snooze_followup($1,$2) as ok', [second, 0])).rows[0].ok, false);
+    assert.equal((await db.query<{ ok: boolean }>('select studio_snooze_followup($1,$2) as ok', [second, 7])).rows[0].ok, true);
+    assert.deepEqual((await db.query('select status,snoozed_until > due_on as later from studio_followups where id=$1', [second])).rows,
+      [{ status: 'snoozed', later: true }]);
+    assert.equal((await db.query<{ ok: boolean }>('select studio_contact_followup($1) as ok', [second])).rows[0].ok, true);
+
+    await assume(db, 'authenticated', ids.customer, 'aal2');
+    assert.deepEqual((await db.query('select id from studio_followups')).rows, []);
+    await assume(db, 'anon');
+    await assert.rejects(db.query('select id from studio_followups'), /permission denied/);
+    await assert.rejects(db.query('select studio_contact_followup($1)', [second]), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('automatic follow-ups keep one record per source and leave manual entries alone', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const project = '70000000-0000-4000-8000-000000000001';
+    const insert = `insert into studio_followups(customer_name,reason,detail,due_on,source,source_id)
+      values ('Grace Sample','check_in','The snug was finished.','2026-12-11','project',$1)`;
+    await db.query(insert, [project]);
+    await assert.rejects(db.query(insert, [project]), /duplicate key/);
+    await db.query("insert into studio_followups(customer_name,reason,detail,due_on) values ('Manual one','reply','Note','2026-12-11')");
+    await db.query("insert into studio_followups(customer_name,reason,detail,due_on) values ('Manual two','reply','Note','2026-12-11')");
+    assert.deepEqual((await db.query('select source,source_id is null as manual from studio_followups order by source, customer_name')).rows, [
+      { source: 'manual', manual: true },
+      { source: 'manual', manual: true },
+      { source: 'project', manual: false }
+    ]);
+  } finally {
+    await db.close();
+  }
+});
+
+test('enquiry status changes record when the pipeline moved', async () => {
+  const db = await install();
+  try {
+    const enquiry = '90000000-0000-4000-8000-000000000001';
+    await db.query("insert into studio_enquiries(enquiry_id,status) values ($1,'new')", [enquiry]);
+    const read = async () => (await db.query<{ at: string }>(
+      'select status_changed_at::text as at from studio_enquiries where enquiry_id=$1', [enquiry])).rows[0].at;
+    const created = await read();
+    await db.query("update studio_enquiries set status='brief_sent' where enquiry_id=$1", [enquiry]);
+    const moved = await read();
+    assert.ok(new Date(moved) >= new Date(created));
+    await db.query("update studio_enquiries set owner_note='Called once.' where enquiry_id=$1", [enquiry]);
+    assert.equal(await read(), moved);
+  } finally {
+    await db.close();
+  }
+});
 
 test('office shows the highest-priority visible work, with estimates from successful drafts only', async () => {
   const db = await install();
@@ -389,8 +762,8 @@ test('project review is fenced, preserves confirmed facts, and final sign-off re
     assert.equal((await db.query<{ok:boolean}>(record,[project.id])).rows[0].ok, false);
     await assume(db,'authenticated',ids.owner,'aal2');
     assert.equal((await db.query<{ok:boolean}>(record,[project.id])).rows[0].ok, true);
-    assert.deepEqual((await db.query('select status,signoff_status,progress from studio_projects where id=$1',[project.id])).rows,
-      [{status:'completed',signoff_status:'signed',progress:100}]);
+    assert.deepEqual((await db.query('select status,signoff_status,progress,completed_on is not null as finished from studio_projects where id=$1',[project.id])).rows,
+      [{status:'completed',signoff_status:'signed',progress:100,finished:true}]);
     assert.ok((await db.query<{text:string}>('select text from studio_project_activity where project_id=$1',[project.id])).rows
       .some((row)=>row.text === 'Recorded final sign-off.'));
   } finally {
@@ -662,6 +1035,70 @@ test('worker health alerts once per failure streak and is visible only to the MF
     assert.deepEqual((await db.query('select studio_client_mail_today()::integer as sent')).rows, [{ sent: 1 }]);
     await assert.rejects(db.exec('select studio_start_run()'), /permission denied/);
     await assert.rejects(db.exec("update studio_runs set status='ok'"), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('customer questions stay owner-only and publish only approved public answers', async () => {
+  const db = await install();
+  try {
+    const create = 'select studio_create_question($1,$2,$3,$4,$5) as id';
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual((await db.query(create,
+      ['Do you charge for the first visit?', 'Alex', 'alex@example.com', 'email', 'pricing'])).rows, [{ id: null }]);
+    assert.deepEqual((await db.query('select * from studio_questions')).rows, []);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const created = await db.query<{ id: string }>(create,
+      ['Do you charge for the first visit?', 'Alex', 'alex@example.com', 'email', 'pricing']);
+    const id = created.rows[0].id;
+    assert.match(id, /^[0-9a-f-]{36}$/);
+    assert.deepEqual((await db.query('select question, public_question, status from studio_questions')).rows,
+      [{ question: 'Do you charge for the first visit?', public_question: null, status: 'waiting' }]);
+
+    await assume(db, 'anon');
+    assert.deepEqual((await db.query("select * from studio_public_questions('', '')")).rows, []);
+    await assert.rejects(db.query('select * from studio_questions'), /permission denied/);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual((await db.query("select studio_answer_question($1,$2,$3) as ok",
+      [id, 'The first visit is paid.', 'Do you charge for the first visit?'])).rows, [{ ok: false }]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query("select studio_answer_question($1,$2,$3) as ok",
+      [id, 'The first visit is paid. The fee is agreed in writing.', 'Do you charge for the first visit?'])).rows, [{ ok: true }]);
+    assert.deepEqual((await db.query("select studio_answer_question($1,$2,$3) as ok",
+      [id, 'Second answer', 'Second question'])).rows, [{ ok: false }]);
+
+    await assume(db, 'anon');
+    const publicRows = await db.query<{ id: string; question: string; answer: string; category: string; answered_on: Date }>(
+      "select * from studio_public_questions('visit', 'pricing')"
+    );
+    assert.deepEqual(Object.keys(publicRows.rows[0]).sort(), ['answer', 'answered_on', 'category', 'id', 'question']);
+    assert.equal(publicRows.rows[0].question, 'Do you charge for the first visit?');
+    assert.equal(publicRows.rows[0].answer, 'The first visit is paid. The fee is agreed in writing.');
+    assert.equal(publicRows.rows[0].category, 'pricing');
+    assert.deepEqual((await db.query("select * from studio_public_questions('garden', '')")).rows, []);
+    assert.deepEqual((await db.query("select * from studio_public_questions('visit', 'timing')")).rows, []);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const unsafe = await db.query<{ id: string }>(create,
+      ['Can you email me at alex@example.com?', 'Alex', 'alex@example.com', 'email', 'general']);
+    assert.deepEqual((await db.query("select studio_answer_question($1,$2,$3) as ok",
+      [unsafe.rows[0].id, 'Yes, we can.', 'Can you email me at alex@example.com?'])).rows, [{ ok: false }]);
+
+    const skipped = await db.query<{ id: string }>(create,
+      ['Can you recommend a builder?', null, null, 'phone', 'general']);
+    assert.deepEqual((await db.query('select studio_skip_question($1) as ok', [skipped.rows[0].id])).rows, [{ ok: true }]);
+    await assume(db, 'anon');
+    assert.deepEqual((await db.query("select id from studio_public_questions('', '')")).rows, [{ id }]);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query("select status, count(*)::int as n from studio_questions group by status order by status")).rows,
+      [{ status: 'answered', n: 1 }, { status: 'skipped', n: 1 }, { status: 'waiting', n: 1 }]);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual((await db.query('select * from studio_questions')).rows, []);
   } finally {
     await db.close();
   }
