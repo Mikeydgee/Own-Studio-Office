@@ -202,6 +202,12 @@ member" in Doing, so Doing could not tell work in progress from work on hold.
   or close it. A card that leaves Waiting loses its clock, so one that comes
   back starts afresh. The standup's focus works the list; an office on the old
   "else chase them" text gets the new one at launch.
+- **A check back time is not a hold (owner, 2026-12-08).** A client answered on
+  a Monday evening and the card's next step waited for its Wednesday 9am check
+  back time. Now a `nextAt` set to check back on something someone else owes
+  ends when the answer comes first: the card's next step is due at once, and
+  anything it needs from the owner goes on Needs you then, not at the old time
+  (house rule 8 in `hive.ts`, and the board's rules in PROTOCOL.md).
 
 ### 9. Questions held the wrong way (2026-10-04)
 

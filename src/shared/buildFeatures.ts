@@ -76,3 +76,8 @@ export const SHOW_GITHUB = true;
 /** Local git for members with GitHub repos: a working copy and pushes through
  *  the app (docs/designs/github-local-git.md). Off: GitHub's own tools only. */
 export const SHOW_LOCAL_GIT = true;
+
+/** Google Workspace through the app's own Google sign-in
+ *  (docs/designs/google-workspace.md): the Google block in Settings, Google on
+ *  Capabilities and md-google. Sign in also needs the build's Google key. */
+export const SHOW_GOOGLE = true;

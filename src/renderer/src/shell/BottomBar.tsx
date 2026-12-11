@@ -11,6 +11,7 @@ import { attachmentsFromPaste } from '@/components/pasteAttachments';
 import { MichaelDock, useOwnerDock, type DockView } from './MichaelDock';
 import type { DockPlace } from './useDockScroll';
 import { sendToMichael } from './ownerSend';
+import { firstSentence, waitingQuestion } from './replyTargets';
 import { NO_FOLD, type DockFold } from './dockFold';
 import { DOCK_CENTER_ID, dockEscAction } from './wideCenter';
 import { PANEL_MOVE_MS } from './Dialog';
@@ -165,7 +166,10 @@ function TalkToMichael() {
     : waiting ? t('dock.countWaiting', { godName }) : t('dock.countNew', { count, godName });
   const openAt = () => {
     const target = dock.items.find((i) => i.kind === 'owner' && (waiting ? i.status === 'waiting-for-you' : i.unread));
-    setDock(true, target?.id);
+    // Waiting on you: open on Michael's question back, with Reply started on it.
+    const asked = waiting && target?.kind === 'owner' ? waitingQuestion(dock.items, target.id) : undefined;
+    setDock(true, asked?.id ?? target?.id);
+    if (asked && target?.kind === 'owner') setReplyTo({ inReplyTo: asked.id, conversation: target.conversation, text: firstSentence(asked.text) });
   };
   // Enter sends; Shift+Enter starts a new line (the box grows with it).
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {

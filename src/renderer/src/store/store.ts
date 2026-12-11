@@ -28,6 +28,11 @@ import { closeTab, openTab, retitleTab, type FileTab, type FixedView } from './f
 import { afterLeave, attemptLeave } from './leaveGuard';
 import type { StoppedMember } from '@shared/agentExit';
 
+// Dev only: a hot swap of this module would leave its live state or loops
+// running beside a new copy, so a message could sit in a queue no loop
+// delivers from (2026-12-09). Reload the whole window instead.
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());
+
 export type ToolKind =
   | 'Read' | 'Edit' | 'Write' | 'Bash' | 'WebFetch' | 'WebSearch'
   | 'Grep' | 'Glob' | 'TodoWrite' | 'MCP';
@@ -45,7 +50,7 @@ export interface PendingRestart {
   /** engine: Claude Code was just set up (docs/designs/get-michael-ready.md).
    *  stuck: the session stopped on a prompt (hooks.ts stuckOnPrompt).
    *  silent: its engine stopped reporting to the app (issue #326). */
-  reason: 'email' | 'whatsapp' | 'connectors' | 'integrations' | 'engine' | 'stuck' | 'silent';
+  reason: 'email' | 'whatsapp' | 'google' | 'connectors' | 'integrations' | 'engine' | 'stuck' | 'silent';
   /** The owner pressed Restart now: do not wait for idle. */
   now?: boolean;
   /** The last restart attempt failed; it is tried again on the next tick. */
@@ -603,6 +608,11 @@ export function toolText(tool: string, t: (key: string, opts?: Record<string, un
   if (/^mcp__md-integrations__/i.test(tool)) return k('integration');
   const wa = /^mcp__md-whatsapp__([a-z_]+)$/i.exec(tool);
   if (wa) return wa[1] === 'suggest_reply' ? k('suggestingWhatsApp') : k('checkingWhatsApp');
+  const g = /^mcp__md-google__([a-z_]+)$/i.exec(tool);
+  if (g) {
+    const write = /_(create|update|delete|respond)/.test(g[1]);
+    return g[1].startsWith('drive_') ? k(write ? 'writingDrive' : 'readingDrive') : k(write ? 'changingCalendar' : 'checkingCalendar');
+  }
   const mail = /^mcp__md-mail__([a-z_]+)$/i.exec(tool);
   if (mail) return mail[1] === 'send' ? k('sendingEmail') : mail[1] === 'draft' ? k('draftingEmail') : mail[1] === 'save_attachment' ? k('savingAttachment') : k('checkingEmail');
   const mcp = /^mcp__(.+?)__(.+)$/i.exec(tool);

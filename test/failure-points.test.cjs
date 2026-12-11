@@ -64,17 +64,17 @@ test('a hook handler that throws, a bridge that fails and the lossy cmd fallback
   const hive = read('src/main/hive.ts');
   assert.match(hive, /bridge failed:`, e\);\n\s+try \{ this\.failureObserver\?\.\('bridge-install', e\); \}/);
   const pty = read('src/main/pty.ts');
-  assert.match(pty, /if \(multiline\) \{ try \{ this\.onFailure\?\.\('cmd-fallback', 'multiline'\); \}/);
+  assert.match(pty, /if \(multiline\) \{ try \{ this\.onFailure\?\.\('cmd-fallback', `multiline:\$\{why\}`\); \}/);
   const index = read('src/main/index.ts');
   assert.match(index, /ptyManager\.onFailure = \(kind, detail\) => failures\.reportFailure\(kind, undefined, \{ detail \}\);/);
   assert.match(index, /hive\.failureObserver = \(kind, e\) => failures\.reportFailure\(kind, e\);/);
   assert.match(index, /ipcMain\.on\('failure:report', \(_evt, f: unknown\) => \{ failures\.reportRenderer\(f\); \}\);/);
 });
 
-test('screen crashes and renderer errors send only a name and a stack', () => {
+test('screen crashes and renderer errors send only a name, a stack and the crashing component', () => {
   const boundary = read('src/renderer/src/components/ErrorBoundary.tsx');
-  assert.match(boundary, /reportRendererFailure\('screen-crash', error\)/);
-  assert.match(boundary, /window\.cth\.reportFailure\?\.\(\{ kind, name: e\?\.name \?\? 'Error', stack: \(e\?\.stack \?\? ''\)\.slice\(0, 8192\) \}\)/);
+  assert.match(boundary, /reportRendererFailure\('screen-crash', error, componentFromStack\(info\.componentStack\)\)/);
+  assert.match(boundary, /window\.cth\.reportFailure\?\.\(\{ kind, name: e\?\.name \?\? 'Error', stack: \(e\?\.stack \?\? ''\)\.slice\(0, 8192\), \.\.\.\(component \? \{ component \} : \{\}\) \}\)/);
   assert.doesNotMatch(boundary, /message/);
   const entry = read('src/renderer/src/main.tsx');
   assert.match(entry, /addEventListener\('error', \(e\) => reportRendererFailure\('renderer-error', e\.error\)\)/);
@@ -199,4 +199,76 @@ test('DO_NOT_TRACK set in the login shell counts, fails closed, and is read away
   const shell = read('src/main/shellEnv.ts');
   assert.match(shell, /captureFromLoginShell\('printenv DO_NOT_TRACK'\)/);
   assert.match(shell, /if \(out === null\) return null;/, 'a failed read is not cached as unset');
+});
+
+test('#793: one member outbox that cannot be read skips only that member, and names itself', async (t) => {
+  // Value: protects=a member folder that cannot be read never stops routing for the members listed after it, and the report says which read failed; fails_when=the outbox read throws out of routeOnce again, the failure is not reported, or the read is folded back into routeOnce so the frame says only routeOnce; why_new=#793 (router-throw UNKNOWN on Windows, placed only by rebuilding 0.5.5); seam=an outbox that is a file, so the read fails on every platform; no_claim=why Windows refused the read
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'md-router-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'god-1', name: 'Michael', provider: 'claude', cwd: home, isGod: true });
+  await hive.ensureAgent({ id: 'aa-1', name: 'Ann', provider: 'claude', cwd: home });
+  await hive.ensureAgent({ id: 'zz-1', name: 'Zoe', provider: 'claude', cwd: home });
+  const agents = path.join(hive.root(), 'agents');
+  // Ann's outbox is a file: it exists, and reading it as a folder fails.
+  fs.rmSync(path.join(agents, 'aa-1', 'outbox'), { recursive: true, force: true });
+  fs.writeFileSync(path.join(agents, 'aa-1', 'outbox'), 'not a folder');
+  const zoe = path.join(agents, 'zz-1', 'outbox');
+  fs.mkdirSync(zoe, { recursive: true });
+  fs.writeFileSync(path.join(zoe, 'm1.json'), JSON.stringify({ to: 'god-1', act: 'inform', subject: 'Done', body: 'The list is sent' }));
+  const seen = [];
+  hive.failureObserver = (kind, e) => seen.push([kind, String(e && e.stack)]);
+  assert.equal(hive.routeOnce(), 1, 'Zoe was routed although Ann came first');
+  assert.deepEqual(hive.inbox('god-1').map((m) => [m.from, m.subject]), [['zz-1', 'Done']]);
+  assert.equal(seen.length, 1, 'the failed read was reported once');
+  assert.equal(seen[0][0], 'router-throw');
+  assert.match(seen[0][1], /\bat HiveManager\.outboxNames\b/, 'the frame names the read that failed');
+  assert.match(read('src/main/hive.ts'), /for \(const id of this\.agentFolders\(agentsDir\)\)/, 'the agents folder read names itself too');
+  // Extended by the /ship coverage audit (2026-12-10). Value: protects=a failure
+  // reporter that throws never ends the tick, so members after the unreadable one
+  // are still routed; fails_when=the guard around failureObserver in the outbox
+  // read catch is removed; why_new=the case above uses a reporter that never
+  // throws; seam=none; no_claim=none beyond protects
+  fs.writeFileSync(path.join(zoe, 'm2.json'), JSON.stringify({ to: 'god-1', act: 'inform', subject: 'Again', body: 'The second list is sent' }));
+  hive.failureObserver = () => { throw new Error('reporter down'); };
+  assert.equal(hive.routeOnce(), 1, 'Zoe was routed although the reporter threw');
+  assert.deepEqual(hive.inbox('god-1').map((m) => m.subject).sort(), ['Again', 'Done']);
+});
+
+test('#794: while the hive .gitignore lacks a rule, nothing is committed, so private files never reach history', async (t) => {
+  // Value: protects=an office that started although setup could not write its .gitignore never commits the owner's messages, crash output or Research's notes into the history every agent reads; fails_when=commit() runs git add -A without the ignore rules in place, or the guard stops lifting once the rules are back; why_new=the #794 launch guard lets the router start after a failed setup, and its commits would take every file the missing rule names; seam=none (a .gitignore with a rule removed stands in for one that could not be written); no_claim=which file Windows held
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'md-ignore-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'god-1', name: 'Michael', provider: 'claude', cwd: home, isGod: true });
+  const root = hive.root();
+  const tracked = () => require('node:child_process').execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' });
+  const ignore = path.join(root, '.gitignore');
+  fs.writeFileSync(ignore, fs.readFileSync(ignore, 'utf8').split('\n').filter((l) => l !== 'agents/human/').join('\n'));
+  fs.mkdirSync(path.join(root, 'agents', 'human'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'agents', 'human', 'note.md'), 'the owner\'s own words');
+  fs.writeFileSync(path.join(root, 'shared-note.md'), 'office notes');
+  hive.commit('while the rule is missing');
+  assert.doesNotMatch(tracked(), /agents\/human\/note\.md/, 'the owner\'s file stayed out of history');
+  assert.doesNotMatch(tracked(), /shared-note\.md/, 'nothing was committed while a rule was missing');
+  hive.ensureHive();
+  hive.commit('rules back');
+  assert.match(tracked(), /shared-note\.md/, 'once the rules are back, commits go on');
+  assert.doesNotMatch(tracked(), /agents\/human\/note\.md/, 'and the owner\'s file is still ignored');
+});
+
+test('#794: an office setup that throws at launch still opens the window, and is reported', () => {
+  // Value: protects=a file the office cannot write at launch never leaves the app running with no window, and the office still starts; fails_when=any bootstrapHiveServices call or the ensureHive call inside it is unguarded again, or the failure goes unreported; why_new=#794 (EPERM in ensureHive at launch, reported as an unhandled rejection; createWindow came after it); seam=source pins (the launch callback is Electron only); no_claim=why Windows refused the write
+  const index = read('src/main/index.ts');
+  const calls = index.split('\n').filter((l) => /\bbootstrapHiveServices\(\);/.test(l));
+  assert.ok(calls.length >= 3, 'every caller is found');
+  for (const l of calls) assert.match(l, /try \{ bootstrapHiveServices\(\); \} catch \((e2?)\) \{ console\.error\([^)]*\); failures\.reportFailure\('hive-setup', \1\); \}/, l.trim());
+  assert.match(index, /try \{ hive\.ensureHive\(\); \} catch \(e\) \{ console\.error\('\[hive\] setup:', e\); failures\.reportFailure\('hive-setup', e\); \}/, 'one held file does not stop the rest of the office starting');
+  // The launch call comes before the window, inside the same callback.
+  const launch = index.indexOf("try { bootstrapHiveServices(); } catch (e) { console.error('[hive] bootstrap:', e);");
+  assert.ok(launch > 0 && launch < index.indexOf('  createWindow();\n  app.on(\'activate\''), 'the guarded launch call is the one before createWindow');
+  const S = loadTs('src/shared/failureReport.ts');
+  assert.ok(S.FAILURE_KINDS.includes('hive-setup'));
+  assert.equal(S.KIND_CLASS['hive-setup'], 'repo');
+  assert.equal(S.validateReport({ kind: 'hive-setup', detail: 'EPERM', errorName: 'Error', frames: ['out/main/index.js:writeFileAtomic:2538'], fingerprint: '0123456789ab', appVersion: '0.5.8', os: 'win32', osVersion: '10.0.26300', arch: 'x64', engine: 'claude', engineVersion: 'unknown', count: 1 }), null);
 });

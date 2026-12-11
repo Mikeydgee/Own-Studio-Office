@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { componentFromStack } from '@shared/failureReport';
 import { PixelButton } from './PixelButton';
 
 /**
@@ -17,7 +18,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('[renderer] a screen crashed', error, info.componentStack);
-    reportRendererFailure('screen-crash', error);
+    reportRendererFailure('screen-crash', error, componentFromStack(info.componentStack));
   }
 
   render(): ReactNode {
@@ -25,11 +26,12 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   }
 }
 
-/** Sends a renderer failure to main: the error's name and stack only. */
-export function reportRendererFailure(kind: 'screen-crash' | 'renderer-error', error: unknown): void {
+/** Sends a renderer failure to main: the error's name and stack, and for a
+ *  screen crash the component it happened in. */
+export function reportRendererFailure(kind: 'screen-crash' | 'renderer-error', error: unknown, component?: string | null): void {
   try {
     const e = error instanceof Error ? error : null;
-    window.cth.reportFailure?.({ kind, name: e?.name ?? 'Error', stack: (e?.stack ?? '').slice(0, 8192) });
+    window.cth.reportFailure?.({ kind, name: e?.name ?? 'Error', stack: (e?.stack ?? '').slice(0, 8192), ...(component ? { component } : {}) });
   } catch { /* reporting never breaks a screen */ }
 }
 

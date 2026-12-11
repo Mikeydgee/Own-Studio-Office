@@ -452,7 +452,7 @@ export class Ontology {
     if (!members.length) return;
     this.save({ ...rec, firstFillAt: again ? rec.firstFillAt : this.iso(), firstFillRound: FIRST_FILL_ROUND });
     const names = members.map((m) => this.nameOf(m)).join(', ');
-    const where = 'the five checks (a value goes to the foundations; a kind of thing, not one particular message or step; a named need; ours, not generic; seen in the work) and the message format are in the paragraph of their instructions that starts "Business dictionary:", and PROTOCOL.md shows the format under "Messages the app answers"';
+    const where = 'the five checks (a value goes to the foundations; a kind of thing, not one particular message or step or a screen of this app; a named need; ours, not generic; seen in the work) and the message format are in the paragraph of their instructions that starts "Business dictionary:", and PROTOCOL.md shows the format under "Messages the app answers"';
     if (!again) {
       this.toMichael('Business dictionary: first fill', `The office now keeps a business dictionary: what words mean in this business, how they relate, and the rules that hold, each approved by the owner. Ask each team member once (${names}) to send "ontology" the terms and rules their work already relies on, from their own memory and files, and only those that pass the five checks, each with its need, quote and source. Tell them where: ${where}. One message to each; no reply is needed. The app sends the candidates to you as they come.`);
       return;

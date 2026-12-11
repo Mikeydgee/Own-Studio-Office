@@ -75,6 +75,9 @@ extraResources:
   # md-whatsapp: the WhatsApp tools for the member who holds WhatsApp.
   - from: resources/md-whatsapp-mcp.cjs
     to: md-whatsapp-mcp.cjs
+  # md-google: Google Calendar and Drive (docs/designs/google-workspace.md).
+  - from: resources/md-google-mcp.cjs
+    to: md-google-mcp.cjs
   # md-integrations: the same for the integrations the owner gives a member.
   - from: resources/md-integrations-mcp.cjs
     to: md-integrations-mcp.cjs

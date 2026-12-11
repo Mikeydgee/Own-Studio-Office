@@ -51,6 +51,14 @@ See `tools/failure-reports/README.md` and `docs/designs/auto-report-failures.md`
 - [ ] **To stop all sending at once:** revoke the bot's token. To also stop detection and the
   local file, ship a release with `AUTO_FAILURE_REPORTS = false`.
 
+## Google sign in (every release)
+
+- [ ] **The `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` secrets are set.** The release workflow
+  builds them into the Mac and Windows apps. Without them a release shows Google as "not in this
+  build" and members get no Google tools. The values come from the Desktop app client in the
+  DontBeMichael Google Cloud project; a new client secret there needs both secrets updated before
+  the next release.
+
 ## The proving hop (rehearse on prereleases, before the real release)
 
 `N` is delivered by `N-1`'s updater, so `N` arriving proves the OLD

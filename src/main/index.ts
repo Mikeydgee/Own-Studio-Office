@@ -8,7 +8,7 @@ import { execFile, spawn } from 'node:child_process';
 import {
   rmSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync,
   unlinkSync, mkdirSync, renameSync, lstatSync,
-  readlinkSync, symlinkSync, realpathSync, chmodSync, watch as watchFs
+  readlinkSync, symlinkSync, realpathSync, chmodSync, watch as watchFs, openSync, readSync, closeSync, fstatSync
 } from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
@@ -63,7 +63,7 @@ import { normalizeWeekly, weeklyDelayMs } from '../shared/weeklySchedule';
 import { normalizeTimes, timesDelayMs } from '../shared/scheduleTimes';
 import {
   armPlan, catchUpFloor, firePayload, upsertMission, deleteMission, setMissionEnabled, pauseMissionsOf, runNowCheck,
-  migrateMissions, clampIntervals, foldScheduleRequests, cleanFocus, scheduledJobsBlock,
+  migrateMissions, clampIntervals, repairMissionText, foldScheduleRequests, cleanFocus, scheduledJobsBlock,
   heartbeatDelayMs, heartbeatFirstDelayMs
 } from '../shared/missions';
 import { MICHAEL_WORK_STYLE } from '../shared/michaelWorkStyle';
@@ -124,6 +124,11 @@ import { createFailureSender, SEND_EVERY_MS } from './failureSender';
 /** The failure reports key (docs/designs/auto-report-failures.md): injected by
  *  release CI from FAILURE_REPORT_KEY, '' in every other build. */
 declare const __REPORT_KEY__: string;
+declare const __GOOGLE_CLIENT_ID__: string;
+declare const __GOOGLE_CLIENT_SECRET__: string;
+/** The build's Google key (docs/designs/google-workspace.md); null in forks
+ *  and source builds without one, where Google shows as unavailable. */
+const googleClient = SHOW_GOOGLE ? googleClientFrom(__GOOGLE_CLIENT_ID__, __GOOGLE_CLIENT_SECRET__) : null;
 import { writeFileAtomic } from './atomicFile';
 import { IntegrationBroker } from './integrationBroker';
 import * as integrations from './integrations';
@@ -139,7 +144,7 @@ import { terminalOverflowEvent } from '../shared/terminalOverflow';
 import { PROVIDER_PRESETS, grantPaused, hasMailTools, mailAccess, mailboxAddress, secretRefForMailbox, sendOnlyGrant, sendingFor, sendingMode, sendingWords, type SendingMode } from '../shared/mailboxes';
 import { levelFor } from '../shared/agentDefinition';
 import { claudeBinFor, readClaudeMcpList } from './claudeMcpList';
-import { GIT_MCP_SERVER, INTEGRATIONS_MCP_SERVER, WHATSAPP_MCP_SERVER, connectorCarryOver, emailCalendarAllowed, isEmailCalendarKey, isMailConnectorKey, isQuickBooksKey, renamedKeys, spawnConnectorPlan, usableConnectors, type SpawnConnectorPlan } from '../shared/claudeConnectors';
+import { GIT_MCP_SERVER, GOOGLE_MCP_SERVER, INTEGRATIONS_MCP_SERVER, WHATSAPP_MCP_SERVER, connectorCarryOver, emailCalendarAllowed, isEmailCalendarKey, isMailConnectorKey, isQuickBooksKey, renamedKeys, spawnConnectorPlan, usableConnectors, type SpawnConnectorPlan } from '../shared/claudeConnectors';
 import { quickbooksAccessToSave } from '../shared/quickbooks';
 import { cleanGitHubCapability, githubAccess, isGitHubConnectorUrl, normalizeRepo, reposFromListing } from '../shared/github';
 import { GitHubHeldStore, RepoVisibilityCache, VISIBILITY_REFRESH_MS } from './githubConnector';
@@ -153,7 +158,10 @@ import { ControlRegistry } from './control';
 import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { resolveGodName } from '../shared/godIdentity';
-import { SHOW_DELIVERY_SWITCH, SHOW_LOCAL_GIT, SHOW_MAILBOXES, SHOW_WHATSAPP } from '../shared/buildFeatures';
+import { SHOW_DELIVERY_SWITCH, SHOW_GOOGLE, SHOW_LOCAL_GIT, SHOW_MAILBOXES, SHOW_WHATSAPP } from '../shared/buildFeatures';
+import { GOOGLE_SERVICES, hasGoogleTools, scopesFor, secretRefForGoogle, type GoogleAccount, type GoogleLevel, type GoogleService } from '../shared/google';
+import { OTHER_BUILD_REASON, checkKeyFingerprints, handleGoogleRequest, markGoogleNeedsAttention, removeGoogleAccount, saveGoogleSignIn, setGoogleCapability, type GoogleAdminDeps } from './google';
+import { GoogleAuthError, GoogleTokens, googleClientFrom, keyFingerprint, revokeToken, signIn as googleSignIn } from './googleAuth';
 import { hasWhatsAppTools, secretRefForWhatsApp, whatsappChatLink, whatsappHolder, windowOpen } from '../shared/whatsapp';
 import { BIRD_ERROR_WORDS, BirdClient, BirdError, WhatsAppSeenStore, birdAddress, WhatsAppService, handleWhatsAppRequest, removeWhatsApp, saveWhatsAppKey, setWhatsAppCapability, whatsappAddedNote, whatsappGrantedNote, type WhatsAppAdminDeps } from './whatsapp';
 import { LocalGit } from './localGit';
@@ -161,7 +169,7 @@ import { fetchHireManifest, readHireManifestFiles } from './hire';
 import { parseHireDeepLink, type HireManifest } from '../shared/hire';
 import { ClosingTimeController } from './closingTime';
 import { SilentWatch, type WatchMember } from './silentWatch';
-import { mailFor, noticeForOpened, type SilentEpisode } from '../shared/silentEngine';
+import { mailFor, noticeForOpened, transcriptSince, waitingOnClaude, TRANSCRIPT_TAIL_BYTES, type SilentEpisode } from '../shared/silentEngine';
 import {
   argsWithAutoModeFlag,
   argsWithTurnCap,
@@ -776,9 +784,35 @@ function silentNotice(e: SilentEpisode): void {
     n.show();
   } catch { /* unsupported platform */ }
 }
+/** What a member's Claude transcript says since `since` (silentEngine's
+ *  transcriptSince), read from its last TRANSCRIPT_TAIL_BYTES; null when
+ *  there is no transcript or it can't be read. */
+function silentTranscript(agentId: string, since: number): ReturnType<typeof transcriptSince> | null {
+  // Only a plain file in Claude's own folder: the path comes from a hook frame
+  // a member could write, and opening a pipe would stop the whole app
+  // (ship review, 2026-12-09).
+  const file = hookServer.claudeTranscriptPath(agentId);
+  if (!file) return null;
+  let fd: number | null = null;
+  try {
+    if (!lstatSync(file).isFile()) return null;
+    fd = openSync(file, 'r');
+    const size = fstatSync(fd).size;
+    const len = Math.min(size, TRANSCRIPT_TAIL_BYTES);
+    const buf = Buffer.alloc(len);
+    // A transcript cut short since the size was read gives fewer bytes: read
+    // only those, never the empty rest of the buffer.
+    const got = readSync(fd, buf, 0, len, size - len);
+    return transcriptSince(buf.toString('utf8', 0, got), since);
+  } catch { return null; } finally { if (fd !== null) try { closeSync(fd); } catch { /* closed */ } }
+}
 silentWatch = new SilentWatch({
   now: () => Date.now(),
   platform: process.platform,
+  waitingOnClaude: (agentId, since) => {
+    const t = silentTranscript(agentId, since);
+    return !!t && waitingOnClaude(t, Date.now());
+  },
   mayAutoRestart: (agentId) => hookServer.mayAutoRestart(agentId),
   restart: (agentId, auto) => {
     const wc = liveWebContents();
@@ -805,6 +839,11 @@ silentWatch = new SilentWatch({
   event: ({ type, episode }) => {
     const name = silentName(episode.agentId);
     if (type === 'opened') {
+      // What the engine was doing, for whoever looks into it later: its last
+      // report, and the calls to Claude and tool runs its transcript shows since.
+      const t = episode.lastCheckInAt ? silentTranscript(episode.agentId, episode.lastCheckInAt) : null;
+      console.log(`[silent] ${episode.agentId} ${episode.kind}: last report ${episode.lastCheckInAt ? `${Math.round((Date.now() - episode.lastCheckInAt) / 1000)}s ago` : 'never'}; ` +
+        (t ? `transcript since: ${t.calls} calls to Claude, ${t.tools} tool runs` : 'no transcript'));
       if (noticeForOpened(episode, silentWatch?.list() ?? [])) silentNotice(episode);
       if (!episode.isMichael) {
         silentNoteToMichael(`${name} isn't reporting to the app`,
@@ -1393,6 +1432,81 @@ const whatsappAdmin: WhatsAppAdminDeps = {
   newId: () => `wa_${randomBytes(4).toString('hex')}`
 };
 
+// Google (docs/designs/google-workspace.md): accounts in config, each refresh
+// token in the secret store, access tokens in memory only.
+const googleAdmin: GoogleAdminDeps = {
+  getConfig: () => readConfig(),
+  saveConfig: (patch) => { writeConfig(patch); },
+  setSecret: (ref, value) => integrations.setSecret(ref, value),
+  getSecret: (ref) => integrations.getSecret(ref),
+  deleteSecret: (ref) => integrations.deleteSecret(ref),
+  revoke: (token) => (googleClient ? revokeToken({ client: googleClient }, token) : Promise.resolve(false)),
+  forgetToken: (id) => { googleTokens.forget(id); },
+  newId: () => `g_${randomBytes(4).toString('hex')}`,
+  usedElsewhere: (email) => {
+    try {
+      const stored = readStoredConfig();
+      const open = currentOfficeId();
+      const want = email.toLowerCase();
+      return Object.entries(stored.offices ?? {}).some(([id, e]) => id !== open && ((e?.settings as { google?: Array<{ email?: string }> } | undefined)?.google ?? []).some((a) => a?.email?.toLowerCase() === want));
+    } catch { return false; }
+  }
+};
+const googleTokens = new GoogleTokens({
+  auth: () => (googleClient ? { client: googleClient } : null),
+  refreshToken: (id) => {
+    const ref = secretRefForGoogle(id);
+    const v = integrations.getSecret(ref);
+    // Stored but unreadable right now (a locked keychain): not a revoked sign in.
+    if (v === undefined && integrations.hasSecret(ref)) throw new GoogleAuthError('network', 'The stored Google sign in could not be read on this computer right now.');
+    return v;
+  },
+  refused: (id, kind) => {
+    markGoogleStatus(id, kind === 'invalid_client'
+      ? 'Google refused this build\'s Google key. Signing in again will not help; update the app from dontbemichael.com.'
+      : 'Google no longer accepts this sign in. Sign in again.');
+  }
+});
+
+/** MB-7 for Google: the account shows "needs you" in Settings and one Ask me
+ *  card is raised; a new sign in closes it. */
+function markGoogleStatus(id: string, reason: string): void {
+  const acct = markGoogleNeedsAttention(googleAdmin, id, reason);
+  if (acct) raiseGoogleCard(acct, reason);
+}
+
+function raiseGoogleCard(acct: GoogleAccount, reason: string): void {
+  const id = acct.id;
+  try {
+    const cardId = `google-attention-${id}`;
+    const q = { q: `**${acct.email} stopped working with Google: ${reason}**\n\nOpen [Settings, Connections, Google](dbm:settings/connections/google) and choose Sign in again.`, askedAt: new Date().toISOString(), raisedBy: 'god' };
+    if (!hive.addTask({ id: cardId, title: `${acct.email} needs you`, status: 'blocked', dependsOn: [], priority: 1, createdAt: new Date().toISOString(), humanQA: [q] })) hive.patchTask(cardId, { status: 'blocked', humanQA: [q] });
+  } catch (e) { console.error('[google] ask me card:', e); }
+}
+
+function closeGoogleCard(id: string, result: string): void {
+  const cardId = `google-attention-${id}`;
+  try {
+    const ledger = hive.tasks() as { tasks?: HiveTask[] };
+    const open = (Array.isArray(ledger?.tasks) ? ledger.tasks : []).some((t) => t?.id === cardId && t.status !== 'done');
+    if (open) hive.patchTask(cardId, { status: 'done', result });
+  } catch (e) { console.error('[google] ask me card:', e); }
+}
+
+// A sign in another build's key made can't be refreshed with this one.
+if (SHOW_GOOGLE) {
+  try {
+    const restored = (id: string): void => {
+      const acct = (readConfig().google ?? []).find((a) => a.id === id);
+      if (acct) closeGoogleCard(id, `${acct.email} works again on this build.`);
+    };
+    for (const id of checkKeyFingerprints(googleAdmin, googleClient ? keyFingerprint(googleClient) : null, restored)) {
+      const acct = (readConfig().google ?? []).find((a) => a.id === id);
+      if (acct) raiseGoogleCard(acct, OTHER_BUILD_REASON);
+    }
+  } catch (e) { console.error('[google] key check:', e); }
+}
+
 // GitHub with per member modes (docs/designs/github-connector-modes.md): the
 // repo visibility cache the hook reads, and the writes held for the owner.
 const repoVisibility = new RepoVisibilityCache({
@@ -1658,12 +1772,31 @@ const integrationBroker = new IntegrationBroker({
     audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
     log: (line) => console.log(line)
   }, agentId, op, body) : undefined,
+  google: SHOW_GOOGLE ? (agentId, op, body) => handleGoogleRequest({
+    getConfig: () => readConfig(),
+    tokens: googleTokens,
+    tellMichael: (subject, text) => { try { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject: subject.slice(0, 200), body: text }, 'integrations'); } catch (e) { console.error('[google] tell', e); } },
+    // Outside guests under Send on approval: a card on Needs you for the owner.
+    askOwner: (agentId, title, text) => {
+      try {
+        const name = silentName(agentId);
+        const q = { q: `**${name} ${text}`.replace('\n', '**\n'), askedAt: new Date().toISOString(), raisedBy: agentId };
+        return hive.addTask({ id: `google-guests-${randomBytes(4).toString('hex')}`, title: `${name}: ${title}`.slice(0, 200), status: 'blocked', dependsOn: [], priority: 1, createdAt: new Date().toISOString(), humanQA: [q] }) !== false;
+      } catch (e) { console.error('[google] ask owner', e); return false; }
+    },
+    audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
+  }, agentId, op, body) : undefined,
   mail: SHOW_MAILBOXES ? (agentId, op, body) => handleMailRequest(mailService, { outgoing: outgoingFiles, memberFolder: attachmentFolder, documentText: attachmentText, getConfig: () => readConfig(), audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }, organized: (moved) => hive.recordOrganized(moved), proposals: mailApprovals, fitCheck: standingFit, present: memberPresent, log: (line) => console.log(line), tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail'); } }, agentId, op, body) : undefined
 });
 
 /** Absolute path to the bundled md-git MCP server (same place as md-mail's). */
 function mdGitScriptPath(): string {
   return app.isPackaged ? join(process.resourcesPath, 'md-git-mcp.cjs') : join(app.getAppPath(), 'resources', 'md-git-mcp.cjs');
+}
+
+/** Absolute path to the bundled md-google MCP server (same place as md-mail's). */
+function mdGoogleScriptPath(): string {
+  return app.isPackaged ? join(process.resourcesPath, 'md-google-mcp.cjs') : join(app.getAppPath(), 'resources', 'md-google-mcp.cjs');
 }
 
 /** Absolute path to the bundled md-whatsapp MCP server (same place as md-mail's). */
@@ -2205,8 +2338,18 @@ function standupOnOfficeOpen(): void {
  *  Michael's relay job and every row gets a creator (migrateMissions). Nothing is
  *  paused: `archived` is set for every agent without a terminal at boot, so it
  *  says nothing about what the owner wants (eng review R1). */
+/** Every load, before anything reads the stored jobs (ensureDefaultMissions
+ *  included): a job's name and prompt are text, and a row that is not a job is
+ *  dropped (issue 779; ship review 2026-12-09: the default jobs read the rows
+ *  first and a bad one still stopped the app starting). */
+function repairStoredMissions(): void {
+  const repaired = repairMissionText(readConfig().missions);
+  if (repaired.changed) writeConfig({ missions: repaired.missions });
+}
+
 function migrateMissionOwners(): void {
-  // Every load, before the one-time part: cap intervals the timer can't hold.
+  // Every load, before the one-time part: intervals the timer can't hold are
+  // capped (the text was repaired first, in repairStoredMissions).
   const clamped = clampIntervals(readConfig().missions ?? []);
   if (clamped.changed) writeConfig({ missions: clamped.missions });
   const cfg = readConfig();
@@ -4147,7 +4290,9 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     const wantsGit = wantsLocalGit(agentId);
     // WhatsApp (docs/designs/whatsapp-channel.md): the member who holds it.
     const wantsWhatsApp = SHOW_WHATSAPP && hasWhatsAppTools(cfg.agentCapabilities?.[agentId]);
-    if (home && root && (wantsMail || wantsIntegrations || mcpIds.length > 0 || wantsGit || wantsWhatsApp)) {
+    // Google (docs/designs/google-workspace.md): any account and service given.
+    const wantsGoogle = SHOW_GOOGLE && !!googleClient && hasGoogleTools(cfg.agentCapabilities?.[agentId]);
+    if (home && root && (wantsMail || wantsIntegrations || mcpIds.length > 0 || wantsGit || wantsWhatsApp || wantsGoogle)) {
       try {
         // Fresh token every spawn (#63 rotate on respawn); old path under agents/
         // is removed so siblings cannot read a leftover broker token.
@@ -4160,6 +4305,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           ...(wantsIntegrations ? { [INTEGRATIONS_MCP_SERVER]: { command: hive.nodeCommand(), args: [mdIntegrationsScriptPath()], env } } : {}),
           ...(wantsGit ? { [GIT_MCP_SERVER]: { command: hive.nodeCommand(), args: [mdGitScriptPath()], env } } : {}),
           ...(wantsWhatsApp ? { [WHATSAPP_MCP_SERVER]: { command: hive.nodeCommand(), args: [mdWhatsAppScriptPath()], env } } : {}),
+          ...(wantsGoogle ? { [GOOGLE_MCP_SERVER]: { command: hive.nodeCommand(), args: [mdGoogleScriptPath()], env } } : {}),
           ...Object.fromEntries(mcpIds.map((id) => [mcpServerName(id), { type: 'http', url: `${integrationBroker.url()}/mcp/${id}`, headers: { Authorization: `Bearer ${token}` } }]))
         };
         writeFileSync(file, JSON.stringify({ mcpServers }, null, 2), { mode: 0o600 });
@@ -4438,7 +4584,7 @@ ipcMain.handle('config:update', (_evt, patch: Partial<HarnessConfig>) => {
   if (patch && typeof patch === 'object' && 'companyProfile' in patch) { try { foundations.profileChanged(profileBefore); } catch (e) { console.error('[foundations] profile', e); } }
   if (!hiveWasEnabled && hive.enabled()) {
     console.log('[hive] harnessHome configured — bootstrapping hive services');
-    try { bootstrapHiveServices(); } catch (e) { console.error('[hive] bootstrap after onboarding:', e); }
+    try { bootstrapHiveServices(); } catch (e) { console.error('[hive] bootstrap after onboarding:', e); failures.reportFailure('hive-setup', e); }
   }
   return next;
 });
@@ -4551,7 +4697,7 @@ function switchOffice(newHome: string, mode: 'move' | 'fresh', oldHome: string |
     } catch (e) {
       // Copy failed: recover IN PLACE against the unchanged old home (config never
       // repointed) so the user loses nothing, and surface the error — no relaunch.
-      bootstrapHiveServices();
+      try { bootstrapHiveServices(); } catch (e2) { console.error('[hive] bootstrap after a failed move:', e2); failures.reportFailure('hive-setup', e2); }
       return { ok: false, error: `Could not copy data: ${e instanceof Error ? e.message : String(e)}` };
     }
   }
@@ -5107,6 +5253,55 @@ ipcMain.handle('mail:setSendOnly', (_evt, agentId: unknown, grant: unknown) => {
   if (grant !== null && (!grant || typeof grant !== 'object')) return { ok: false, restartNeeded: false };
   return setSendOnly(mailAdmin, agentId, grant as { mailbox?: unknown; sending?: unknown } | null);
 });
+// ─── IPC: Google (docs/designs/google-workspace.md) ───────────────────────────
+// Sign in runs in the owner's browser; tokens never reach the window.
+let googleSigningIn = false;
+// The page of the sign in now waiting, so a closed tab can be opened again.
+let googleSignInUrl: string | null = null;
+ipcMain.handle('google:get', () => {
+  const cfg = readConfig();
+  return { available: SHOW_GOOGLE && !!googleClient, accounts: SHOW_GOOGLE ? cfg.google ?? [] : [] };
+});
+ipcMain.handle('google:signIn', async (evt, services: unknown, loginHint: unknown) => {
+  if (!SHOW_GOOGLE || !fromAppPage(evt)) return { ok: false, reason: 'Google is not available.' };
+  if (!googleClient) return { ok: false, reason: 'This build has no Google sign in. The official download includes it.' };
+  if (googleSigningIn) return { ok: false, reason: 'A Google sign in is already open in your browser. Finish it there first.' };
+  const wanted = Array.isArray(services) ? GOOGLE_SERVICES.filter((s) => services.includes(s)) : [...GOOGLE_SERVICES];
+  googleSigningIn = true;
+  try {
+    const res = await googleSignIn({
+      client: googleClient,
+      scopes: scopesFor(wanted.length ? wanted : GOOGLE_SERVICES),
+      loginHint: typeof loginHint === 'string' && loginHint.includes('@') ? loginHint.slice(0, 320) : undefined,
+      openExternal: (url) => shell.openExternal(url),
+      onUrl: (url) => { googleSignInUrl = url; }
+    });
+    if (!res.ok) return { ok: false, reason: res.reason, cancelled: res.cancelled === true };
+    const saved = saveGoogleSignIn(googleAdmin, res.email, res.tokens.refresh_token, res.tokens.scope, keyFingerprint(googleClient));
+    if (saved.ok) closeGoogleCard(saved.account.id, `${saved.account.email} is signed in again.`);
+    return saved;
+  } finally {
+    googleSigningIn = false;
+    googleSignInUrl = null;
+  }
+});
+ipcMain.handle('google:reopen', async (evt) => {
+  if (!fromAppPage(evt) || !googleSignInUrl) return { ok: false };
+  try { await shell.openExternal(googleSignInUrl); return { ok: true }; } catch { return { ok: false }; }
+});
+ipcMain.handle('google:remove', async (evt, accountId: unknown) => {
+  if (!fromAppPage(evt) || typeof accountId !== 'string') return { ok: false, revoked: false, affected: [] };
+  const res = await removeGoogleAccount(googleAdmin, accountId);
+  closeGoogleCard(accountId, 'The Google account was removed in Settings.');
+  return res;
+});
+ipcMain.handle('google:setCapability', (evt, agentId: unknown, accountId: unknown, service: unknown, level: unknown) => {
+  if (!fromAppPage(evt) || typeof agentId !== 'string' || typeof accountId !== 'string' || typeof service !== 'string') return { ok: false, restartNeeded: false };
+  // Research holds no office data (issue #230).
+  if (agentId === RESEARCH_ID) return { ok: false, restartNeeded: false };
+  return setGoogleCapability(googleAdmin, agentId, accountId, service as GoogleService, level === null ? null : (level as GoogleLevel));
+});
+
 // ─── IPC: WhatsApp (docs/designs/whatsapp-channel.md) ─────────────────────────
 // The key goes in once, to be tested and stored; it never comes back out.
 ipcMain.handle('whatsapp:get', () => {
@@ -6717,7 +6912,8 @@ function applyMissions(change: (list: ScheduledMission[]) => ScheduledMission[] 
 const isMission = (m: unknown): m is ScheduledMission =>
   !!m && typeof m === 'object' && typeof (m as ScheduledMission).id === 'string' && typeof (m as ScheduledMission).label === 'string'
   && typeof (m as ScheduledMission).to === 'string' && typeof (m as ScheduledMission).enabled === 'boolean';
-ipcMain.handle('missions:list', () => readConfig().missions ?? []);
+// Repaired here too, so a row edited in while the app runs can't break the screen.
+ipcMain.handle('missions:list', () => repairMissionText(readConfig().missions).missions);
 ipcMain.handle('missions:upsert', (_evt, mission: unknown): MissionOpResult => {
   if (!isMission(mission)) return { ok: false, error: 'invalid schedule' };
   // Research answers asks only; a schedule's text would skip the privacy
@@ -6874,7 +7070,7 @@ function caseStudyTools(agentId: string): string[] {
   const out: string[] = [];
   try {
     for (const i of agentAccessSummary(readConfig(), agentId, booksReadRoleIds().has(agentId), memberPresent)) {
-      const name = i.kind === 'mailbox' || i.kind === 'send-only' ? 'Email' : i.kind === 'quickbooks' ? 'QuickBooks' : i.kind === 'whatsapp' ? 'WhatsApp' : i.key;
+      const name = i.kind === 'mailbox' || i.kind === 'send-only' ? 'Email' : i.kind === 'quickbooks' ? 'QuickBooks' : i.kind === 'whatsapp' ? 'WhatsApp' : i.kind === 'google' ? 'Google' : i.key;
       if (!out.includes(name)) out.push(name);
     }
     if (agentId === RESEARCH_ID && hive.researchOn()) out.push('Web');
@@ -7334,7 +7530,10 @@ function bootstrapHiveServices(): void {
     const cfg = readConfig();
     if (!cfg.research) writeConfig({ research: { on: false, notice: !!cfg.onboardingComplete } });
   }
-  hive.ensureHive();
+  // A file the office cannot write at launch (antivirus or a sync tool holding
+  // it, #794) is reported, and the office starts on the files it already has:
+  // one held file used to stop the router, the beats and everything below.
+  try { hive.ensureHive(); } catch (e) { console.error('[hive] setup:', e); failures.reportFailure('hive-setup', e); }
   try { sweepOrphanAgentMcp(); } catch (e) { console.error('[mail] orphan agent-mcp sweep failed', e); }
   // A screenshot a queued message still points at stays, however long it waits.
   sweepOldPastes(officeDataPath('pastes'), PASTE_KEEP_MS, Date.now(), JSON.stringify(roster.read()?.queues ?? {}));
@@ -7404,6 +7603,7 @@ function bootstrapHiveServices(): void {
     else console.error('[broker] failed to start:', r.error);
   });
   migrateBusinessFolder(); // one-time: Michael's folder from the retired Office folder
+  repairStoredMissions(); // every load: a stored job that is not one can't stop the start
   ensureDefaultMissions(); // one-time: seed the built-in hourly ops standup
   migrateMissionOwners(); // one-time: everyone rows to Michael, createdBy stamped
   syncMissions(); // arm recurring auto-dispatch missions now the router is live
@@ -7787,7 +7987,10 @@ app.whenReady().then(() => {
   const firstOpen = neverOpenedBusiness(readStoredConfig());
   const homeReady = homeReadyAtLaunch(readConfig(), firstOpen);
   if (homeReady) {
-    bootstrapHiveServices();
+    // Never out of this callback: a throw here skipped createWindow below and
+    // left the app running with no window, and opening it again only focused
+    // the window that was never made (#794).
+    try { bootstrapHiveServices(); } catch (e) { console.error('[hive] bootstrap:', e); failures.reportFailure('hive-setup', e); }
     if (firstOpen) { try { adoptOpenOffice(); } catch (e) { console.error('[offices] first open:', e); } }
     if (settingsMovedThisLaunch) hive.appendLog({ kind: 'office-settings-moved', officeId: currentOfficeId(), appVersion: app.getVersion() });
     // An office set up before office.json existed gets one now, if the config's

@@ -78,6 +78,10 @@ test('a proposal keeps its promises for the card, and the approved send hands th
   assert.match(m.body, /^Pam sent an email to books@keeper\.com, "Re: statements" \(\[To books@keeper\.com, \d+ \w+\]\(email:/);
   for (const line of PROMISES) assert.ok(m.body.includes(`- ${line}`), line);
   assert.match(m.body, /"pam" as assignee/);
+  // The day it was sent, in office time, from the store's own clock, so
+  // "tomorrow" is worked out from the send (owner, 2026-12-08).
+  const { officeTime } = loadTs('src/shared/officeTime.ts');
+  assert.ok(m.body.includes(`, on ${officeTime(1_000_000)} office time, telling them`), 'says when the email went, office time');
   assert.match(m.body, /"waiting" with "waitingOn"[^]*"nextAt"/, 'a dated promise waits until its date');
   assert.match(m.body, /--- SENT TEXT ---\nAttached\. The rest will follow separately\./, 'the text as sent, so an owner edit that dropped a promise is seen');
   repeatNext();
@@ -144,4 +148,14 @@ test('the mail tool offers promises on propose and send, and the card shows them
   assert.ok(L.mailPromises);
   assert.match(L.mailPromisesTip, /\{\{manager\}\}[^]*\{\{name\}\}/);
   for (const s of [L.mailPromises, L.mailPromisesTip]) assert.doesNotMatch(s, /[–—]| - /, 'no dashes in owner copy');
+});
+
+test('a promise for a later day waits for that day, and the message says when the email went (owner, 2026-12-08)', () => {
+  // Value: protects=a promise to do something tomorrow comes up tomorrow, not the evening it was made; fails_when=the request loses the sent day in office time or the later-day rule; why_new=at 9:33 pm on Tue 8 Dec Michael put "send the time today, Wed 9 Dec" on Needs you a day early; seam=pure
+  const sentAt = new Date(2026, 11, 8, 21, 33).getTime();
+  const m = promiseMessage({ member: 'Pam', memberId: 'pam', to: 'x@y.com', subject: 'S', body: 'b', link: null, promises: ['Send a time on Wed 9 Dec'], sentAt });
+  assert.match(m.body, /on Tue 8 Dec 2026, 9:33 pm office time, telling them/);
+  assert.match(m.body, /promises it for a later day than the one it was sent \("tomorrow", a weekday, a date\), make it "waiting"/);
+  assert.match(m.body, /one promised for a later day waits as above and goes on Needs you on that day/);
+  assert.doesNotMatch(m.body, /[–—]| - /, 'no dashes in text an agent reads');
 });

@@ -26,6 +26,43 @@ export const BEAT_GAP_MS = 30_000;
  *  a member inside one is not quiet until it has run this long, longer than
  *  Claude Code's longest shell command (ship review 2026-10-17). */
 export const LONG_TOOL_MS = 15 * 60_000;
+/** A member whose engine is only waiting on Claude (a slow reply, or Claude
+ *  Code retrying a failed call) prints a spinner and sends no report, yet runs
+ *  nothing the app should check. Its transcript shows it: a call to Claude this
+ *  recent, and no tool run since its last report (2026-12-08: the whole office
+ *  started at once, first replies took up to 7 minutes, and Pete was stopped as
+ *  not reporting and stayed stopped for 29 minutes). */
+export const CLAUDE_WAIT_MS = 10 * 60_000;
+/** The longest silence a wait on Claude explains: past it the member is
+ *  flagged as before, so Claude Code retrying a call for ever never hides it
+ *  (ship review, 2026-12-09). */
+export const CLAUDE_WAIT_MAX_MS = 30 * 60_000;
+/** How much of a transcript's end is read for that. */
+export const TRANSCRIPT_TAIL_BYTES = 256 * 1024;
+
+/** What a transcript's end says since `since`: calls to Claude and tool runs,
+ *  and when the latest call went out. Lines it can't read are skipped. */
+export function transcriptSince(tail: string, since: number): { calls: number; tools: number; lastCallAt: number | null } {
+  let calls = 0, tools = 0, lastCallAt: number | null = null;
+  for (const line of tail.split('\n')) {
+    if (!line.includes('"timestamp"')) continue;
+    let e: { type?: unknown; timestamp?: unknown; message?: { content?: unknown } };
+    try { e = JSON.parse(line); } catch { continue; }
+    const at = typeof e.timestamp === 'string' ? Date.parse(e.timestamp) : NaN;
+    if (!Number.isFinite(at) || at <= since) continue;
+    if (e.type === 'api-request') { calls++; if (lastCallAt === null || at > lastCallAt) lastCallAt = at; continue; }
+    const content = e.message?.content;
+    if (Array.isArray(content) && content.some((c) => c && typeof c === 'object' && ((c as { type?: unknown }).type === 'tool_use' || (c as { type?: unknown }).type === 'tool_result'))) tools++;
+  }
+  return { calls, tools, lastCallAt };
+}
+
+/** Waiting on Claude: a call since its last report, the latest one recent, and
+ *  no tool run since. An engine that writes no call lines is never waiting. */
+export function waitingOnClaude(t: { calls: number; tools: number; lastCallAt: number | null }, now: number): boolean {
+  return t.calls > 0 && t.tools === 0 && t.lastCallAt !== null && now - t.lastCallAt < CLAUDE_WAIT_MS;
+}
+
 /** A restart, or a member restored after a relaunch, that has not checked in
  *  this long is settled: a restart that never came back failed, and a restored
  *  card goes back to how it was, so the card offers its buttons again. */

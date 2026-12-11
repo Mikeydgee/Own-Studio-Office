@@ -132,6 +132,24 @@ test('main only reads a transcript inside the engine\'s own folder', async (t) =
   assert.doesNotMatch(line, /b{10}/, 'redacted');
 });
 
+test('the silent watch reads a member\'s transcript only as a plain file in the engine\'s own folder (ship review 2026-12-09)', async (t) => {
+  // Value: protects=a member that names a pipe or its own file as its transcript can neither stop the app nor hide as waiting on Claude; fails_when=claudeTranscriptPath hands out a path outside the folder, or silentTranscript opens a link or a pipe; why_new=the new reader skipped the place check the others use; seam=none
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'pam', name: 'Pam', cwd: home });
+  const server = new HookServer(hive, () => null, () => ({ harnessHome: home }));
+  t.after(() => server.stop());
+  assert.equal(server.claudeTranscriptPath('pam'), undefined);
+  const outside = path.join(home, 'calls.jsonl');
+  fs.writeFileSync(outside, '');
+  server.transcriptPaths.set('pam', outside);
+  assert.equal(server.claudeTranscriptPath('pam'), undefined, 'outside the folder');
+  const inside = transcript('pam-silent.jsonl', '');
+  server.transcriptPaths.set('pam', inside);
+  assert.equal(server.claudeTranscriptPath('pam'), inside);
+  const main = fs.readFileSync(path.resolve(__dirname, '../src/main/index.ts'), 'utf8');
+  assert.match(main, /const file = hookServer\.claudeTranscriptPath\(agentId\);\n\s+if \(!file\) return null;\n\s+let fd: number \| null = null;\n\s+try \{\n\s+if \(!lstatSync\(file\)\.isFile\(\)\) return null;\n\s+fd = openSync\(file, 'r'\);/, 'a plain file only, checked before it is opened');
+});
+
 test('the row quotes the line as the agent\'s words', () => {
   const t = (key, opts) => (key === 'closingTime.lastSaid' ? `Last said: “${opts.text}”` : key);
   assert.equal(saidLine(undefined, 0, t), undefined);

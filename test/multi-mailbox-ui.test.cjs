@@ -26,11 +26,13 @@ test('Capabilities is the tab after Profile, for team members and for Michael', 
   assert.match(cc, /tab === 'capabilities' && <CapabilitiesTab agent=\{agent\} \/>/);
 });
 
-test('Claude connectors lead Connections, then Mailboxes; Gmail on the Claude account is never offered here, not a mailbox (E4)', () => {
+test('the app\'s own connections lead Connections, Mailboxes first among them, then Claude connectors; Gmail on the Claude account is never offered here, not a mailbox (E4)', () => {
   const settings = read('src/renderer/src/components/SettingsModal.tsx');
+  // Owner 2026-12-09 (connections-grouped-mockup.html): the app's own group first.
+  assert.ok(settings.indexOf('<AppConnections ') > 0 && settings.indexOf('<AppConnections ') < settings.indexOf('<ClaudeConnectorsSettings />'), 'app connections first, then Claude connectors');
+  const group = read('src/renderer/src/components/AppConnections.tsx');
   // MailboxesSettings takes a focus prop for links in agent text (settings-links-in-replies.md).
-  assert.ok(settings.indexOf('<ClaudeConnectorsSettings />') < settings.indexOf('<MailboxesSettings '), 'connectors first (design D2)');
-  assert.ok(settings.indexOf('<MailboxesSettings ') > 0 && settings.indexOf('<MailboxesSettings ') < settings.indexOf('<IntegrationsRegistry />'));
+  assert.ok(group.indexOf('<MailboxesSettings ') > 0 && group.indexOf('<MailboxesSettings ') < group.indexOf('<IntegrationsRegistry '));
   const mb = read('src/renderer/src/components/MailboxesSettings.tsx');
   // The one switch on a mailbox row is Keep mail in the inbox (keep-mail-in-inbox.md), never a Claude account mailbox.
   assert.deepEqual(mb.match(/<Toggle [^\n]*/g)?.map((x) => /on=\{!!m\.keepInInbox\}/.test(x)), [true], 'no Claude account switch among the mailboxes');

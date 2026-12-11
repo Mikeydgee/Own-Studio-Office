@@ -1,12 +1,12 @@
-# own. Studio Desk v0.5.5
+# own. Studio Desk v0.5.8
 
 **The desktop workspace for Own. Interior Design.** Michael coordinates Home, Commercial and eDesign work across briefs, delivery, finance and digital operations.
 
-## What's new in 0.5.5
+## What's new in 0.5.8
 
-- **Michael starts on Windows again,** and hire checks and Work style rewrites answer properly there.
-- **No member files its whole inbox at once,** so approved work is never filed away unread.
-- **A member doing real work is no longer stopped for writing fast,** and Haiku 5.5, Sonnet 5.5 and Fable 5.2 are in every model list.
+- **The office opens even when antivirus or a sync tool holds one of its setup files,** and nothing is saved to the office's shared history until its list of private files can be written.
+- **One member's folder that cannot be read no longer stops messages for the whole team,** and a failed automatic update download is handled once.
+- **Automatic failure reports now name what broke,** such as the Windows crash code, an engine crash, the part a Work style answer left out, or the system call that failed.
 
 Every feature, release by release: [docs/FEATURES.md](https://github.com/agentvivekkumar/dontbemichael/blob/main/docs/FEATURES.md)
 
@@ -14,15 +14,15 @@ Every feature, release by release: [docs/FEATURES.md](https://github.com/agentvi
 
 | Platform | Download |
 |---|---|
-| Mac (Apple Silicon and Intel) | [`Own-Studio-Desk-0.5.5-mac-universal.dmg`](https://github.com/Mikeydgee/Own-Studio-Office/releases/latest/download/Own-Studio-Desk-0.5.5-mac-universal.dmg) |
+| Mac (Apple Silicon and Intel) | [`Own-Studio-Desk-0.5.8-mac-universal.dmg`](https://github.com/Mikeydgee/Own-Studio-Office/releases/latest/download/Own-Studio-Desk-0.5.8-mac-universal.dmg) |
 
 <!-- windows -->
-**Windows 11 (x64):** [`Own-Studio-Desk-0.5.5-win-x64-setup.exe`](https://github.com/Mikeydgee/Own-Studio-Office/releases/download/v0.5.5/Own-Studio-Desk-0.5.5-win-x64-setup.exe). ARM PCs aren't supported. This build is not yet signed with a Microsoft certificate: when Windows says **Windows protected your PC**, click **More info**, then **Run anyway**.
+**Windows 11 (x64):** [`Own-Studio-Desk-0.5.8-win-x64-setup.exe`](https://github.com/Mikeydgee/Own-Studio-Office/releases/download/v0.5.8/Own-Studio-Desk-0.5.8-win-x64-setup.exe). ARM PCs aren't supported. This build is not yet signed with a Microsoft certificate: when Windows says **Windows protected your PC**, click **More info**, then **Run anyway**.
 <!-- /windows -->
 
 Linux will follow.
 
-[Source code (zip)](https://github.com/Mikeydgee/Own-Studio-Office/archive/refs/tags/v0.5.5.zip) · [Source code (tar.gz)](https://github.com/Mikeydgee/Own-Studio-Office/archive/refs/tags/v0.5.5.tar.gz)
+[Source code (zip)](https://github.com/Mikeydgee/Own-Studio-Office/archive/refs/tags/v0.5.8.zip) · [Source code (tar.gz)](https://github.com/Mikeydgee/Own-Studio-Office/archive/refs/tags/v0.5.8.tar.gz)
 
 ## Installing on your Mac
 

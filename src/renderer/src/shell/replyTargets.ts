@@ -22,3 +22,20 @@ export function replyTargets(items: readonly DockItem[]): Set<DockReply> {
   }
   return out;
 }
+
+/** Michael's question back that a Waiting for you question waits on: his
+ *  latest question under it. Waiting for you and the count open on it. */
+export function waitingQuestion(items: readonly DockItem[], questionId: string): DockReply | undefined {
+  const q = items.find((it): it is DockQuestion => it.kind === 'owner' && it.id === questionId);
+  if (q?.status !== 'waiting-for-you') return undefined;
+  let last: DockReply | undefined;
+  for (const it of items) if (it.kind === 'michael' && !it.notes && it.replyTo === questionId && it.act === 'query') last = it;
+  return last;
+}
+
+/** A reply's first sentence, plain, for the Replying to line. */
+export function firstSentence(text: string): string {
+  const one = text.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
+  const m = /^(.+?[.!?])(\s|$)/.exec(one);
+  return (m ? m[1] : one).slice(0, 160);
+}

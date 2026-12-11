@@ -379,7 +379,7 @@ export class MailApprovals implements ProposalStore {
     const promises = readPromises(sent.promises);
     if (!promises.length) return true;
     const link = sent.messageId ? emailLinkFor(sent.mailbox, { from: `To ${sent.to.split(',')[0].trim()}`, date: new Date(this.now()).toISOString(), messageId: sent.messageId }) : null;
-    const msg = promiseMessage({ member: this.deps.agentName(sent.agentId), memberId: sent.agentId, to: sent.to, subject: sent.subject, body: sent.body, link, promises });
+    const msg = promiseMessage({ member: this.deps.agentName(sent.agentId), memberId: sent.agentId, to: sent.to, subject: sent.subject, body: sent.body, link, promises, sentAt: this.now() });
     if (this.deps.send({ to: this.deps.godId(), ...msg }) !== false) return true;
     console.error('[mail] promises not filed: no hive');
     return false;

@@ -9,6 +9,8 @@
  * itself just emptied.
  */
 
+import { officeTimeNote } from './officeTime';
+
 /** The fixed head of every nudge; the ids that follow differ per nudge. */
 const NUDGE_HEAD = 'New message in your inbox';
 /** The head nudges had before 2026-09-25, still recognised in queues saved then. */
@@ -24,14 +26,16 @@ const OLD_NUDGE_HEAD = 'You have new hive inbox message(s)';
  * has a nudge suppressed by the one-pending rule below still finds its mail by
  * reading the directory, so the text must never invite it to stop at the ids.
  */
-export function inboxNudgeText(ids: string[]): string {
+export function inboxNudgeText(ids: string[], at: number = Date.now()): string {
   // Short and plain (owner cleanup, 2026-09-25): the instructions already say
   // how to work the inbox, so the nudge only says what arrived.
   // The text is typed into a live terminal, so strip control characters and
   // newlines from each id: a crafted id must never submit keystrokes to the agent.
   const clean = ids.map((id) => id.replace(/[\x00-\x1f\x7f]/g, ''));
   const named = clean.length ? `: ${clean.join(', ')}` : '';
-  return `${NUDGE_HEAD}${named}. Work everything still pending in your inbox; an id already in inbox/.done/ was handled earlier.`;
+  // The office's clock goes with the ids: they are UTC, and after 6 pm in
+  // Austin they carry tomorrow's date (officeTime.ts).
+  return `${NUDGE_HEAD}${named}. ${officeTimeNote(at)} Work everything still pending in your inbox; an id already in inbox/.done/ was handled earlier.`;
 }
 
 /**

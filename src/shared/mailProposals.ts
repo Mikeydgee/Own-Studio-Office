@@ -10,6 +10,7 @@
  * Pure: no fs, no electron. Main stores the list and sends the messages.
  */
 import type { SendingMode } from './mailboxes';
+import { officeTime } from './officeTime';
 import { unfoundedWhen, unfoundedWhenLine } from './standingFacts';
 import { maskPhone, quotedName, type BirdErrorKind } from './whatsapp';
 
@@ -81,6 +82,11 @@ export interface MailProposal {
   /** A reply's thread headers: from the member's own send record under a Send
    *  only grant, or read from the email it answers when it was proposed. */
   thread?: ThreadHeaders;
+  /** The email this one answers, by the `email:` link the member gave, so the
+   *  owner can open it from the card. Kept as given and never looked up for
+   *  the member: a Send only member answering mail a teammate read has no
+   *  reply_to, and this is the owner's only way to the email it answers. */
+  answers?: { mailbox: string; messageId: string; label?: string };
   createdAt: number;
   state: ProposalState;
   decidedAt?: number;
@@ -220,6 +226,34 @@ export function addSendRecord(list: SendRecord[], rec: SendRecord): SendRecord[]
 /** The thread headers for a reply to one of the member's own sends. */
 export function threadFrom(rec: SendRecord): ThreadHeaders {
   return { inReplyTo: rec.messageId, references: [...rec.references, rec.messageId].slice(-50) };
+}
+
+/** The thread an approved email joins when it names the email it answers
+ *  but has no thread of its own: a Send only member's answer to mail a
+ *  teammate read (owner, 2026-12-08). Built from the link's Message-ID alone,
+ *  so nothing is read from a mailbox, and only once the owner has approved
+ *  the card that showed that email. Only an email in the mailbox it is sent
+ *  from: mail from another mailbox is never replied to (the rule replyTo
+ *  follows), so naming one shows it on the card and threads nothing (ship
+ *  review, 2026-12-09). */
+export function approvedThread(p: Pick<MailProposal, 'mailbox' | 'thread' | 'replyTo' | 'answers'>): ThreadHeaders | undefined {
+  if (p.thread) return p.thread;
+  if (p.replyTo || !p.answers?.messageId || p.answers.mailbox !== p.mailbox) return undefined;
+  return { inReplyTo: p.answers.messageId, references: [p.answers.messageId] };
+}
+
+/** The email the owner's card shows as the one a reply answers, by the rules
+ *  the send threads by (approvedThread), so the card never shows one email
+ *  while the send joins another conversation (ship review, 2026-12-09): the
+ *  email the member named when it is in the sending mailbox and the reply's
+ *  thread holds it, or the reply has no thread or reply id of its own; else
+ *  the email the thread answers; else none (a reply id whose thread is read
+ *  only at the send). */
+export function cardReplyEmail(p: Pick<MailProposal, 'mailbox' | 'thread' | 'replyTo' | 'answers'>): { mailbox: string; messageId: string; label?: string } | null {
+  const t = p.thread;
+  const a = p.answers && p.answers.mailbox === p.mailbox ? p.answers : undefined;
+  if (a && (t ? t.inReplyTo === a.messageId || t.references.includes(a.messageId) : !p.replyTo)) return a;
+  return t?.inReplyTo ? { mailbox: p.mailbox, messageId: t.inReplyTo } : null;
 }
 
 /** The one refusal for a reply_to under a grant that names anything but the
@@ -560,15 +594,15 @@ export function readPromises(v: unknown): string[] {
  *  someone outside is left to memory (owner, 2026-11-27: "how would agent
  *  track it as a to do"). The email's own subject and address stay in the
  *  body, never the logged subject (D14). */
-export function promiseMessage(e: { member: string; memberId: string; to: string; subject: string; body: string; link: string | null; promises: string[] }): { act: 'request'; subject: string; body: string } {
+export function promiseMessage(e: { member: string; memberId: string; to: string; subject: string; body: string; link: string | null; promises: string[]; sentAt?: number }): { act: 'request'; subject: string; body: string } {
   const one = e.promises.length === 1;
   return {
     act: 'request',
     subject: 'Promised in an email',
     body: [
-      `${e.member} sent an email to ${e.to.slice(0, 200)}, ${quote(e.subject)}${e.link ? ` (${e.link})` : ''}, telling them the office will do ${one ? 'this' : 'these'} later:`,
+      `${e.member} sent an email to ${e.to.slice(0, 200)}, ${quote(e.subject)}${e.link ? ` (${e.link})` : ''}, on ${officeTime(e.sentAt ?? Date.now())} office time, telling them the office will do ${one ? 'this' : 'these'} later:`,
       ...e.promises.map((p) => `- ${p}`),
-      `Track ${one ? 'it' : 'each one'} on the board so it is done and never only remembered: fold it into an open card that already covers it, or make a card with "${e.memberId}" as assignee and the email's link in "sources". Write in its "description" what was promised, to whom, and by when if the email says. When it can only start after a date (a statement that closes later in the month), make it "waiting" with "waitingOn" naming what it waits for and "nextAt" that date. When only the owner can provide what it needs (a statement to download, a document to sign), it is an "action" for the owner on Needs you, with the member as raiser. Otherwise it is "todo" for ${e.member}. It stays open until ${e.member} tells you the follow up went out.`,
+      `Track ${one ? 'it' : 'each one'} on the board so it is done and never only remembered: fold it into an open card that already covers it, or make a card with "${e.memberId}" as assignee and the email's link in "sources". Write in its "description" what was promised, to whom, and by when if the email says. When it can only start after a date (a statement that closes later in the month), or the email promises it for a later day than the one it was sent ("tomorrow", a weekday, a date), make it "waiting" with "waitingOn" naming what it waits for and "nextAt" that date, at the start of the working day, office time: it comes up then, not now. Work out "tomorrow" from the day the email was sent, above. When only the owner can provide what it needs (a statement to download, a document to sign), it is an "action" for the owner on Needs you, with the member as raiser; one promised for a later day waits as above and goes on Needs you on that day. Otherwise it is "todo" for ${e.member}. It stays open until ${e.member} tells you the follow up went out.`,
       `The owner may have edited the email before it went: drop any line above that the sent text below no longer promises.`,
       '--- SENT TEXT ---',
       e.body.slice(0, 4000)

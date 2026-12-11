@@ -22,6 +22,7 @@ let update: (items: DockItem[]) => void;
 let remount: () => void;
 let move: () => void;
 let failSend = false;
+let startedReply: { inReplyTo: string; conversation: string; text: string } | undefined;
 let fileOpened = false;
 let resolveFiles: ((value: unknown) => void) | undefined;
 const runtimeErrors: string[] = [];
@@ -104,7 +105,7 @@ function Fixture() {
       {['en'].map((lng) => <button key={lng} onClick={() => language(lng)}>{lng}</button>)}
     </div>
     <div ref={composer} style={{ position: 'absolute', bottom: 40, insetInlineStart: 40, width: 400 }}>
-      <MichaelDock key={version} dock={dock} refresh={() => {}} godId="god" onFillComposer={(s) => useStore.getState().setDraft('god', s)} onReply={() => {}} composerRef={composer} view={view} />
+      <MichaelDock key={version} dock={dock} refresh={() => {}} godId="god" onFillComposer={(s) => useStore.getState().setDraft('god', s)} onReply={(target) => { startedReply = target; }} composerRef={composer} view={view} />
       <textarea aria-label="Test composer" placeholder="Test composer" style={{ width: '100%', height: 50 }} />
     </div>
   </>;
@@ -401,6 +402,27 @@ async function runDockTests() {
   check(fileButton, 'existing file chip is retained'); fileButton.click(); await settle();
   check(fileOpened, 'file opening still reaches main boundary');
   passed.push('file verdict and file opening');
+
+  // Waiting for you opens Michael's question back with Reply started on it,
+  // and the count opens on it the same way (2026-12-09).
+  const waitingQ = { ...question(600), status: 'waiting-for-you' as const };
+  const back: DockItem = { kind: 'michael', id: 'r600b', replyTo: 'q600', act: 'query', text: 'Two small choices. Yes or no to each?', at: at(1203), notes: false };
+  await commit([...history(), waitingQ, { ...reply(600), act: 'inform' }, back]); await navigate(waitingQ.id);
+  const inView = (sel: string) => {
+    const row = list().querySelector(sel)?.getBoundingClientRect();
+    const box = list().getBoundingClientRect();
+    return row && row.top >= box.top - 1 && row.bottom <= box.bottom + 1;
+  };
+  const waitingLabel = [...list().querySelectorAll('button')].find((b) => b.textContent === i18n.t('dock.status.waiting-for-you'));
+  check(waitingLabel, 'Waiting for you is a button');
+  startedReply = undefined;
+  waitingLabel!.click(); await settle();
+  await until(() => inView('[data-r="r600b"]'), `Waiting for you shows his question back (${where()})`);
+  check(startedReply?.inReplyTo === 'r600b' && startedReply.conversation === 'owner:q600', 'Reply starts on his question back');
+  flushSync(() => useStore.getState().setDock(false)); await navigate('r600b');
+  await until(() => inView('[data-r="r600b"]'), `the count opens on his question back (${where()})`);
+  reset(); await settle();
+  passed.push('Waiting for you opens the question back');
 
   for (const lng of ['en']) {
     await language(lng);

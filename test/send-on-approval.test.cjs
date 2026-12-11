@@ -372,3 +372,30 @@ test('each memory note from the owner\'s mail decisions carries a Why with the c
   for (const [, , why] of out.memory) assert.doesNotMatch(why, /Order 112|gopi|shop\.com|Shipped/i, 'never the email');
   assert.match(read('src/main/index.ts'), /remember: \(agentId, line, why\) => \{ hive\.rememberOwnerNote\(agentId, line, why\); \}/);
 });
+
+test('an approved card joins the thread of the email it names only when it has none of its own', () => {
+  // Value: protects=a reply read from the mailbox or a member's own send keeps its real thread, and a card that only names an email threads on it (owner 2026-12-08); fails_when=answers overrides a kept thread or a reply_to, or is ignored; why_new=approved sends used only the kept thread; seam=none
+  const { approvedThread } = loadTs('src/shared/mailProposals.ts');
+  const answers = { mailbox: 'ceo', messageId: '<q@x.com>' };
+  const kept = { inReplyTo: '<s@x.com>', references: ['<s@x.com>'] };
+  assert.deepEqual(approvedThread({ mailbox: 'ceo', answers }), { inReplyTo: '<q@x.com>', references: ['<q@x.com>'] });
+  assert.equal(approvedThread({ mailbox: 'ceo', thread: kept, answers }), kept);
+  assert.equal(approvedThread({ mailbox: 'ceo', replyTo: { mailbox: 'ceo', id: 'INBOX:2' }, answers }), undefined, 'a reply id is read at the send, as before');
+  assert.equal(approvedThread({ mailbox: 'ceo' }), undefined);
+  // Ship review 2026-12-09: mail from another mailbox is never replied to, so
+  // naming one shows it on the card and threads nothing.
+  assert.equal(approvedThread({ mailbox: 'sales', answers }), undefined, 'another mailbox\'s email threads nothing');
+});
+
+test('the card shows the email the reply goes into: the one named, unless the thread is another conversation', () => {
+  // Value: protects=the owner approves with the email the send really threads on in front of them (ship review 2026-12-09); fails_when=the card shows the named email while the send joins a thread that email is not in; why_new=the card preferred the named email always; seam=none
+  const { cardReplyEmail } = loadTs('src/shared/mailProposals.ts');
+  const answers = { mailbox: 'ceo', messageId: '<q@x.com>', label: 'Dana, 27 Oct' };
+  assert.deepEqual(cardReplyEmail({ mailbox: 'ceo', answers }), answers, 'no thread: the named email');
+  assert.deepEqual(cardReplyEmail({ mailbox: 'ceo', answers, thread: { inReplyTo: '<s@x.com>', references: ['<q@x.com>', '<s@x.com>'] } }), answers, 'the named email is in the thread');
+  assert.deepEqual(cardReplyEmail({ mailbox: 'ceo', answers, thread: { inReplyTo: '<other@x.com>', references: ['<other@x.com>'] } }), { mailbox: 'ceo', messageId: '<other@x.com>' }, 'another conversation: the email the thread answers');
+  assert.deepEqual(cardReplyEmail({ mailbox: 'ceo', thread: { inReplyTo: '<s@x.com>', references: [] } }), { mailbox: 'ceo', messageId: '<s@x.com>' });
+  assert.equal(cardReplyEmail({ mailbox: 'ceo' }), null);
+  assert.equal(cardReplyEmail({ mailbox: 'sales', answers }), null, 'another mailbox: nothing is replied to');
+  assert.equal(cardReplyEmail({ mailbox: 'ceo', answers, replyTo: { mailbox: 'ceo', id: 'INBOX:2' } }), null, 'a reply id whose thread is read only at the send');
+});

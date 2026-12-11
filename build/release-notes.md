@@ -1,3 +1,3 @@
-- **Michael starts on Windows again.** Hire checks answer there too.
-- No member files its whole inbox at once.
-- A working member is no longer stopped for writing fast.
+- **The office opens even when a setup file is held.**
+- One unreadable member folder no longer stops the team.
+- Automatic failure reports name what broke.

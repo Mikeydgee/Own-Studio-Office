@@ -291,6 +291,37 @@ test('send on approval under a grant: the thread is kept on the card and the app
   assert.equal(out.audit.find((e) => e.kind === 'mail-sent-approved').grant, true);
 });
 
+test('a Send only member names the email it answers, and the owner\'s card keeps it without a lookup', async (t) => {
+  // Value: protects=the owner sees the email a Send only reply answers (owner 2026-12-08, a reply to a customer with no context); fails_when=answers is dropped, read from the mailbox for the member, or a bad link is filed silently; why_new=a grantee could name the email only by a typed "Re:"; seam=none
+  const { call, state, approvals } = setup(t, office('approval'));
+  const link = '[Rob Lee, 8 Dec](email:ceo/%3Cm2%40x.com%3E)';
+  const p = await call('dwight', 'propose', { mailbox: 'ceo', to: 'rob@client.com', subject: 'Re: From the prospect', body: 'Thanks, Rob', answers: link });
+  assert.equal(p.status, 200);
+  const stored = approvals.get(p.body.proposal);
+  assert.deepEqual(stored.answers, { mailbox: 'ceo', messageId: '<m2@x.com>', label: 'Rob Lee, 8 Dec' });
+  assert.equal(stored.replyTo, undefined);
+  assert.equal(stored.thread, undefined);
+  assert.equal(state.connects, undefined, 'nothing is read from the mailbox for the member');
+  // Approved, it goes out in the thread of the email it answers, from the link alone.
+  approvals.decide(p.body.proposal, 'approve', {}, '');
+  const sent = await call('dwight', 'send', { mailbox: 'ceo', proposal: p.body.proposal });
+  assert.equal(sent.status, 200);
+  assert.equal(state.sends[0].inReplyTo, '<m2@x.com>');
+  assert.deepEqual(state.sends[0].references, ['<m2@x.com>']);
+  assert.equal(state.fetched, undefined, 'nothing fetched to thread it');
+  assert.deepEqual(approvals.recentSends('dwight', 'ceo')[0].references, ['<m2@x.com>'], 'its record keeps the thread for a later follow up');
+  assert.equal(JSON.stringify(sent.body).includes('m2@x.com'), false, 'the member is told nothing about the email it named');
+  // An id that names no email is kept the same way: the member learns nothing.
+  const none = await call('dwight', 'propose', { mailbox: 'ceo', to: 'x@client.com', subject: 'Hello', body: 'b', answers: 'email:ceo/%3Cnobody%40x.com%3E' });
+  assert.equal(none.status, 200);
+  assert.equal(state.fetched, undefined);
+  const bad = await call('dwight', 'propose', { mailbox: 'ceo', to: 'y@client.com', subject: 'Hi', body: 'b', answers: 'the email Rob sent' });
+  assert.equal(bad.status, 400);
+  assert.match(bad.body.error, /"answers" takes the email: link/);
+  assert.match(read('resources/md-mail-mcp.cjs'), /offer_standing: \{[^\n]*\}, answers, promises \}/);
+  assert.match(read('src/main/mail.ts'), /To answer an email a teammate passed you, give its email: link as answers on propose: the owner opens that email from the card, and once approved your reply goes out in its thread\./);
+});
+
 test('an owner approved reply still threads through the fetch (regression)', async (t) => {
   // Value: protects=the owner's own Send on approval replies keep their thread after the approved send path changed; fails_when=the stored reference rules drop replyTo for an owner; why_new=reply_to was tested only on direct send and draft; seam=none
   const { call, state, approvals } = setup(t);
@@ -706,13 +737,15 @@ test('under a grant, a new email under a standing approval goes out and is kept;
   assert.equal(approvals.recentSends('dwight', 'ceo')[0].messageId, ok.body.messageId, 'kept for the next reply');
   assert.equal(out.audit.find((e) => e.kind === 'mail-sent-standing').grant, true);
 
-  const held = await brokerCall('dwight', 'send', { mailbox: 'ceo', to: 'lead@client.com', subject: 'Re: Intro', body: 'Yes, that works.', standing: rule.id, reply_to: { mailbox: 'ceo', id: '<s1@x.com>' } });
+  const held = await brokerCall('dwight', 'send', { mailbox: 'ceo', to: 'lead@client.com', subject: 'Re: Intro', body: 'Yes, that works.', standing: rule.id, reply_to: { mailbox: 'ceo', id: '<s1@x.com>' }, answers: '[Lead, 7 Dec](email:ceo/%3Cr1%40client.com%3E)' });
   assert.equal(held.body.sent, false);
   assert.match(held.body.why, /answers an email the check could not read/);
   assert.equal(checked.length, 1, 'the reply never reached the check');
   const card = approvals.get(held.body.proposal);
   assert.equal(card.replyTo, undefined, 'no reference into the mailbox');
   assert.deepEqual(card.thread, { inReplyTo: '<s1@x.com>', references: ['<s1@x.com>'] });
+  // The email it answers rides to the owner's card as given (owner, 2026-12-08).
+  assert.deepEqual(card.answers, { mailbox: 'ceo', messageId: '<r1@client.com>', label: 'Lead, 7 Dec' });
   assert.equal(state.sends.length, 1);
   assert.equal(state.fetched, undefined, 'nothing read from the owner mailbox');
 });

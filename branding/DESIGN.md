@@ -935,6 +935,7 @@ the same panels, on a white tab body. Only what is enforced today:
 | Email | No switch (owner, 2026-10-07): the header chip says "Mailboxes: N" or "None". One row per address the member uses (mono address, Remove): an **Inbox** line, green dot "{name} reads and answers it" or grey dot "{holder} reads it. {name} only sends." ("Nobody reads it. {name} only sends." when no one does), and a **Sending** segmented control [Can send, Send on approval, Draft only] with the meanings behind an info icon. Under the watched inbox: "Also sends from here: ..." (`ink-3`); removing it while others send from it asks first and names them. Under each row: "Sends without asking" (standing approvals, each with Revoke) and, for Send only, "Sent from here lately" (up to five). A paused Send only row shows an `amber-soft` note. **Give {name} a mailbox** (link) opens a `card-2` panel: a mailbox select (already chosen when there is only one), the question "What should {name} do with it?", then radio rows [Read and answer email, Only send email], each with one visible line (the owner's exception to info icons, 2026-10-30); a choice that can't be made is greyed with its reason, never hidden, and Only send is greyed until someone reads the inbox; only the radio and name dim, never the reason; Give to {name} and Cancel (`docs/designs/mailbox-choice.md`) |
 | Claude connectors | One row and switch per connector the owner turned on in Settings, A to Z; "2 of 4" in the header. QuickBooks keeps radio rows [Read only, Can make changes] under its row, and an `ink-3` "on for bookkeeping roles" while the role default holds. None on: one `ink-3` line with a link to Settings. A pending restart shows under the groups with Restart now (`docs/designs/claude-connectors.md`) |
 | Integrations | One row per integration from Settings with [Off, Read only, Can change] and the meanings behind an info icon; "turned off in Settings" or "needs its key" when it can't be used; "1 of 3" in the header. None set up: one line with Add one in Settings. A member not on Claude gets one line saying so |
+| Google | For each account signed in under Settings, Connections, Google: its address (13 px 600), then a row each for Calendar and Drive with [Off, Read only, Can change]; a service the account did not allow is greyed with an info icon saying to allow it in Settings. No account: one line, "Sign in to Google in Settings, Connections first." A member not on Claude gets one line saying so. Not on Research (`docs/designs/google-workspace.md`) |
 | Files | Read only row: lock icon, "Own folder only", the folder name, "Open folder" link |
 | On a schedule | "+ Add" link. Rows (owner, 2026-10-01, three quiet lines): switch; the job name (14 px) with the next run on the right; the when line (14 px, `ink-2`); then the status line (last run, and who added it only when it was not the owner) in `t-meta` `ink-3` |
 
@@ -1041,7 +1042,8 @@ The hub card: 212 px wide (so the five board labels never touch), `r-2xl`, `shad
 - Task board strip: To do, Doing, Waiting, Blocked, Done, the Tasks view's columns and words,
   with 6 px square keys (`ink-4`, `blue`, `amber`, `coral`, `green`) and mono counts. Click
   opens Tasks.
-- Context meter: label, 5 px bar with the indigo gradient (§3.8), mono percent.
+- No context meter (owner, 2026-12-08): a bar there read as task progress, and the owner has
+  nothing to do with it.
 
 ### 7.18 Channel tag
 
@@ -1083,8 +1085,9 @@ covered.
   Michael's name, "N open" in `ink-3` with an info tip, close ✕. The owner's messages sit
   right in `neutral-soft` bubbles with one live status line under each (a 6 px dot plus
   words on §3.5 meanings: Sent and Waiting on X `ink-3`, Michael has it `blue`, Answered
-  `green`, Later than he said `amber` with Nudge, Waiting for you `coral-text`, Couldn't
-  finish `ink-2` with Ask again). Michael's replies sit left on `card` with a `line` ring,
+  `green`, Later than he said `amber` with Nudge, Waiting for you `coral-text`, a link
+  that opens his question back with Reply started on it, Couldn't finish `ink-2` with Ask
+  again). Michael's replies sit left on `card` with a `line` ring,
   markdown at 12.5 / 18, first sentence bold. A longer reply is the answer first, then lists
   (markers `ink-3`), small tables or short paragraphs under bold labels (paragraphs 0.6em apart). Tables
   fill the bubble, rows split by a `line` rule, headers 11 px 600 `ink-3`, amount columns mono 12 px with
@@ -1467,15 +1470,16 @@ button "Use it".
 **Hire wizard, Role step** (DR12): name and role title, then the job as above, then the overlap
 check; Next turns on after Apply. Finalize keeps the folder and model only.
 
-**Mailboxes** (Settings, Connections; `docs/designs/mailboxes-fold.md`, owner 2026-10-01) folds so
+**Mailboxes** (Settings, Connections, a line in Don't Be Michael connections;
+`docs/designs/mailboxes-fold.md`, owner 2026-10-01) folds so
 many mailboxes never mean a long scroll. One header line: the `Disclosure` caret, the title, the
-count ("14 mailboxes", "none yet"), the coral "N needs you" when one is broken, an info icon with
+count ("14 mailboxes", "none yet"; one mailbox shows its address), the coral "N needs you" when one is broken, an info icon with
 the intro, and Add a mailbox. It starts closed and opens by itself when a mailbox needs you;
 broken mailboxes sort first, then A to Z. Gmail on the owner's Claude account is not a row here;
 the info icon says it is under Claude connectors. A mailbox other team members send only from
 shows "Also sends from here: ..." under its row, and removing it names them too.
 
-**Claude connectors** (Settings, Connections, first; `docs/designs/claude-connectors.md`, owner
+**Claude connectors** (Settings, Connections, after Don't Be Michael connections; `docs/designs/claude-connectors.md`, owner
 2026-10-02) folds the same way: caret, title, "8 connectors, 3 on", an info icon, Refresh. It
 starts closed and opens by itself for a connector the owner has not seen or a failed read. Rows:
 name (14px, 600), status in words (connected, an underlined "Sign in at claude.ai" link, or a coral
@@ -1852,8 +1856,8 @@ than a desk (72) so his walls carry his numbers:
   on its edge) in the column color, up to four stickies under it. Stickies pop
   on; Doing breathes; his marker writes under the columns while he works.
 - Right wall, above the monitors: a lit sign (ink, indigo rim) with three mono numbers and
-  glyphs: handed out today, waiting on you (coral when above zero), kept; his context gauge
-  along its bottom (indigo, amber at 65%, coral at 85%). Numbers tick when they change.
+  glyphs: handed out today, waiting on you (coral when above zero), kept; no context gauge
+  (owner, 2026-12-08). Numbers tick when they change.
 - The clock (real time, rings for scheduled jobs) at the front end of the left wall, with
   clear space between it and the board.
 
@@ -2786,7 +2790,8 @@ quote bubbles, instant panel swaps. The web hero shows the still.
   closing time row: Bash is "Running a task on the computer", Read "Reading a file",
   WebSearch "Searching the web", mail tools "Checking email" or "Sending an email", a
   connected app "Working in HubSpot", anything unknown "Working"; "compacting context" is
-  "Organizing their notes". The stored action does not change.
+  "Tidying up their memory" (owner, 2026-12-08: the floor has no memory gauge, so the words
+  say it). The stored action does not change.
 
 - Name the actor. "Oscar is matching September payments", never "the agent is processing".
 - Keep system feedback under 12 words. Second person to the owner.

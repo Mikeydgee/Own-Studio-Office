@@ -14,11 +14,12 @@ import { terminalReadyToReceive } from '../../../shared/providerAutomation';
 import type { AgentProvider } from '../../../shared/agentProvider';
 import { isDurableRole, MICHAEL_ROLE, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
 import { inboxNudgeText } from '../../../shared/hiveNudge';
+import { freshOfficeTime } from '../../../shared/officeTime';
 import { heldByBreak } from '../../../shared/officeBreak';
 import { getOfficeBreak } from '@/components/OfficeBreakNotice';
 import { resolveGodName } from '../../../shared/godIdentity';
 import { acquireTerminal, resetTerminal, isTerminalAutomationSafe, hasTerminalDraft } from '@/components/terminalPool';
-import { canDeliverToAgent, deliverWithAcknowledgement, checkPrecondition } from './queueDelivery';
+import { canDeliverToAgent, deliverWithAcknowledgement, checkPrecondition, startWaveHold, START_RELEASE_GRACE_MS, START_WINDOW_MS } from './queueDelivery';
 import { RunningToolCalls } from './runningToolCalls';
 import { DEFAULT_CHARACTER, HIREABLE_CAST, type OfficeCharacterName } from '@/scene/office/cast';
 import { teamMemberName, teamMemberRole, teamMemberGoal, teamAccent, teamMemberStart, rewrittenInstructions, didNotStartNote } from '../../../shared/teamPlan';
@@ -34,6 +35,11 @@ import { ENGINE_READY_EVENT } from '@/shell/useNeedsYou';
 import { seedStarterJobs } from '@/shell/seedStarterJobs';
 import { PromptSubmits, confirmSubmit } from '../../../shared/submitConfirm';
 import { isTerminalPrompt } from '../../../shared/hookEvents';
+
+// Dev only: a hot swap of this module would leave its live state or loops
+// running beside a new copy, so a message could sit in a queue no loop
+// delivers from (2026-12-09). Reload the whole window instead.
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());
 
 const GOD_ID = 'god';
 const GOD_PTY = `pty-${GOD_ID}`;
@@ -1116,7 +1122,8 @@ export function useHive(config: HarnessConfig | null): void {
           // the PTY; UI/card surfaces continue to show the readable `text`.
           () => submitToPty(
             target.ptyId!,
-            wrap ? wrap(next) : (next.instruction ?? next.text),
+            // The office time is the time it is typed, not queued (freshOfficeTime).
+            freshOfficeTime(wrap ? wrap(next) : (next.instruction ?? next.text)),
             inferAgentProvider(target.command, target.provider)
           ),
           () => {
@@ -1158,15 +1165,52 @@ export function useHive(config: HarnessConfig | null): void {
       }
     };
 
+    // Office open (startWaveHold): members start a few at a time. Keyed by
+    // member and terminal: when each was let go, and since when each waited.
+    // A member counts as let go only once its first turn was typed: a dispatch
+    // refused by a break, a pause or a draft lets nobody go (ship review,
+    // 2026-12-09). `starting` holds the first dispatches still on their way.
+    const launchedAt = Date.now();
+    const letGo = new Map<string, number>();
+    const waitingSince = new Map<string, number>();
+    const starting = new Set<string>();
+
     const flush = () => {
       const { agents, messageQueues } = useStore.getState();
       const now = Date.now();
+      const keyOf = (x: Agent): string => `${x.id}:${x.ptyId}`;
+      let running = now - launchedAt < START_WINDOW_MS ? agents.filter((x) => {
+        if (!x.ptyId || x.isGod) return false;
+        if (starting.has(keyOf(x))) return true;
+        const at = letGo.get(keyOf(x));
+        return at !== undefined && (x.status === 'working' || x.status === 'thinking' || now - at < START_RELEASE_GRACE_MS);
+      }).length : 0;
 
       for (const a of agents) {
         // Same gate as dispatch() — this pre-filter runs first, so relaxing only
         // the one inside dispatch would have changed nothing.
         if (!a.ptyId || !canDeliverToAgent(a.status, ptyQuietMs(a.ptyId, now), QUIESCE_IDLE_MS)) continue;
-        if (!messageQueues[a.id]?.length) continue;
+        const head = messageQueues[a.id]?.[0];
+        if (!head) continue;
+        const key = keyOf(a);
+        if (now - launchedAt < START_WINDOW_MS && !letGo.has(key)) {
+          if (starting.has(key)) continue;
+          // Held by the usage limit break: no wait counts toward its place,
+          // also a wait begun before the break, or all would go at once as it
+          // lifts (ship review, 2026-12-09).
+          if (heldByBreak(getOfficeBreak(), a.provider) && !head.manual) { waitingSince.delete(key); continue; }
+          const since = waitingSince.get(key) ?? now;
+          waitingSince.set(key, since);
+          if (startWaveHold({ sinceLaunchMs: now - launchedAt, isMichael: !!a.isGod, ownerMessage: !!(head.manual || head.ownerRequestId), running, heldMs: now - since })) continue;
+          starting.add(key);
+          if (!a.isGod) running++;
+          // Sent or not, its wait is over: one refused by a pause or a draft
+          // waits for its place afresh, so a long pause can't let all go at once.
+          void dispatch(a.id, a).then((r) => {
+            if (r.sent) letGo.set(key, Date.now());
+          }, () => { /* not sent: it waits for its place again */ }).finally(() => { starting.delete(key); waitingSince.delete(key); });
+          continue;
+        }
         void dispatch(a.id, a);
       }
     };
@@ -1296,7 +1340,7 @@ export function useHive(config: HarnessConfig | null): void {
     const CEILING_MS = 10 * 60_000;
     const POLL_MS = 5_000;
     const BUSY = new Set(['thinking', 'working', 'compacting', 'looping']);
-    const WHY = { email: 'turn on email', whatsapp: 'turn on WhatsApp', connectors: 'apply its connectors', integrations: 'apply its integrations', engine: 'start on Claude Code', stuck: 'clear a stuck prompt', silent: 'report to the app again' } as const;
+    const WHY = { email: 'turn on email', whatsapp: 'turn on WhatsApp', google: 'turn on Google', connectors: 'apply its connectors', integrations: 'apply its integrations', engine: 'start on Claude Code', stuck: 'clear a stuck prompt', silent: 'report to the app again' } as const;
     const inFlight = new Set<string>();
     const tick = (): void => {
       const { pendingRestart, agents, setPendingRestart, updateAgent } = useStore.getState();

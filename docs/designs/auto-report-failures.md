@@ -249,7 +249,8 @@ the mode: PR1 (D1 B), AP1 (D2 A).
 | `screen-crash` | `ErrorBoundary.componentDidCatch` (`ErrorBoundary.tsx:17`) | repo |
 | `renderer-error` | renderer `error` / `unhandledrejection` (new listeners, one IPC) | repo |
 | `agent-exit` | abnormal exit (`recordAgentExit`, `hive.ts:5971`). Exits the app starts never reach it: `PtyManager.kill` deletes the session before the exit lands (`pty.ts:792`); a test proves it for owner stop, respawn, quit and breaker `stopped`. Not reported while an office break is active (`officeBreak`, office wide; there is no per member StopFailure store, and none is added) | repo |
-| `router-throw` | `routeOnce` throws (`hive.ts:3644`); one report per distinct fingerprint per run, not per tick | repo |
+| `router-throw` | `routeOnce` throws (`hive.ts:3644`); one report per distinct fingerprint per run, not per tick. Also a member's outbox folder the router cannot read (`outboxNames`), which skips only that member instead of ending the tick (#793) | repo |
+| `hive-setup` | the office's setup at launch throws (`ensureHive`, or the rest of `bootstrapHiveServices`), caught so the window still opens and the office starts on the files it has (#794: a held file left the app running with no window) | repo |
 | `loop-messages` | `drop` `hop-cap` (`hive.ts:3403`) | repo |
 | `loop-agent` | breaker reaches `constrained` or `stopped` (`breaker.ts`) | repo |
 | `outbox-bad` | `drop` `malformed-json`, `outbox-not-a-file`, `outbox-not-a-member` (`hive.ts:3736,3798`, `noteStrayOutbox`) | repo |
@@ -263,7 +264,7 @@ the mode: PR1 (D1 B), AP1 (D2 A).
 | `hidden-call-failed` | the hidden call logs `hire-check-fallback`, `work-style-fallback`, `work-style-revise-failed`, `focus-check-skipped`, `standing-check-unread`, `foundation-file-check-unread`, `run-compare-failed` (`hireCheck.ts:99`, `workStyleConvert.ts:94,242`, `standingCheck.ts:34`, `fileFitCheck.ts:46`, `runCompare.ts:164`). Their `reason` is free text today, so each caller also logs `errorClass` from one shared `hiddenErrorClass(error)` that maps `hiddenModel.ts`'s closed set of error strings (a thrown error maps to `threw`). The callers' own literals count too: `unreadable`, `empty` and `no verdict` (an
 answer that came back but did not parse, `hireCheck.ts:99`,
 `workStyleConvert.ts:94,242`, `standingCheck.ts:34`) are the code side class
-`answer-unparseable`. Reported only when the class is code side: `could not submit background check`, `background answer too large` or an answer that does not parse (`hiddenModel.ts:118-128`). Never reported: `engine unavailable` (by design for other engines, `hiddenModel.ts:30`), `cancelled`, `hidden session timed out`, `background check failed`, `no assistant response` (these cannot tell sign in, credit or offline from a bug), and any hidden call while an officeBreak stop is active | repo |
+`answer-unparseable`. Reported only when the class is code side: `could not submit background check`, `background answer too large` or an answer that does not parse (`hiddenModel.ts:118-128`). Never reported: `engine unavailable` (by design for other engines, `hiddenModel.ts:30`), `cancelled`, `hidden session timed out`, `background check failed`, `no assistant response` (these cannot tell sign in, credit or offline from a bug), and any hidden call while an officeBreak stop is active. Exception, on Windows only (issue 784): `hidden session timed out` is reported as `timed-out` and `hidden session never took the prompt` as `prompt-not-taken`, because a Windows hire or job change hung with no report and the Windows question path is the suspect (`WINDOWS_STALLS`) | repo |
 | `trust-check-failed` | `index.ts:1138`, same rule as `hidden-call-failed`; it logs `error`, not `reason`, so the classifier reads `reason ?? error` for every kind | repo |
 | (not reported) | StopFailure `rate_limit`, `billing_error`, `authentication_failed` (already handled by `officeBreak`); `drop` `no-inbox`, `not-an-asker`, `only-michael-assigns`, `reply-to-system-sender` (bounced so the agent or Michael fixes it); `drop` `research-off`, `research-held` (the owner's Research setting, by design); spawn `cli_missing` / `cwd_missing` (installer and setup handle them); disk full (`ENOSPC`) | owner or agent |
 
@@ -271,15 +272,15 @@ Every kind carries a closed `detail` value (part of the fingerprint):
 
 | kind | detail values |
 |---|---|
-| `main-uncaught`, `main-rejection`, `screen-crash`, `renderer-error`, `router-throw`, `bridge-install`, `hook-server` | the Node error `code` if it matches `^[A-Z][A-Z0-9_]{1,23}$`, else `none` |
-| `agent-exit` | the signal name (`SIGSEGV`, `SIGABRT`, ...) if `^SIG[A-Z0-9]{2,8}$`, else `code-1` to `code-255`, else `other`; then `:` and what its last lines said: `unknown-option`, `signed-out`, `not-found`, `stopped` (Claude's own goodbye, a clean stop on request, #771) or `other` |
+| `main-uncaught`, `main-rejection`, `screen-crash`, `renderer-error`, `router-throw`, `bridge-install`, `hook-server`, `hive-setup` | the Node error `code` if it matches `^[A-Z][A-Z0-9_]{1,23}$`, else `none` |
+| `agent-exit` | the signal name (`SIGSEGV`, `SIGABRT`, ...) if `^SIG[A-Z0-9]{2,8}$`, else `code-1` to `code-255`, else on Windows a crash code with the top bit set as `ntstatus-` and 8 uppercase hex digits (`ntstatus-C0000005`; node-pty gives it as a signed number, #790), else `other`; then `:` and what its last lines said: `unknown-option`, `signed-out`, `not-found`, `engine-crash` (the engine's own crash banner: a Bun panic or Node out of memory, #791), `stopped` (Claude's own goodbye, a clean stop on request, #771) or `other` |
 | `loop-messages` | `hop-cap` |
 | `loop-agent` | `repeat`, `error-storm`, `velocity`, `no-progress` (the breaker arm), joined with the level `constrained` or `stopped` |
 | `outbox-bad` | `malformed-json`, `outbox-not-a-file`, `outbox-not-a-member` |
 | `owner-outbox-unrouted` | `owner-outbox-not-routed` |
 | `research-inbox` | `unstamped-research-inbox`, `research-unchecked` |
 | `proxy-degraded` | `proxy-bind` |
-| `cmd-fallback` | `multiline` (only the lossy case is reported) |
+| `cmd-fallback` | `multiline:` and why the npm shim could not be read: `not-a-shim`, `unknown-shape`, `target-missing`, `no-interpreter` or `interpreter-not-exe` (issue 781; bare `multiline` from 0.5.5 and earlier). Only the lossy case is reported |
 | `hidden-call-failed`, `trust-check-failed` | the caller's log kind (above), joined with the code side error class |
 
 The validators accept only these values per kind.
@@ -324,7 +325,14 @@ an error storm `codes` (up to five HTTP statuses), `errorSpan` and
 error's first stack frame is (`node`, `electron`, `app`, `pkg:<name>` for one of
 the app's packages inside the bundle, `other`, or `none` with no stack), and
 `reason`, what was thrown (`error`, `string`, `object`, `none`, `other`), so a
-failure with no app frame can be told apart (issue 675). Times are bands only (`under-1m`, `1-5m`, `5-15m`, `15-60m`,
+failure with no app frame can be told apart (issue 675), and `syscall`, the
+Node system call that failed (`rename`, `unlink`, `open` and the other file and
+network calls in `SYSCALLS`; `spawn` without its command), because an async
+file error has no stack at all (#795). `screen-crash` adds
+`component`, the React component the screen crashed in (the innermost named
+one in React's component stack, a code identifier only), because its frames
+are bundle line numbers that need a rebuild of that release to read (issue
+779). Times are bands only (`under-1m`, `1-5m`, `5-15m`, `15-60m`,
 `1-4h`, `over-4h`, `never`). Context is rendered as `context.<key>` rows, is
 not in the fingerprint (a failure groups the same whatever its context), and a
 bad entry is dropped by the app rather than losing the report; the validator

@@ -7,8 +7,9 @@ import { InfoTip } from './InfoTip';
 import { askedAgo } from './askHeadline';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { refreshNeedsYou } from '@/shell/useNeedsYou';
+import { QUESTIONS_PER_PAGE } from './AskAnswerFields';
 import {
-  DEFINITION_MAX, NAME_MAX, RULE_MAX, SEED_TYPES, itemLine, relationSentence, termNamed,
+  DEFINITION_MAX, NAME_MAX, RULE_MAX, SEED_TYPES, cardPage, itemLine, skipAheadPage, relationSentence, termNamed,
   type ApprovedItem, type DraftItem, type OntologyEvidence, type OntologyFields, type OntologyKind, type OntologyView
 } from '@shared/ontology';
 
@@ -62,6 +63,24 @@ export function OntologyCard({ ids, rowKey, taskId, title, q, askedAt, raiserId,
   const allDone = loaded && ids.every((id) => outcome(id) !== null);
   const decidedHere = ids.some((id) => decided[id] && decided[id].how !== 'elsewhere');
 
+  // Three to decide at a time, as a card's questions (owner, 2026-12-08: a
+  // daily list of 15 was a lot to face). A decided item leaves the card at
+  // once, since nothing more can be done with it, and the next one takes its
+  // place; the count says how many are decided. Next skips ahead and comes
+  // back round to the ones skipped.
+  const pending = loaded ? ids.filter((id) => outcome(id) === null && !!open(id)) : [];
+  const [page, setPage] = useState<string[]>([]);
+  const held = page.filter((id) => ids.includes(id));
+  const shown = cardPage(ids, held, pending, QUESTIONS_PER_PAGE);
+  const shownKey = shown.join('\n');
+  useEffect(() => {
+    if (shownKey !== page.join('\n')) setPage(shown);
+    // shown is derived from page and the outcomes; its key says when it moved.
+  }, [shownKey]);
+  const later = pending.filter((id) => !shown.includes(id));
+  const skipAhead = (): void => setPage(skipAheadPage(ids, shown, pending, QUESTIONS_PER_PAGE));
+  const doneCount = loaded ? ids.length - pending.length : 0;
+
   const nameOf = (id: string): string => names.current[id] ?? t('ontology.card.unnamed');
   const summary = (): string => ids.map((id) => {
     const o = outcome(id) ?? { how: 'elsewhere' as const };
@@ -106,14 +125,25 @@ export function OntologyCard({ ids, rowKey, taskId, title, q, askedAt, raiserId,
         </div>
       )}
       {!loaded && <div role="status" style={{ marginTop: 10, fontSize: 12, color: 'var(--cth-ink-3)' }}>{t('ontology.card.loading')}</div>}
-      {loaded && ids.map((id) => {
-        const o = outcome(id);
+      {loaded && shown.map((id) => {
         const draft = open(id);
-        return o || !draft
-          ? <DoneLine key={id} name={nameOf(id)} decision={o ?? { how: 'elsewhere' }} />
-          : <CandidateBlock key={id} draft={draft} view={ontology} memberName={memberName} isMichael={isMichael}
-              onDecided={(d) => { setDecided((m) => ({ ...m, [id]: d })); refreshNeedsYou(); }} />;
+        return draft && (
+          <CandidateBlock key={id} draft={draft} view={ontology} memberName={memberName} isMichael={isMichael}
+            onDecided={(d) => { setDecided((m) => ({ ...m, [id]: d })); refreshNeedsYou(); }} />
+        );
       })}
+      {loaded && ids.length > 1 && !allDone && (
+        <div data-ontology-pages style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+          <span aria-live="polite" style={{ flex: 1, fontSize: 12, color: 'var(--cth-ink-3)' }}>
+            {t('ontology.card.progress', { done: doneCount, total: ids.length })}
+          </span>
+          {later.length > 0 && (
+            <button type="button" onClick={skipAhead} style={pageBtn}>
+              {t('askMe.questionsNext', { count: Math.min(QUESTIONS_PER_PAGE, later.length) })}
+            </button>
+          )}
+        </div>
+      )}
       {allDone && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
           <span role="status" style={{ fontSize: 12, color: 'var(--cth-ink-3)' }}>
@@ -131,16 +161,11 @@ export function OntologyCard({ ids, rowKey, taskId, title, q, askedAt, raiserId,
   );
 }
 
-/** A candidate decided: one quiet line. */
-function DoneLine({ name, decision }: { name: string; decision: Decision }) {
-  const { t } = useTranslation();
-  const word = decision.how === 'merged' ? t('ontology.card.merged', { name: decision.into }) : t(`ontology.card.${decision.how}`);
-  return (
-    <div role="status" style={{ marginTop: 10, padding: '6px 10px', borderRadius: 'var(--cth-r-lg)', background: 'var(--cth-neutral-soft)', fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-2)' }}>
-      <span dir="auto" style={{ color: 'var(--cth-ink)' }}>{name}</span>: {word}
-    </div>
-  );
-}
+const pageBtn: CSSProperties = {
+  // The pager's Next, as on a card's questions (AskAnswerFields).
+  height: 26, padding: '0 10px', border: 'none', borderRadius: 'var(--cth-r-pill)', background: 'var(--cth-neutral-soft)', cursor: 'pointer',
+  fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 600, color: 'var(--cth-ink)'
+};
 
 /** One candidate: what it would add or change, who said it, and the four buttons. */
 function CandidateBlock({ draft, view, memberName, isMichael, onDecided }: {

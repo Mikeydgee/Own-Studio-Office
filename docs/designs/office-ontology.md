@@ -35,7 +35,10 @@ As built, where it differs from the plan above:
   checks (section 13).
 - **Card volume.** Michael is told about candidates one at a time, three per local day. Further
   ones wait, and on the next day's first fleet beat Michael gets them as one list card
-  (`"ontology": [ids]`).
+  (`"ontology": [ids]`). The owner decides three items at a time, as a card's questions page
+  (owner, 2026-12-08: a daily list of 15 was a lot to face). A decided item leaves the card at
+  once and the next takes its place, Next skips ahead and comes back round, and the card counts
+  those decided (`cardPage`, `skipAheadPage`).
 - **First fill.** Once the hive runs, Michael is asked a single time to ask each member for what it
   already knows, and to tell them where the checks are: the paragraph of their instructions
   that starts "Business dictionary:", and "Messages the app answers" in PROTOCOL.md. On
@@ -43,6 +46,11 @@ As built, where it differs from the plan above:
   Michael told them to hold and told the owner the instructions were missing. Owner 2026-12-07:
   an office whose first ask left the dictionary empty is asked once more (round 2), Michael
   withdraws any such card, and he never puts the app's own workings on Needs you.
+- **The app's own names stay out (owner, 2026-12-08).** "Needs you" reached the owner as a term:
+  the office writes about the app, so its release notes and customer replies passed the checks.
+  The second check now says the names of the app's own screens and parts (Needs you,
+  Pulse, the task board) fail it in every office, even one that writes about the app, since they
+  describe how the office runs and every member's instructions already define them.
 - **Names.** The owner sees "Business dictionary" (question 1 in section 10): the copy in company
   knowledge is titled "Business dictionary" and tagged `ontology`, and Settings, Memory & Knowledge
   has a Business dictionary section.

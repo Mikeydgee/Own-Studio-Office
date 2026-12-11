@@ -1,10 +1,13 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { authTypeNeedsSecret as needsSecret, INTEGRATION_ID_TAKEN, MESSAGE_PLACEHOLDER, validateSavedCall, type SavedCall } from '@shared/integrations';
 import { isGitHubConnectorUrl } from '@shared/github';
 import { InfoTip } from './InfoTip';
 import { PixelButton } from './PixelButton';
-import { fieldLabel, groupName, hint, panelStyle } from './fieldText';
+import { fieldLabel, groupName, hint } from './fieldText';
+import { Disclosure } from './triggers/ui';
+import { LineGlyph, StatePill, connectionLine, lineHead, lineName } from './ConnectionLine';
+import type { PlaceGroup } from '@shared/settingsPlaces';
 import {
   integrationsClient,
   slugify,
@@ -76,9 +79,13 @@ function glyphFor(kind: string, label: string): { mono: string; bg: string } {
 
 /** The three views (gallery, form, list) are one group on the shared soft
  *  panel, with the app's group name, field labels and hints (fieldText). */
-const groupBox: CSSProperties = { ...panelStyle, gap: 12 };
+const groupBox: CSSProperties = { ...connectionLine, gap: 12 };
 const subText = hint;
 const inputStyle: CSSProperties = { width: '100%', padding: '6px 8px', background: 'var(--cth-paper-100)', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)', fontSize: 12, lineHeight: '18px', color: 'var(--cth-ink-900)' };
+const foldButton: CSSProperties = {
+  display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', border: 'none', background: 'transparent',
+  cursor: 'pointer', textAlign: 'start', fontFamily: 'var(--cth-font-ui)', color: 'var(--cth-ink-900)'
+};
 const linkBtn: CSSProperties = { background: 'none', border: 'none', cursor: 'pointer', padding: 0, alignSelf: 'flex-start', fontSize: 12, color: 'var(--cth-ink-500)' };
 
 function Glyph({ mono, bg, lg }: { mono: string; bg: string; lg?: boolean }) {
@@ -92,6 +99,17 @@ function Glyph({ mono, bg, lg }: { mono: string; bg: string; lg?: boolean }) {
 function usable(r: { enabled: boolean; authType: IntegrationAuthType; hasSecret: boolean }): boolean {
   return r.enabled && (!needsSecret(r.authType) || r.hasSecret);
 }
+export const integrationUsable = usable;
+/** Switched on but missing its secret: the owner has a step to do. */
+export function integrationNeedsYou(r: { enabled: boolean; authType: IntegrationAuthType; hasSecret: boolean }): boolean {
+  return r.enabled && needsSecret(r.authType) && !r.hasSecret;
+}
+
+/** GitHub has its own line; every other service is under Other services. */
+function isGitHub(x: { kind: IntegrationKind; baseUrl: string }): boolean {
+  return x.kind === 'github' || (x.kind === 'mcp' && isGitHubConnectorUrl(x.baseUrl));
+}
+export type IntegrationScope = 'github' | 'other';
 
 function draftFromTemplate(t: IntegrationTemplate, now: number, takenIds: string[]): Draft {
   return {
@@ -109,10 +127,39 @@ function draftFromRecord(r: IntegrationRecordView): Draft {
   };
 }
 
-export function IntegrationsRegistry() {
+/**
+ * One line in Don't Be Michael connections (AppConnections): GitHub, or Other
+ * services. Each shows only its own integrations and templates.
+ */
+export function IntegrationsRegistry({ scope, focus, onRecords }: {
+  scope: IntegrationScope;
+  focus?: { group: PlaceGroup; seq: number };
+  onRecords?: (records: IntegrationRecordView[]) => void;
+}) {
   const { t: tr } = useTranslation();
-  const [templates, setTemplates] = useState<IntegrationTemplate[]>([]);
-  const [records, setRecords] = useState<IntegrationRecordView[]>([]);
+  const [allTemplates, setTemplates] = useState<IntegrationTemplate[]>([]);
+  const [allRecords, setRecords] = useState<IntegrationRecordView[]>([]);
+  const inScope = (x: { kind: IntegrationKind; baseUrl: string }): boolean => isGitHub(x) === (scope === 'github');
+  const templates = allTemplates.filter(inScope);
+  const records = allRecords.filter(inScope);
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const reported = useRef<string>('');
+  useEffect(() => {
+    const key = JSON.stringify(records.map((r) => [r.id, r.enabled, r.hasSecret, r.authType]));
+    if (key === reported.current) return;
+    reported.current = key;
+    onRecords?.(records);
+  }, [allRecords]);
+  // Unfold by itself once, the first time a service here needs the owner.
+  const decided = useRef(false);
+  useEffect(() => {
+    if (decided.current || !records.length) return;
+    decided.current = true;
+    if (records.some(integrationNeedsYou)) setOpen(true);
+  }, [allRecords]);
+  // A link from Michael to this line unfolds it.
+  useEffect(() => { if (focus) setOpen(true); }, [focus?.seq]);
 
   const [view, setView] = useState<View>('list');
   const [picked, setPicked] = useState<string>(''); // selected template idSuggestion in gallery
@@ -131,7 +178,7 @@ export function IntegrationsRegistry() {
   const refresh = async () => setRecords(await integrationsClient.list());
   // A new integration never takes an id in use: saving under one replaces
   // that integration and its secret (upsertRecord in src/main/integrations.ts).
-  const takenIds = records.map((r) => r.id);
+  const takenIds = allRecords.map((r) => r.id);
 
   useEffect(() => {
     let alive = true;
@@ -144,7 +191,12 @@ export function IntegrationsRegistry() {
   }, []);
 
   const goList = () => { setView('list'); setDraft(null); setPicked(''); setReplacing(false); setShowSecret(false); setCfgTest(null); setErr(''); };
-  const startAdd = () => { setPicked(''); setErr(''); setView('gallery'); };
+  const startAdd = () => {
+    setErr('');
+    // One template in this line (none today, but a line may narrow): go straight to it.
+    if (templates.length === 1) { setDraft(draftFromTemplate(templates[0], Date.now(), takenIds)); setReplacing(false); setShowSecret(false); setCfgTest(null); setView('configure'); return; }
+    setPicked(''); setView('gallery');
+  };
   const continueFromGallery = () => {
     const t = templates.find((x) => x.idSuggestion === picked);
     if (!t) return;
@@ -272,7 +324,7 @@ export function IntegrationsRegistry() {
   // ───────────────────────── CONFIGURE ─────────────────────────
   if (view === 'configure' && draft) {
     const g = glyphFor(draft.kind, draft.label);
-    const tpl = templates.find((t) => t.kind === draft.kind);
+    const tpl = allTemplates.find((t) => t.kind === draft.kind);
     const secretLabel = tpl?.secretLabel || 'Secret';
     const showSavedPill = !draft.isNew && draft.hasSecret && !replacing;
     const isUsable = usable(draft);
@@ -412,25 +464,35 @@ export function IntegrationsRegistry() {
   }
 
   // ───────────────────────── LIST (default) ─────────────────────────
-  const usableCount = records.filter(usable).length;
+  const needs = records.filter(integrationNeedsYou).length;
+  const title = scope === 'github' ? tr('appConnections.github') : tr('appConnections.otherServices');
+  const summary = scope === 'github'
+    ? (records.length === 0
+      ? <StatePill state="off">{tr('whatsapp.notConnected')}</StatePill>
+      : <><StatePill state={needs ? 'needs' : records.some(usable) ? 'ok' : 'off'}>{needs ? tr('mailboxes.statusNeeds') : records.some(usable) ? tr('mailboxes.statusConnected') : tr('integrations.disabled')}</StatePill>
+        <span style={{ ...hint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: '0 1 auto' }}>{records.map((r) => r.label).filter((l) => l !== title).join(', ')}</span></>)
+    : (<><span style={hint}>{records.length === 0 ? tr('mailboxes.summaryNone') : tr('appConnections.services', { count: records.length })}</span>
+        {needs > 0 && <StatePill state="needs">{tr('mailboxes.needsCount', { count: needs })}</StatePill>}</>);
   return (
     <div style={groupBox}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16 }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <h3 style={groupName}>{tr('integrations.title')}</h3>
-          <span style={{ ...subText, maxWidth: 440 }}>{tr('integrations.titleDesc')}</span>
-        </div>
-        {records.length > 0 && <PixelButton variant="primary" size="sm" onClick={startAdd} disabled={busy || templates.length === 0}>+ {tr('integrations.addIntegration')}</PixelButton>}
+      <div style={lineHead}>
+        <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)} disabled={records.length === 0} style={foldButton}>
+          <Disclosure open={open && records.length > 0} />
+          <LineGlyph kind={scope === 'github' ? 'github' : 'other'} />
+          <span style={lineName}>{title}</span>
+        </button>
+        {summary}
+        <InfoTip label={title} text={scope === 'github' ? tr('appConnections.githubTip') : tr('integrations.titleDesc')} />
+        <span style={{ flex: 1 }} />
+        {(scope === 'other' || records.length === 0) && (
+          <PixelButton variant={records.length === 0 && scope === 'github' ? 'secondary' : 'ghost'} size="sm" onClick={startAdd} disabled={busy || templates.length === 0}>
+            {scope === 'github' ? tr('appConnections.connectGithub') : tr('appConnections.addService')}
+          </PixelButton>
+        )}
       </div>
 
-      {records.length === 0 ? (
-        <div style={{ borderRadius: 'var(--cth-r-lg)', padding: 24, textAlign: 'center', background: 'var(--cth-card)' }}>
-          <p style={{ margin: '0 0 12px', fontSize: 12, lineHeight: '18px', color: 'var(--cth-ink-500)' }}>{tr('integrations.empty')}</p>
-          <PixelButton variant="primary" size="sm" onClick={startAdd} disabled={templates.length === 0}>+ {tr('integrations.addFirst')}</PixelButton>
-        </div>
-      ) : (
-        <>
-          <span style={hint}>{tr('integrations.count', { count: records.length, usable: usableCount })}</span>
+      {records.length > 0 && (
+        <div id={listId} hidden={!open}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {records.map((r) => {
               const g = glyphFor(r.kind, r.label);
@@ -466,7 +528,7 @@ export function IntegrationsRegistry() {
               );
             })}
           </div>
-        </>
+        </div>
       )}
 
       {note && <span style={subText}>{note}</span>}

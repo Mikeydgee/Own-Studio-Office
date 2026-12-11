@@ -6,6 +6,7 @@ import type { ClaudeConnectorsState } from '@shared/claudeConnectors';
 import type { IntegrationRecord } from '@shared/integrations';
 import type { MailboxRecord, AgentCapabilities } from '@shared/mailboxes';
 import type { WhatsAppAccount } from '@shared/whatsapp';
+import type { GoogleAccount } from '@shared/google';
 import type { CompanyProfile } from '@shared/companyProfile';
 import type { FirstDayRecord } from '@shared/firstDay';
 import {
@@ -130,6 +131,8 @@ export interface HarnessConfig {
   /** WhatsApp through Bird (docs/designs/whatsapp-channel.md). Metadata only;
    *  the key lives in the secret store under `whatsapp:<id>`. */
   whatsapp?: WhatsAppAccount;
+  /** Google accounts (shared/google.ts). Metadata only. */
+  google?: GoogleAccount[];
   /** Saved integrations. The Access tab lists them through integrationsClient. */
   integrations?: IntegrationRecord[];
   /** Per-agent Capabilities, keyed by agent id (Michael included). Missing means

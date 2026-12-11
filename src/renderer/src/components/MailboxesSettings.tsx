@@ -8,7 +8,8 @@ import { useHarnessConfig } from '@/hooks/useHarnessConfig';
 import { useStore } from '@/store/store';
 import { PROVIDER_PRESETS, googleLabel, isGoogleProvider, sendersFrom, suggestedMailboxAddress, type MailboxRecord } from '@shared/mailboxes';
 import { SENDING_LABEL_KEY } from './sendingLabels';
-import { groupName, hint, panelStyle } from './fieldText';
+import { hint } from './fieldText';
+import { LineGlyph, connectionLine, lineHead, lineName } from './ConnectionLine';
 
 /**
  * Settings > Connections > Mailboxes (docs/designs/multi-mailbox.md, design
@@ -99,23 +100,24 @@ export function MailboxesSettings({ focus }: { focus?: { add?: boolean; seq: num
   };
 
   return (
-    <div ref={rootRef} style={{ ...panelStyle, gap: 10 }}>
+    <div ref={rootRef} style={connectionLine}>
       {/* One header line: the fold, its count, the intro behind an info icon
           and Add a mailbox, which works while the list is closed. */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <div style={lineHead}>
         <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)} style={foldButton}>
           <Disclosure open={open} />
-          <span style={groupName}>
+          <LineGlyph kind="mailboxes" />
+          <span style={lineName}>
             {t('mailboxes.title')}
           </span>
           <span style={hint}>
-            {mailboxes.length === 0 ? t('mailboxes.summaryNone') : mailboxes.length === 1 ? t('mailboxes.summaryOne') : t('mailboxes.summaryCount', { count: mailboxes.length })}
+            {mailboxes.length === 0 ? t('mailboxes.summaryNone') : mailboxes.length === 1 ? mailboxes[0].address : t('mailboxes.summaryCount', { count: mailboxes.length })}
           </span>
           {needs > 0 && <span style={{ ...badge, ...needsBadge }}><Dot color="var(--cth-coral)" />{t('mailboxes.needsCount', { count: needs })}</span>}
         </button>
         <InfoTip label={t('mailboxes.title')} text={`${t('mailboxes.intro')}${mailboxes.length ? '' : ` ${t('mailboxes.empty')}`} ${t('mailboxes.onlyHere')}`} />
         <span style={{ flex: 1 }} />
-        <span data-focus="add"><PixelButton variant="primary" size="sm" onClick={() => setDialog({})}>{t('mailboxes.add')}</PixelButton></span>
+        <span data-focus="add"><PixelButton variant="secondary" size="sm" onClick={() => setDialog({})}>{t('mailboxes.add')}</PixelButton></span>
       </div>
 
       {failed && <div role="alert" style={{ fontSize: 13, color: 'var(--cth-ink-900)' }}>! {t('capabilities.saveFailed')}</div>}

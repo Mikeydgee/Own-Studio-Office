@@ -183,8 +183,9 @@ export function useDockScroll(
     const present = new Set(items.map((it) => it.key));
     for (const key of arrivals.current) if (!present.has(key)) arrivals.current.delete(key);
     for (const it of history) seen.current.add(it.key);
+    // The dock opens on a question, or on Michael's question back (data-r).
     const target = pendingFocus.current
-      ? el.querySelector<HTMLElement>(`[data-q="${CSS.escape(pendingFocus.current)}"]`)
+      ? el.querySelector<HTMLElement>(`[data-q="${CSS.escape(pendingFocus.current)}"], [data-r="${CSS.escape(pendingFocus.current)}"]`)
       : null;
     if (reading && place) {
       el.scrollTop += reading.getBoundingClientRect().top - el.getBoundingClientRect().top - place.offset;
@@ -247,6 +248,20 @@ export function useDockScroll(
     replyResized: () => { if (open && list.current) relayout(list.current); },
     // A quoted question is a reading action inside the dock: it moves the
     // list only, and never claims the center as opening the dock does.
+    // Michael's question back from Waiting for you: its start at the top of
+    // the list, so a long reply still reads from its first line.
+    showReply: (id: string) => {
+      const el = list.current;
+      const row = el?.querySelector<HTMLElement>(`[data-r="${CSS.escape(id)}"]`);
+      if (!el || !row) return;
+      pendingFocus.current = undefined;
+      pinned.current = undefined;
+      arrivals.current.clear();
+      toTop(el, row);
+      following.current = atBottom(el);
+      remember(el);
+      publish();
+    },
     showQuestion: (id: string) => {
       const el = list.current;
       const row = el?.querySelector<HTMLElement>(`[data-q="${CSS.escape(id)}"]`);

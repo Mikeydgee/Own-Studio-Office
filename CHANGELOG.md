@@ -6,6 +6,42 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [0.5.8] (2026-12-10)
+
+### Fixed
+- **The office window opens even when a file it sets up is held at launch.** Antivirus or a sync tool holding one of the office's own files used to stop the launch before the window, with every member and Michael's checks waiting behind it. Now the window opens on the files the office already has, and the failure is reported. While the office's list of private files cannot be updated, nothing is saved to its shared history, so your own messages, crash output and Research's notes never land there.
+- **One member's folder that cannot be read no longer stops messages for the whole team.** Only that member is skipped until its folder can be read again, and the report names the read that failed.
+- **A failed automatic update download is handled once.** It used to also surface as a second, nameless error, including when the update check answered after its 30 second wait.
+
+### Changed
+- **Automatic failure reports say more about what went wrong.** A member that crashes on Windows is reported with its crash code. A Claude engine crash is reported as an engine crash, not as an unknown exit, and a clean stop after a member's own crashed build stays a stop. A Work style answer that is missing something names the part it left out: the instructions, the plain summary, or the list of changes. A file error with no other clue names the system call that failed, as one word from a fixed list, never a path.
+
+## [0.5.7] (2026-12-10)
+
+### Added
+- **Google Calendar and Drive, on any Google account.** Settings, Connections has a Google section: sign in with Google in your browser, as many accounts as you like, none tied to your Claude login. On each member's Access tab, give Calendar or Drive per account: Off, Read only or Can change. Members read and plan with your calendar, and read and write the Drive files the office makes or you share with it. Event invites go out only when the work asks for it, and text from outside the business is screened as with email. Claude members first; Codex and Gemini follow. Needs a build with the app's Google key: until the official one ships it, Google shows as not in this build.
+
+### Changed
+- **Calendar guests outside the business follow the member's email Sending choice.** Guests see an event's title, place and notes on their own calendars, so inviting them is sending. A member whose email is set to Can send invites them as asked. Under Send on approval the event is made without them and you get a card on Needs you listing who to add; under Draft only, or with no email, the event is made without them and the member tells Michael. Changing what outside guests see, or emailing them about an event, waits the same way. A new time or a Meet link always goes through.
+- **One group for the connections the app keeps itself.** Settings, Connections now opens with Don't Be Michael connections: Mailboxes, Google, GitHub, WhatsApp and other services, one line each with its state, a short summary and its main button, its screen folded in place. The header counts what is connected and what needs you, even folded. GitHub has its own line, out of Integrations, and other services are under Other services. Claude connectors stays its own group below. A build without the Google key shows Google as not in this build, with its accounts kept, never as connected. Michael can link Settings, Connections, GitHub and Other services too.
+- **Waiting for you takes you to Michael's question.** Under a message Michael answered with a question of his own, Waiting for you is now a link: it scrolls to his question and starts your reply to it. The red count opens there too, so you no longer land on your own message with his question out of view.
+
+## [0.5.6] (2026-12-09)
+
+### Changed
+- **The team starts a few at a time when the office opens.** For the first ten minutes after launch, a member's first turn starts only while fewer than four members are already busy starting, so one Claude account is not asked by the whole team at once. Michael and your own messages never wait, nobody waits more than three minutes, and a member held by a usage break does not lose its place.
+- **No memory gauge on the floor.** The thin bar under a member's caption read as task progress. It is gone from the member cards, Michael's card and his sign. A member tidying its conversation now says "Tidying up their memory".
+
+### Fixed
+- **An answer that arrives before a card's check back time reaches you now.** A client's answer on Monday evening was held for the card's Wednesday 9am time, so you heard nothing for a day and a half. A check back time is no longer a hold. When the answer comes first, the next step is due at once.
+- **Members are told the office's own time.** Message ids are in UTC, so in the evening they carry tomorrow's date and Michael took that as today. Every wake and work order now says the office time when it is typed, and a follow up promised for a later day waits for that day.
+- **A reply card shows the email it answers, also from a Send only mailbox.** When a Send only member answers mail a teammate read, the approval card links that email, and once you approve, the reply goes out in that email's thread. Only an email in the same mailbox is threaded on, and the card always shows the email the reply really joins.
+- **A member waiting on a slow Claude is no longer stopped as not reporting.** At a busy office opening, Claude Code retried first calls for minutes and Research was stopped for 29 minutes. A member only waiting on Claude is left alone, for up to 30 minutes.
+- **A member's panel stops saying Clocking in when the floor does**, and the opening card keeps the same time.
+- **The Schedules screen opens even with a damaged schedule** in the settings file: a job with no name or prompt gets empty text, a row that is not a job is dropped, and the app always starts.
+- **A business dictionary card asks three items at a time**, and a decided item leaves the card at once with a count of those decided. The app's own screen names, such as Needs you, never become dictionary terms.
+- **Better problem reports.** A screen crash report names the part of the screen it crashed in. On Windows, a hire check or job change that stalls is now reported, and a member started through the command line fallback reports why.
+
 ## [0.5.5] (2026-12-08)
 
 ### Added
