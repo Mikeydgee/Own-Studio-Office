@@ -36,4 +36,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ['/', '/sign-in', '/mfa', '/enquiries', '/projects/:path*', '/integrations', '/preview', '/client/:path*'] };
+export const config = { matcher: ['/', '/sign-in', '/mfa', '/enquiries', '/projects/:path*', '/own.site', '/integrations', '/preview', '/client/:path*'] };

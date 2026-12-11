@@ -8,7 +8,7 @@ import { safePreviewUrl, siteChecks, siteOrigin, type SiteSuggestion } from '../
 import { readSettingsStatus } from '../../lib/vercel-integration-settings';
 import { Shell } from '../shell';
 import { SettingsFields } from '../integrations/settings-fields';
-import { approveSitePreview, checkSiteGitHub, checkSitePreview, connectSiteGitHub, linkSitePull, prepareSitePreview, scanSite, triageSiteSuggestion } from './actions';
+import { approveSitePreview, checkSiteGitHub, checkSitePreview, connectSiteGitHub, linkSitePull, openApprovedSitePull, prepareSitePreview, scanSite, triageSiteSuggestion } from './actions';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -40,7 +40,6 @@ function Suggestion({ item, previewMatches, canConnect }: { item: SiteSuggestion
   const triage = item.state === 'new' || item.state === 'held';
   const preview = previewMatches ? safePreviewUrl(item.preview_url) : null;
   const code = <input type="hidden" name="code" value={item.code} />;
-  const pull = item.preview_repo && item.pull_number ? `https://github.com/${item.preview_repo}/pull/${item.pull_number}` : null;
   return <article className="panel integration site-suggestion" data-held={item.state === 'held'}>
     <div className="integration-head"><span>{check.category}</span><span className="status" data-status={item.state === 'ready' || item.state === 'approved' ? 'done' : undefined}>{statuses[item.state]}</span></div>
     <h2>{check.title}</h2>
@@ -65,7 +64,11 @@ function Suggestion({ item, previewMatches, canConnect }: { item: SiteSuggestion
         <label className="checkbox"><input name="tested" value="yes" type="checkbox" required /> I viewed and tested preview commit {item.preview_sha?.slice(0, 7)}.</label>
         <button className="button">Approve for release</button>
       </form>}
-      {item.state === 'approved' && preview && pull && <p>Approved commit <code>{item.preview_sha?.slice(0, 7)}</code> · <a className="text-link" href={pull} target="_blank" rel="noreferrer">Review and merge on GitHub <ArrowUpRight size={14} aria-hidden /></a></p>}
+      {item.state === 'approved' && preview && item.pull_number && <form className="stack project-action" action={openApprovedSitePull}>
+        {code}<input type="hidden" name="sha" value={item.preview_sha ?? ''} />
+        <p>Approved commit <code>{item.preview_sha?.slice(0, 7)}</code></p>
+        <button className="button">Review and merge on GitHub <ArrowUpRight size={14} aria-hidden /></button>
+      </form>}
       {canConnect && item.state !== 'approved' && <details className="integration-settings">
         <summary>{item.pull_number ? 'Change linked pull request' : 'Link a website pull request'}</summary>
         <form action={linkSitePull} className="stack project-action">

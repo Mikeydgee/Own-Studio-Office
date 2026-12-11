@@ -148,3 +148,18 @@ export async function approveSitePreview(form: FormData) {
   }
   back('approved');
 }
+
+export async function openApprovedSitePull(form: FormData) {
+  const { uid, db } = await owner();
+  const issue = await readRequested(form, db);
+  const config = siteReleaseConfig();
+  if (!config || issue.state !== 'approved' || !issue.pull_number || !sitePreviewMatches(config, issue) ||
+      form.get('sha') !== issue.preview_sha) back('review');
+  const pull = await getSitePull(config, uid, issue.pull_number).catch(() => null);
+  if (!pull) back('connection');
+  if (pull.head.sha !== issue.preview_sha || pull.head.ref !== issue.preview_branch) {
+    await attachSitePull(config, issue, pull).catch(() => false);
+    back('review');
+  }
+  redirect(`https://github.com/${config.repo}/pull/${pull.number}`);
+}
