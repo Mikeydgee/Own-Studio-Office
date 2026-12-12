@@ -465,11 +465,115 @@ export function bookingCalendarAction(status: string, hasEvent: boolean, configu
 }
 
 function icsValue(value: string) {
-  return value.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/\r\n|\r|\n/g, '\\n')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ');
 }
 
 function icsStamp(date: Date) {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+const ICS_LINE_OCTETS = 75;
+
+/** Fold one content line on UTF-8 octet boundaries, never inside a character. */
+function foldIcsLine(line: string) {
+  const encoder = new TextEncoder();
+  if (encoder.encode(line).length <= ICS_LINE_OCTETS) return line;
+  const parts: string[] = [];
+  let current = '';
+  let octets = 0;
+  for (const character of line) {
+    const size = encoder.encode(character).length;
+    const limit = parts.length ? ICS_LINE_OCTETS - 1 : ICS_LINE_OCTETS;
+    if (octets + size > limit) {
+      parts.push(current);
+      current = character;
+      octets = size;
+    } else {
+      current += character;
+      octets += size;
+    }
+  }
+  if (current) parts.push(current);
+  return parts.map((part, index) => index ? ` ${part}` : part).join('\r\n');
+}
+
+export interface BookingCalendarExport {
+  booking_id: string;
+  status: string;
+  service_name: string;
+  starts_at: string;
+  ends_at: string | null;
+  timezone: string;
+  location: string | null;
+  join_details: string | null;
+  staff_name: string | null;
+  calendar_event_id: string | null;
+  updated_at: string;
+}
+
+/** A filename derived only from the service and the booking time. */
+export function bookingExportFilename(booking: Pick<BookingCalendarExport, 'service_name' | 'starts_at'>) {
+  const start = new Date(booking.starts_at);
+  const stamp = Number.isFinite(start.getTime())
+    ? start.toISOString().slice(0, 16).replace('T', '-').replace(':', '')
+    : 'booking';
+  const slug = booking.service_name.toLowerCase().normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'booking';
+  return `own-${slug}-${stamp}.ics`;
+}
+
+/**
+ * Build a deterministic calendar file from the booking record. The UID is the
+ * booking id, so re-downloading updates the same event instead of adding a
+ * duplicate. Times are UTC and a missing or invalid end becomes one hour.
+ */
+export function bookingExportIcs(booking: BookingCalendarExport): string | null {
+  if (booking.status !== 'confirmed') return null;
+  const start = new Date(booking.starts_at);
+  if (!Number.isFinite(start.getTime())) return null;
+  const requestedEnd = booking.ends_at ? new Date(booking.ends_at) : null;
+  const end = requestedEnd && Number.isFinite(requestedEnd.getTime()) && requestedEnd.getTime() > start.getTime()
+    ? requestedEnd
+    : new Date(start.getTime() + SLOT_MS);
+  const updated = new Date(booking.updated_at);
+  const stamp = Number.isFinite(updated.getTime()) ? updated : start;
+  const service = booking.service_name.trim() || 'Booking';
+  const staff = booking.staff_name?.trim() || 'Own. Interior Design';
+  const join = booking.join_details?.trim();
+  const description = [
+    `${service} with ${staff}.`,
+    ...(join ? [`Join: ${join}`] : []),
+    'Booked through Own. Studio Desk.'
+  ].join('\n');
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Own. Studio Desk//Booking Export//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    `X-WR-TIMEZONE:${icsValue(booking.timezone.trim() || 'Europe/London')}`,
+    'BEGIN:VEVENT',
+    `UID:${booking.booking_id}@ownsupport.co.uk`,
+    `DTSTAMP:${icsStamp(stamp)}`,
+    `DTSTART:${icsStamp(start)}`,
+    `DTEND:${icsStamp(end)}`,
+    `SUMMARY:${icsValue(`Own. Interior Design · ${service}`)}`,
+    ...(booking.location?.trim() ? [`LOCATION:${icsValue(booking.location.trim())}`] : []),
+    `DESCRIPTION:${icsValue(description)}`,
+    'STATUS:CONFIRMED',
+    'TRANSP:OPAQUE',
+    'SEQUENCE:0',
+    `LAST-MODIFIED:${icsStamp(stamp)}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+    ''
+  ];
+  return lines.map(foldIcsLine).join('\r\n');
 }
 
 export function bookingIcs(booking: {
@@ -497,4 +601,77 @@ export function bookingIcs(booking: {
     'END:VCALENDAR',
     ''
   ].join('\r\n');
+}
+
+export interface BookingExportAvailability {
+  available: boolean;
+  reason: string | null;
+}
+
+export interface BookingExportLinks {
+  ics_path: string;
+  ics_filename: string;
+  google_url: string;
+  outlook_url: string;
+}
+
+export interface BookingExportOffer extends BookingExportAvailability {
+  links: BookingExportLinks | null;
+}
+
+export function bookingExportAvailability(status: string): BookingExportAvailability {
+  if (status === 'confirmed') return { available: true, reason: null };
+  if (status === 'pending') {
+    return { available: false, reason: 'Calendar export is available after the studio confirms this booking.' };
+  }
+  if (status === 'cancelled') {
+    return { available: false, reason: 'This booking is cancelled. There is no live event to add.' };
+  }
+  return { available: false, reason: 'This booking has no live event to add.' };
+}
+
+/** Provider links use the same confirmed time, service and location as the ICS. */
+export function bookingExportLinks(input: {
+  id: string; status: string; starts_at: string; kind: string;
+}): BookingExportLinks | null {
+  if (input.status !== 'confirmed') return null;
+  const start = new Date(input.starts_at);
+  if (!Number.isFinite(start.getTime())) return null;
+  const end = new Date(start.getTime() + SLOT_MS);
+  const service = isBookingKind(input.kind) ? BOOKING_KINDS[input.kind] : 'Booking';
+  const subject = `Own. Interior Design · ${service}`;
+  const details = `${service} with Own. Interior Design. Booked through Own. Studio Desk.`;
+  const location = 'Own. Interior Design';
+  const google = new URL('https://calendar.google.com/calendar/render');
+  google.searchParams.set('action', 'TEMPLATE');
+  google.searchParams.set('text', subject);
+  google.searchParams.set('dates', `${icsStamp(start)}/${icsStamp(end)}`);
+  google.searchParams.set('details', details);
+  google.searchParams.set('location', location);
+  const outlook = new URL('https://outlook.live.com/calendar/0/deeplink/compose');
+  outlook.searchParams.set('path', '/calendar/action/compose');
+  outlook.searchParams.set('rru', 'addevent');
+  outlook.searchParams.set('subject', subject);
+  outlook.searchParams.set('startdt', start.toISOString().replace(/\.\d{3}Z$/, 'Z'));
+  outlook.searchParams.set('enddt', end.toISOString().replace(/\.\d{3}Z$/, 'Z'));
+  outlook.searchParams.set('body', details);
+  outlook.searchParams.set('location', location);
+  return {
+    ics_path: `/bookings/${input.id}/calendar.ics`,
+    ics_filename: bookingExportFilename({ service_name: service, starts_at: input.starts_at }),
+    google_url: google.toString(),
+    outlook_url: outlook.toString()
+  };
+}
+
+/** The page offers links only for a confirmed booking and gives a reason otherwise. */
+export function bookingExportOffer(input: {
+  id: string; status: string; starts_at: string; kind: string;
+}): BookingExportOffer {
+  const availability = bookingExportAvailability(input.status);
+  if (!availability.available) return { ...availability, links: null };
+  const links = bookingExportLinks(input);
+  return links
+    ? { available: true, reason: null, links }
+    : { available: false, reason: 'The booking time is invalid. The calendar export is not available.', links: null };
 }

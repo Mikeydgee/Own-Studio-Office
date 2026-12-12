@@ -721,6 +721,86 @@ test('owner calendar sync repair claims one or many bookings and records honest 
   }
 });
 
+test('calendar export returns only safe fields to MFA members and refuses non-live bookings', async () => {
+  const db = await install();
+  try {
+    type Export = {
+      booking_id: string; status: string; service_name: string; starts_at: string | Date;
+      ends_at: string | Date; timezone: string; location: string | null; join_details: string | null;
+      staff_name: string | null; calendar_event_id: string | null; updated_at: string | Date;
+    };
+    type ExportRow = Export & Record<string, unknown>;
+    await assume(db, 'service_role');
+    const insert = async (name: string, status: string, starts: string, event: string | null = null) =>
+      (await db.query<{ id: string }>(
+        `insert into studio_bookings (name,email,phone,notes,kind,starts_at,status,calendar_event_id)
+         values ($1,$2,'07123 456789','Private note','consultation',$3,$4,$5) returning id`,
+        [name, `${name.split(' ')[0].toLowerCase()}@example.com`, starts, status, event]
+      )).rows[0];
+    const confirmed = await insert('Casey Export', 'confirmed', '2026-12-18T14:00:00Z', 'evt_export');
+    const pending = await insert('Pending Export', 'pending', '2026-12-19T14:00:00Z');
+    const cancelled = await insert('Cancelled Export', 'cancelled', '2026-12-20T14:00:00Z', 'evt_cancelled');
+
+    const read = async (id: string) => (await db.query<ExportRow>(
+      'select * from studio_booking_calendar_export($1)', [id]
+    )).rows;
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const rows = await read(confirmed.id);
+    assert.equal(rows.length, 1);
+    const row = rows[0];
+    assert.deepEqual(Object.keys(row).sort(), [
+      'booking_id', 'calendar_event_id', 'ends_at', 'join_details', 'location', 'service_name',
+      'staff_name', 'starts_at', 'status', 'timezone', 'updated_at'
+    ]);
+    assert.equal(row.booking_id, confirmed.id);
+    assert.equal(row.status, 'confirmed');
+    assert.equal(row.service_name, 'Consultation');
+    assert.equal(new Date(row.ends_at).getTime() - new Date(row.starts_at).getTime(), 3_600_000);
+    assert.equal(row.timezone, 'Europe/London');
+    assert.equal(row.location, 'Own. Interior Design');
+    assert.equal(row.join_details, null);
+    assert.equal(row.staff_name, null);
+    assert.equal(row.calendar_event_id, 'evt_export');
+    assert.ok(row.updated_at);
+    for (const privateField of ['name', 'email', 'phone', 'notes', 'manage_token']) {
+      assert.equal(privateField in row, false);
+    }
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await read(confirmed.id)).length, 1);
+
+    await assume(db, 'authenticated', ids.customer, 'aal2');
+    assert.equal((await read(confirmed.id)).length, 0);
+
+    await assume(db, 'authenticated', undefined, 'aal2');
+    assert.equal((await read(confirmed.id)).length, 0);
+
+    await assume(db, 'authenticated', ids.owner, 'aal1');
+    assert.equal((await read(confirmed.id)).length, 0);
+
+    await assume(db, 'anon');
+    await assert.rejects(read(confirmed.id), /permission denied/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await read(pending.id)).length, 0);
+    assert.equal((await read(cancelled.id)).length, 0);
+    assert.equal((await read('00000000-0000-4000-8000-000000000099')).length, 0);
+    assert.equal((await read('00000000-0000-4000-8000-000000000098')).length, 0);
+
+    await assume(db, 'service_role');
+    assert.deepEqual((await db.query<{ calendar_event_id: string; status: string }>(
+      'select calendar_event_id,status from studio_bookings where id=$1', [confirmed.id]
+    )).rows, [{ calendar_event_id: 'evt_export', status: 'confirmed' }]);
+    assert.equal((await db.query<{ count: number }>('select count(*)::int as count from studio_outbox')).rows[0].count, 0);
+    assert.equal((await db.query<{ count: number }>(
+      "select count(*)::int as count from studio_tasks where source_event like 'booking-calendar%'"
+    )).rows[0].count, 0);
+  } finally {
+    await db.close();
+  }
+});
+
 test('company documents stay hidden until the owner approves each revision', async () => {
   const db = await install();
   try {

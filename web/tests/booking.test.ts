@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   availableBookingSlots, bookingCalendarAction, bookingCalendarEventId, bookingCalendarSync,
-  bookingEmailBody, bookingEmailSubject, bookingIcs, bookingProblem, bookingRescheduleEmailBody,
+  bookingEmailBody, bookingEmailSubject, bookingExportAvailability, bookingExportFilename,
+  bookingExportIcs, bookingExportOffer, bookingIcs, bookingProblem, bookingRescheduleEmailBody,
   bookingRescheduleEmailSubject, bookingSlots, calendarMoveText, calendarRepairAllNotice,
   calendarRepairNotice, calendarSyncSummary, clientCancelNotice, formatBookingDate,
-  rescheduleDecisionNotice, slotIsAllowed, type BookingInput, type CalendarSyncInput
+  rescheduleDecisionNotice, slotIsAllowed, type BookingCalendarExport, type BookingInput,
+  type CalendarSyncInput
 } from '../lib/booking.ts';
 import { newBookingToken, signedBookingToken, verifyBookingToken } from '../lib/booking-token.ts';
 
@@ -257,4 +259,97 @@ test('the invite carries the London time, one-hour end and escaped text', () => 
   assert.match(text, /Line 1\\nLine 2/);
   assert.match(text, /UID:booking-1@ownsupport\.co\.uk/);
   assert.match(formatBookingDate('2026-12-15T10:00:00.000Z'), /15 Dec 2026/);
+});
+
+const exportBooking: BookingCalendarExport = {
+  booking_id: '10000000-0000-4000-8000-000000000001',
+  status: 'confirmed',
+  service_name: 'Consultation',
+  starts_at: '2026-12-18T14:00:00.000Z',
+  ends_at: '2026-12-18T15:00:00.000Z',
+  timezone: 'Europe/London',
+  location: 'Own. Interior Design, Studio 2',
+  join_details: 'Join: https://meet.example/room, ask for Zoë; use door 3\nBring ideas',
+  staff_name: 'John, Designer',
+  calendar_event_id: 'evt_export',
+  updated_at: '2026-12-12T10:00:00.000Z'
+};
+
+test('calendar export builds a deterministic escaped RFC 5545 event', () => {
+  const text = bookingExportIcs(exportBooking);
+  assert.ok(text);
+  assert.match(text, /^BEGIN:VCALENDAR\r\nVERSION:2\.0\r\n/);
+  assert.match(text, /PRODID:-\/\/Own\. Studio Desk\/\/Booking Export\/\/EN/);
+  assert.match(text, /UID:10000000-0000-4000-8000-000000000001@ownsupport\.co\.uk/);
+  assert.match(text, /DTSTAMP:20261212T100000Z/);
+  assert.match(text, /DTSTART:20261218T140000Z/);
+  assert.match(text, /DTEND:20261218T150000Z/);
+  assert.match(text, /STATUS:CONFIRMED/);
+  assert.ok(text.endsWith('\r\n'));
+  assert.equal(text.replace(/\r\n/g, '').includes('\n'), false);
+  for (const line of text.split('\r\n')) {
+    assert.ok(Buffer.byteLength(line, 'utf8') <= 75, `calendar line exceeds 75 octets: ${line}`);
+  }
+
+  const unfolded = text.replace(/\r\n[ \t]/g, '');
+  assert.match(unfolded, /SUMMARY:Own\. Interior Design · Consultation/);
+  assert.match(unfolded, /LOCATION:Own\. Interior Design\\, Studio 2/);
+  assert.match(unfolded, /DESCRIPTION:Consultation with John\\, Designer\./);
+  assert.match(unfolded, /Join: https:\/\/meet\.example\/room\\, ask for Zoë\\; use door 3\\nBring ideas/);
+  assert.match(unfolded, /Booked through Own\. Studio Desk\./);
+  assert.equal(bookingExportIcs(exportBooking), text);
+  assert.equal(bookingExportIcs({ ...exportBooking, status: 'pending' }), null);
+  assert.equal(bookingExportIcs({ ...exportBooking, status: 'cancelled' }), null);
+  assert.equal(bookingExportIcs({ ...exportBooking, starts_at: 'not-a-time' }), null);
+});
+
+test('calendar export defaults a missing end and derives a safe filename', () => {
+  const noEnd = bookingExportIcs({ ...exportBooking, ends_at: null });
+  assert.match(noEnd ?? '', /DTEND:20261218T150000Z/);
+  const earlyEnd = bookingExportIcs({ ...exportBooking, ends_at: '2026-12-18T13:30:00.000Z' });
+  assert.match(earlyEnd ?? '', /DTEND:20261218T150000Z/);
+  assert.equal(bookingExportFilename(exportBooking), 'own-consultation-2026-12-18-1400.ics');
+  assert.equal(bookingExportFilename({ service_name: 'Site visit', starts_at: '2026-12-18T14:00:00.000Z' }),
+    'own-site-visit-2026-12-18-1400.ics');
+});
+
+test('calendar export links are offered only for a confirmed booking', () => {
+  assert.deepEqual(bookingExportAvailability('confirmed'), { available: true, reason: null });
+  const pending = bookingExportAvailability('pending');
+  assert.equal(pending.available, false);
+  assert.match(pending.reason ?? '', /confirms this booking/);
+  const cancelled = bookingExportAvailability('cancelled');
+  assert.equal(cancelled.available, false);
+  assert.match(cancelled.reason ?? '', /cancelled/);
+
+  const offer = bookingExportOffer({
+    id: exportBooking.booking_id, status: 'confirmed', starts_at: exportBooking.starts_at, kind: 'consultation'
+  });
+  assert.equal(offer.available, true);
+  assert.ok(offer.links);
+  assert.equal(offer.links.ics_path, `/bookings/${exportBooking.booking_id}/calendar.ics`);
+  assert.equal(offer.links.ics_filename, 'own-consultation-2026-12-18-1400.ics');
+  const google = new URL(offer.links.google_url);
+  assert.equal(google.origin, 'https://calendar.google.com');
+  assert.equal(google.searchParams.get('action'), 'TEMPLATE');
+  assert.equal(google.searchParams.get('text'), 'Own. Interior Design · Consultation');
+  assert.equal(google.searchParams.get('dates'), '20261218T140000Z/20261218T150000Z');
+  assert.equal(google.searchParams.get('location'), 'Own. Interior Design');
+  const outlook = new URL(offer.links.outlook_url);
+  assert.equal(outlook.origin, 'https://outlook.live.com');
+  assert.equal(outlook.searchParams.get('rru'), 'addevent');
+  assert.equal(outlook.searchParams.get('startdt'), '2026-12-18T14:00:00Z');
+  assert.equal(outlook.searchParams.get('enddt'), '2026-12-18T15:00:00Z');
+
+  for (const status of ['pending', 'cancelled']) {
+    const unavailable = bookingExportOffer({
+      id: exportBooking.booking_id, status, starts_at: exportBooking.starts_at, kind: 'consultation'
+    });
+    assert.equal(unavailable.available, false);
+    assert.equal(unavailable.links, null);
+    assert.ok(unavailable.reason);
+  }
+  assert.equal(bookingExportOffer({
+    id: exportBooking.booking_id, status: 'confirmed', starts_at: 'not-a-time', kind: 'consultation'
+  }).links, null);
 });

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requireMember } from '../../lib/access';
 import {
-  BOOKING_KINDS, bookingCalendarSync, calendarRepairAllNotice, calendarRepairNotice, calendarSyncSummary,
+  BOOKING_KINDS, bookingCalendarSync, bookingExportOffer, calendarRepairAllNotice, calendarRepairNotice, calendarSyncSummary,
   formatBookingDate, isBookingKind, rescheduleDecisionNotice
 } from '../../lib/booking';
 import { systemClient } from '../../lib/supabase';
@@ -184,6 +184,9 @@ export default async function BookingsPage({ searchParams }: {
         <ul className="project-activity">
           {rows.map((row) => {
             const sync = bookingCalendarSync(row);
+            const calendarExport = bookingExportOffer({
+              id: row.id, status: row.status, starts_at: row.starts_at, kind: row.kind
+            });
             return <li key={row.id}>
             <time dateTime={row.starts_at}>{formatBookingDate(row.starts_at)}</time>
             <p><strong>{row.name}</strong> · {isBookingKind(row.kind) ? BOOKING_KINDS[row.kind] : 'Visit'}
@@ -206,6 +209,16 @@ export default async function BookingsPage({ searchParams }: {
               <span className="calendar-sync-detail">{sync.detail}</span>
               {sync.at && <span className="calendar-sync-at">Last attempt {formatBookingDate(sync.at)}</span>}
             </div>
+            {calendarExport.available && calendarExport.links
+              ? <div className="booking-calendar-export">
+                <p className="eyebrow">Add to calendar</p>
+                <div className="booking-export-links">
+                  <a className="text-link" href={calendarExport.links.ics_path} download={calendarExport.links.ics_filename}>Download .ics</a>
+                  <a className="text-link" href={calendarExport.links.google_url} target="_blank" rel="noreferrer">Google Calendar</a>
+                  <a className="text-link" href={calendarExport.links.outlook_url} target="_blank" rel="noreferrer">Outlook</a>
+                </div>
+              </div>
+              : <p className="booking-export-unavailable">{calendarExport.reason}</p>}
             {(row.cancelled_via === 'client' || row.task_id) && <p className="muted">
               {row.cancelled_via === 'client' && 'Cancelled by the client'}
               {row.cancelled_via === 'client' && row.task_id && ' · '}
