@@ -32,8 +32,9 @@ test('webhook headers carry the event, delivery, timestamp and signature', () =>
   assert.equal(headers[WEBHOOK_TIMESTAMP_HEADER], '1765543200');
   assert.equal(headers[WEBHOOK_SIGNATURE_HEADER], `sha256=${'a'.repeat(64)}`);
   assert.equal(headers[WEBHOOK_VERSION_HEADER], '2026-12-12');
-  assert.equal(WEBHOOK_EVENT_NAMES.length, 5);
+  assert.equal(WEBHOOK_EVENT_NAMES.length, 6);
   assert.ok(Object.keys(WEBHOOK_EVENTS).includes('booking.reschedule_requested'));
+  assert.ok(Object.keys(WEBHOOK_EVENTS).includes('integration.event'));
 });
 
 test('webhook URLs require HTTPS except for a local development receiver', () => {

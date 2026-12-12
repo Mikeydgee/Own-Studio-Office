@@ -30,6 +30,10 @@ export const WEBHOOK_EVENTS = {
   'booking.reschedule_declined': {
     label: 'Reschedule declined',
     detail: 'The studio declined a client reschedule request.'
+  },
+  'integration.event': {
+    label: 'Inbound event',
+    detail: 'A tool posted a typed event through the API.'
   }
 } as const;
 

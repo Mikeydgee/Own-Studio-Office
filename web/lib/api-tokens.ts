@@ -35,6 +35,10 @@ export const API_SCOPES = {
   'availability:read': {
     label: 'Read availability',
     detail: 'List open consultation and site-visit slots.'
+  },
+  'events:write': {
+    label: 'Send events',
+    detail: 'Push typed events into the Desk and fan them out to subscribed webhooks.'
   }
 } as const;
 
@@ -54,7 +58,8 @@ export const API_ROUTE_SCOPES = {
   cancel: 'bookings:cancel',
   reschedule: 'bookings:reschedule',
   services: 'services:read',
-  availability: 'availability:read'
+  availability: 'availability:read',
+  events: 'events:write'
 } as const satisfies Record<string, ApiScope>;
 
 export const hasScope = (scopes: readonly string[], required: ApiScope) => scopes.includes(required);

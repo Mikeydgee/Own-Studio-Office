@@ -6,6 +6,7 @@ import {
   API_SCOPES, API_SCOPE_NAMES, API_VERSION, apiStatusLabel, apiStatusTone,
   type ApiActivityRow, type ApiTokenRow, type ApiScope
 } from '../../lib/api-tokens';
+import type { InboundEventRow } from '../../lib/inbound-events';
 import { WEBHOOK_EVENT_NAMES, WEBHOOK_EVENTS } from '../../lib/webhook-events';
 import {
   createApiToken, revokeApiToken, type ApiTokenFormState
@@ -22,9 +23,10 @@ function TokenSecret({ state }: { state: ApiTokenFormState }) {
   </div>;
 }
 
-export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: {
+export function ApiTokenSettings({ tokens, activity, events, unavailable, apiBaseUrl }: {
   tokens: ApiTokenRow[];
   activity: ApiActivityRow[];
+  events: InboundEventRow[];
   unavailable: boolean;
   apiBaseUrl: string | null;
 }) {
@@ -37,7 +39,7 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
       <div>
         <p className="eyebrow">Booking API</p>
         <h2>Let another tool discover, read and change bookings.</h2>
-        <p>Owner-issued bearer tokens call the versioned booking API. Every token has explicit scopes, updates its last-used time and can be revoked immediately.</p>
+        <p>Owner-issued bearer tokens call the versioned booking API. Every token has explicit scopes, updates its last-used time and can be revoked immediately. A key with <code>events:write</code> can push typed events that fan out to subscribed webhooks.</p>
       </div>
       <span className="status" data-status={unavailable ? 'failed' : tokens.length ? 'done' : 'queued'}>
         {unavailable ? 'Unavailable' : tokens.length ? `${tokens.length} token${tokens.length === 1 ? '' : 's'}` : 'No tokens'}
@@ -68,7 +70,12 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
         <div><code>POST /api/v1/bookings/&#123;id&#125;/reschedule</code><span>Request an offered new time. Scope <code>bookings:reschedule</code>.</span></div>
         <div><code>GET /api/v1/services</code><span>The bookable services. Scope <code>services:read</code>.</span></div>
         <div><code>GET /api/v1/availability</code><span>Open slots for one service and date range. Scope <code>availability:read</code>.</span></div>
+        <div><code>POST /api/v1/events</code><span>Store a typed event and fan it out to subscribed webhooks. Scope <code>events:write</code>.</span></div>
       </div>
+      <h3>Send an inbound event</h3>
+      <p>Scope <code>events:write</code>. The Desk stores the type, payload, source key and received time, then queues one delivery for every active endpoint subscribed to <strong>Inbound event</strong> (<code>integration.event</code>). The worker signs, retries and records those deliveries exactly like booking events.</p>
+      <pre className="webhook-example">{`curl -X POST -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d '{"type":"order.created","payload":{"order_id":"A-1001","total":249}}' \\\n  "${base}/api/v1/events"`}</pre>
+      <p><code>type</code> is a lowercase slug of letters, digits, dots, dashes or underscores, up to 80 characters. <code>payload</code> is a JSON object. The response is <code>202</code> with the event id, type, received time and the number of queued deliveries. A malformed body returns <code>400 invalid_json</code> or <code>400 invalid_input</code> with a field. Every request updates last-used and appears in the activity list.</p>
       <h3>Check a token</h3>
       <pre className="webhook-example">{`curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\
   "${base}/api/v1/health"`}</pre>
@@ -234,7 +241,28 @@ curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/webhooks
           <span className="status" data-status={apiStatusTone(row.status)}>{apiStatusLabel(row.status)}</span>
           <time dateTime={row.created_at}>{formatBookingDate(row.created_at)}</time>
         </li>)}
-      </ul> : <p className="muted">No API requests yet.</p>}
+            </ul> : <p className="muted">No API requests yet.</p>}
     </div>}
+
+    {!unavailable && <div className="webhook-attempts-block">
+      <div className="panel-heading"><div><p className="eyebrow">Inbound</p><h3>Received events</h3></div><span className="muted">Newest first</span></div>
+      {events.length ? <ul className="api-event-list">
+        {events.map((event) => <li key={event.event_id}>
+          <div>
+            <strong>{event.event_type}</strong>
+            <small>{event.source_token_name ?? 'Unknown key'}{event.source_hint ? ` · ${event.source_hint}…` : ''}</small>
+            <small className="muted">{formatBookingDate(event.received_at)}</small>
+            <pre className="api-event-payload">{JSON.stringify(event.payload, null, 2).slice(0, 400)}</pre>
+          </div>
+          <span className="status" data-status={event.failed ? 'failed' : event.deliveries === 0 ? 'queued'
+            : event.delivered === event.deliveries ? 'done' : 'attention'}>
+            {event.failed ? 'Failed' : event.deliveries === 0 ? 'No subscribers'
+              : event.delivered === event.deliveries ? 'Delivered' : `${event.delivered}/${event.deliveries} delivered`}
+          </span>
+          <small className="muted">{event.deliveries} {event.deliveries === 1 ? 'delivery' : 'deliveries'}{event.failed ? ` · ${event.failed} failed` : ''}</small>
+        </li>)}
+      </ul> : <p className="muted">No events have been posted yet.</p>}
+    </div>}
+
   </section>;
 }

@@ -201,6 +201,12 @@ h3{font-size:1.55rem}
 .api-activity-list li>div{display:grid;gap:2px;min-width:0}
 .api-activity-list small{color:var(--soft);font-size:11px;overflow-wrap:anywhere}
 .api-activity-list time{color:var(--soft);font-size:11px;white-space:nowrap}
+.api-event-list{list-style:none;padding:0;margin:0}
+.api-event-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 0}
+.api-event-list li+li{border-top:1px solid var(--rule)}
+.api-event-list li>div{display:grid;gap:3px;min-width:0}
+.api-event-list small{color:var(--soft);font-size:11px;overflow-wrap:anywhere}
+.api-event-payload{margin:4px 0 0;padding:8px 10px;background:var(--linen);font-size:11px;line-height:1.45;max-height:150px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .api-docs h3{font-size:1rem;margin:15px 0 7px}
 .api-docs p{margin-top:9px}
 .api-scope-list{display:grid;gap:5px;margin-top:10px}
@@ -213,6 +219,7 @@ h3{font-size:1.55rem}
 @media(max-width:680px){
   .api-token-row header{display:grid}.api-token-row .status{justify-self:start}
   .api-activity-list li{grid-template-columns:minmax(0,1fr) auto}.api-activity-list time{grid-column:1/-1}
+  .api-event-list li{grid-template-columns:1fr}.api-event-list .status{justify-self:start}
   .api-route-table div{grid-template-columns:1fr}
   .webhook-heading{display:grid}.webhook-heading .status{justify-self:start}
   .webhook-heading{display:grid}.webhook-heading .status{justify-self:start}

@@ -72,6 +72,18 @@ export function WebhookSettings({ endpoints, attempts, deliveries, unavailable, 
       <h3>Payload shape</h3>
       <pre className="webhook-example">{WEBHOOK_PAYLOAD_EXAMPLE}</pre>
       <p>Reschedule events add a <code>reschedule</code> object with <code>status</code>, <code>requested_starts_at</code>, <code>previous_starts_at</code> and <code>request_id</code>. Other events use <code>null</code>.</p>
+      <h3>Inbound events</h3>
+      <p>An endpoint subscribed to <strong>Inbound event</strong> (<code>integration.event</code>) receives each event posted through the API. The sender type and payload sit under <code>data</code>. Route on <code>data.type</code>; the event id matches the received event in the Booking API section.</p>
+      <pre className="webhook-example">{`{
+  "version": "2026-12-12",
+  "id": "event-uuid",
+  "event": "integration.event",
+  "occurred_at": "2026-12-12T11:00:00.000Z",
+  "data": {
+    "type": "order.created",
+    "payload": { "order_id": "A-1001", "total": 249 }
+  }
+}`}</pre>
       <h3>Request headers</h3>
       <dl className="webhook-headers">
         <div><dt><code>{WEBHOOK_EVENT_HEADER}</code></dt><dd>The event name.</dd></div>
