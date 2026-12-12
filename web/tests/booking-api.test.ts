@@ -13,6 +13,10 @@ import {
   bookingRescheduleError, parseAvailabilityQuery, parseBookingApiInput, parseRescheduleApiInput,
   type BookingApiSource
 } from '../lib/booking-api-contract.ts';
+import {
+  BOOKING_RECONCILE_DEFAULT_LIMIT, BOOKING_RECONCILE_MAX_LIMIT, bookingReconcilePage,
+  decodeBookingCursor, encodeBookingCursor, parseBookingReconcileQuery
+} from '../lib/booking-reconcile.ts';
 
 const token = `studio_${'a'.repeat(64)}`;
 const source: BookingApiSource = {
@@ -24,7 +28,8 @@ const source: BookingApiSource = {
   calendar_event_id: 'evt_123',
   cancelled_via: null,
   calendar_sync_at: '2026-12-12T09:05:00.000Z',
-  calendar_move_at: null
+  calendar_move_at: null,
+  updated_at: '2026-12-12T09:10:00.000Z'
 };
 
 test('API tokens have one documented format and route scopes stay separate', () => {
@@ -33,13 +38,17 @@ test('API tokens have one documented format and route scopes stay separate', () 
   assert.equal(API_TOKEN_PATTERN.test('studio_' + 'a'.repeat(63)), false);
   assert.deepEqual(API_ROUTE_SCOPES, {
     list: 'bookings:read', read: 'bookings:read',
+    reconcileList: 'bookings:reconcile', reconcileRead: 'bookings:reconcile',
     create: 'bookings:create', cancel: 'bookings:cancel', reschedule: 'bookings:reschedule',
     services: 'services:read', availability: 'availability:read'
   });
   assert.deepEqual(Object.keys(API_SCOPES), [
-    'bookings:read', 'bookings:create', 'bookings:cancel', 'bookings:reschedule',
-    'services:read', 'availability:read'
+    'bookings:read', 'bookings:reconcile', 'bookings:create', 'bookings:cancel',
+    'bookings:reschedule', 'services:read', 'availability:read'
   ]);
+  assert.equal(hasScope(['bookings:reconcile'], 'bookings:reconcile'), true);
+  assert.equal(hasScope(['bookings:read'], 'bookings:reconcile'), false);
+  assert.equal(hasScope(['bookings:reconcile'], 'bookings:read'), false);
   assert.equal(hasScope(['bookings:reschedule'], 'bookings:reschedule'), true);
   assert.equal(hasScope(['bookings:read', 'services:read'], 'bookings:reschedule'), false);
   assert.equal(hasScope(['bookings:read'], 'bookings:read'), true);
@@ -158,6 +167,91 @@ test('rate-limit headers report the same window as the limiter', () => {
   });
 });
 
+test('reconciliation filters are bounded and cursor metadata round trips', () => {
+  const parse = (query: string) => parseBookingReconcileQuery(new URLSearchParams(query));
+  const empty = parse('');
+  assert.equal(empty.ok, true);
+  if (empty.ok) {
+    assert.equal(empty.query.limit, BOOKING_RECONCILE_DEFAULT_LIMIT);
+    assert.equal(empty.query.status, null);
+    assert.equal(empty.query.cursor, null);
+  }
+  for (const limit of ['0', '51', '-1', 'two', '1.5']) {
+    const result = parse(`limit=${limit}`);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.problem.field, 'limit');
+  }
+  assert.equal(parse(`limit=${BOOKING_RECONCILE_MAX_LIMIT}`).ok, true);
+
+  const filters = parse('status=confirmed,cancelled&status=pending&from=2026-12-01T00%3A00%3A00.000Z&to=2026-12-31T00%3A00%3A00.000Z&updated_since=2026-12-12T10%3A00%3A00.000Z');
+  assert.equal(filters.ok, true);
+  if (filters.ok) {
+    assert.deepEqual(filters.query.status, ['confirmed', 'cancelled', 'pending']);
+    assert.equal(filters.query.from, '2026-12-01T00:00:00.000Z');
+    assert.equal(filters.query.to, '2026-12-31T00:00:00.000Z');
+    assert.equal(filters.query.updatedSince, '2026-12-12T10:00:00.000Z');
+  }
+  for (const [query, field] of [
+    ['from=yesterday', 'from'], ['to=2026-12-01', 'to'], ['status=waiting', 'status'],
+    ['updated_since=10:00', 'updated_since'], ['cursor=not-a-cursor', 'cursor'],
+    ['from=2026-12-12T00%3A00%3A00.000Z&to=2026-12-11T00%3A00%3A00.000Z', 'to']
+  ] as const) {
+    const result = parse(query);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.problem.field, field);
+  }
+
+  const cursor = {
+    updatedAt: '2026-12-12T10:00:00.000Z',
+    id: '10000000-0000-4000-8000-000000000010',
+    snapshot: '2026-12-12T11:00:00.000Z'
+  };
+  const encoded = encodeBookingCursor(cursor);
+  assert.deepEqual(decodeBookingCursor(encoded), cursor);
+  const offset = encodeBookingCursor({
+    updatedAt: '2026-12-12T10:00:00.574487+00:00',
+    id: cursor.id,
+    snapshot: '2026-12-12T11:00:00.123456+00:00'
+  });
+  assert.deepEqual(decodeBookingCursor(offset), {
+    updatedAt: '2026-12-12T10:00:00.574487+00:00',
+    id: cursor.id,
+    snapshot: '2026-12-12T11:00:00.123456+00:00'
+  });
+  const decoded = parse(`cursor=${encoded}`);
+  assert.equal(decoded.ok, true);
+  if (decoded.ok) assert.deepEqual(decoded.query.cursor, cursor);
+  const changed = Buffer.from(JSON.stringify({ ...cursor, v: 2 })).toString('base64url');
+  assert.equal(decodeBookingCursor(changed), null);
+  assert.equal(decodeBookingCursor(Buffer.from('not json').toString('base64url')), null);
+  assert.equal(decodeBookingCursor('%%%'), null);
+});
+
+test('a reconciliation walk returns each stable row once and stops on the last page', () => {
+  const rows = [1, 2, 3, 4].map((value) => ({
+    id: `10000000-0000-4000-8000-00000000000${value}`,
+    updated_at: `2026-12-12T10:0${value}:00.000Z`,
+    snapshot: '2026-12-12T11:00:00.000Z'
+  }));
+  const first = bookingReconcilePage(rows.slice(0, 3), 2, rows[0].snapshot);
+  assert.equal(first.hasMore, true);
+  assert.ok(first.nextCursor);
+  assert.equal(first.snapshot, rows[0].snapshot);
+  const cursor = decodeBookingCursor(first.nextCursor ?? '');
+  assert.deepEqual(cursor, {
+    updatedAt: rows[1].updated_at,
+    id: rows[1].id,
+    snapshot: rows[0].snapshot
+  });
+  const second = bookingReconcilePage(rows.slice(2), 2, rows[0].snapshot);
+  assert.equal(second.hasMore, false);
+  assert.equal(second.nextCursor, null);
+  assert.equal(second.snapshot, rows[0].snapshot);
+  const walked = [rows[0], rows[1], rows[2], rows[3]].map((row) => row.id);
+  assert.equal(new Set(walked).size, rows.length);
+  assert.deepEqual(walked, rows.map((row) => row.id));
+});
+
 test('bearer parsing and hints never expose a full token', () => {
   const request = new Request('https://desk.example/api/v1/bookings', {
     headers: { authorization: `Bearer ${token}` }
@@ -177,7 +271,7 @@ test('the API projection exposes calendar-safe fields and no client contact data
   ]);
   assert.equal(view.service, 'Consultation');
   assert.equal(view.ends_at, '2026-12-18T15:00:00.000Z');
-  assert.equal(view.updated_at, '2026-12-12T09:05:00.000Z');
+  assert.equal(view.updated_at, '2026-12-12T09:10:00.000Z');
   assert.equal(view.timezone, 'Europe/London');
   const json = JSON.stringify(view);
   for (const privateValue of ['Alex Sample', 'alex@example.com', '07700 900000', 'private note', 'payment']) {

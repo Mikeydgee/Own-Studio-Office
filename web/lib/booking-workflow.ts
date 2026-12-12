@@ -187,7 +187,7 @@ export async function requestBookingReschedule(
 }
 
 /** Insert an owner-created booking as pending, before the shared confirm step. */
-export async function createPendingBooking(input: BookingWorkflowInput):
+export async function createPendingBooking(input: BookingWorkflowInput, ownerId?: string | null):
   Promise<{ ok: true; booking: BookingWorkflowRow } | { ok: false; code: 'slot_taken' | 'failed' }> {
   const db = systemClient();
   const { data: existing } = await db.from('studio_bookings').select('id')
@@ -201,7 +201,8 @@ export async function createPendingBooking(input: BookingWorkflowInput):
     kind: input.kind,
     starts_at: input.starts_at,
     notes: input.notes || null,
-    status: 'pending'
+    status: 'pending',
+    ...(ownerId ? { owner_id: ownerId } : {})
   }).select(columns).single();
   if (error || !data) {
     return { ok: false, code: error?.code === '23505' ? 'slot_taken' : 'failed' };

@@ -8,9 +8,10 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
-  return withBookingApi(request, 'bookings:read', async ({ db }) => {
+  return withBookingApi(request, 'bookings:read', async ({ db, ownerId }) => {
     const { data, error } = await db.from('studio_bookings')
       .select(BOOKING_API_SAFE_FIELDS)
+      .eq('owner_id', ownerId)
       .gte('starts_at', new Date().toISOString())
       .in('status', ['pending', 'confirmed'])
       .order('starts_at', { ascending: true })
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  return withBookingApi(request, 'bookings:create', async ({ db }) => {
+  return withBookingApi(request, 'bookings:create', async ({ db, ownerId }) => {
     const length = Number(request.headers.get('content-length') ?? 0);
     if (Number.isFinite(length) && length > 16_384) {
       return bookingApiError(413, 'body_too_large', 'Keep the JSON body under 16 KiB.');
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
       return bookingApiError(400, 'invalid_input', parsed.problem.message, parsed.problem.field);
     }
 
-    const created = await createPendingBooking(parsed.input);
+    const created = await createPendingBooking(parsed.input, ownerId);
     if (!created.ok) {
       return created.code === 'slot_taken'
         ? bookingApiError(409, 'slot_taken', 'That time is already booked.')
@@ -61,7 +62,8 @@ export async function POST(request: Request) {
       calendar_event_id: confirmed.event_id,
       cancelled_via: null,
       calendar_sync_at: created.booking.calendar_sync_at ?? null,
-      calendar_move_at: created.booking.calendar_move_at ?? null
+      calendar_move_at: created.booking.calendar_move_at ?? null,
+      updated_at: new Date().toISOString()
     });
     return bookingApiJson({
       data, calendar: confirmed.calendar, mail: 'not_queued', event: 'booking.confirmed'

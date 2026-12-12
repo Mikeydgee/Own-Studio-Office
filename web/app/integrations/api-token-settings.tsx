@@ -44,7 +44,7 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
       </span>
     </header>
 
-    {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply the booking API migrations through <code>20261212350000_booking_api_idempotency.sql</code> and refresh.</p>}
+    {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply the booking API migrations through <code>20261212360000_booking_api_reconcile.sql</code> and refresh.</p>}
     {!apiBaseUrl && <p className="notice" role="status">No public Desk base URL is set. The API still works on the current host. Set <code>STUDIO_DESK_URL</code> to show copyable examples.</p>}
 
     <details className="integration-settings api-docs">
@@ -58,6 +58,8 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
       <div className="api-route-table">
         <div><code>GET /api/v1/bookings</code><span>Upcoming pending and confirmed bookings. Scope <code>bookings:read</code>.</span></div>
         <div><code>GET /api/v1/bookings/&#123;id&#125;</code><span>One booking. Scope <code>bookings:read</code>.</span></div>
+        <div><code>GET /api/v1/reconcile/bookings</code><span>A paginated booking list with filters. Scope <code>bookings:reconcile</code>.</span></div>
+        <div><code>GET /api/v1/reconcile/bookings/&#123;id&#125;</code><span>One current booking for reconciliation. Scope <code>bookings:reconcile</code>.</span></div>
         <div><code>POST /api/v1/bookings</code><span>Create a confirmed booking. Scope <code>bookings:create</code>.</span></div>
         <div><code>POST /api/v1/bookings/&#123;id&#125;/cancel</code><span>Cancel a booking. Scope <code>bookings:cancel</code>.</span></div>
         <div><code>POST /api/v1/bookings/&#123;id&#125;/reschedule</code><span>Request an offered new time. Scope <code>bookings:reschedule</code>.</span></div>
@@ -67,6 +69,26 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
       <h3>List and read</h3>
       <pre className="webhook-example">{`curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\
   "${base}/api/v1/bookings"`}</pre>
+      <h3>Reconcile after a webhook</h3>
+      <p>Scope <code>bookings:reconcile</code>. Use this route when a webhook was missed or a tool needs the current booking truth. It returns only the same safe booking fields as the other reads and only the token owner's bookings. Client email, phone, notes, payment data and internal owner columns are never returned.</p>
+      <pre className="webhook-example">{`curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\
+  "${base}/api/v1/reconcile/bookings?limit=25&status=confirmed&updated_since=2026-12-12T10:00:00.000Z"
+
+curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\
+  "${base}/api/v1/reconcile/bookings/booking-uuid"`}</pre>
+      <p><code>limit</code> is 1 to 50 and defaults to 25. <code>from</code> and <code>to</code> are inclusive ISO 8601 UTC timestamps for the booking start time. <code>status</code> accepts <code>pending</code>, <code>confirmed</code> or <code>cancelled</code> and can repeat or use commas. <code>updated_since</code> is an inclusive ISO 8601 UTC timestamp for the last real booking change. Ordering is always oldest change first, then id.</p>
+      <p>The first response includes <code>pagination.snapshot</code> and a <code>pagination.next_cursor</code>. Pass <code>next_cursor</code> as <code>cursor</code> to get the next page. Keep the same filters for the whole walk. The snapshot is fixed by the first page, so a booking changed during the walk cannot appear twice. Continue until <code>next_cursor</code> is <code>null</code>. A full walk returns every matching booking once and no row from another owner. <code>has_more</code> tells you whether another page exists. An invalid cursor or filter returns <code>400 invalid_input</code> with a <code>field</code>.</p>
+      <pre className="webhook-example">{`{
+  "version": "v1",
+  "data": [ { "id": "booking-uuid", "status": "confirmed", "updated_at": "2026-12-12T10:00:00.000Z" } ],
+  "pagination": {
+    "limit": 25,
+    "has_more": true,
+    "next_cursor": "eyJ2IjoxLCJ1IjoiMjAyNi0xMi0xMlQxMDowMDowMC4wMDBaIiwiaSI6ImJvb2tpbmctdXVpZCIsInMiOiIyMDI2LTEyLTEyVDExOjAwOjAwLjAwMFoifQ",
+    "snapshot": "2026-12-12T11:00:00.000Z"
+  }
+}`}</pre>
+      <p>The single read returns <code>404 not_found</code> for an unknown id or a booking owned by another owner. Both reconciliation routes record activity and return the same rate-limit headers as every other versioned call.</p>
       <h3>Create</h3>
       <pre className="webhook-example">{`{
   "name": "Ada Lovelace",

@@ -8,6 +8,10 @@ export const API_SCOPES = {
     label: 'Read bookings',
     detail: 'List upcoming bookings and read one booking.'
   },
+  'bookings:reconcile': {
+    label: 'Reconcile bookings',
+    detail: 'Page and read current bookings after a webhook or a missed event.'
+  },
   'bookings:create': {
     label: 'Create bookings',
     detail: 'Create a confirmed booking through the API.'
@@ -38,6 +42,8 @@ export const isApiScope = (value: string): value is ApiScope => Object.hasOwn(AP
 export const API_ROUTE_SCOPES = {
   list: 'bookings:read',
   read: 'bookings:read',
+  reconcileList: 'bookings:reconcile',
+  reconcileRead: 'bookings:reconcile',
   create: 'bookings:create',
   cancel: 'bookings:cancel',
   reschedule: 'bookings:reschedule',

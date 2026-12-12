@@ -17,6 +17,7 @@ type StudioDb = ReturnType<typeof systemClient>;
 interface ResolvedToken {
   token_id: string;
   token_name: string;
+  owner_id: string;
   scopes: string[];
 }
 
@@ -24,6 +25,7 @@ export interface BookingApiContext {
   db: StudioDb;
   tokenId: string;
   tokenName: string;
+  ownerId: string;
   scopes: string[];
 }
 
@@ -184,7 +186,8 @@ export async function withBookingApi(
   }
 
   const context = {
-    db, tokenId: resolved.token_id, tokenName: resolved.token_name, scopes: resolved.scopes
+    db, tokenId: resolved.token_id, tokenName: resolved.token_name,
+    ownerId: resolved.owner_id, scopes: resolved.scopes
   };
   const store: IdempotencyStore = {
     begin: async (draft: IdempotencyDraft) => {

@@ -23,7 +23,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
   const { supabase, resend, calendar, mail } = await searchParams;
   const runs = () => db.from('studio_runs').select('started_at,status,last_error')
     .order('started_at', { ascending: false }).order('id', { ascending: false });
-  const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts, apiTokens, apiActivity, idempotencyReady] = await Promise.all([
+  const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts, apiTokens, apiActivity, idempotencyReady, reconcileReady] = await Promise.all([
     runs().limit(1).maybeSingle<WorkerRun>(),
     runs().neq('status', 'running').limit(1).maybeSingle<WorkerRun>(),
     runs().eq('status', 'failed').limit(1).maybeSingle<WorkerRun>(),
@@ -36,7 +36,8 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
     db.rpc('studio_webhook_attempt_list', { p_endpoint: null, p_limit: 20 }),
     db.rpc('studio_api_token_list'),
     db.rpc('studio_api_activity_list', { p_limit: 20 }),
-    db.rpc('studio_api_idempotency_available')
+    db.rpc('studio_api_idempotency_available'),
+    db.rpc('studio_api_reconcile_available')
   ]);
   const unavailable = Boolean(latest.error || completed.error || failure.error || sent.error);
   const [recent, suppressions] = await Promise.all([
@@ -63,7 +64,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
     baseUrlConfigured={Boolean(process.env.STUDIO_DESK_URL)} />
   <ApiTokenSettings tokens={(apiTokens.data ?? []) as ApiTokenRow[]}
     activity={(apiActivity.data ?? []) as ApiActivityRow[]}
-    unavailable={Boolean(apiTokens.error || apiActivity.error || idempotencyReady.error)}
+    unavailable={Boolean(apiTokens.error || apiActivity.error || idempotencyReady.error || reconcileReady.error)}
     apiBaseUrl={process.env.STUDIO_DESK_URL?.replace(/\/+$/, '') || null} />
   <section className="panel integration"><h2>Recent email delivery</h2>
     <p>Resend reports later delivery events against each sent queue row. A bounce or complaint also suppresses the address.</p>

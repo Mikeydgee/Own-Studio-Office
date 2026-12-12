@@ -6,7 +6,7 @@ import { isEmail } from './studio.ts';
 import { API_VERSION } from './api-tokens.ts';
 
 export const BOOKING_API_SAFE_FIELDS =
-  'id,status,kind,starts_at,created_at,calendar_event_id,cancelled_via,calendar_sync_at,calendar_move_at';
+  'id,status,kind,starts_at,created_at,calendar_event_id,cancelled_via,calendar_sync_at,calendar_move_at,updated_at';
 
 export interface BookingApiSource {
   id: string;
@@ -18,6 +18,7 @@ export interface BookingApiSource {
   cancelled_via: string | null;
   calendar_sync_at: string | null;
   calendar_move_at: string | null;
+  updated_at?: string | null;
 }
 
 export interface BookingApiView {
@@ -172,8 +173,8 @@ export function bookingRescheduleError(outcome: string): BookingApiErrorSpec | n
   return { status: 500, code: 'booking_failed', message: 'The reschedule request could not be saved.' };
 }
 
-function iso(value: string, fallback = new Date(0).toISOString()) {
-  const date = new Date(value);
+function iso(value: string | null | undefined, fallback = new Date(0).toISOString()) {
+  const date = new Date(value ?? '');
   return Number.isFinite(date.getTime()) ? date.toISOString() : fallback;
 }
 
@@ -193,7 +194,7 @@ export function bookingApiView(row: BookingApiSource): BookingApiView {
     staff_name: null,
     calendar_event_id: row.calendar_event_id,
     cancelled_via: row.cancelled_via,
-    updated_at: iso(row.calendar_sync_at ?? row.calendar_move_at ?? row.created_at)
+    updated_at: iso(row.updated_at ?? row.calendar_sync_at ?? row.calendar_move_at ?? row.created_at)
   };
 }
 

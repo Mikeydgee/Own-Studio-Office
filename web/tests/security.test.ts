@@ -83,6 +83,14 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_api_tokens', 'studio_api_activity', 'studio_api_idempotency']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
+    assert.deepEqual((await db.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name='studio_bookings' and column_name in ('owner_id','updated_at') order by column_name"
+    )).rows.map((row) => row.column_name), ['owner_id', 'updated_at']);
+    assert.deepEqual((await db.query<{ routine_name: string }>(
+      "select routine_name from information_schema.routines where routine_name in ('studio_api_booking_page','studio_api_booking_read','studio_api_reconcile_available') order by routine_name"
+    )).rows.map((row) => row.routine_name), [
+      'studio_api_booking_page', 'studio_api_booking_read', 'studio_api_reconcile_available'
+    ]);
   } finally {
     await db.close();
   }
@@ -2541,6 +2549,146 @@ test('customer questions stay owner-only and publish only approved public answer
   }
 });
 
+test('reconciliation reads are owner-scoped, ordered and cursor-stable', async () => {
+  const db = await install();
+  try {
+    const secondOwner = '20000000-0000-4000-8000-000000000002';
+    await db.query('insert into auth.users values ($1)', [secondOwner]);
+    await db.query("insert into studio_members(user_id,role) values ($1,'owner')", [secondOwner]);
+
+    await assume(db, 'service_role');
+    const rows: Record<string, string> = {};
+    const add = async (
+      name: string, owner: string, status: string, starts: string, updated: string
+    ) => {
+      const result = await db.query<{ id: string }>(
+        `insert into studio_bookings
+          (name,email,phone,notes,kind,starts_at,status,owner_id,updated_at)
+         values ($1,$2,'07700 900000','private reconcile note','consultation',$3,$4,$5,$6)
+         returning id`,
+        [name, `${name.toLowerCase().replaceAll(' ', '.')}@example.com`, starts, status, owner, updated]
+      );
+      rows[name] = result.rows[0].id;
+    };
+    await add('Owner A pending', ids.owner, 'pending', '2026-12-20T10:00:00Z', '2026-12-12T10:00:00Z');
+    await add('Owner A confirmed one', ids.owner, 'confirmed', '2026-12-21T10:00:00Z', '2026-12-12T10:01:00Z');
+    await add('Owner A cancelled', ids.owner, 'cancelled', '2026-12-22T10:00:00Z', '2026-12-12T10:02:00Z');
+    await add('Owner A confirmed two', ids.owner, 'confirmed', '2026-12-23T10:00:00Z', '2026-12-12T10:03:00Z');
+    await add('Owner A confirmed three', ids.owner, 'confirmed', '2026-12-24T10:00:00Z', '2026-12-12T10:04:00Z');
+    await add('Owner B confirmed', secondOwner, 'confirmed', '2026-12-25T10:00:00Z', '2026-12-12T10:05:00Z');
+    await add('Owner B cancelled', secondOwner, 'cancelled', '2026-12-26T10:00:00Z', '2026-12-12T10:06:00Z');
+
+    type Row = {
+      id: string; status: string; kind: string; starts_at: string; created_at: string;
+      calendar_event_id: string | null; cancelled_via: string | null;
+      calendar_sync_at: string | null; calendar_move_at: string | null;
+      updated_at: string; snapshot: string;
+    };
+    const page = async (
+      owner: string, limit: number, from: string | null = null, to: string | null = null,
+      status: string[] | null = null, updatedSince: string | null = null,
+      snapshot: string | null = '2027-01-01T00:00:00Z', cursorUpdated: string | null = null,
+      cursorId: string | null = null
+    ) => (await db.query<Row>(
+      `select * from studio_api_booking_page(
+        $1,$2,$3::timestamptz,$4::timestamptz,$5::text[],$6::timestamptz,
+        $7::timestamptz,$8::timestamptz,$9::uuid)`,
+      [owner, limit, from, to, status, updatedSince, snapshot, cursorUpdated, cursorId]
+    )).rows;
+    const single = async (owner: string, id: string) => (await db.query<Omit<Row, 'snapshot'>>(
+      'select * from studio_api_booking_read($1,$2)', [owner, id]
+    )).rows;
+
+    const all = await page(ids.owner, 50);
+    assert.deepEqual(all.map((row) => row.id), [
+      rows['Owner A pending'], rows['Owner A confirmed one'], rows['Owner A cancelled'],
+      rows['Owner A confirmed two'], rows['Owner A confirmed three']
+    ]);
+    assert.deepEqual(Object.keys(all[0]).sort(), [
+      'calendar_event_id', 'calendar_move_at', 'calendar_sync_at', 'cancelled_via',
+      'created_at', 'id', 'kind', 'snapshot', 'starts_at', 'status', 'updated_at'
+    ]);
+    assert.equal(JSON.stringify(all).includes('private reconcile note'), false);
+    assert.equal(JSON.stringify(all).includes('@example.com'), false);
+    assert.equal(JSON.stringify(all).includes(ids.owner), false);
+    assert.equal((await page(secondOwner, 50)).map((row) => row.id).join(','),
+      [rows['Owner B confirmed'], rows['Owner B cancelled']].join(','));
+
+    const walked: string[] = [];
+    let snapshot: string | null = '2027-01-01T00:00:00Z';
+    let cursorUpdated: string | null = null;
+    let cursorId: string | null = null;
+    for (let guard = 0; guard < 10; guard += 1) {
+      const result = await page(ids.owner, 2, null, null, null, null, snapshot, cursorUpdated, cursorId);
+      assert.ok(result.length > 0);
+      snapshot = result[0].snapshot;
+      const visible = result.slice(0, 2);
+      walked.push(...visible.map((row) => row.id));
+      if (result.length <= 2) break;
+      const last = visible[visible.length - 1];
+      cursorUpdated = last.updated_at;
+      cursorId = last.id;
+    }
+    assert.deepEqual(walked, all.map((row) => row.id));
+    assert.equal(new Set(walked).size, walked.length);
+    assert.equal(walked.length, 5);
+
+    const names = Object.fromEntries(Object.entries(rows).map(([name, id]) => [id, name]));
+    const labelled = (result: Row[]) => result.map((row) => names[row.id]);
+    assert.deepEqual(labelled(await page(ids.owner, 50, null, null, ['confirmed'])), [
+      'Owner A confirmed one', 'Owner A confirmed two', 'Owner A confirmed three'
+    ]);
+    assert.deepEqual(labelled(await page(
+      ids.owner, 50, '2026-12-21T00:00:00Z', '2026-12-23T23:59:59Z'
+    )), [
+      'Owner A confirmed one', 'Owner A cancelled', 'Owner A confirmed two'
+    ]);
+    assert.deepEqual(labelled(await page(
+      ids.owner, 50, null, null, null, '2026-12-12T10:03:00Z'
+    )), [
+      'Owner A confirmed two', 'Owner A confirmed three'
+    ]);
+    assert.deepEqual((await page(ids.owner, 50, null, null, ['waiting'])), []);
+    assert.deepEqual((await page(ids.owner, 0)), []);
+    assert.deepEqual((await page(ids.owner, 50, '2026-12-24T00:00:00Z', '2026-12-20T00:00:00Z')), []);
+
+    const one = (await single(ids.owner, rows['Owner A pending']))[0];
+    assert.equal(one.id, rows['Owner A pending']);
+    assert.equal('name' in one, false);
+    assert.equal('email' in one, false);
+    assert.equal('notes' in one, false);
+    assert.equal('owner_id' in one, false);
+    assert.deepEqual(await single(secondOwner, rows['Owner A pending']), []);
+
+    const defaulted = await db.query<{ id: string; owner_id: string; updated_at: string }>(
+      `insert into studio_bookings (name,email,kind,starts_at,status,updated_at)
+       values ('Default owner','default@example.com','site_visit','2026-12-27T10:00:00Z','pending','2020-01-01T00:00:00Z')
+       returning id,owner_id,updated_at`
+    );
+    assert.equal(defaulted.rows[0].owner_id, ids.owner);
+    await db.query("update studio_bookings set status='confirmed' where id=$1", [defaulted.rows[0].id]);
+    const changed = (await db.query<{ updated_at: string }>(
+      'select updated_at from studio_bookings where id=$1', [defaulted.rows[0].id]
+    )).rows[0];
+    assert.ok(new Date(changed.updated_at).getTime() > new Date('2020-01-01T00:00:00Z').getTime());
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    await assert.rejects(() => page(ids.owner, 25), /permission denied/);
+    await assert.rejects(() => single(ids.owner, rows['Owner A pending']), /permission denied/);
+    await assert.rejects(db.query('select * from studio_bookings'), /permission denied/);
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_api_reconcile_available() as ok'
+    )).rows[0].ok, true);
+    await assume(db, 'anon');
+    await assert.rejects(() => page(ids.owner, 25), /permission denied/);
+    await assert.rejects(() => single(ids.owner, rows['Owner A pending']), /permission denied/);
+    await assert.rejects(db.query('select * from studio_bookings'), /permission denied/);
+    await assert.rejects(db.query('select studio_api_reconcile_available() as ok'), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
 test('owner API tokens stay hashed, scoped, auditable and owner-only', async () => {
   const db = await install();
   try {
@@ -2566,13 +2714,14 @@ test('owner API tokens stay hashed, scoped, auditable and owner-only', async () 
     const activity = async (limit = 20) => (await db.query<Activity>(
       'select * from studio_api_activity_list($1)', [limit]
     )).rows;
-    const resolve = async (value: string) => (await db.query<{ token_id: string; token_name: string; scopes: string[] }>(
-      'select * from studio_api_token_resolve($1)', [value]
-    )).rows;
+    const resolve = async (value: string) => (await db.query<{
+      token_id: string; token_name: string; owner_id: string; scopes: string[]
+    }>('select * from studio_api_token_resolve($1)', [value])).rows;
 
     await assume(db, 'authenticated', ids.owner, 'aal2');
     const made = (await create('Automation', [
-      'bookings:read', 'bookings:cancel', 'bookings:reschedule', 'services:read', 'availability:read'
+      'bookings:read', 'bookings:reconcile', 'bookings:cancel', 'bookings:reschedule',
+      'services:read', 'availability:read'
     ]))[0];
     assert.match(made.token, /^studio_[a-f0-9]{64}$/);
     assert.match(made.token_id, /^[0-9a-f-]{36}$/);
@@ -2580,7 +2729,8 @@ test('owner API tokens stay hashed, scoped, auditable and owner-only', async () 
     assert.equal(createdList.length, 1);
     assert.equal(createdList[0].name, 'Automation');
     assert.deepEqual(createdList[0].scopes, [
-      'availability:read', 'bookings:cancel', 'bookings:read', 'bookings:reschedule', 'services:read'
+      'availability:read', 'bookings:cancel', 'bookings:read', 'bookings:reconcile',
+      'bookings:reschedule', 'services:read'
     ]);
     assert.equal(createdList[0].last_used_at, null);
     assert.equal(createdList[0].revoked_at, null);
@@ -2594,7 +2744,8 @@ test('owner API tokens stay hashed, scoped, auditable and owner-only', async () 
     assert.equal(stored.token_hash, createHash('sha256').update(made.token).digest('hex'));
     assert.equal(stored.token_hint, made.token.slice(0, 15));
     assert.deepEqual(stored.scopes, [
-      'availability:read', 'bookings:cancel', 'bookings:read', 'bookings:reschedule', 'services:read'
+      'availability:read', 'bookings:cancel', 'bookings:read', 'bookings:reconcile',
+      'bookings:reschedule', 'services:read'
     ]);
     assert.equal((await db.query<{ count: number }>(
       "select count(*)::int as count from information_schema.columns where table_name='studio_api_tokens' and column_name in ('token','plaintext')"
@@ -2604,14 +2755,20 @@ test('owner API tokens stay hashed, scoped, auditable and owner-only', async () 
     assert.equal(valid.length, 1);
     assert.equal(valid[0].token_id, made.token_id);
     assert.equal(valid[0].token_name, 'Automation');
+    assert.equal(valid[0].owner_id, ids.owner);
     assert.deepEqual(valid[0].scopes, [
-      'availability:read', 'bookings:cancel', 'bookings:read', 'bookings:reschedule', 'services:read'
+      'availability:read', 'bookings:cancel', 'bookings:read', 'bookings:reconcile',
+      'bookings:reschedule', 'services:read'
     ]);
     await assume(db, 'authenticated', ids.owner, 'aal2');
     assert.equal((await create('Unknown scope', ['bookings:read', 'other:read'])).length, 0);
+    assert.equal((await create('Duplicate scope', [
+      'bookings:read', 'bookings:reconcile', 'bookings:create', 'bookings:cancel',
+      'bookings:reschedule', 'services:read', 'bookings:read'
+    ])).length, 0);
     assert.equal((await create('Too many scopes', [
-      'bookings:read', 'bookings:create', 'bookings:cancel', 'bookings:reschedule',
-      'services:read', 'availability:read', 'bookings:read'
+      'bookings:read', 'bookings:reconcile', 'bookings:create', 'bookings:cancel',
+      'bookings:reschedule', 'services:read', 'availability:read', 'bookings:read'
     ])).length, 0);
     assert.equal((await list()).length, 1);
     await assume(db, 'service_role');
