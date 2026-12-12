@@ -1,5 +1,5 @@
 import { webhookEndpointProblem, webhookHeaders } from './webhook-events.ts';
-import { webhookSignature } from './webhook-signature.ts';
+import { webhookSignature, webhookSignatureV2 } from './webhook-signature.ts';
 
 /** The test request must finish quickly, so the page never waits long. */
 export const WEBHOOK_TEST_TIMEOUT_MS = 8_000;
@@ -84,6 +84,8 @@ export async function sendWebhookTest(input: {
   const signedAt = target.signed_at ? new Date(target.signed_at).getTime() : NaN;
   const timestamp = String(Math.floor((Number.isFinite(signedAt) ? signedAt : (input.now ?? Date.now())) / 1000));
   const signature = webhookSignature(target.secret, timestamp, target.request_body);
+  const signatureV2 = webhookSignatureV2(target.secret, timestamp, 'webhook.test',
+    target.delivery_id, target.request_body);
   let responseCode: number | null = null;
   let success = false;
   let errorText: string | null = null;
@@ -91,7 +93,7 @@ export async function sendWebhookTest(input: {
     const response = await fetcher(target.endpoint_url, {
       method: 'POST',
       headers: webhookHeaders({
-        timestamp, signature, event: 'webhook.test', delivery: target.delivery_id
+        timestamp, signature, signatureV2, event: 'webhook.test', delivery: target.delivery_id
       }),
       body: target.request_body,
       signal: AbortSignal.timeout(WEBHOOK_TEST_TIMEOUT_MS)

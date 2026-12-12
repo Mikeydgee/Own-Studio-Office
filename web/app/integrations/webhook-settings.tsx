@@ -5,7 +5,7 @@ import { formatBookingDate } from '../../lib/booking';
 import {
   WEBHOOK_BACKOFF_SECONDS, WEBHOOK_DELIVERY_HEADER, WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES,
   WEBHOOK_EVENTS, WEBHOOK_MAX_ATTEMPTS, WEBHOOK_MAX_TOTAL_ATTEMPTS, WEBHOOK_PAYLOAD_EXAMPLE, WEBHOOK_PAYLOAD_VERSION,
-  WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBHOOK_VERSION_HEADER,
+  WEBHOOK_SIGNATURE_HEADER, WEBHOOK_SIGNATURE_V2_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBHOOK_VERSION_HEADER,
   webhookAttemptStatus, webhookEventLabel, webhookStatusTone, type WebhookAttemptRow,
   type WebhookDeliveryRow, type WebhookEndpointRow, type WebhookEventName
 } from '../../lib/webhook-events';
@@ -89,15 +89,20 @@ export function WebhookSettings({ endpoints, attempts, deliveries, unavailable, 
         <div><dt><code>{WEBHOOK_EVENT_HEADER}</code></dt><dd>The event name.</dd></div>
         <div><dt><code>{WEBHOOK_DELIVERY_HEADER}</code></dt><dd>A stable delivery id. Use it to de-duplicate retries.</dd></div>
         <div><dt><code>{WEBHOOK_TIMESTAMP_HEADER}</code></dt><dd>Unix time in seconds fixed when the delivery was created. A retry reuses it.</dd></div>
-        <div><dt><code>{WEBHOOK_SIGNATURE_HEADER}</code></dt><dd><code>sha256=&lt;hex&gt;</code> over the timestamp, a dot and the raw body. A retry sends the same signature.</dd></div>
+        <div><dt><code>{WEBHOOK_SIGNATURE_V2_HEADER}</code></dt><dd><code>sha256=&lt;hex&gt;</code> over the version, timestamp, event name, delivery id and raw body. Use this header.</dd></div>
+        <div><dt><code>{WEBHOOK_SIGNATURE_HEADER}</code></dt><dd>The legacy signature over the timestamp, a dot and the raw body. It stays for older receivers.</dd></div>
         <div><dt><code>{WEBHOOK_VERSION_HEADER}</code></dt><dd><code>{WEBHOOK_PAYLOAD_VERSION}</code></dd></div>
       </dl>
       <h3>Verify a request</h3>
-      <pre className="webhook-example">{`signed = timestamp + "." + rawRequestBody
-expected = hex(HMAC-SHA256(secret, signed))
-X-Studio-Signature must equal "sha256=" + expected`}</pre>
-      <p>Treat the request body as raw bytes; do not reserialise it before checking the signature. The signed timestamp is fixed when the delivery is created, so a retry carries the same timestamp, body and signature. De-duplicate on the event id in the body or on the delivery id header. Every attempt stores its number, HTTP status, outcome and time.</p>
-      <p>A non-2xx reply, a network error and a timeout are retried automatically. There are at most {WEBHOOK_MAX_ATTEMPTS} automatic attempts. Retry waits are {WEBHOOK_BACKOFF_SECONDS.join(', ')} seconds. A failed delivery has <strong>Retry once</strong>, which queues one more attempt with the same body and signature, up to {WEBHOOK_MAX_TOTAL_ATTEMPTS} attempts in total. A paused or deleted endpoint receives no new request; past attempts stay for audit.</p>
+      <pre className="webhook-example">{`import { createHmac, timingSafeEqual } from "node:crypto";
+
+const signed = ["v2", timestamp, eventName, deliveryId, rawBody].join("\\n");
+const expected = createHmac("sha256", secret).update(signed).digest("hex");
+const received = signatureHeader.replace(/^sha256=/, "");
+const ok = timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(received, "hex"));`}</pre>
+      <p>Use the event name and delivery id from the headers you received. The raw body contains the event id. Treat the body as raw bytes; do not reserialise it before checking the signature. Reject a timestamp outside your accepted window. The signed timestamp is fixed when the delivery is created, so a legitimate retry carries the original timestamp.</p>
+      <p>The worker reads the endpoint secret when each attempt starts. Rotation therefore changes the signature for the next attempt, <strong>including a retry of a delivery that was queued before the rotation</strong>. Update the receiver before you rotate. The old secret stops working at that point. The secret is shown once at creation and once at rotation; store it then. No page or API response shows it again.</p>
+      <p>A non-2xx reply, a network error and a timeout are retried automatically. There are at most {WEBHOOK_MAX_ATTEMPTS} automatic attempts. Retry waits are {WEBHOOK_BACKOFF_SECONDS.join(', ')} seconds. A failed delivery has <strong>Retry once</strong>, which queues one more attempt with the same body and signed timestamp; its signature uses the endpoint's current secret, up to {WEBHOOK_MAX_TOTAL_ATTEMPTS} attempts in total. A paused or deleted endpoint receives no new request; past attempts stay for audit.</p>
       <p>A replay sends the same event id and signed body again as a new delivery row, with the same signed timestamp. De-duplicate on the event id when a replay is intentional. The original failed delivery and its attempts stay unchanged. Replay is owner-only and accepts a failed delivery once.</p>
       <h3>Test delivery</h3>
       <p><strong>Send test</strong> creates one <code>webhook.test</code> event through the same headers and signature. It shows the receiver result at once and adds the attempt to the delivery history below. A test is never retried automatically, so it stops at one attempt. If it fails, <strong>Retry once</strong> can queue one more attempt.</p>
@@ -131,8 +136,12 @@ X-Studio-Signature must equal "sha256=" + expected`}</pre>
           <div>
             <strong>{endpoint.label}</strong>
             <small><code>{endpoint.url}</code></small>
+            <small className="muted">Signed · HMAC-SHA256 · secret rotated {formatBookingDate(endpoint.secret_rotated_at)}</small>
           </div>
-          <span className="status" data-status={endpoint.enabled ? 'done' : 'attention'}>{endpoint.enabled ? 'Active' : 'Paused'}</span>
+          <div className="webhook-endpoint-badges">
+            <span className="status" data-status="done">Signed</span>
+            <span className="status" data-status={endpoint.enabled ? 'done' : 'attention'}>{endpoint.enabled ? 'Active' : 'Paused'}</span>
+          </div>
         </header>
         <p className="webhook-events">{endpoint.events.map((name) => <span key={name}>{WEBHOOK_EVENTS[name as WebhookEventName]?.label ?? name}</span>)}</p>
         <p className="muted webhook-last">
@@ -152,7 +161,7 @@ X-Studio-Signature must equal "sha256=" + expected`}</pre>
           </form>
           <form action={rotateAction}>
             <input type="hidden" name="endpoint" value={endpoint.id} />
-            <button className="button secondary" disabled={rotating}>{rotating ? 'Rotating…' : 'Rotate secret'}</button>
+            <button className="button secondary" disabled={rotating} title="Changes the signature on the next attempt, including queued retries.">{rotating ? 'Rotating…' : 'Rotate secret'}</button>
           </form>
           <form action={deleteWebhookEndpoint}>
             <input type="hidden" name="endpoint" value={endpoint.id} />

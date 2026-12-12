@@ -143,6 +143,7 @@ h3{font-size:1.55rem}
 .webhook-endpoint{padding:14px 0;border-top:1px solid var(--rule)}
 .webhook-endpoint header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
 .webhook-endpoint header>div{display:grid;gap:3px;min-width:0}
+.webhook-endpoint header .webhook-endpoint-badges{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
 .webhook-endpoint header small{color:var(--soft);overflow-wrap:anywhere}
 .webhook-events{display:flex;flex-wrap:wrap;gap:4px;margin:9px 0 0}
 .webhook-events span{background:var(--linen);color:var(--soft);font-size:10px;font-weight:600;letter-spacing:.04em;padding:3px 6px}

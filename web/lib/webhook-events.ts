@@ -4,6 +4,7 @@ export const WEBHOOK_BACKOFF_SECONDS = [10, 30, 90] as const;
 /** Automatic attempts stop at 4. An owner can add one manual attempt at a time, up to this ceiling. */
 export const WEBHOOK_MAX_TOTAL_ATTEMPTS = 8;
 export const WEBHOOK_SIGNATURE_HEADER = 'x-studio-signature';
+export const WEBHOOK_SIGNATURE_V2_HEADER = 'x-studio-signature-v2';
 export const WEBHOOK_TIMESTAMP_HEADER = 'x-studio-timestamp';
 export const WEBHOOK_EVENT_HEADER = 'x-studio-event';
 export const WEBHOOK_DELIVERY_HEADER = 'x-studio-delivery';
@@ -148,11 +149,20 @@ export const WEBHOOK_PAYLOAD_EXAMPLE = JSON.stringify({
   reschedule: null
 }, null, 2);
 
-/** The exact string signed by the sender: the timestamp, a dot and the raw body. */
+/** The legacy string signed by the sender: the timestamp, a dot and the raw body. */
 export const webhookSignatureBase = (timestamp: string, body: string) => `${timestamp}.${body}`;
 
+/**
+ * The v2 signed string binds the raw body to the timestamp, event name and
+ * delivery id. Newlines keep the parts separate; event names and delivery ids
+ * cannot contain a newline.
+ */
+export const webhookSignatureV2Base = (
+  timestamp: string, event: string, delivery: string, body: string
+) => `v2\n${timestamp}\n${event}\n${delivery}\n${body}`;
+
 export function webhookHeaders(input: {
-  timestamp: string; signature: string; event: string; delivery: string;
+  timestamp: string; signature: string; signatureV2: string; event: string; delivery: string;
 }) {
   return {
     'content-type': 'application/json',
@@ -161,6 +171,7 @@ export function webhookHeaders(input: {
     [WEBHOOK_DELIVERY_HEADER]: input.delivery,
     [WEBHOOK_TIMESTAMP_HEADER]: input.timestamp,
     [WEBHOOK_SIGNATURE_HEADER]: `sha256=${input.signature}`,
+    [WEBHOOK_SIGNATURE_V2_HEADER]: `sha256=${input.signatureV2}`,
     [WEBHOOK_VERSION_HEADER]: WEBHOOK_PAYLOAD_VERSION
   };
 }

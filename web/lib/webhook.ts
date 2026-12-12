@@ -1,7 +1,7 @@
 import 'server-only';
 import { systemClient } from './supabase';
 import { webhookEndpointProblem, webhookHeaders } from './webhook-events';
-import { webhookSignature } from './webhook-signature';
+import { webhookSignature, webhookSignatureV2 } from './webhook-signature';
 
 export interface ClaimedWebhook {
   delivery_id: string;
@@ -55,6 +55,8 @@ export async function sendWebhook(deps: WebhookDependencies = {}) {
   const signedAt = new Date(delivery.signed_at).getTime();
   const timestamp = String(Math.floor((Number.isFinite(signedAt) ? signedAt : Date.now()) / 1000));
   const signature = webhookSignature(delivery.secret, timestamp, delivery.request_body);
+  const signatureV2 = webhookSignatureV2(delivery.secret, timestamp, delivery.event_name,
+    delivery.delivery_id, delivery.request_body);
   let statusCode: number | null = null;
   let success = false;
   let retryable = true;
@@ -63,7 +65,7 @@ export async function sendWebhook(deps: WebhookDependencies = {}) {
     const response = await fetcher(delivery.endpoint_url, {
       method: 'POST',
       headers: webhookHeaders({
-        timestamp, signature, event: delivery.event_name, delivery: delivery.delivery_id
+        timestamp, signature, signatureV2, event: delivery.event_name, delivery: delivery.delivery_id
       }),
       body: delivery.request_body,
       signal: AbortSignal.timeout(10_000)

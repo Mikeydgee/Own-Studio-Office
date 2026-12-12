@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   WEBHOOK_DELIVERY_HEADER, WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_EVENTS,
-  WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBHOOK_VERSION_HEADER,
-  webhookEndpointProblem, webhookHeaders, webhookSignatureBase
+  WEBHOOK_SIGNATURE_HEADER, WEBHOOK_SIGNATURE_V2_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBHOOK_VERSION_HEADER,
+  webhookEndpointProblem, webhookHeaders, webhookSignatureBase, webhookSignatureV2Base
 } from '../lib/webhook-events.ts';
-import { webhookSignature, webhookSignatureValid } from '../lib/webhook-signature.ts';
+import {
+  webhookSignature, webhookSignatureValid, webhookSignatureV2, webhookSignatureV2Valid
+} from '../lib/webhook-signature.ts';
 import { sendWebhookTest, WEBHOOK_TEST_TIMEOUT_MS, type WebhookTestTarget } from '../lib/webhook-test.ts';
 
 test('webhook signature covers the documented timestamp and raw body', () => {
@@ -20,17 +22,31 @@ test('webhook signature covers the documented timestamp and raw body', () => {
   assert.equal(webhookSignatureValid(secret, timestamp, `${body} `, `sha256=${expected}`), false);
   assert.equal(webhookSignatureValid(secret, '1765543201', body, `sha256=${expected}`), false);
   assert.equal(webhookSignatureValid(secret, timestamp, body, 'sha256=not-a-signature'), false);
+
+  const event = 'booking.confirmed';
+  const delivery = '40000000-0000-4000-8000-000000000001';
+  const expectedV2 = '556c3ea071ea3e114150c001ad9f110e0bd13a552c1dbe6a9e31f5d1087587e7';
+  assert.equal(webhookSignatureV2Base(timestamp, event, delivery, body),
+    `v2\n${timestamp}\n${event}\n${delivery}\n${body}`);
+  assert.equal(webhookSignatureV2(secret, timestamp, event, delivery, body), expectedV2);
+  assert.equal(webhookSignatureV2Valid(secret, timestamp, event, delivery, body, `sha256=${expectedV2}`), true);
+  assert.equal(webhookSignatureV2Valid(secret, timestamp, event, delivery, `${body} `, `sha256=${expectedV2}`), false);
+  assert.equal(webhookSignatureV2Valid(secret, '1765543201', event, delivery, body, `sha256=${expectedV2}`), false);
+  assert.equal(webhookSignatureV2Valid(secret, timestamp, 'booking.cancelled', delivery, body, `sha256=${expectedV2}`), false);
+  assert.equal(webhookSignatureV2Valid(secret, timestamp, event, '40000000-0000-4000-8000-000000000002', body, `sha256=${expectedV2}`), false);
 });
 
 test('webhook headers carry the event, delivery, timestamp and signature', () => {
   const headers = webhookHeaders({
-    timestamp: '1765543200', signature: 'a'.repeat(64), event: 'booking.confirmed', delivery: 'delivery-1'
+    timestamp: '1765543200', signature: 'a'.repeat(64), signatureV2: 'b'.repeat(64),
+    event: 'booking.confirmed', delivery: 'delivery-1'
   });
   assert.equal(headers['content-type'], 'application/json');
   assert.equal(headers[WEBHOOK_EVENT_HEADER], 'booking.confirmed');
   assert.equal(headers[WEBHOOK_DELIVERY_HEADER], 'delivery-1');
   assert.equal(headers[WEBHOOK_TIMESTAMP_HEADER], '1765543200');
   assert.equal(headers[WEBHOOK_SIGNATURE_HEADER], `sha256=${'a'.repeat(64)}`);
+  assert.equal(headers[WEBHOOK_SIGNATURE_V2_HEADER], `sha256=${'b'.repeat(64)}`);
   assert.equal(headers[WEBHOOK_VERSION_HEADER], '2026-12-12');
   assert.equal(WEBHOOK_EVENT_NAMES.length, 6);
   assert.ok(Object.keys(WEBHOOK_EVENTS).includes('booking.reschedule_requested'));
@@ -107,6 +123,10 @@ test('a test delivery is signed and a 2xx result is recorded as success', async 
   assert.equal(sent[0].headers.get(WEBHOOK_DELIVERY_HEADER), target.delivery_id);
   assert.equal(webhookSignatureValid(
     target.secret, timestamp!, sent[0].body, sent[0].headers.get(WEBHOOK_SIGNATURE_HEADER)!
+  ), true);
+  assert.equal(webhookSignatureV2Valid(
+    target.secret, timestamp!, 'webhook.test', target.delivery_id, sent[0].body,
+    sent[0].headers.get(WEBHOOK_SIGNATURE_V2_HEADER)!
   ), true);
   assert.equal(sent[0].headers.get(WEBHOOK_VERSION_HEADER), '2026-12-12');
   assert.equal(recorded(db.calls)?.args?.p_success, true);

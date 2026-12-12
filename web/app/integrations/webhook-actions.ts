@@ -124,7 +124,7 @@ export async function retryWebhookDelivery(
   revalidatePath('/integrations');
   return {
     status: 'queued', deliveryId,
-    message: 'One more attempt is queued. The worker sends the same body and signature.'
+    message: 'One more attempt is queued. The worker sends the same body and signed timestamp; the signature uses the current secret.'
   };
 }
 
@@ -143,7 +143,7 @@ export async function rotateWebhookSecret(
   revalidatePath('/integrations');
   return {
     status: 'rotated', endpointId, secret: data,
-    message: 'New signing secret. Copy it now. The old secret no longer signs new deliveries.'
+    message: 'New signing secret. Copy it now. The old secret stops signing every attempt after this point, including retries of deliveries already queued.'
   };
 }
 

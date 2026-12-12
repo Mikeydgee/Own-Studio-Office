@@ -87,6 +87,6 @@ export async function redeliverInboundDelivery(
   revalidatePath('/integrations');
   return {
     status: 'queued', deliveryId: delivery,
-    message: 'Another attempt is queued. The worker sends the same body and signature.'
+    message: 'Another attempt is queued. The worker sends the same body and signed timestamp; the signature uses the endpoint’s current secret.'
   };
 }
