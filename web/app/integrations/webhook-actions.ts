@@ -14,6 +14,12 @@ export type WebhookFormState = {
   endpointId?: string;
 };
 
+export type WebhookReplayState = {
+  status?: 'error' | 'queued';
+  message?: string;
+  deliveryId?: string;
+};
+
 function parse(form: FormData) {
   const label = String(form.get('label') ?? '').trim();
   const url = String(form.get('url') ?? '').trim();
@@ -82,6 +88,28 @@ export async function setWebhookEnabled(form: FormData) {
     p_endpoint: endpointId, p_enabled: enabled
   });
   if (!error) revalidatePath('/integrations');
+}
+
+export async function replayWebhookDelivery(
+  _state: WebhookReplayState,
+  form: FormData
+): Promise<WebhookReplayState> {
+  const { db, owner } = await requireMember();
+  if (!owner) return { status: 'error', message: 'Only the studio owner can replay a webhook delivery.' };
+  const deliveryId = String(form.get('delivery') ?? '');
+  if (!isEnquiryId(deliveryId)) return { status: 'error', message: 'That delivery was not found.' };
+  const { data, error } = await db.rpc('studio_webhook_delivery_replay', { p_delivery: deliveryId });
+  if (error || typeof data !== 'string' || !isEnquiryId(data)) {
+    return {
+      status: 'error',
+      message: 'The delivery was not replayed. Only a failed delivery from your endpoint can be replayed once.'
+    };
+  }
+  revalidatePath('/integrations');
+  return {
+    status: 'queued', deliveryId: data,
+    message: `Replay queued as delivery ${data.slice(0, 8)}…. The worker will send the same event with a new delivery id.`
+  };
 }
 
 export async function deleteWebhookEndpoint(form: FormData) {

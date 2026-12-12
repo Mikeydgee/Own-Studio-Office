@@ -82,6 +82,24 @@ export interface WebhookEndpointRow {
   last_attempt_at: string | null;
 }
 
+export interface WebhookDeliveryRow {
+  delivery_id: string;
+  endpoint_id: string;
+  endpoint_label: string;
+  event_id: string;
+  event_name: string;
+  status: string;
+  attempts: number;
+  last_response_code: number | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+  delivered_at: string | null;
+  replay_of: string | null;
+  replayed_at: string | null;
+  replay_id: string | null;
+}
+
 export interface WebhookAttemptRow {
   attempt_id: string;
   delivery_id: string;

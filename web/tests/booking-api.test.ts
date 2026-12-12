@@ -17,6 +17,10 @@ import {
   BOOKING_RECONCILE_DEFAULT_LIMIT, BOOKING_RECONCILE_MAX_LIMIT, bookingReconcilePage,
   decodeBookingCursor, encodeBookingCursor, parseBookingReconcileQuery
 } from '../lib/booking-reconcile.ts';
+import {
+  WEBHOOK_DELIVERY_DEFAULT_LIMIT, WEBHOOK_DELIVERY_MAX_LIMIT,
+  parseWebhookDeliveryQuery, webhookDeliveryView, type WebhookDeliverySource
+} from '../lib/webhook-delivery-api.ts';
 
 const token = `studio_${'a'.repeat(64)}`;
 const source: BookingApiSource = {
@@ -39,11 +43,12 @@ test('API tokens have one documented format and route scopes stay separate', () 
   assert.deepEqual(API_ROUTE_SCOPES, {
     list: 'bookings:read', read: 'bookings:read',
     reconcileList: 'bookings:reconcile', reconcileRead: 'bookings:reconcile',
+    webhookDeliveryList: 'webhooks:read', webhookDeliveryRead: 'webhooks:read',
     create: 'bookings:create', cancel: 'bookings:cancel', reschedule: 'bookings:reschedule',
     services: 'services:read', availability: 'availability:read'
   });
   assert.deepEqual(Object.keys(API_SCOPES), [
-    'bookings:read', 'bookings:reconcile', 'bookings:create', 'bookings:cancel',
+    'bookings:read', 'bookings:reconcile', 'webhooks:read', 'bookings:create', 'bookings:cancel',
     'bookings:reschedule', 'services:read', 'availability:read'
   ]);
   assert.equal(hasScope(['bookings:reconcile'], 'bookings:reconcile'), true);
@@ -55,6 +60,9 @@ test('API tokens have one documented format and route scopes stay separate', () 
   assert.equal(hasScope(['bookings:read'], 'bookings:create'), false);
   assert.equal(hasScope(['bookings:create'], 'bookings:read'), false);
   assert.equal(hasScope(['bookings:cancel'], 'bookings:cancel'), true);
+  assert.equal(hasScope(['webhooks:read'], 'webhooks:read'), true);
+  assert.equal(hasScope(['bookings:read'], 'webhooks:read'), false);
+  assert.equal(hasScope(['webhooks:read'], 'bookings:read'), false);
 });
 
 test('idempotency keys are optional, bounded and payload-sensitive', () => {
@@ -250,6 +258,63 @@ test('a reconciliation walk returns each stable row once and stops on the last p
   const walked = [rows[0], rows[1], rows[2], rows[3]].map((row) => row.id);
   assert.equal(new Set(walked).size, rows.length);
   assert.deepEqual(walked, rows.map((row) => row.id));
+});
+
+test('webhook delivery reads are bounded and expose no secrets', () => {
+  const parse = (query: string) => parseWebhookDeliveryQuery(new URLSearchParams(query));
+  const empty = parse('');
+  assert.equal(empty.ok, true);
+  if (empty.ok) {
+    assert.equal(empty.query.limit, WEBHOOK_DELIVERY_DEFAULT_LIMIT);
+    assert.equal(empty.query.endpoint, null);
+    assert.equal(empty.query.status, null);
+  }
+  const max = parse(`limit=${WEBHOOK_DELIVERY_MAX_LIMIT}&status=failed&endpoint=10000000-0000-4000-8000-000000000010`);
+  assert.equal(max.ok, true);
+  if (max.ok) {
+    assert.equal(max.query.limit, WEBHOOK_DELIVERY_MAX_LIMIT);
+    assert.equal(max.query.status, 'failed');
+    assert.equal(max.query.endpoint, '10000000-0000-4000-8000-000000000010');
+  }
+  for (const [query, field] of [
+    ['limit=0', 'limit'], ['limit=51', 'limit'], ['limit=two', 'limit'], ['limit=1.5', 'limit'],
+    ['endpoint=not-a-uuid', 'endpoint'], ['status=parked', 'status']
+  ] as const) {
+    const result = parse(query);
+    assert.equal(result.ok, false, query);
+    if (!result.ok) assert.equal(result.problem.field, field);
+  }
+
+  const source: WebhookDeliverySource = {
+    delivery_id: '10000000-0000-4000-8000-000000000010',
+    endpoint_id: '10000000-0000-4000-8000-000000000011',
+    endpoint_label: 'Scheduling receiver',
+    event_id: '10000000-0000-4000-8000-000000000012',
+    event_name: 'booking.confirmed',
+    status: 'failed',
+    attempts: 4,
+    last_response_code: 503,
+    last_error: 'The receiver returned HTTP 503.',
+    created_at: '2026-12-12T10:00:00.574487+00:00',
+    updated_at: '2026-12-12T10:02:10.000Z',
+    delivered_at: null,
+    replay_of: null,
+    replayed_at: null,
+    replay_id: null
+  };
+  const view = webhookDeliveryView(source);
+  assert.deepEqual(Object.keys(view).sort(), [
+    'attempts', 'created_at', 'delivered_at', 'endpoint_id', 'endpoint_label', 'event',
+    'event_id', 'id', 'last_error', 'last_response_code', 'replay_id', 'replay_of',
+    'replayed_at', 'status', 'updated_at'
+  ]);
+  assert.equal(view.created_at, '2026-12-12T10:00:00.574Z');
+  assert.equal(view.event_id, source.event_id);
+  assert.equal(view.id, source.delivery_id);
+  const json = JSON.stringify(view);
+  for (const privateValue of [
+    'receiver.example', 'secret', 'request_body', 'created_by', 'client@example.com', '07700 900000'
+  ]) assert.equal(json.includes(privateValue), false);
 });
 
 test('bearer parsing and hints never expose a full token', () => {

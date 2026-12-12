@@ -87,10 +87,14 @@ test('migrations apply in order to a clean Postgres database', async () => {
       "select column_name from information_schema.columns where table_name='studio_bookings' and column_name in ('owner_id','updated_at') order by column_name"
     )).rows.map((row) => row.column_name), ['owner_id', 'updated_at']);
     assert.deepEqual((await db.query<{ routine_name: string }>(
-      "select routine_name from information_schema.routines where routine_name in ('studio_api_booking_page','studio_api_booking_read','studio_api_reconcile_available') order by routine_name"
+      "select routine_name from information_schema.routines where routine_name in ('studio_api_booking_page','studio_api_booking_read','studio_api_reconcile_available','studio_api_webhook_delivery_page','studio_api_webhook_delivery_read') order by routine_name"
     )).rows.map((row) => row.routine_name), [
-      'studio_api_booking_page', 'studio_api_booking_read', 'studio_api_reconcile_available'
+      'studio_api_booking_page', 'studio_api_booking_read', 'studio_api_reconcile_available',
+      'studio_api_webhook_delivery_page', 'studio_api_webhook_delivery_read'
     ]);
+    assert.deepEqual((await db.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name='studio_webhook_deliveries' and column_name in ('replay_of','replayed_by','replayed_at') order by column_name"
+    )).rows.map((row) => row.column_name), ['replay_of', 'replayed_at', 'replayed_by']);
   } finally {
     await db.close();
   }
@@ -1427,6 +1431,230 @@ test('paused and deleted webhooks stop sends but keep the attempt audit', async 
   }
 });
 
+test('a failed webhook delivery is owner-visible and replays as a fresh protected delivery', async () => {
+  const db = await install();
+  try {
+    const secondOwner = '20000000-0000-4000-8000-000000000001';
+    await db.query('insert into auth.users values ($1)', [secondOwner]);
+    await db.query("insert into studio_members(user_id,role) values ($1,'owner')", [secondOwner]);
+    type Endpoint = { endpoint_id: string; secret: string };
+    type Claim = {
+      delivery_id: string; endpoint_id: string; event_name: string; request_body: string;
+      attempt: number; attempt_id: string; claim_token: string;
+    };
+    type Delivery = {
+      delivery_id: string; endpoint_id: string; endpoint_label: string; event_id: string;
+      event_name: string; status: string; attempts: number; last_response_code: number | null;
+      last_error: string | null; created_at: string; updated_at: string; delivered_at: string | null;
+      replay_of: string | null; replayed_at: string | null; replay_id: string | null;
+    };
+    const add = async (starts: string) => (await db.query<{ id: string }>(
+      `insert into studio_bookings (name,email,phone,notes,kind,starts_at,status)
+       values ('Webhook Replay','replay@example.com','07700 900000','Private replay note','consultation',$1,'pending') returning id`,
+      [starts]
+    )).rows[0];
+    const confirm = async (id: string) => { await db.query("update studio_bookings set status='confirmed' where id=$1", [id]); };
+    const claim = async () => (await db.query<Claim>('select * from studio_claim_webhook_delivery()')).rows[0] ?? null;
+    const record = async (
+      item: Claim, ok: boolean, code: number | null, error: string | null, retryable: boolean
+    ) => (await db.query<{ outcome: string }>(
+      'select studio_webhook_record_attempt($1,$2,$3,$4,$5,$6,$7) as outcome',
+      [item.delivery_id, item.claim_token, item.attempt_id, ok, code, error, retryable]
+    )).rows[0].outcome;
+    const list = async () => (await db.query<Delivery>(
+      'select * from studio_webhook_delivery_list(null,20)'
+    )).rows;
+    const replay = async (id: string) => (await db.query<{ replay: string | null }>(
+      'select studio_webhook_delivery_replay($1) as replay', [id]
+    )).rows[0].replay;
+    const slots = bookingSlots(new Date());
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const endpoint = (await db.query<Endpoint>(
+      "select * from studio_webhook_endpoint_create('Replay receiver','https://receiver.example/replay',array['booking.confirmed'])"
+    )).rows[0];
+    await assume(db, 'service_role');
+    const booking = await add(slots[0].start);
+    await confirm(booking.id);
+
+    let terminal: Claim | null = null;
+    let stableDeliveryId = '';
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      terminal = await claim();
+      assert.ok(terminal);
+      if (attempt === 1) stableDeliveryId = terminal.delivery_id;
+      assert.equal(terminal.delivery_id, stableDeliveryId);
+      assert.equal(terminal.attempt, attempt);
+      if (attempt === 1) {
+        assert.equal((await db.query<{ event_id: string }>(
+          'select event_id from studio_webhook_deliveries where id=$1', [terminal.delivery_id]
+        )).rows.length, 1);
+      }
+      assert.equal(
+        await record(terminal, false, 503, 'The receiver returned HTTP 503.', true),
+        attempt < 4 ? 'retry' : 'failed'
+      );
+      if (attempt < 4) {
+        await db.query("update studio_webhook_deliveries set next_attempt_at=now()-interval '1 second' where id=$1", [terminal.delivery_id]);
+      }
+    }
+    assert.ok(terminal);
+    const originalId = terminal.delivery_id;
+    const originalBody = terminal.request_body;
+    const originalEventId = (await db.query<{ event_id: string }>(
+      'select event_id from studio_webhook_deliveries where id=$1', [originalId]
+    )).rows[0].event_id;
+    assert.equal(await claim(), null);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const failedList = await list();
+    assert.equal(failedList.length, 1);
+    assert.equal(failedList[0].delivery_id, originalId);
+    assert.equal(failedList[0].endpoint_label, 'Replay receiver');
+    assert.equal(failedList[0].event_id, originalEventId);
+    assert.equal(failedList[0].status, 'failed');
+    assert.equal(failedList[0].attempts, 4);
+    assert.equal(failedList[0].last_response_code, 503);
+    assert.equal(failedList[0].last_error, 'The receiver returned HTTP 503.');
+    assert.equal(failedList[0].replay_of, null);
+    assert.equal(failedList[0].replay_id, null);
+    assert.ok(failedList[0].delivered_at === null);
+
+    await assume(db, 'authenticated', secondOwner, 'aal2');
+    assert.deepEqual(await list(), []);
+    assert.equal(await replay(originalId), null);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual(await list(), []);
+    assert.equal(await replay(originalId), null);
+
+    await assume(db, 'anon');
+    await assert.rejects(() => db.query('select * from studio_webhook_delivery_list(null,20)'), /permission denied/);
+    await assert.rejects(() => db.query('select studio_webhook_delivery_replay($1)', [originalId]), /permission denied/);
+    await assert.rejects(() => db.query('select * from studio_api_webhook_delivery_page($1,20,null,null)', [ids.owner]), /permission denied/);
+    await assert.rejects(() => db.query('select * from studio_api_webhook_delivery_read($1,$2)', [ids.owner, originalId]), /permission denied/);
+    await assert.rejects(() => db.query('select studio_api_webhook_delivery_available()'), /permission denied/);
+    await assert.rejects(() => db.query('select * from studio_webhook_deliveries'), /permission denied/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ available: boolean }>(
+      'select studio_api_webhook_delivery_available() as available'
+    )).rows[0].available, true);
+    const replayId = await replay(originalId);
+    assert.ok(replayId);
+    assert.match(replayId, /^[0-9a-f-]{36}$/);
+    assert.notEqual(replayId, originalId);
+    assert.equal(await replay(originalId), null);
+    const replayedList = await list();
+    assert.equal(replayedList.length, 2);
+    const original = replayedList.find((row) => row.delivery_id === originalId);
+    const replayed = replayedList.find((row) => row.delivery_id === replayId);
+    assert.ok(original && replayed);
+    assert.equal(original.status, 'failed');
+    assert.equal(original.attempts, 4);
+    assert.equal(original.replay_id, replayId);
+    assert.equal(original.replayed_at, null);
+    assert.equal(replayed.event_id, originalEventId);
+    assert.equal(replayed.event_name, 'booking.confirmed');
+    assert.equal(replayed.status, 'queued');
+    assert.equal(replayed.attempts, 0);
+    assert.equal(replayed.replay_of, originalId);
+    assert.ok(replayed.replayed_at);
+    assert.equal(replayed.replay_id, null);
+
+    await assume(db, 'service_role');
+    const replayRow = (await db.query<{
+      request_body: string; replayed_by: string; attempts: number; status: string;
+    }>('select request_body,replayed_by,attempts,status from studio_webhook_deliveries where id=$1', [replayId]
+    )).rows[0];
+    assert.equal(replayRow.request_body, originalBody);
+    assert.equal(replayRow.replayed_by, ids.owner);
+    assert.equal(replayRow.attempts, 0);
+    assert.equal(replayRow.status, 'queued');
+    const originalAttempts = (await db.query<{ attempt: number; status: string }>(
+      'select attempt,status from studio_webhook_attempts where delivery_id=$1 order by attempt', [originalId]
+    )).rows;
+    assert.deepEqual(originalAttempts, [
+      { attempt: 1, status: 'failed' }, { attempt: 2, status: 'failed' },
+      { attempt: 3, status: 'failed' }, { attempt: 4, status: 'failed' }
+    ]);
+
+    const replayClaim = await claim();
+    assert.ok(replayClaim);
+    assert.equal(replayClaim.delivery_id, replayId);
+    assert.equal(replayClaim.attempt, 1);
+    assert.equal(replayClaim.event_name, 'booking.confirmed');
+    assert.equal(replayClaim.request_body, originalBody);
+    assert.equal(await record(replayClaim, true, 200, null, false), 'delivered');
+    assert.equal(await record(replayClaim, true, 200, null, false), 'stale');
+    assert.equal(await claim(), null);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const finalList = await list();
+    const finalOriginal = finalList.find((row) => row.delivery_id === originalId);
+    const finalReplay = finalList.find((row) => row.delivery_id === replayId);
+    assert.ok(finalOriginal && finalReplay);
+    assert.equal(finalOriginal.status, 'failed');
+    assert.equal(finalOriginal.attempts, 4);
+    assert.equal(finalOriginal.last_response_code, 503);
+    assert.equal(finalOriginal.last_error, 'The receiver returned HTTP 503.');
+    assert.equal(finalReplay.status, 'delivered');
+    assert.equal(finalReplay.attempts, 1);
+    assert.equal(finalReplay.last_response_code, 200);
+    assert.equal(finalReplay.last_error, null);
+    assert.equal(await replay(replayId), null);
+
+    await assume(db, 'service_role');
+    assert.deepEqual((await db.query<{ attempt: number; status: string }>(
+      'select attempt,status from studio_webhook_attempts where delivery_id=$1 order by attempt', [replayId]
+    )).rows, [{ attempt: 1, status: 'delivered' }]);
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_webhook_attempts where delivery_id=$1', [originalId]
+    )).rows[0].count, 4);
+
+    const apiPage = (await db.query<Delivery & { endpoint_url?: string; secret?: string; request_body?: string }>(
+      'select * from studio_api_webhook_delivery_page($1,20,null,null)', [ids.owner]
+    )).rows;
+    assert.equal(apiPage.length, 2);
+    for (const row of apiPage) {
+      assert.equal('endpoint_url' in row, false);
+      assert.equal('secret' in row, false);
+      assert.equal('request_body' in row, false);
+      assert.equal('created_by' in row, false);
+      assert.deepEqual(Object.keys(row).sort(), [
+        'attempts', 'created_at', 'delivered_at', 'delivery_id', 'endpoint_id', 'endpoint_label',
+        'event_id', 'event_name', 'last_error', 'last_response_code', 'replay_id', 'replay_of',
+        'replayed_at', 'status', 'updated_at'
+      ]);
+    }
+    const apiRead = (await db.query<Delivery>(
+      'select * from studio_api_webhook_delivery_read($1,$2)', [ids.owner, replayId]
+    )).rows;
+    assert.equal(apiRead.length, 1);
+    assert.equal(apiRead[0].delivery_id, replayId);
+    assert.equal(apiRead[0].status, 'delivered');
+    assert.deepEqual((await db.query(
+      'select * from studio_api_webhook_delivery_page($1,20,null,null)', [secondOwner]
+    )).rows, []);
+    assert.deepEqual((await db.query(
+      'select * from studio_api_webhook_delivery_read($1,$2)', [secondOwner, replayId]
+    )).rows, []);
+    assert.deepEqual((await db.query(
+      'select * from studio_api_webhook_delivery_page($1,20,null,null)', [ids.staff]
+    )).rows, []);
+    assert.deepEqual((await db.query(
+      'select * from studio_api_webhook_delivery_page($1,0,null,null)', [ids.owner]
+    )).rows, []);
+    assert.deepEqual((await db.query(
+      'select * from studio_api_webhook_delivery_page($1,20,null,$2)', [ids.owner, 'parked']
+    )).rows, []);
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_webhook_deliveries where endpoint_id=$1', [endpoint.endpoint_id]
+    )).rows[0].count, 2);
+  } finally {
+    await db.close();
+  }
+});
+
 test('company documents stay hidden until the owner approves each revision', async () => {
   const db = await install();
   try {
@@ -2720,8 +2948,8 @@ test('owner API tokens stay hashed, scoped, auditable and owner-only', async () 
 
     await assume(db, 'authenticated', ids.owner, 'aal2');
     const made = (await create('Automation', [
-      'bookings:read', 'bookings:reconcile', 'bookings:cancel', 'bookings:reschedule',
-      'services:read', 'availability:read'
+      'bookings:read', 'bookings:reconcile', 'webhooks:read', 'bookings:cancel',
+      'bookings:reschedule', 'services:read', 'availability:read'
     ]))[0];
     assert.match(made.token, /^studio_[a-f0-9]{64}$/);
     assert.match(made.token_id, /^[0-9a-f-]{36}$/);
@@ -2730,7 +2958,7 @@ test('owner API tokens stay hashed, scoped, auditable and owner-only', async () 
     assert.equal(createdList[0].name, 'Automation');
     assert.deepEqual(createdList[0].scopes, [
       'availability:read', 'bookings:cancel', 'bookings:read', 'bookings:reconcile',
-      'bookings:reschedule', 'services:read'
+      'bookings:reschedule', 'services:read', 'webhooks:read'
     ]);
     assert.equal(createdList[0].last_used_at, null);
     assert.equal(createdList[0].revoked_at, null);
@@ -2745,7 +2973,7 @@ test('owner API tokens stay hashed, scoped, auditable and owner-only', async () 
     assert.equal(stored.token_hint, made.token.slice(0, 15));
     assert.deepEqual(stored.scopes, [
       'availability:read', 'bookings:cancel', 'bookings:read', 'bookings:reconcile',
-      'bookings:reschedule', 'services:read'
+      'bookings:reschedule', 'services:read', 'webhooks:read'
     ]);
     assert.equal((await db.query<{ count: number }>(
       "select count(*)::int as count from information_schema.columns where table_name='studio_api_tokens' and column_name in ('token','plaintext')"
@@ -2758,7 +2986,7 @@ test('owner API tokens stay hashed, scoped, auditable and owner-only', async () 
     assert.equal(valid[0].owner_id, ids.owner);
     assert.deepEqual(valid[0].scopes, [
       'availability:read', 'bookings:cancel', 'bookings:read', 'bookings:reconcile',
-      'bookings:reschedule', 'services:read'
+      'bookings:reschedule', 'services:read', 'webhooks:read'
     ]);
     await assume(db, 'authenticated', ids.owner, 'aal2');
     assert.equal((await create('Unknown scope', ['bookings:read', 'other:read'])).length, 0);

@@ -6,15 +6,16 @@ import {
   WEBHOOK_BACKOFF_SECONDS, WEBHOOK_DELIVERY_HEADER, WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES,
   WEBHOOK_EVENTS, WEBHOOK_MAX_ATTEMPTS, WEBHOOK_PAYLOAD_EXAMPLE, WEBHOOK_PAYLOAD_VERSION,
   WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBHOOK_VERSION_HEADER,
-  webhookAttemptStatus, webhookStatusTone, type WebhookAttemptRow, type WebhookEndpointRow,
-  type WebhookEventName
+  webhookAttemptStatus, webhookStatusTone, type WebhookAttemptRow, type WebhookDeliveryRow,
+  type WebhookEndpointRow, type WebhookEventName
 } from '../../lib/webhook-events';
 import {
-  createWebhookEndpoint, deleteWebhookEndpoint, rotateWebhookSecret, setWebhookEnabled,
-  type WebhookFormState
+  createWebhookEndpoint, deleteWebhookEndpoint, replayWebhookDelivery, rotateWebhookSecret,
+  setWebhookEnabled, type WebhookFormState, type WebhookReplayState
 } from './webhook-actions';
 
 const emptyState: WebhookFormState = {};
+const emptyReplayState: WebhookReplayState = {};
 
 function Secret({ state }: { state: WebhookFormState }) {
   if (!state.secret) return null;
@@ -25,14 +26,16 @@ function Secret({ state }: { state: WebhookFormState }) {
   </div>;
 }
 
-export function WebhookSettings({ endpoints, attempts, unavailable, baseUrlConfigured }: {
+export function WebhookSettings({ endpoints, attempts, deliveries, unavailable, baseUrlConfigured }: {
   endpoints: WebhookEndpointRow[];
   attempts: WebhookAttemptRow[];
+  deliveries: WebhookDeliveryRow[];
   unavailable: boolean;
   baseUrlConfigured: boolean;
 }) {
   const [createState, createAction, creating] = useActionState(createWebhookEndpoint, emptyState);
   const [rotateState, rotateAction, rotating] = useActionState(rotateWebhookSecret, emptyState);
+  const [replayState, replayAction, replaying] = useActionState(replayWebhookDelivery, emptyReplayState);
 
   return <section className="panel integration webhook-panel">
     <header className="webhook-heading">
@@ -46,8 +49,11 @@ export function WebhookSettings({ endpoints, attempts, unavailable, baseUrlConfi
       </span>
     </header>
 
-    {unavailable && <p className="notice" role="alert">Webhooks are unavailable. Apply migration <code>20261212310000_booking_webhooks.sql</code> and refresh.</p>}
+    {unavailable && <p className="notice" role="alert">Webhooks are unavailable. Apply migrations through <code>20261212370000_webhook_delivery_replay.sql</code> and refresh.</p>}
     {!baseUrlConfigured && <p className="notice" role="status">No public Desk base URL is set. Webhook delivery does not need one; payloads carry booking data only.</p>}
+    {replayState.message && <p role={replayState.status === 'error' ? 'alert' : 'status'} className={replayState.status === 'error' ? 'notice' : 'muted'}>
+      {replayState.message}
+    </p>}
 
     <details className="integration-settings webhook-docs">
       <summary>Event names, payload and signature</summary>
@@ -73,6 +79,7 @@ export function WebhookSettings({ endpoints, attempts, unavailable, baseUrlConfi
 expected = hex(HMAC-SHA256(secret, signed))
 X-Studio-Signature must equal "sha256=" + expected`}</pre>
       <p>Reject a timestamp older than five minutes. Treat the request body as raw bytes; do not reserialise it before checking the signature. Retries use the same delivery id. There are at most {WEBHOOK_MAX_ATTEMPTS} attempts. Retry waits are {WEBHOOK_BACKOFF_SECONDS.join(', ')} seconds. A paused or deleted endpoint receives no new request; past attempts stay for audit.</p>
+      <p>A replay sends the same event id and signed body again with a new delivery id. De-duplicate on the event id in the payload when a replay is intentional. The original failed delivery and its attempts stay unchanged. Replay is owner-only and accepts a failed delivery once.</p>
     </details>
 
     {!unavailable && <form action={createAction} className="stack webhook-create">
@@ -128,6 +135,35 @@ X-Studio-Signature must equal "sha256=" + expected`}</pre>
           </form>
         </div>
         {rotateState.endpointId === endpoint.id && <Secret state={rotateState} />}
+        <div className="webhook-delivery-block">
+          <div className="panel-heading"><div><p className="eyebrow">Delivery history</p><h4>Recent deliveries</h4></div><span className="muted">Newest first</span></div>
+          {deliveries.filter((delivery) => delivery.endpoint_id === endpoint.id).length
+            ? <ul className="webhook-deliveries">
+              {deliveries.filter((delivery) => delivery.endpoint_id === endpoint.id).slice(0, 8).map((delivery) => <li key={delivery.delivery_id}>
+                <div>
+                  <strong>{WEBHOOK_EVENTS[delivery.event_name as WebhookEventName]?.label ?? delivery.event_name}</strong>
+                  <small>
+                    Attempt {delivery.attempts}/{WEBHOOK_MAX_ATTEMPTS}
+                    {delivery.last_response_code ? ` · HTTP ${delivery.last_response_code}` : ''}
+                    {delivery.replay_of ? ` · Replay of ${delivery.replay_of.slice(0, 8)}…` : ''}
+                  </small>
+                  <small className="muted">Delivery {delivery.delivery_id.slice(0, 8)}… · Event {delivery.event_id.slice(0, 8)}…</small>
+                  {delivery.last_error && <small className="muted">{delivery.last_error}</small>}
+                  <small className="muted">{formatBookingDate(delivery.updated_at)}</small>
+                </div>
+                <span className="status" data-status={webhookStatusTone(delivery.status)}>
+                  {webhookAttemptStatus[delivery.status] ?? delivery.status}
+                </span>
+                {delivery.status === 'failed' && !delivery.replay_id
+                  ? <form action={replayAction}>
+                    <input type="hidden" name="delivery" value={delivery.delivery_id} />
+                    <button className="button secondary" disabled={replaying}>{replaying ? 'Replaying…' : 'Replay failed delivery'}</button>
+                  </form>
+                  : delivery.replay_id ? <small className="muted">Replay queued</small> : null}
+              </li>)}
+            </ul>
+            : <p className="muted">No deliveries for this endpoint yet.</p>}
+        </div>
       </article>)}
     </div>}
 

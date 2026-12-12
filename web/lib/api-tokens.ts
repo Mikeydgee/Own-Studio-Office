@@ -12,6 +12,10 @@ export const API_SCOPES = {
     label: 'Reconcile bookings',
     detail: 'Page and read current bookings after a webhook or a missed event.'
   },
+  'webhooks:read': {
+    label: 'Read webhook deliveries',
+    detail: 'Read delivery status and retry history for your own webhook endpoints.'
+  },
   'bookings:create': {
     label: 'Create bookings',
     detail: 'Create a confirmed booking through the API.'
@@ -44,6 +48,8 @@ export const API_ROUTE_SCOPES = {
   read: 'bookings:read',
   reconcileList: 'bookings:reconcile',
   reconcileRead: 'bookings:reconcile',
+  webhookDeliveryList: 'webhooks:read',
+  webhookDeliveryRead: 'webhooks:read',
   create: 'bookings:create',
   cancel: 'bookings:cancel',
   reschedule: 'bookings:reschedule',

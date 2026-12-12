@@ -44,7 +44,7 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
       </span>
     </header>
 
-    {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply the booking API migrations through <code>20261212360000_booking_api_reconcile.sql</code> and refresh.</p>}
+    {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply the booking API migrations through <code>20261212370000_webhook_delivery_replay.sql</code> and refresh.</p>}
     {!apiBaseUrl && <p className="notice" role="status">No public Desk base URL is set. The API still works on the current host. Set <code>STUDIO_DESK_URL</code> to show copyable examples.</p>}
 
     <details className="integration-settings api-docs">
@@ -60,6 +60,8 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
         <div><code>GET /api/v1/bookings/&#123;id&#125;</code><span>One booking. Scope <code>bookings:read</code>.</span></div>
         <div><code>GET /api/v1/reconcile/bookings</code><span>A paginated booking list with filters. Scope <code>bookings:reconcile</code>.</span></div>
         <div><code>GET /api/v1/reconcile/bookings/&#123;id&#125;</code><span>One current booking for reconciliation. Scope <code>bookings:reconcile</code>.</span></div>
+        <div><code>GET /api/v1/webhooks/deliveries</code><span>Your recent webhook deliveries. Scope <code>webhooks:read</code>.</span></div>
+        <div><code>GET /api/v1/webhooks/deliveries/&#123;id&#125;</code><span>One webhook delivery. Scope <code>webhooks:read</code>.</span></div>
         <div><code>POST /api/v1/bookings</code><span>Create a confirmed booking. Scope <code>bookings:create</code>.</span></div>
         <div><code>POST /api/v1/bookings/&#123;id&#125;/cancel</code><span>Cancel a booking. Scope <code>bookings:cancel</code>.</span></div>
         <div><code>POST /api/v1/bookings/&#123;id&#125;/reschedule</code><span>Request an offered new time. Scope <code>bookings:reschedule</code>.</span></div>
@@ -89,6 +91,12 @@ curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\
   }
 }`}</pre>
       <p>The single read returns <code>404 not_found</code> for an unknown id or a booking owned by another owner. Both reconciliation routes record activity and return the same rate-limit headers as every other versioned call.</p>
+      <h3>Webhook delivery status</h3>
+      <p>Scope <code>webhooks:read</code>. Use this route to recover a missed or failed event. Each row carries the stable delivery id, the originating event id, the event name, endpoint label, status, attempts, last response code, last error and timestamps. A replay has its own delivery id, the same event id and body, and <code>replay_of</code> points at the failed delivery. Use the event id inside the signed payload to de-duplicate an intentional replay.</p>
+      <pre className="webhook-example">{`curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/webhooks/deliveries?limit=20&status=failed"
+
+curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/webhooks/deliveries/delivery-uuid"`}</pre>
+      <p><code>limit</code> is 1 to 50 and defaults to 25. <code>status</code> accepts <code>queued</code>, <code>sending</code>, <code>delivered</code>, <code>failed</code> or <code>skipped</code>. <code>endpoint</code> is an optional endpoint UUID. The response never includes the endpoint URL, signing secret, raw request body or owner columns. A delivery from another owner returns <code>404 not_found</code>.</p>
       <h3>Create</h3>
       <pre className="webhook-example">{`{
   "name": "Ada Lovelace",

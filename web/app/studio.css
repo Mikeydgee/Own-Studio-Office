@@ -155,6 +155,15 @@ h3{font-size:1.55rem}
 .webhook-attempts li>div{display:grid;gap:2px;min-width:0}
 .webhook-attempts small{color:var(--soft);font-size:11px;overflow-wrap:anywhere}
 .webhook-attempts time{color:var(--soft);font-size:11px;white-space:nowrap}
+.webhook-delivery-block{margin-top:14px;padding-top:12px;border-top:1px solid var(--rule)}
+.webhook-delivery-block .panel-heading{padding:0;border:0;margin-bottom:6px}
+.webhook-delivery-block h4{font-size:13px;margin:0}
+.webhook-deliveries{list-style:none;padding:0;margin:0}
+.webhook-deliveries li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 0}
+.webhook-deliveries li+li{border-top:1px solid var(--rule)}
+.webhook-deliveries li>div{display:grid;gap:2px;min-width:0}
+.webhook-deliveries small{color:var(--soft);font-size:11px;overflow-wrap:anywhere}
+.webhook-deliveries form{margin:0}
 .webhook-docs h3{font-size:1rem;margin:15px 0 7px}
 .webhook-docs p{margin-top:9px}
 .webhook-event-list{display:grid;gap:5px;margin-top:10px}
@@ -204,6 +213,7 @@ h3{font-size:1.55rem}
   .webhook-heading{display:grid}.webhook-heading .status{justify-self:start}
   .webhook-heading{display:grid}.webhook-heading .status{justify-self:start}
   .webhook-attempts li{grid-template-columns:minmax(0,1fr) auto}.webhook-attempts time{grid-column:1/-1}
+  .webhook-deliveries li{grid-template-columns:minmax(0,1fr) auto}.webhook-deliveries form,.webhook-deliveries li>small{grid-column:1/-1}
   .webhook-headers div{grid-template-columns:1fr}
 }
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

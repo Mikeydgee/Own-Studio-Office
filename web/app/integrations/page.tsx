@@ -12,7 +12,7 @@ import { PushSettings } from './push-settings';
 import { WebhookSettings } from './webhook-settings';
 import { ApiTokenSettings } from './api-token-settings';
 import { readSettingsStatus } from '../../lib/vercel-integration-settings';
-import type { WebhookAttemptRow, WebhookEndpointRow } from '../../lib/webhook-events';
+import type { WebhookAttemptRow, WebhookDeliveryRow, WebhookEndpointRow } from '../../lib/webhook-events';
 import type { ApiActivityRow, ApiTokenRow } from '../../lib/api-tokens';
 
 export const dynamic = 'force-dynamic';
@@ -23,7 +23,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
   const { supabase, resend, calendar, mail } = await searchParams;
   const runs = () => db.from('studio_runs').select('started_at,status,last_error')
     .order('started_at', { ascending: false }).order('id', { ascending: false });
-  const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts, apiTokens, apiActivity, idempotencyReady, reconcileReady] = await Promise.all([
+  const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts, webhookDeliveries, apiTokens, apiActivity, idempotencyReady, reconcileReady] = await Promise.all([
     runs().limit(1).maybeSingle<WorkerRun>(),
     runs().neq('status', 'running').limit(1).maybeSingle<WorkerRun>(),
     runs().eq('status', 'failed').limit(1).maybeSingle<WorkerRun>(),
@@ -34,6 +34,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
     db.rpc('studio_retryable_mail'),
     db.rpc('studio_webhook_endpoint_list'),
     db.rpc('studio_webhook_attempt_list', { p_endpoint: null, p_limit: 20 }),
+    db.rpc('studio_webhook_delivery_list', { p_endpoint: null, p_limit: 50 }),
     db.rpc('studio_api_token_list'),
     db.rpc('studio_api_activity_list', { p_limit: 20 }),
     db.rpc('studio_api_idempotency_available'),
@@ -60,7 +61,8 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
   }} />
   <WebhookSettings endpoints={(webhookEndpoints.data ?? []) as WebhookEndpointRow[]}
     attempts={(webhookAttempts.data ?? []) as WebhookAttemptRow[]}
-    unavailable={Boolean(webhookEndpoints.error || webhookAttempts.error)}
+    deliveries={(webhookDeliveries.data ?? []) as WebhookDeliveryRow[]}
+    unavailable={Boolean(webhookEndpoints.error || webhookAttempts.error || webhookDeliveries.error)}
     baseUrlConfigured={Boolean(process.env.STUDIO_DESK_URL)} />
   <ApiTokenSettings tokens={(apiTokens.data ?? []) as ApiTokenRow[]}
     activity={(apiActivity.data ?? []) as ApiActivityRow[]}
