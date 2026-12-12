@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { requireMember } from '../../lib/access';
 import { resendUsesOAuth } from '../../lib/config';
 import { integrationSettings, integrationValues, type IntegrationGroup, type SettingProblem } from '../../lib/integration-settings';
+import { testModelConnection } from '../../lib/model';
 import { connectSettings, deploySavedSettings, writeSettings } from '../../lib/vercel-integration-settings';
 
 interface ActionState {
@@ -60,6 +61,13 @@ export async function saveIntegrationSettings(_: ActionState, form: FormData): P
   } catch {
     return { error: true, message: 'Vercel settings are unavailable. Check the management connection and try again.' };
   }
+}
+
+export async function testAgentModel(): Promise<ActionState> {
+  const { owner } = await requireMember();
+  if (!owner) return { error: true, message: 'Only the studio owner can test the AI provider.' };
+  const result = await testModelConnection();
+  return result.ok ? { message: result.message } : { error: true, message: result.message };
 }
 
 export async function deployIntegrationSettings(): Promise<ActionState> {

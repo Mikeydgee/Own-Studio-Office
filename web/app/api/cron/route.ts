@@ -20,12 +20,17 @@ export const maxDuration = 90;
 
 async function drain(work: () => Promise<boolean>, kind: WorkerError) {
   let count = 0;
-  try {
-    while (count < 3 && await work()) count += 1;
-    return { count };
-  } catch {
-    return { count, failure: kind };
+  let failure: WorkerError | undefined;
+  // A failed task is deferred, so the next claim can use other queued work.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      if (!await work()) break;
+      count += 1;
+    } catch {
+      failure = kind;
+    }
   }
+  return { count, ...(failure ? { failure } : {}) };
 }
 
 export async function GET(request: Request) {

@@ -6,7 +6,7 @@ import { team, type Task } from './studio';
 import { parseDraft, type StudioDraft } from './draft';
 import { parseHandoff, type HandoffRequest } from './handoffs';
 import { taskFileExcerpts } from './intake-files';
-import { generateText, ModelBudgetReached } from './model';
+import { generateText, ModelBudgetReached, ModelUnavailable } from './model';
 import { approvedKnowledge } from './knowledge-context';
 
 async function incomingHandoff(taskId: string) {
@@ -26,6 +26,7 @@ async function generateReview(task: Task): Promise<string> {
     Write concise UK English for John Neal. Return a JSON object containing summary (short summary), nextAction (one recommended next action),
     missing (array of missing information), and draft (plain-text draft or an empty string).
     You may also include one optional handoff object with to, subject, message, data and reason when another agent must take the next action.
+    Keep the JSON small: summary at most 80 words, nextAction at most 40 words, at most 6 missing items, and draft at most 220 words.
     Use one of these agent keys for to: michael, pam, meredith, oscar, nick, iris, angela. By default send the handoff to michael.
     Send directly to another agent only when a specific exception applies, and put that exception in reason. Do not hand off to yourself.
     Do not send an automatic handoff to oscar; send finance questions to michael so the owner can route them.
@@ -36,7 +37,7 @@ async function generateReview(task: Task): Promise<string> {
     document observations in summary when excerpts are supplied.
     ${reference ? `Approved company reference follows. Use it for policy, terms and process. If it does not answer a question, say what is missing.\n${reference}` : 'No approved company reference documents are available. Do not invent policy or terms.'}`,
     JSON.stringify({ lane: task.lane, title: task.title, studioInput: task.detail, incomingHandoff: handoff, attachments }),
-    1200
+    2000
   );
 }
 
@@ -90,14 +91,22 @@ export async function runTask() {
     }
   } catch (error) {
     const budgetReached = error instanceof ModelBudgetReached;
+    const providerDown = error instanceof ModelUnavailable;
+    const exhausted = !budgetReached && !providerDown && task.attempts >= 3;
+    const retryAt = new Date(Date.now() + (providerDown ? 60 : 15) * 60_000).toISOString();
     const { error: resetError } = await db.from('studio_tasks')
-      .update({ status: !budgetReached && task.attempts >= 3 ? 'failed' : 'queued', claim_token: null,
-        ...(budgetReached ? { attempts: task.attempts - 1, claimed_at: null } : {}) })
+      .update({
+        status: exhausted ? 'failed' : 'queued',
+        claim_token: null,
+        not_before: budgetReached ? null : retryAt,
+        ...(budgetReached || providerDown ? { attempts: task.attempts - 1 } : {}),
+        ...(budgetReached ? { claimed_at: null } : {})
+      })
       .eq('id', task.id).eq('claim_token', task.claim_token);
     if (resetError) throw new Error('Task retry could not be recorded');
     if (budgetReached) return false;
     // A retry is persisted before the health monitor marks this run failed.
-    throw new Error('Draft attempt failed');
+    throw new Error(providerDown ? 'AI provider unavailable' : 'Draft attempt failed');
   }
   const { error: saveError } = await db.from('studio_tasks')
     .update({ status: 'review', result, draft_sections: sections, ...projectResult }).eq('id', task.id).eq('claim_token', task.claim_token);

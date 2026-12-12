@@ -6,6 +6,7 @@ import { workerErrors, type workerState, type WorkerError } from '../../lib/work
 import { ownerPushConfigured } from '../../lib/owner-push';
 import type { SettingsStatus } from '../../lib/vercel-integration-settings';
 import { SettingsConnection, SettingsFields } from './settings-fields';
+import { TestModelForm } from './settings-form';
 import { ProviderConnection, ResendConnection, SupabaseConnection } from './provider-connections';
 import { CalendarConnection } from './calendar-connection';
 
@@ -55,6 +56,7 @@ export function Integrations({ preview, health, settings, supabaseNotice, resend
           ownerEmail={ownerEmail} ready={outboundConfigured()} problem={outboundIssue} retryable={retryable} mailNotice={mailNotice} />}
         {!preview && (group === 'mem0' || group === 'inbound' || group === 'model') && <ProviderConnection group={group} connected={status}
           name={group === 'model' && model ? `Open ${model.label} console` : undefined} href={group === 'model' ? model?.consoleUrl : undefined} />}
+        {!preview && group === 'model' && modelConfigured() && <TestModelForm />}
         <SettingsFields group={group} settings={settings} title={['supabase', 'mem0', 'outbound'].includes(group) ? 'Enter credentials manually' : undefined} />
       </section>)}
       {!preview && ownerUid && <CalendarConnection settings={settings} uid={ownerUid} notice={calendarNotice} />}
