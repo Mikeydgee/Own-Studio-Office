@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { requireMember } from '../../lib/access';
 import {
-  BOOKING_KINDS, calendarMoveText, formatBookingDate, isBookingKind, rescheduleDecisionNotice
+  BOOKING_KINDS, bookingCalendarSync, calendarRepairAllNotice, calendarRepairNotice, calendarSyncSummary,
+  formatBookingDate, isBookingKind, rescheduleDecisionNotice
 } from '../../lib/booking';
 import { systemClient } from '../../lib/supabase';
 import { Shell } from '../shell';
-import { createBookingCalendarEvent, decideReschedule, updateBooking } from './actions';
+import { decideReschedule, repairAllBookingCalendarSync, repairBookingCalendarSync, updateBooking } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +25,14 @@ const notices: Record<string, string> = {
   'reschedule-already-accepted': 'This request was already accepted.',
   'reschedule-already-declined': 'This request was already declined.',
   'reschedule-failed': 'The reschedule decision could not be saved. Try again.',
+  'calendar-sync-already': 'This booking is already in sync. No calendar change was needed.',
+  'calendar-sync-busy': 'A calendar repair is already running for this booking. Refresh in a moment.',
+  'calendar-sync-cancelled': 'That booking is cancelled. The repair did not create an event for it.',
+  'calendar-sync-not-confirmed': 'Confirm the booking before creating a calendar event.',
+  'calendar-sync-invalid': 'The booking state changed. Refresh and try again.',
+  'calendar-sync-stale': 'The booking changed while the repair started. Refresh and try again.',
+  'calendar-sync-failed': 'The calendar repair could not start. Try again.',
+  'calendar-sync-record-failed': 'The calendar action ran, but the result could not be saved. Refresh and check Google Calendar.',
   denied: 'Only the studio owner can confirm, cancel or move bookings.',
   invalid: 'That booking cannot be changed.',
   missing: 'That booking was not found.',
@@ -33,7 +42,9 @@ const notices: Record<string, string> = {
 const alertNotices = new Set([
   'confirmed-no-calendar', 'cancelled-calendar', 'calendar-setup', 'calendar-failed',
   'reschedule-stale', 'reschedule-conflict', 'reschedule-invalid-slot', 'reschedule-expired',
-  'reschedule-cancelled', 'reschedule-failed', 'denied', 'invalid', 'missing', 'failed'
+  'reschedule-cancelled', 'reschedule-failed', 'calendar-sync-cancelled', 'calendar-sync-invalid',
+  'calendar-sync-stale', 'calendar-sync-failed', 'calendar-sync-record-failed',
+  'denied', 'invalid', 'missing', 'failed'
 ]);
 
 function outcomeNotice(notice?: string, calendar?: string, email?: string) {
@@ -93,33 +104,40 @@ interface BookingRow {
   cancelled_via: string | null;
   calendar_cleanup_status: string | null;
   calendar_move_status: string | null;
-}
-
-function calendarCleanupText(row: BookingRow) {
-  switch (row.calendar_cleanup_status) {
-    case 'removed': return 'Calendar event removed.';
-    case 'failed': return 'Calendar event could not be removed. Remove it in Google Calendar.';
-    case 'not_configured': return 'Calendar not connected. Check the calendar for an event.';
-    case 'pending': return 'Calendar removal pending.';
-    case 'none': return 'There was no calendar event.';
-    default: return row.calendar_event_id ? 'Calendar event saved.' : 'No calendar event yet.';
-  }
+  calendar_sync_reason: string | null;
+  calendar_sync_at: string | null;
+  calendar_move_at: string | null;
+  calendar_sync_attempt_at: string | null;
 }
 
 const statusTone = (status: BookingRow['status']) =>
   status === 'confirmed' ? 'done' : status === 'cancelled' ? 'failed' : 'attention';
 
+function countParam(value?: string) {
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? Math.trunc(number) : 0;
+}
+
 export default async function BookingsPage({ searchParams }: {
-  searchParams: Promise<{ notice?: string; calendar?: string; email?: string }>;
+  searchParams: Promise<{
+    notice?: string; calendar?: string; email?: string; result?: string;
+    synced?: string; not_connected?: string; failed?: string;
+  }>;
 }) {
   const { owner } = await requireMember();
-  const { notice, calendar, email } = await searchParams;
-  const outcome = outcomeNotice(notice, calendar, email);
+  const { notice, calendar, email, result, synced, not_connected: notConnected, failed } = await searchParams;
+  const outcome = outcomeNotice(notice, calendar, email)
+    ?? (notice === 'calendar-repaired' ? calendarRepairNotice(result) : null)
+    ?? (notice === 'calendar-synced-all'
+      ? calendarRepairAllNotice({ synced: countParam(synced), not_connected: countParam(notConnected), failed: countParam(failed) })
+      : null)
+    ?? (notice === 'calendar-sync-none' ? { text: 'All bookings are already in sync.', tone: 'status' as const } : null);
   const db = systemClient();
   const { data, error } = await db.from('studio_bookings')
-    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,task_id,requested_starts_at,reschedule_status,cancelled_via,calendar_cleanup_status,calendar_move_status')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,task_id,requested_starts_at,reschedule_status,cancelled_via,calendar_cleanup_status,calendar_move_status,calendar_sync_reason,calendar_sync_at,calendar_move_at,calendar_sync_attempt_at')
     .order('starts_at', { ascending: true }).limit(100);
   const rows = (data ?? []) as BookingRow[];
+  const summary = calendarSyncSummary(rows);
 
   return <Shell active="bookings" owner={owner}>
     <header className="page-heading">
@@ -137,6 +155,26 @@ export default async function BookingsPage({ searchParams }: {
     </p>}
     {error && <p className="notice" role="alert">Bookings could not be loaded. Refresh to try again.</p>}
 
+    {rows.length > 0 && <section className="panel calendar-sync-panel">
+      <div className="panel-heading">
+        <div>
+          <p className="eyebrow">Calendar sync</p>
+          <h2>{summary.needsSync
+            ? `${summary.needsSync} booking${summary.needsSync === 1 ? '' : 's'} need${summary.needsSync === 1 ? 's' : ''} sync`
+            : 'All bookings in sync'}</h2>
+        </div>
+        {owner && summary.needsSync > 0 && <form action={repairAllBookingCalendarSync}>
+          <button className="button">Sync all that need it</button>
+        </form>}
+      </div>
+      <p className="calendar-sync-summary">
+        {summary.healthy} healthy
+        {summary.notConnected > 0 && ` · ${summary.notConnected} calendar not connected`}
+        {summary.pending > 0 && ` · ${summary.pending} not confirmed yet`}
+        {' · '}A repair never sends a client email.
+      </p>
+    </section>}
+
     <section className="panel">
       <div className="panel-heading">
         <div><p className="eyebrow">Requests</p><h2>{rows.length} in the diary</h2></div>
@@ -144,7 +182,9 @@ export default async function BookingsPage({ searchParams }: {
       </div>
       {rows.length ? <div className="project-card-body">
         <ul className="project-activity">
-          {rows.map((row) => <li key={row.id}>
+          {rows.map((row) => {
+            const sync = bookingCalendarSync(row);
+            return <li key={row.id}>
             <time dateTime={row.starts_at}>{formatBookingDate(row.starts_at)}</time>
             <p><strong>{row.name}</strong> · {isBookingKind(row.kind) ? BOOKING_KINDS[row.kind] : 'Visit'}
               {' '}<span className="status" data-status={statusTone(row.status)}>{row.status === 'pending' ? 'To confirm' : row.status === 'confirmed' ? 'Confirmed' : 'Cancelled'}</span></p>
@@ -159,42 +199,52 @@ export default async function BookingsPage({ searchParams }: {
             {row.reschedule_status === 'declined' && <p className="notice" role="alert">
               Reschedule declined. The booking stays at {formatBookingDate(row.starts_at)}.
             </p>}
-            <p className="muted">
-              {row.status === 'cancelled'
-                ? calendarCleanupText(row)
-                : calendarMoveText(Boolean(row.calendar_event_id), row.calendar_move_status)}
-              {row.cancelled_via === 'client' && ' · Cancelled by the client'}
-              {row.task_id && <> · <Link className="text-link" href={`/?task=${row.task_id}#review`}>Open the studio task</Link></>}
-            </p>
-            {owner && row.status !== 'cancelled' && <div className="project-buttons">
-              {row.reschedule_status === 'requested' && row.requested_starts_at && <>
-                <form action={decideReschedule}>
+            <div className="booking-calendar-sync" data-state={sync.state}>
+              <span className="status" data-status={sync.state === 'healthy' ? 'done' : sync.state === 'not_needed' ? 'attention' : 'failed'}>
+                {sync.label}
+              </span>
+              <span className="calendar-sync-detail">{sync.detail}</span>
+              {sync.at && <span className="calendar-sync-at">Last attempt {formatBookingDate(sync.at)}</span>}
+            </div>
+            {(row.cancelled_via === 'client' || row.task_id) && <p className="muted">
+              {row.cancelled_via === 'client' && 'Cancelled by the client'}
+              {row.cancelled_via === 'client' && row.task_id && ' · '}
+              {row.task_id && <Link className="text-link" href={`/?task=${row.task_id}#review`}>Open the studio task</Link>}
+            </p>}
+            {owner && <div className="project-buttons">
+              {sync.action && <form action={repairBookingCalendarSync}>
+                <input type="hidden" name="booking" value={row.id} />
+                <button className="button secondary">
+                  {sync.action === 'create' ? 'Create calendar event' : sync.action === 'remove' ? 'Remove calendar event' : 'Repair calendar event'}
+                </button>
+              </form>}
+              {row.status !== 'cancelled' && <>
+                {row.reschedule_status === 'requested' && row.requested_starts_at && <>
+                  <form action={decideReschedule}>
+                    <input type="hidden" name="booking" value={row.id} />
+                    <input type="hidden" name="decision" value="accept" />
+                    <input type="hidden" name="requested" value={row.requested_starts_at} />
+                    <button className="button secondary">Accept new time</button>
+                  </form>
+                  <form action={decideReschedule}>
+                    <input type="hidden" name="booking" value={row.id} />
+                    <input type="hidden" name="decision" value="decline" />
+                    <input type="hidden" name="requested" value={row.requested_starts_at} />
+                    <button className="button secondary">Decline</button>
+                  </form>
+                </>}
+                {row.status === 'pending' && <form action={updateBooking}>
                   <input type="hidden" name="booking" value={row.id} />
-                  <input type="hidden" name="decision" value="accept" />
-                  <input type="hidden" name="requested" value={row.requested_starts_at} />
-                  <button className="button secondary">Accept new time</button>
-                </form>
-                <form action={decideReschedule}>
+                  <button className="button secondary" name="operation" value="confirm">Confirm</button>
+                </form>}
+                <form action={updateBooking}>
                   <input type="hidden" name="booking" value={row.id} />
-                  <input type="hidden" name="decision" value="decline" />
-                  <input type="hidden" name="requested" value={row.requested_starts_at} />
-                  <button className="button secondary">Decline</button>
+                  <button className="button secondary" name="operation" value="cancel">Cancel</button>
                 </form>
               </>}
-              {row.status === 'pending' && <form action={updateBooking}>
-                <input type="hidden" name="booking" value={row.id} />
-                <button className="button secondary" name="operation" value="confirm">Confirm</button>
-              </form>}
-              {row.status === 'confirmed' && !row.calendar_event_id && <form action={createBookingCalendarEvent}>
-                <input type="hidden" name="booking" value={row.id} />
-                <button className="button secondary">Create calendar event</button>
-              </form>}
-              <form action={updateBooking}>
-                <input type="hidden" name="booking" value={row.id} />
-                <button className="button secondary" name="operation" value="cancel">Cancel</button>
-              </form>
             </div>}
-          </li>)}
+          </li>;
+          })}
         </ul>
       </div> : <p className="empty">No bookings yet. The public page is at <Link className="text-link" href="/book">/book</Link>.</p>}
     </section>

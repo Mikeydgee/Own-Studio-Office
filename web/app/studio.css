@@ -183,6 +183,20 @@ h3{font-size:1.55rem}
 .project-warning svg{flex-shrink:0;margin-top:3px}
 .project-action,.project-source,.project-prompts,.project-card-body>h3{margin-top:15px}
 .project-buttons{display:flex;gap:8px;flex-wrap:wrap}
+.calendar-sync-panel{margin-bottom:20px}
+.calendar-sync-panel .panel-heading{align-items:flex-start}
+.calendar-sync-summary{padding:0 22px 18px;color:var(--soft);font-size:13px}
+.booking-calendar-sync{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:8px;font-size:13px}
+.booking-calendar-sync .status{flex-shrink:0}
+.calendar-sync-detail{color:var(--soft);overflow-wrap:anywhere}
+.calendar-sync-at{color:var(--soft);font-size:12px}
+@media(max-width:680px){
+  .calendar-sync-panel .panel-heading{flex-wrap:wrap;align-items:flex-start}
+  .calendar-sync-panel .panel-heading>div{min-width:0}
+  .calendar-sync-panel .panel-heading h2{font-size:1.9rem}
+  .calendar-sync-panel .panel-heading form,.calendar-sync-panel .panel-heading .button{width:100%}
+  .calendar-sync-summary{padding-inline:12px}
+}
 .project-prompts h3{display:flex;align-items:center;gap:8px;margin-bottom:12px}
 .project-prompts details,.project-source,.project-edit{padding:11px 0;border-top:1px solid var(--rule)}
 .project-prompts details form,.project-prompts details p,.project-edit form{margin-top:10px}

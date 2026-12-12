@@ -229,6 +229,168 @@ export function bookingRescheduleEmailBody(input: {
   return lines.join('\n').slice(0, 8000);
 }
 
+/** A stable Google event id makes a repeated repair update the same event. */
+export function bookingCalendarEventId(bookingId: string) {
+  const compact = bookingId.replace(/-/g, '').toLowerCase();
+  // Google calendar event ids use base32hex: lowercase a-v and 0-9 only.
+  return /^[a-f0-9]{32}$/.test(compact) ? `studio${compact}` : null;
+}
+
+export type CalendarSyncState = 'healthy' | 'needs_sync' | 'not_connected' | 'not_needed';
+
+export interface CalendarSyncInput {
+  status: string;
+  calendar_event_id: string | null;
+  calendar_move_status: string | null;
+  calendar_cleanup_status: string | null;
+  calendar_sync_reason: string | null;
+  calendar_sync_at: string | null;
+  calendar_move_at: string | null;
+  calendar_sync_attempt_at: string | null;
+}
+
+export interface CalendarSyncView {
+  state: CalendarSyncState;
+  label: string;
+  detail: string;
+  at: string | null;
+  action: 'create' | 'update' | 'remove' | null;
+  needsRepair: boolean;
+}
+
+const CALENDAR_ATTEMPT_MS = 2 * 60_000;
+
+function calendarAttemptIsFresh(value: string | null, now: number) {
+  const at = value ? Date.parse(value) : NaN;
+  return Number.isFinite(at) && now - at < CALENDAR_ATTEMPT_MS;
+}
+
+/**
+ * Derive the staff calendar state from the fields the database records. A
+ * confirmed booking needs an event. A cancelled booking must not keep one.
+ * Pending bookings have no calendar duty yet.
+ */
+export function bookingCalendarSync(input: CalendarSyncInput, now = Date.now()): CalendarSyncView {
+  const at = input.calendar_sync_at ?? input.calendar_move_at ?? null;
+  const reason = input.calendar_sync_reason?.trim() || null;
+  const running = calendarAttemptIsFresh(input.calendar_sync_attempt_at, now);
+
+  if (input.status === 'pending') {
+    return {
+      state: 'not_needed', label: 'Not in calendar yet', detail: 'Confirm the booking first.',
+      at: null, action: null, needsRepair: false
+    };
+  }
+
+  if (input.status === 'confirmed') {
+    if (!input.calendar_event_id) {
+      const disconnected = input.calendar_move_status === 'not_configured';
+      return {
+        state: disconnected ? 'not_connected' : 'needs_sync',
+        label: disconnected ? 'Calendar not connected' : 'Needs sync',
+        detail: running ? 'Calendar repair is running.' : reason ?? (disconnected
+          ? 'Google Calendar is not connected. The booking has no event.'
+          : 'No calendar event is recorded.'),
+        at: running ? input.calendar_sync_attempt_at : at,
+        action: running ? null : 'create',
+        needsRepair: true
+      };
+    }
+    if (input.calendar_move_status === 'failed'
+      || input.calendar_move_status === 'not_configured'
+      || input.calendar_move_status === 'pending') {
+      const disconnected = input.calendar_move_status === 'not_configured';
+      const detail = running ? 'Calendar repair is running.' : reason ?? (disconnected
+        ? 'Google Calendar is not connected. The event was not updated.'
+        : input.calendar_move_status === 'pending'
+          ? 'The last calendar update did not finish.'
+          : 'The last calendar update failed.');
+      return {
+        state: disconnected ? 'not_connected' : 'needs_sync',
+        label: disconnected ? 'Calendar not connected' : 'Needs sync',
+        detail,
+        at: running ? input.calendar_sync_attempt_at : at,
+        action: running ? null : 'update',
+        needsRepair: true
+      };
+    }
+    return {
+      state: 'healthy', label: 'Calendar in sync',
+      detail: input.calendar_move_status === 'none' ? 'Original event unchanged.' : 'Event saved.',
+      at, action: null, needsRepair: false
+    };
+  }
+
+  if (input.status === 'cancelled') {
+    if (!input.calendar_event_id) {
+      return {
+        state: 'healthy', label: 'No live calendar event',
+        detail: reason ? `No event is recorded. ${reason}` : 'No event is recorded for this cancellation.',
+        at, action: null, needsRepair: false
+      };
+    }
+    const disconnected = input.calendar_cleanup_status === 'not_configured';
+    return {
+      state: disconnected ? 'not_connected' : 'needs_sync',
+      label: disconnected ? 'Calendar not connected' : 'Needs sync',
+      detail: running ? 'Calendar repair is running.' : reason ?? (disconnected
+        ? 'Google Calendar is not connected. The event was not removed.'
+        : 'The cancelled booking still has a calendar event.'),
+      at: running ? input.calendar_sync_attempt_at : at,
+      action: running ? null : 'remove',
+      needsRepair: true
+    };
+  }
+
+  return {
+    state: 'not_needed', label: 'Calendar not checked', detail: 'This booking has no calendar duty.',
+    at: null, action: null, needsRepair: false
+  };
+}
+
+export function calendarSyncSummary(rows: CalendarSyncInput[]) {
+  const views = rows.map((row) => bookingCalendarSync(row));
+  return {
+    needsSync: views.filter((view) => view.needsRepair).length,
+    notConnected: views.filter((view) => view.state === 'not_connected').length,
+    healthy: views.filter((view) => view.state === 'healthy').length,
+    pending: views.filter((view) => view.state === 'not_needed').length
+  };
+}
+
+export function calendarRepairNotice(result?: string) {
+  switch (result) {
+    case 'created': return { text: 'Calendar repaired. The event was created.', tone: 'status' as const };
+    case 'updated': return { text: 'Calendar repaired. The event was updated.', tone: 'status' as const };
+    case 'removed': return { text: 'Calendar repaired. The calendar event was removed.', tone: 'status' as const };
+    case 'not_configured': return {
+      text: 'Calendar repair could not run. Google Calendar is not connected. The booking still needs sync.',
+      tone: 'alert' as const
+    };
+    case 'failed': return {
+      text: 'Calendar repair failed. The booking still needs sync. Check Google Calendar.',
+      tone: 'alert' as const
+    };
+    default: return { text: 'Calendar repair ran. Refresh to check the booking.', tone: 'status' as const };
+  }
+}
+
+export function calendarRepairAllNotice(input: { synced?: number; not_connected?: number; failed?: number }) {
+  const synced = Math.max(0, Math.trunc(input.synced ?? 0));
+  const notConnected = Math.max(0, Math.trunc(input.not_connected ?? 0));
+  const failed = Math.max(0, Math.trunc(input.failed ?? 0));
+  if (!synced && !notConnected && !failed) {
+    return { text: 'All bookings are already in sync.', tone: 'status' as const };
+  }
+  const parts = [`${synced} synced`];
+  if (notConnected) parts.push(`${notConnected} still not connected`);
+  if (failed) parts.push(`${failed} failed`);
+  return {
+    text: `Calendar sync finished. ${parts.join(', ')}.`,
+    tone: notConnected || failed ? 'alert' as const : 'status' as const
+  };
+}
+
 export function calendarMoveText(hasEvent: boolean, status?: string | null) {
   switch (status) {
     case 'updated': return 'Calendar event moved.';

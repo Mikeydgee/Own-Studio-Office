@@ -558,6 +558,169 @@ test('staff accept or decline one requested reschedule with a real calendar and 
   }
 });
 
+test('owner calendar sync repair claims one or many bookings and records honest outcomes', async () => {
+  const db = await install();
+  try {
+    type Claim = {
+      outcome: string; booking_id: string | null; action: string | null;
+      starts_at: string | Date | null; booking_status: string | null; attempt: string | null;
+    };
+    await assume(db, 'service_role');
+    const add = async (
+      name: string, starts: string, status: 'confirmed' | 'cancelled' | 'pending',
+      event: string | null, move: string | null, cleanup: string | null = null, reason: string | null = null
+    ) => (await db.query<{ id: string }>(
+      `insert into studio_bookings
+        (name,email,kind,starts_at,status,calendar_event_id,calendar_move_status,calendar_cleanup_status,calendar_sync_reason)
+       values ($1,$2,'consultation',$3,$4,$5,$6,$7,$8) returning id`,
+      [name, `${name.split(' ')[0].toLowerCase()}@example.com`, starts, status, event, move, cleanup, reason]
+    )).rows[0];
+
+    const singleCreate = await add('Create One', '2027-01-04T10:00:00Z', 'confirmed', null, null);
+    const singleUpdated = await add('Update One', '2027-01-05T10:00:00Z', 'confirmed', 'evt_single_updated', 'failed');
+    const singleStale = await add('Stale One', '2027-01-06T10:00:00Z', 'confirmed', 'evt_single_stale', 'failed');
+    const singleRemove = await add('Remove One', '2027-01-07T10:00:00Z', 'cancelled', 'evt_single_remove', null, 'failed');
+    const healthy = await add('Healthy One', '2027-01-08T10:00:00Z', 'confirmed', 'evt_healthy', 'updated');
+    const pending = await add('Pending One', '2027-01-11T10:00:00Z', 'pending', null, null);
+    const bulkCreate = await add('Bulk Create', '2027-01-12T10:00:00Z', 'confirmed', null, null);
+    const bulkUpdate = await add('Bulk Update', '2027-01-13T10:00:00Z', 'confirmed', 'evt_bulk_update', 'failed');
+    const bulkRemove = await add('Bulk Remove', '2027-01-14T10:00:00Z', 'cancelled', 'evt_bulk_remove', null, 'not_configured');
+    const bulkFail = await add('Bulk Fail', '2027-01-15T10:00:00Z', 'confirmed', 'evt_bulk_fail', 'failed');
+    const noConfig = await add('No Config', '2027-01-18T10:00:00Z', 'confirmed', null, 'not_configured');
+
+    const claim = async (booking: string, action: string | null = null) => (await db.query<Claim>(
+      'select * from studio_booking_calendar_sync_claim($1,$2)', [booking, action]
+    )).rows[0];
+    const record = async (booking: string, outcome: string, event: string | null, attempt: string | null, reason: string | null) =>
+      (await db.query<{ ok: boolean }>(
+        'select studio_booking_record_calendar_move($1,$2,$3,$4,$5) as ok',
+        [booking, outcome, event, attempt, reason]
+      )).rows[0].ok;
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await claim(singleCreate.id)).outcome, 'denied');
+
+    await assume(db, 'authenticated', undefined, 'aal2');
+    assert.equal((await claim(singleCreate.id)).outcome, 'denied');
+
+    await assume(db, 'anon');
+    await assert.rejects(db.query('select * from studio_booking_calendar_sync_claim($1,$2)', [singleCreate.id, null]),
+      /permission denied/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const crossing = await db.query<Claim>(
+      'select * from studio_booking_calendar_sync_claim($1,$2)',
+      ['00000000-0000-4000-8000-000000000099', null]
+    );
+    assert.equal(crossing.rows[0].outcome, 'missing');
+    assert.equal((await claim(pending.id)).outcome, 'not_confirmed');
+    assert.equal((await claim(healthy.id)).outcome, 'already_synced');
+    assert.equal((await claim(singleRemove.id, 'create')).outcome, 'cancelled');
+    assert.equal((await claim(singleCreate.id, 'update')).outcome, 'invalid_action');
+
+    const first = await claim(singleCreate.id);
+    assert.equal(first.outcome, 'claimed');
+    assert.equal(first.action, 'create');
+    assert.equal(first.booking_status, 'confirmed');
+    assert.match(first.attempt ?? '', /^[0-9a-f-]{36}$/);
+    assert.deepEqual(Object.keys(first).sort(), ['action', 'attempt', 'booking_id', 'booking_status', 'outcome', 'starts_at']);
+    assert.equal((await claim(singleCreate.id)).outcome, 'busy');
+
+    await assume(db, 'service_role');
+    assert.equal(await record(singleCreate.id, 'created', 'evt_single_created', first.attempt, null), true);
+    await assume(db, 'service_role');
+    const createdRow = (await db.query<{
+      calendar_event_id: string; calendar_move_status: string; calendar_sync_reason: string | null;
+      calendar_sync_at: string | Date | null; calendar_sync_attempt: string | null;
+    }>('select calendar_event_id,calendar_move_status,calendar_sync_reason,calendar_sync_at,calendar_sync_attempt '
+      + 'from studio_bookings where id=$1', [singleCreate.id])).rows[0];
+    assert.deepEqual({
+      event: createdRow.calendar_event_id, move: createdRow.calendar_move_status,
+      reason: createdRow.calendar_sync_reason, dated: createdRow.calendar_sync_at !== null,
+      attempt: createdRow.calendar_sync_attempt
+    }, { event: 'evt_single_created', move: 'created', reason: null, dated: true, attempt: null });
+    assert.equal(await record(singleCreate.id, 'created', 'evt_single_created', first.attempt, null), false);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await claim(singleCreate.id)).outcome, 'already_synced');
+
+    const update = await claim(singleUpdated.id);
+    assert.equal(update.action, 'update');
+    await assume(db, 'service_role');
+    assert.equal(await record(singleUpdated.id, 'updated', 'evt_single_updated', update.attempt, null), true);
+    assert.deepEqual((await db.query(
+      'select calendar_move_status,calendar_event_id from studio_bookings where id=$1', [singleUpdated.id]
+    )).rows, [{ calendar_move_status: 'updated', calendar_event_id: 'evt_single_updated' }]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const stale = await claim(singleStale.id);
+    assert.equal(stale.action, 'update');
+    await assume(db, 'service_role');
+    assert.equal(await record(singleStale.id, 'created', 'evt_single_replacement', stale.attempt, null), true);
+    assert.deepEqual((await db.query(
+      'select calendar_move_status,calendar_event_id from studio_bookings where id=$1', [singleStale.id]
+    )).rows, [{ calendar_move_status: 'created', calendar_event_id: 'evt_single_replacement' }]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const remove = await claim(singleRemove.id);
+    assert.equal(remove.action, 'remove');
+    await assume(db, 'service_role');
+    assert.equal(await record(singleRemove.id, 'none', null, remove.attempt, null), true);
+    assert.deepEqual((await db.query(
+      'select status,calendar_cleanup_status,calendar_event_id from studio_bookings where id=$1', [singleRemove.id]
+    )).rows, [{ status: 'cancelled', calendar_cleanup_status: 'removed', calendar_event_id: null }]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const all = (await db.query<Claim>('select * from studio_booking_calendar_sync_claim_all()')).rows;
+    assert.equal(all.length, 5);
+    assert.deepEqual(all.map((row) => row.action).sort(), ['create', 'create', 'remove', 'update', 'update']);
+    assert.ok(all.every((row) => row.outcome === 'claimed' && row.attempt && row.booking_id));
+    assert.deepEqual(Object.keys(all[0]).sort(), ['action', 'attempt', 'booking_id', 'booking_status', 'outcome', 'starts_at']);
+    assert.equal((await db.query<Claim>('select * from studio_booking_calendar_sync_claim_all()')).rows[0].outcome, 'none');
+
+    const claims = Object.fromEntries(all.map((row) => [row.booking_id, row]));
+    const make = claims[bulkCreate.id];
+    const updateBulk = claims[bulkUpdate.id];
+    const removeBulk = claims[bulkRemove.id];
+    const failBulk = claims[bulkFail.id];
+    const configBulk = claims[noConfig.id];
+    assert.ok(make?.attempt && updateBulk?.attempt && removeBulk?.attempt && failBulk?.attempt && configBulk?.attempt);
+
+    await assume(db, 'service_role');
+    assert.equal(await record(bulkCreate.id, 'created', 'evt_bulk_created', make.attempt, null), true);
+    assert.equal(await record(bulkUpdate.id, 'updated', 'evt_bulk_updated', updateBulk.attempt, null), true);
+    assert.equal(await record(bulkRemove.id, 'none', null, removeBulk.attempt, null), true);
+    assert.equal(await record(bulkFail.id, 'failed', null, failBulk.attempt, 'Google Calendar returned an error.'), true);
+    assert.equal(await record(noConfig.id, 'not_configured', null, configBulk.attempt, null), true);
+
+    assert.deepEqual((await db.query<{
+      calendar_move_status: string; calendar_event_id: string | null; calendar_sync_reason: string | null;
+      calendar_sync_at: string | Date | null;
+    }>('select calendar_move_status,calendar_event_id,calendar_sync_reason,calendar_sync_at '
+      + 'from studio_bookings where id=$1', [bulkFail.id])).rows.map((row) => ({
+      move: row.calendar_move_status, event: row.calendar_event_id, reason: row.calendar_sync_reason,
+      dated: row.calendar_sync_at !== null
+    })), [{ move: 'failed', event: 'evt_bulk_fail', reason: 'Google Calendar returned an error.', dated: true }]);
+    assert.deepEqual((await db.query<{ calendar_move_status: string; calendar_sync_reason: string }>(
+      'select calendar_move_status,calendar_sync_reason from studio_bookings where id=$1', [noConfig.id]
+    )).rows, [{ calendar_move_status: 'not_configured', calendar_sync_reason: 'Google Calendar is not connected.' }]);
+    assert.deepEqual((await db.query<{ calendar_cleanup_status: string; calendar_event_id: string | null }>(
+      'select calendar_cleanup_status,calendar_event_id from studio_bookings where id=$1', [bulkRemove.id]
+    )).rows, [{ calendar_cleanup_status: 'removed', calendar_event_id: null }]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await claim(bulkCreate.id)).outcome, 'already_synced');
+
+    await assume(db, 'service_role');
+    assert.equal((await db.query<{ count: number }>('select count(*)::int as count from studio_outbox')).rows[0].count, 0);
+    assert.equal((await db.query<{ count: number }>(
+      "select count(*)::int as count from studio_tasks where source_event like 'booking-calendar%'"
+    )).rows[0].count, 0);
+  } finally {
+    await db.close();
+  }
+});
+
 test('company documents stay hidden until the owner approves each revision', async () => {
   const db = await install();
   try {

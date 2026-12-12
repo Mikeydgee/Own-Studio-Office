@@ -8,7 +8,7 @@ import {
   bookingRescheduleEmailSubject, isBookingKind, type BookingEmailKind, type BookingRescheduleDecision
 } from '../../lib/booking';
 import { bookingManagePath, newBookingToken } from '../../lib/booking-token';
-import { createBookingEvent, deleteBookingEvent, moveBookingEvent } from '../../lib/calendar-booking';
+import { createBookingEvent, deleteBookingEvent, moveBookingEvent, repairBookingEvent } from '../../lib/calendar-booking';
 import { outboundProblem } from '../../lib/config';
 import { googleCalendarConfig } from '../../lib/google-calendar';
 import { isEnquiryId } from '../../lib/studio';
@@ -36,6 +36,21 @@ interface RescheduleDecisionResult {
   calendar_event_id: string | null;
   mail_queued: boolean;
   request_id: string | null;
+}
+
+interface CalendarSyncClaim {
+  outcome: string;
+  booking_id: string | null;
+  action: string | null;
+  starts_at: string | null;
+  booking_status: string | null;
+  attempt: string | null;
+}
+
+interface CalendarRepairResult {
+  outcome: 'created' | 'updated' | 'failed' | 'not_configured' | 'none';
+  event_id: string | null;
+  reason: string | null;
 }
 
 type StudioDb = ReturnType<typeof systemClient>;
@@ -127,6 +142,144 @@ async function queueBookingEmail(db: StudioDb, booking: BookingRow, kind: Bookin
 
 const calendarFlag = (outcome: string) =>
   outcome === 'removed' ? '1' : outcome === 'none' ? 'none' : '0';
+
+const calendarClaimNotices: Record<string, string> = {
+  denied: 'denied',
+  invalid: 'invalid',
+  missing: 'missing',
+  not_confirmed: 'calendar-sync-not-confirmed',
+  cancelled: 'calendar-sync-cancelled',
+  already_synced: 'calendar-sync-already',
+  busy: 'calendar-sync-busy',
+  invalid_action: 'calendar-sync-invalid'
+};
+
+/** Run one repair with the existing calendar helpers. A repair never emails. */
+async function repairBookingCalendar(booking: BookingRow, action: string | null): Promise<CalendarRepairResult> {
+  const config = googleCalendarConfig();
+  if (!config) {
+    return { outcome: 'not_configured', event_id: null, reason: 'Google Calendar is not connected.' };
+  }
+  if (!isBookingKind(booking.kind)) {
+    return { outcome: 'failed', event_id: null, reason: 'The booking type is invalid.' };
+  }
+  const payload = {
+    id: booking.id,
+    name: booking.name,
+    email: booking.email,
+    phone: booking.phone,
+    kind: booking.kind,
+    starts_at: booking.starts_at,
+    notes: booking.notes
+  };
+  if (action === 'remove') {
+    if (!booking.calendar_event_id) {
+      return { outcome: 'none', event_id: null, reason: null };
+    }
+    const removed = await deleteBookingEvent(config, booking.calendar_event_id);
+    return removed
+      ? { outcome: 'none', event_id: null, reason: null }
+      : { outcome: 'failed', event_id: null, reason: 'The calendar event could not be removed.' };
+  }
+  if (action !== 'create' && action !== 'update') {
+    return { outcome: 'failed', event_id: null, reason: 'The calendar repair action is invalid.' };
+  }
+  const repaired = await repairBookingEvent(config, payload, booking.calendar_event_id);
+  if (repaired.outcome === 'failed') {
+    return {
+      outcome: 'failed', event_id: null,
+      reason: action === 'create' ? 'The calendar event could not be created.' : 'The calendar event could not be updated.'
+    };
+  }
+  return { outcome: repaired.outcome, event_id: repaired.id, reason: null };
+}
+
+async function recordCalendarRepair(
+  db: StudioDb, booking: string, attempt: string, result: CalendarRepairResult
+) {
+  const { data, error } = await db.rpc('studio_booking_record_calendar_move', {
+    p_booking: booking,
+    p_outcome: result.outcome,
+    p_event_id: result.event_id,
+    p_attempt: attempt,
+    p_reason: result.reason
+  });
+  return !error && data === true;
+}
+
+export async function repairBookingCalendarSync(form: FormData) {
+  const { db: sessionDb, owner } = await requireMember();
+  if (!owner) redirect('/bookings?notice=denied');
+  const id = String(form.get('booking') ?? '');
+  if (!isEnquiryId(id)) redirect('/bookings?notice=invalid');
+
+  const { data: claimData, error: claimError } = await sessionDb.rpc('studio_booking_calendar_sync_claim', {
+    p_booking: id, p_action: null
+  });
+  const claim = (claimData as CalendarSyncClaim[] | null)?.[0];
+  if (claimError || !claim) redirect('/bookings?notice=calendar-sync-failed');
+  if (claim.outcome !== 'claimed') {
+    redirect(`/bookings?notice=${calendarClaimNotices[claim.outcome] ?? 'calendar-sync-failed'}`);
+  }
+
+  const db = systemClient();
+  const { data, error } = await db.from('studio_bookings')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id')
+    .eq('id', id).maybeSingle();
+  const booking = data as BookingRow | null;
+  if (error || !booking) redirect('/bookings?notice=missing');
+  if (claim.booking_status && booking.status !== claim.booking_status) {
+    redirect('/bookings?notice=calendar-sync-stale');
+  }
+
+  const result = await repairBookingCalendar(booking, claim.action);
+  if (!claim.attempt || !await recordCalendarRepair(db, id, claim.attempt, result)) {
+    redirect('/bookings?notice=calendar-sync-record-failed');
+  }
+  const resultName = result.outcome === 'none' && claim.action === 'remove' ? 'removed' : result.outcome;
+  redirect(`/bookings?notice=calendar-repaired&result=${resultName}`);
+}
+
+export async function repairAllBookingCalendarSync() {
+  const { db: sessionDb, owner } = await requireMember();
+  if (!owner) redirect('/bookings?notice=denied');
+
+  const { data: claimData, error: claimError } = await sessionDb.rpc('studio_booking_calendar_sync_claim_all');
+  const claims = (claimData as CalendarSyncClaim[] | null) ?? [];
+  if (claimError) redirect('/bookings?notice=calendar-sync-failed');
+  if (!claims.length || claims[0].outcome === 'none') redirect('/bookings?notice=calendar-sync-none');
+  if (claims[0].outcome !== 'claimed') {
+    redirect(`/bookings?notice=${calendarClaimNotices[claims[0].outcome] ?? 'calendar-sync-failed'}`);
+  }
+
+  const claimed = claims.filter((claim) => claim.outcome === 'claimed' && claim.booking_id && claim.attempt);
+  const db = systemClient();
+  const { data: bookingData } = await db.from('studio_bookings')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id')
+    .in('id', claimed.map((claim) => claim.booking_id));
+  const bookings = new Map((bookingData ?? []).map((row) => [row.id, row as BookingRow]));
+
+  let synced = 0;
+  let notConnected = 0;
+  let failed = 0;
+  for (const claim of claimed) {
+    const booking = claim.booking_id ? bookings.get(claim.booking_id) : null;
+    if (!booking || !claim.attempt || (claim.booking_status && booking.status !== claim.booking_status)) {
+      failed += 1;
+      continue;
+    }
+    const result = await repairBookingCalendar(booking, claim.action);
+    if (!await recordCalendarRepair(db, booking.id, claim.attempt, result)) {
+      failed += 1;
+      continue;
+    }
+    if (result.outcome === 'not_configured') notConnected += 1;
+    else if (result.outcome === 'failed') failed += 1;
+    else synced += 1;
+  }
+
+  redirect(`/bookings?notice=calendar-synced-all&synced=${synced}&not_connected=${notConnected}&failed=${failed}`);
+}
 
 export async function updateBooking(form: FormData) {
   const { db: sessionDb, owner } = await requireMember();

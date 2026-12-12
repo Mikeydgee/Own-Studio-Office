@@ -1,7 +1,7 @@
 import 'server-only';
 import { getToken, type ConnectTokenParams } from '@vercel/connect';
 import { googleCalendarConfig } from './google-calendar.ts';
-import { BOOKING_KINDS, type BookingKind, type BusyWindow } from './booking.ts';
+import { BOOKING_KINDS, bookingCalendarEventId, type BookingKind, type BusyWindow } from './booking.ts';
 
 const READ_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned.readonly';
 const WRITE_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned';
@@ -72,15 +72,18 @@ function bookingEventData(booking: BookingCalendarEvent) {
 // The connector may still have a read-only grant. A missing write scope or a
 // refused event returns null, and the booking stays in the Desk for the owner
 // to confirm. This function never throws to the public action.
-export async function createBookingEvent(config: CalendarConfig, booking: BookingCalendarEvent): Promise<string | null> {
+export async function createBookingEvent(
+  config: CalendarConfig, booking: BookingCalendarEvent, eventId?: string
+): Promise<string | null> {
   try {
     const token = await getToken(config.connector, tokenParams(config, [WRITE_SCOPE]), { forceRefresh: true });
+    const data = bookingEventData(booking);
     const response = await fetch(
       `${API}/calendars/${encodeURIComponent(config.calendar)}/events?sendUpdates=none`,
       {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify(bookingEventData(booking)),
+        body: JSON.stringify(eventId ? { id: eventId, ...data } : data),
         cache: 'no-store',
         redirect: 'error',
         signal: AbortSignal.timeout(5000)
@@ -99,12 +102,11 @@ export interface BookingEventMove {
   outcome: 'updated' | 'created' | 'failed';
 }
 
-// Move the existing event. A stale event id is replaced with a new event, so a
-// cancelled or deleted Google event never leaves the booking pointed at a
-// missing event. Other failures leave the old event untouched and report them.
-export async function moveBookingEvent(
+type PatchOutcome = 'updated' | 'missing' | 'failed';
+
+async function patchBookingEvent(
   config: CalendarConfig, eventId: string, booking: BookingCalendarEvent
-): Promise<BookingEventMove> {
+): Promise<PatchOutcome> {
   try {
     const token = await getToken(config.connector, tokenParams(config, [WRITE_SCOPE]), { forceRefresh: true });
     const response = await fetch(
@@ -118,15 +120,49 @@ export async function moveBookingEvent(
         signal: AbortSignal.timeout(5000)
       }
     );
-    if (response.ok) return { id: eventId, outcome: 'updated' };
-    if (response.status === 404 || response.status === 410) {
-      const replacement = await createBookingEvent(config, booking);
-      return replacement ? { id: replacement, outcome: 'created' } : { id: null, outcome: 'failed' };
-    }
-    return { id: null, outcome: 'failed' };
+    if (response.ok) return 'updated';
+    return response.status === 404 || response.status === 410 ? 'missing' : 'failed';
   } catch {
-    return { id: null, outcome: 'failed' };
+    return 'failed';
   }
+}
+
+// Move the existing event. A stale event id is replaced with a new event. If the
+// stable replacement id already exists, it is patched instead, so a retry after
+// a lost response does not leave the booking as a dead end. Other failures leave
+// the old event untouched and report them.
+export async function moveBookingEvent(
+  config: CalendarConfig, eventId: string, booking: BookingCalendarEvent, replacementId?: string
+): Promise<BookingEventMove> {
+  const patched = await patchBookingEvent(config, eventId, booking);
+  if (patched === 'updated') return { id: eventId, outcome: 'updated' };
+  if (patched === 'failed') return { id: null, outcome: 'failed' };
+
+  const replacement = await createBookingEvent(config, booking, replacementId);
+  if (replacement) return { id: replacement, outcome: 'created' };
+  if (replacementId) {
+    const retry = await patchBookingEvent(config, replacementId, booking);
+    if (retry === 'updated') return { id: replacementId, outcome: 'updated' };
+  }
+  return { id: null, outcome: 'failed' };
+}
+
+/**
+ * Repair a booking event. With a saved id, update it and replace a stale event.
+ * With no id, create at the stable id, then patch that id if it already exists.
+ * This never creates a second event for the same booking.
+ */
+export async function repairBookingEvent(
+  config: CalendarConfig, booking: BookingCalendarEvent, eventId: string | null
+): Promise<BookingEventMove> {
+  const stableId = bookingCalendarEventId(booking.id);
+  if (eventId) return moveBookingEvent(config, eventId, booking, stableId ?? undefined);
+  if (!stableId) return { id: null, outcome: 'failed' };
+
+  const created = await createBookingEvent(config, booking, stableId);
+  if (created) return { id: created, outcome: 'created' };
+  const existing = await moveBookingEvent(config, stableId, booking, stableId);
+  return existing.outcome === 'updated' ? existing : { id: null, outcome: 'failed' };
 }
 
 export async function deleteBookingEvent(config: CalendarConfig, eventId: string): Promise<boolean> {

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  availableBookingSlots, bookingCalendarAction, bookingEmailBody, bookingEmailSubject, bookingIcs,
-  bookingProblem, bookingRescheduleEmailBody, bookingRescheduleEmailSubject, bookingSlots,
-  calendarMoveText, clientCancelNotice, formatBookingDate, rescheduleDecisionNotice, slotIsAllowed,
-  type BookingInput
+  availableBookingSlots, bookingCalendarAction, bookingCalendarEventId, bookingCalendarSync,
+  bookingEmailBody, bookingEmailSubject, bookingIcs, bookingProblem, bookingRescheduleEmailBody,
+  bookingRescheduleEmailSubject, bookingSlots, calendarMoveText, calendarRepairAllNotice,
+  calendarRepairNotice, calendarSyncSummary, clientCancelNotice, formatBookingDate,
+  rescheduleDecisionNotice, slotIsAllowed, type BookingInput, type CalendarSyncInput
 } from '../lib/booking.ts';
 import { newBookingToken, signedBookingToken, verifyBookingToken } from '../lib/booking-token.ts';
 
@@ -151,6 +152,89 @@ test('reschedule notices report calendar and mail failures honestly', () => {
   assert.equal(calendarMoveText(true, 'updated'), 'Calendar event moved.');
   assert.match(calendarMoveText(true, 'not_configured'), /not connected/i);
   assert.equal(calendarMoveText(false, 'none'), 'No calendar event.');
+});
+
+test('calendar sync state separates healthy, failed, unconnected and cancelled rows', () => {
+  const base: CalendarSyncInput = {
+    status: 'confirmed', calendar_event_id: 'evt_1', calendar_move_status: 'updated',
+    calendar_cleanup_status: null, calendar_sync_reason: null, calendar_sync_at: null,
+    calendar_move_at: null, calendar_sync_attempt_at: null
+  };
+  assert.deepEqual(bookingCalendarSync(base), {
+    state: 'healthy', label: 'Calendar in sync', detail: 'Event saved.', at: null,
+    action: null, needsRepair: false
+  });
+
+  const failed = bookingCalendarSync({
+    ...base, calendar_move_status: 'failed', calendar_sync_reason: 'Google refused the update.',
+    calendar_sync_at: '2026-12-12T10:00:00.000Z'
+  });
+  assert.equal(failed.state, 'needs_sync');
+  assert.equal(failed.action, 'update');
+  assert.match(failed.detail, /Google refused/);
+  assert.match(failed.at ?? '', /2026-12-12/);
+
+  const disconnected = bookingCalendarSync({ ...base, calendar_move_status: 'not_configured' });
+  assert.equal(disconnected.state, 'not_connected');
+  assert.equal(disconnected.action, 'update');
+
+  const missing = bookingCalendarSync({ ...base, calendar_event_id: null, calendar_move_status: 'not_configured' });
+  assert.equal(missing.state, 'not_connected');
+  assert.equal(missing.action, 'create');
+
+  const cancelled = bookingCalendarSync({
+    ...base, status: 'cancelled', calendar_cleanup_status: 'failed',
+    calendar_sync_reason: 'The last calendar removal failed.'
+  });
+  assert.equal(cancelled.state, 'needs_sync');
+  assert.equal(cancelled.action, 'remove');
+  assert.match(cancelled.detail, /removal failed/);
+
+  const cancelledClean = bookingCalendarSync({
+    ...base, status: 'cancelled', calendar_event_id: null, calendar_cleanup_status: 'removed'
+  });
+  assert.equal(cancelledClean.state, 'healthy');
+  assert.equal(cancelledClean.action, null);
+
+  const pending = bookingCalendarSync({ ...base, status: 'pending', calendar_event_id: null, calendar_move_status: null });
+  assert.equal(pending.state, 'not_needed');
+  assert.equal(pending.needsRepair, false);
+
+  const running = bookingCalendarSync({
+    ...base, calendar_move_status: 'failed', calendar_sync_attempt_at: '2026-12-12T10:00:00.000Z'
+  }, Date.parse('2026-12-12T10:01:00.000Z'));
+  assert.equal(running.needsRepair, true);
+  assert.equal(running.action, null);
+  assert.match(running.detail, /repair is running/i);
+
+  const summary = calendarSyncSummary([
+    base, { ...base, calendar_event_id: null, calendar_move_status: null },
+    { ...base, calendar_event_id: null, calendar_move_status: 'not_configured' },
+    { ...base, status: 'cancelled', calendar_cleanup_status: 'failed' },
+    { ...base, status: 'cancelled', calendar_event_id: null },
+    { ...base, status: 'pending', calendar_event_id: null, calendar_move_status: null }
+  ]);
+  assert.deepEqual(summary, { needsSync: 3, notConnected: 1, healthy: 2, pending: 1 });
+});
+
+test('calendar repair names are stable and the summary reports honest counts', () => {
+  const id = '10000000-0000-4000-8000-000000000001';
+  const eventId = bookingCalendarEventId(id);
+  assert.equal(eventId, 'studio10000000000040008000000000000001');
+  assert.equal(bookingCalendarEventId(id), eventId);
+  assert.equal(bookingCalendarEventId('not-a-booking'), null);
+
+  assert.equal(calendarRepairNotice('created').text, 'Calendar repaired. The event was created.');
+  assert.equal(calendarRepairNotice('updated').text, 'Calendar repaired. The event was updated.');
+  assert.match(calendarRepairNotice('not_configured').text, /still needs sync/);
+  assert.equal(calendarRepairNotice('not_configured').tone, 'alert');
+  assert.match(calendarRepairNotice('failed').text, /still needs sync/);
+
+  const mixed = calendarRepairAllNotice({ synced: 2, not_connected: 1 });
+  assert.equal(mixed.text, 'Calendar sync finished. 2 synced, 1 still not connected.');
+  assert.equal(mixed.tone, 'alert');
+  assert.equal(calendarRepairAllNotice({ synced: 2 }).text, 'Calendar sync finished. 2 synced.');
+  assert.equal(calendarRepairAllNotice({}).text, 'All bookings are already in sync.');
 });
 
 test('calendar event recovery is only offered for confirmed bookings without an event', () => {
