@@ -1,0 +1,14 @@
+Hi {{name}},
+
+The schedule lists the finish for each location and shows which samples still need a decision.
+
+Please use the item references when you reply. Where a physical sample is listed, check it in the room before confirming the colour.
+
+Attachment · 08-finishes_schedule.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

@@ -1,0 +1,14 @@
+Hi {{name}},
+
+Please review {{revision}} for {{project}}. The attachment sets out exactly what this decision covers.
+
+Please reply by {{reply_by}} quoting {{revision}}. Tell me whether you approve it, need changes or would like to pause. Include any conditions with your decision.
+
+Attachment · 10-design_approval.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

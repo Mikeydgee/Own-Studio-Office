@@ -1,0 +1,14 @@
+Hi {{name}},
+
+{{sender}} has asked you to review {{document_title}}, {{revision}}.
+
+Please record your decision in Studio Desk by {{reply_by}}. Include any conditions or requested changes.
+
+Review document
+{{action_url}}
+
+own. Studio Desk
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

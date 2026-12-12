@@ -1,0 +1,14 @@
+Hi {{name}},
+
+I’ve attached the dimensions and observations recorded at {{project}} on {{meeting_date}}.
+
+Please flag any changes since the visit. The points marked for checking need to be confirmed on site before anything is made.
+
+Attachment · 12-site_survey.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

@@ -1,0 +1,14 @@
+Hi {{name}},
+
+The attached statement shows invoices, credits and payments recorded up to {{statement_date}}.
+
+The closing balance is {{balance}}. Please let me know if anything looks unfamiliar or a payment appears to be missing.
+
+Attachment · 26-account_statement.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

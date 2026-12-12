@@ -1,0 +1,14 @@
+Hi {{name}},
+
+The attached list records the items to put right, who is responsible and the target dates.
+
+Please confirm the dates for your items. Once each is complete, reply with its reference and a photograph so we can arrange the final check.
+
+Attachment · 20-snagging_list.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

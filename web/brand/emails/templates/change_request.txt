@@ -1,0 +1,14 @@
+Hi {{name}},
+
+The attached request compares the proposed change with the original scope, including the effect on price and timing.
+
+Please reply with {{reference}} and your decision by {{reply_by}}. We’ll wait for written approval before proceeding with this change.
+
+Attachment · 15-change_request.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

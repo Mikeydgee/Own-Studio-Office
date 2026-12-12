@@ -1,0 +1,14 @@
+Hi {{name}},
+
+Your account is ready for {{workspace}}.
+
+Sign in with the email address you used to accept your invitation. If you weren’t expecting access, please contact the studio.
+
+Open Studio Desk
+{{action_url}}
+
+own. Studio Desk
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

@@ -1,3 +1,4 @@
+import { brandedMail } from './brand-mail.ts';
 import 'server-only';
 import { studioFromAddress } from './config.ts';
 import { resendSendingToken } from './resend-sending.ts';
@@ -33,7 +34,7 @@ export async function sendTestEmail(recipient: string) {
     method: 'POST',
     headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
     signal: AbortSignal.timeout(15_000),
-    body: JSON.stringify({ from, to: [to], subject: testEmailSubject, text: testEmailText() })
+    body: JSON.stringify({ from, to: [to], ...brandedMail(testEmailSubject, testEmailText()) })
   });
   if (!response.ok) throw new Error(`Resend refused the test email (${response.status})`);
   const data = await response.json() as { id?: string };

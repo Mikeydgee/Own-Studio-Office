@@ -1,0 +1,11 @@
+Hi {{name}},
+
+We’re meeting {{meeting_time}} at {{meeting_place}} to discuss {{project}}.
+
+Please bring any plans or samples you’d like to discuss. Reply here if your plans have changed.
+
+own. Studio Desk
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

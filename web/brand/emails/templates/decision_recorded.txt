@@ -1,0 +1,14 @@
+Hi {{name}},
+
+{{reviewer}} recorded a decision on {{document_title}}, {{revision}} for {{project}}.
+
+Open the review to read the decision and any conditions before proceeding.
+
+Read decision
+{{action_url}}
+
+own. Studio Desk
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

@@ -1,0 +1,14 @@
+Hi {{name}},
+
+The attached brief brings together the needs of your team, your visitors and the building.
+
+Please check the access restrictions, trading hours and who needs to approve the plans. Could you send any changes by {{reply_by}}?
+
+Attachment · 06-commercial_brief.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

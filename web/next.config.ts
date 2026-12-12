@@ -7,6 +7,9 @@ const config: NextConfig = {
   allowedDevOrigins: ['127.0.0.1', '*.freebuff.site', '*.agent37.app'],
   turbopack: { root: process.cwd() },
   outputFileTracingRoot: process.cwd(),
+  outputFileTracingIncludes: {
+    '/templates/library': ['brand/documents/PDF/*.pdf', 'brand/emails/templates/*.html', 'brand/emails/examples/*.json']
+  },
   async headers() {
     return [{
       source: '/:path*',

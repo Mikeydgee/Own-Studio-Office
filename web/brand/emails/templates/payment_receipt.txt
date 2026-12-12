@@ -1,0 +1,14 @@
+Hi {{name}},
+
+Thank you. We received {{amount}} on {{payment_date}} towards invoice {{invoice_ref}}.
+
+Your receipt is attached. The remaining balance on this invoice is {{balance}}.
+
+Attachment · 25-payment_receipt.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

@@ -1,0 +1,14 @@
+Hi {{name}},
+
+I’ve put together a brief based on our conversation about {{project}}.
+
+Please check the priorities, budget and timing. Reply by {{reply_by}} with any changes, or let me know if the brief feels right.
+
+Attachment · 03-design_brief.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

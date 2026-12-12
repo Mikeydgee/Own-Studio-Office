@@ -1,0 +1,14 @@
+Hi {{name}},
+
+I’ve attached credit note {{reference}} for {{amount}} against invoice {{invoice_ref}}.
+
+{{credit_action}} Please keep the credit note with your original invoice.
+
+Attachment · 24-credit_note.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

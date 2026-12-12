@@ -1,0 +1,14 @@
+Hi {{name}},
+
+Thank you for trusting us with {{project}}. I’ve attached your handover notes, including care information and any outstanding work.
+
+Please check that you have everything listed and let me know if anything is missing. I’d love to hear how the space works for you once you’ve settled in.
+
+Attachment · 21-project_handover.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

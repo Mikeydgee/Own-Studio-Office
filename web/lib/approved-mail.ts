@@ -1,3 +1,4 @@
+import { brandedMail } from './brand-mail.ts';
 import 'server-only';
 import { outboundConfigured, studioFromAddress } from './config.ts';
 import { fileBucket } from './intake-files.ts';
@@ -93,8 +94,7 @@ export async function sendApprovedMail(deps: { db?: ReturnType<typeof systemClie
       },
       signal: AbortSignal.timeout(18_000),
       body: JSON.stringify({
-        from: studioFromAddress(), to: [mail.recipient], subject: mail.subject, text: mail.body,
-        ...(attachments ? { attachments } : {}),
+        from: studioFromAddress(), to: [mail.recipient], ...brandedMail(mail.subject, mail.body, attachments),
         ...(parent ? { headers: { 'In-Reply-To': parent, References: threadReferences(mail.thread_references, parent) } } : {})
       })
     });

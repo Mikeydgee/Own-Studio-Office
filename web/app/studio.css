@@ -644,3 +644,9 @@ h3{font-size:1.55rem}
   .quick-add-trigger{right:12px;bottom:12px}
   .quick-add-panel{left:12px;right:12px;bottom:70px;width:auto}
 }
+
+.brand-library { margin-block: 20px; padding: 16px 22px; }
+.brand-library summary { cursor: pointer; font-weight: 600; }
+.brand-library p { margin-block: 12px; }
+.brand-library > div { display: grid; grid-template-columns: minmax(0,1fr) 60px 44px; align-items: center; border-top: 1px solid var(--rule); }
+.brand-library a { padding-block: 12px; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }

@@ -1,0 +1,14 @@
+Hi {{name}},
+
+I’ve attached quotation {{reference}} for {{amount}}, valid until {{valid_until}}.
+
+Please check what’s included and what sits outside the price. If you’d like to go ahead, reply quoting {{reference}} so we can agree the next steps.
+
+Attachment · 22-quotation.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

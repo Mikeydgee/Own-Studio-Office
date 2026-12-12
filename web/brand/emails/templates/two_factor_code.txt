@@ -1,0 +1,13 @@
+Hi {{name}},
+
+Enter the code below in the Studio Desk sign-in window you already have open.
+
+{{code}}
+
+It expires {{expires_at}}. Never share this code, even with the studio. If you didn’t try to sign in, keep the code private and review your account from your usual sign-in page.
+
+own. Studio Desk
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

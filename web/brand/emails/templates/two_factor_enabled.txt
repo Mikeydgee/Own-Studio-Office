@@ -1,0 +1,11 @@
+Hi {{name}},
+
+Two-factor authentication was switched on for your account {{event_time}}.
+
+You’ll be asked for a second step when signing in. If this wasn’t you, open Studio Desk from your usual bookmark, change your password and contact the studio straight away.
+
+own. Studio Desk
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

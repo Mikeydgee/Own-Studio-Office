@@ -1,0 +1,11 @@
+Hi {{name}},
+
+Your appointment with {{sender}} for {{project}} is confirmed for {{meeting_time}}.
+
+We’ll meet at {{meeting_place}}. If you need to rearrange, reply to this email.
+
+own. Studio Desk
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

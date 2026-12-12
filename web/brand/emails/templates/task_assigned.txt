@@ -1,0 +1,14 @@
+Hi {{name}},
+
+{{sender}} has assigned you a task for {{project}}.
+
+{{task}} is due {{reply_by}}. Open the task to see the details or flag a delay.
+
+View task
+{{action_url}}
+
+own. Studio Desk
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

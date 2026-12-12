@@ -1,3 +1,4 @@
+import catalogue from '../../brand/emails/catalogue.json';
 import { Check, FilePlus2, Mail, X } from 'lucide-react';
 import {
   approvedTemplateRevision, emailDate, emailTemplateStatuses, emailUseCases, mergeFieldLabel,
@@ -63,8 +64,19 @@ export function TemplatesView({ templates, revisions, owner, viewer, notice, una
       <p className="prose">A new template or revision starts as <strong>needs review</strong>. Only the owner approves it,
         and only an approved version can send. A revision waits while the approved copy stays in use. Each change keeps its
         note, author and approval record.</p>
-      <p className="muted">Templates stay in the Desk’s private database. They are not stored in GitHub.</p>
+      <p className="muted">The Desk stores editable templates and approval records in its private database.</p>
     </section>
+
+    {owner && <details className="panel brand-library">
+      <summary>Own. reference library · 48 emails and 27 PDF masters</summary>
+      <p className="muted">Pending approval. Email previews use sample details. Open the matching blank master to check the layout.</p>
+      {Object.values(catalogue).map((entry) => <div key={entry.key}>
+        <span>{entry.id} · {entry.title}</span>
+        <a href={`/templates/library?key=${entry.key}`} target="_blank" rel="noreferrer" aria-label={`Preview ${entry.title} email`}>Email</a>
+        {'pdf' in entry && <a href={`/templates/library?key=${entry.key}&format=pdf`} target="_blank" rel="noreferrer"
+          aria-label={`Open ${entry.title} master`}>PDF</a>}
+      </div>)}
+    </details>}
 
     {owner && waiting.length > 0 && <section className="panel" aria-labelledby="templates-review">
       <h2 id="templates-review">Needs your review</h2>

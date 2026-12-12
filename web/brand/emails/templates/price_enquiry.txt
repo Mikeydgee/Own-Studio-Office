@@ -1,0 +1,14 @@
+Hi {{name}},
+
+I’ve attached the specifications and quantities we need for {{project}}.
+
+Please send your quotation by {{reply_by}}, showing delivery, fitting and tax separately. Include lead times, exclusions and how long your prices are valid.
+
+Attachment · 17-price_enquiry.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

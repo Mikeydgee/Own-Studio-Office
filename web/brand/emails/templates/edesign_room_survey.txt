@@ -1,0 +1,14 @@
+Hi {{name}},
+
+The attached survey will help me understand the shape of your room and what you’d like to keep.
+
+Please return it with a simple sketch, dimensions in millimetres and a photo from each corner. Mark any measurements you’re unsure about.
+
+Attachment · 04-edesign_room_survey.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

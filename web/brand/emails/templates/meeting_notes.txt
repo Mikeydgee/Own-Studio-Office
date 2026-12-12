@@ -1,0 +1,14 @@
+Hi {{name}},
+
+I’ve attached the notes from {{meeting_date}}, including the decisions we made and who’s following up.
+
+Please check the actions against your name and let me know if I’ve missed anything or a date needs to change.
+
+Attachment · 11-meeting_notes.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

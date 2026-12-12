@@ -1,0 +1,56 @@
+own. Interior Design  /  Studio Desk
+Review 01   •   12 December 2026   •   Pending approval
+
+JOHN AND THE STUDIO
+Choose a number using the linked contents in the review PDF. Open the matching
+PDF in a form reader such as Adobe Acrobat Reader, save a fresh copy, then tab
+through the fields. Blue field highlights are viewer settings. Print at actual
+size on A4 and check the result before sending. Keep the blank master unchanged.
+Use sheet 27 for overflow, with the parent reference and page number.
+
+The forms use Helvetica for typed entries for PDF reader compatibility. The
+Desk renderer uses Space Grotesk, as shown in the proofs. Printed headings are
+Cormorant Garamond Light. The portfolio images in 02, 05, 06, 14 and 21 are
+fixed studio examples. Do not imply they depict the recipient’s project.
+Use 07 for project imagery. Mount a 180 × 101 mm print over the marked area
+or use the renderer with a 16:9 photo. The image area is not a PDF button.
+
+CHECK BEFORE ISSUE
+All sample details are illustrative. Review names, references, dates, recipient,
+attachments, rights to imagery and any external commitments. Keep written
+evidence of sign-off. The decision fields record decisions and do not provide
+digital signatures. These pages do not replace agreed contractual terms.
+Amounts are manual GBP entries. Verify each line, total, tax status, address,
+payment instructions and due date. Use only for non-VAT invoicing as supplied.
+Confirm the registered office and studio contacts before adopting the footer.
+
+APPROVAL
+Use Approval.csv to log changes and approval by template. Print a representative
+letter, photo page and invoice on the studio printer in colour and greyscale.
+Only promote a checked revision after approval. Keep samples separate from
+live documents. No documents have been sent or published.
+
+STUDIO DESK DEVELOPMENT
+The optional Python reference renderer runs locally. Review the PyMuPDF
+licence before web deployment. No Studio Desk connection is configured.
+From this unzipped folder, with Python 3.12 and PyMuPDF 1.26.6 installed, run
+
+python Desk/render.py invoice Examples/invoice.json proof.pdf
+python Desk/render.py concept_board Examples/concept_board.json board.pdf Examples/board.jpg
+
+Use a new output filename. The flat output has no proof mark. Never send sample
+outputs. Desk/catalogue.json lists keys, field IDs, coordinates in points from
+top left, type sizes and image bounds. Examples contains one data object per
+template. Use strings, including for dates and amounts. Missing fields stay
+empty. Validate required entries in Desk before rendering. Unknown keys,
+unsupported characters and overflow stop generation. Review the final PDF.
+Use trusted local file paths only. No calculations, approval or sending run.
+
+DESIGN SOURCES
+own-id.co.uk, studio wordmark and website images, own. AI brand guide dated
+3 December 2026. Paper #F4F1EA, Plaster #EDE8E0, Ink #27241F, Clay #9C5E30.
+White stock carries the body area to minimise ink. Colours are RGB.
+https://www.own-id.co.uk/contact
+https://www.own-id.co.uk/legal/terms
+https://find-and-update.company-information.service.gov.uk/company/09488159
+Font licences are included in Desk.

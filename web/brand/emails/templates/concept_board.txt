@@ -1,0 +1,14 @@
+Hi {{name}},
+
+I’ve attached the concept board for {{project}}. {{design_note}}
+
+Which detail would you keep, and is there anything you’d change? A few words about how the room feels are enough at this stage.
+
+Attachment · 07-concept_board.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

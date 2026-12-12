@@ -1,0 +1,14 @@
+Hi {{name}},
+
+I’ve attached the delivery record against order {{reference}}, including the quantities received and their condition.
+
+{{next_step}} Please quote the order number in your reply.
+
+Attachment · 19-delivery_check.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

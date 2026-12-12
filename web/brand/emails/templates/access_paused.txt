@@ -1,0 +1,11 @@
+Hi {{name}},
+
+We paused sign-in after several unsuccessful attempts.
+
+You can try again {{retry_at}}. If you weren’t trying to sign in, contact the studio. Never send a password or verification code by email.
+
+own. Studio Desk
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

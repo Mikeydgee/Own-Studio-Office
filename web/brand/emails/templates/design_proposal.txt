@@ -1,0 +1,14 @@
+Hi {{name}},
+
+I’ve attached my proposal for {{project}}. It covers the design approach, what you’ll receive and the fees.
+
+{{design_note}} Reply with any questions or a time that suits you to talk it through.
+
+Attachment · 05-design_proposal.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

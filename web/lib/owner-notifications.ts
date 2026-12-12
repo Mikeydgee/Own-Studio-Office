@@ -1,3 +1,4 @@
+import { brandedMail } from './brand-mail.ts';
 import 'server-only';
 import { outboundConfigured, studioFromAddress } from './config';
 import { noticePath } from './notice-target';
@@ -89,7 +90,7 @@ export async function sendOwnerNudge(onlyKind?: 'site_preview') {
         'idempotency-key': `studio-notice/${notice.id}`
       },
       signal: AbortSignal.timeout(15_000),
-      body: JSON.stringify({ from: studioFromAddress(), to: [destination], subject, text: text + studioLink(notice.kind) })
+      body: JSON.stringify({ from: studioFromAddress(), to: [destination], ...brandedMail(subject, text + studioLink(notice.kind)) })
     });
   } catch {
     throw new Error('Owner notification delivery failed');

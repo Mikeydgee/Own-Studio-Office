@@ -1,0 +1,14 @@
+Hi {{name}},
+
+The attached issue sheet lists the drawings, revisions and intended use for {{project}}.
+
+{{file_instructions}} Please confirm receipt and flag any missing drawings or differences in revision numbers.
+
+Attachment · 16-drawing_issue.pdf
+
+Warm wishes,
+{{sender}}
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE

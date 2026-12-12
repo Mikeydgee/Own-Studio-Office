@@ -1,0 +1,1049 @@
+{
+  "studio_letter": {
+    "key": "studio_letter",
+    "group": "Documents",
+    "area": "Client care",
+    "title": "Studio letter",
+    "pdf": "01-studio_letter.pdf",
+    "subject": "{{topic}} · {{project}}",
+    "heading": "{{topic}}",
+    "preview": "I’ve attached my letter about {{project}}.",
+    "body": [
+      "I’ve attached my letter about {{project}}.",
+      "{{next_step}}"
+    ],
+    "id": "01",
+    "fields": [
+      "name",
+      "next_step",
+      "project",
+      "sender",
+      "topic"
+    ]
+  },
+  "welcome": {
+    "key": "welcome",
+    "group": "Documents",
+    "area": "Client care",
+    "title": "Welcome",
+    "pdf": "02-welcome.pdf",
+    "subject": "Your first appointment · {{project}}",
+    "heading": "Welcome to the studio",
+    "preview": "I’m looking forward to hearing what you’d like to change at {{project}}. Your welcome note is attached.",
+    "body": [
+      "I’m looking forward to hearing what you’d like to change at {{project}}. Your welcome note is attached.",
+      "We’ll meet {{meeting_time}} at {{meeting_place}}. If you have a floor plan or a few pictures you love, bring them along."
+    ],
+    "id": "02",
+    "fields": [
+      "meeting_place",
+      "meeting_time",
+      "name",
+      "project",
+      "sender"
+    ]
+  },
+  "design_brief": {
+    "key": "design_brief",
+    "group": "Documents",
+    "area": "Client care",
+    "title": "Design brief",
+    "pdf": "03-design_brief.pdf",
+    "subject": "Your brief for review · {{project}}",
+    "heading": "Have we got it right?",
+    "preview": "I’ve put together a brief based on our conversation about {{project}}.",
+    "body": [
+      "I’ve put together a brief based on our conversation about {{project}}.",
+      "Please check the priorities, budget and timing. Reply by {{reply_by}} with any changes, or let me know if the brief feels right."
+    ],
+    "id": "03",
+    "fields": [
+      "name",
+      "project",
+      "reply_by",
+      "sender"
+    ]
+  },
+  "edesign_room_survey": {
+    "key": "edesign_room_survey",
+    "group": "Documents",
+    "area": "Client care",
+    "title": "eDesign room survey",
+    "pdf": "04-edesign_room_survey.pdf",
+    "subject": "Your eDesign room survey · {{project}}",
+    "heading": "Let’s get to know your room",
+    "preview": "The attached survey will help me understand the shape of your room and what you’d like to keep.",
+    "body": [
+      "The attached survey will help me understand the shape of your room and what you’d like to keep.",
+      "Please return it with a simple sketch, dimensions in millimetres and a photo from each corner. Mark any measurements you’re unsure about."
+    ],
+    "id": "04",
+    "fields": [
+      "name",
+      "project",
+      "sender"
+    ]
+  },
+  "design_proposal": {
+    "key": "design_proposal",
+    "group": "Documents",
+    "area": "Design studio",
+    "title": "Design proposal",
+    "pdf": "05-design_proposal.pdf",
+    "subject": "Your design proposal · {{project}}",
+    "heading": "A direction for your space",
+    "preview": "I’ve attached my proposal for {{project}}. It covers the design approach, what you’ll receive and the fees.",
+    "body": [
+      "I’ve attached my proposal for {{project}}. It covers the design approach, what you’ll receive and the fees.",
+      "{{design_note}} Reply with any questions or a time that suits you to talk it through."
+    ],
+    "id": "05",
+    "fields": [
+      "design_note",
+      "name",
+      "project",
+      "sender"
+    ]
+  },
+  "commercial_brief": {
+    "key": "commercial_brief",
+    "group": "Documents",
+    "area": "Design studio",
+    "title": "Commercial brief",
+    "pdf": "06-commercial_brief.pdf",
+    "subject": "Commercial brief for review · {{project}}",
+    "heading": "How the space needs to work",
+    "preview": "The attached brief brings together the needs of your team, your visitors and the building.",
+    "body": [
+      "The attached brief brings together the needs of your team, your visitors and the building.",
+      "Please check the access restrictions, trading hours and who needs to approve the plans. Could you send any changes by {{reply_by}}?"
+    ],
+    "id": "06",
+    "fields": [
+      "name",
+      "project",
+      "reply_by",
+      "sender"
+    ]
+  },
+  "concept_board": {
+    "key": "concept_board",
+    "group": "Documents",
+    "area": "Design studio",
+    "title": "Concept board",
+    "pdf": "07-concept_board.pdf",
+    "subject": "Your concept board · {{project}}",
+    "heading": "A first look at the room",
+    "preview": "I’ve attached the concept board for {{project}}. {{design_note}}",
+    "body": [
+      "I’ve attached the concept board for {{project}}. {{design_note}}",
+      "Which detail would you keep, and is there anything you’d change? A few words about how the room feels are enough at this stage."
+    ],
+    "id": "07",
+    "fields": [
+      "design_note",
+      "name",
+      "project",
+      "sender"
+    ]
+  },
+  "finishes_schedule": {
+    "key": "finishes_schedule",
+    "group": "Documents",
+    "area": "Design studio",
+    "title": "Finishes schedule",
+    "pdf": "08-finishes_schedule.pdf",
+    "subject": "Finishes schedule · {{revision}} · {{project}}",
+    "heading": "Materials and finishes",
+    "preview": "The schedule lists the finish for each location and shows which samples still need a decision.",
+    "body": [
+      "The schedule lists the finish for each location and shows which samples still need a decision.",
+      "Please use the item references when you reply. Where a physical sample is listed, check it in the room before confirming the colour."
+    ],
+    "id": "08",
+    "fields": [
+      "name",
+      "project",
+      "revision",
+      "sender"
+    ]
+  },
+  "shopping_list": {
+    "key": "shopping_list",
+    "group": "Documents",
+    "area": "Design studio",
+    "title": "Shopping list",
+    "pdf": "09-shopping_list.pdf",
+    "subject": "Your shopping list · {{project}}",
+    "heading": "The pieces for your room",
+    "preview": "Your shopping list is attached, with quantities, supplier references and indicative costs.",
+    "body": [
+      "Your shopping list is attached, with quantities, supplier references and indicative costs.",
+      "Before ordering, check the current price, availability and delivery route. If something has sold out, send me the item reference and I’ll take a look."
+    ],
+    "id": "09",
+    "fields": [
+      "name",
+      "project",
+      "sender"
+    ]
+  },
+  "design_approval": {
+    "key": "design_approval",
+    "group": "Documents",
+    "area": "Design studio",
+    "title": "Design approval",
+    "pdf": "10-design_approval.pdf",
+    "subject": "Decision requested · {{revision}} · {{project}}",
+    "heading": "Ready for your review",
+    "preview": "Please review {{revision}} for {{project}}. The attachment sets out exactly what this decision covers.",
+    "body": [
+      "Please review {{revision}} for {{project}}. The attachment sets out exactly what this decision covers.",
+      "Please reply by {{reply_by}} quoting {{revision}}. Tell me whether you approve it, need changes or would like to pause. Include any conditions with your decision."
+    ],
+    "id": "10",
+    "fields": [
+      "name",
+      "project",
+      "reply_by",
+      "revision",
+      "sender"
+    ]
+  },
+  "meeting_notes": {
+    "key": "meeting_notes",
+    "group": "Documents",
+    "area": "Project delivery",
+    "title": "Meeting notes",
+    "pdf": "11-meeting_notes.pdf",
+    "subject": "Meeting notes · {{meeting_date}} · {{project}}",
+    "heading": "What we agreed",
+    "preview": "I’ve attached the notes from {{meeting_date}}, including the decisions we made and who’s following up.",
+    "body": [
+      "I’ve attached the notes from {{meeting_date}}, including the decisions we made and who’s following up.",
+      "Please check the actions against your name and let me know if I’ve missed anything or a date needs to change."
+    ],
+    "id": "11",
+    "fields": [
+      "meeting_date",
+      "name",
+      "project",
+      "sender"
+    ]
+  },
+  "site_survey": {
+    "key": "site_survey",
+    "group": "Documents",
+    "area": "Project delivery",
+    "title": "Site survey",
+    "pdf": "12-site_survey.pdf",
+    "subject": "Site survey notes · {{project}}",
+    "heading": "Notes from the site visit",
+    "preview": "I’ve attached the dimensions and observations recorded at {{project}} on {{meeting_date}}.",
+    "body": [
+      "I’ve attached the dimensions and observations recorded at {{project}} on {{meeting_date}}.",
+      "Please flag any changes since the visit. The points marked for checking need to be confirmed on site before anything is made."
+    ],
+    "id": "12",
+    "fields": [
+      "meeting_date",
+      "name",
+      "project",
+      "sender"
+    ]
+  },
+  "project_programme": {
+    "key": "project_programme",
+    "group": "Documents",
+    "area": "Project delivery",
+    "title": "Project programme",
+    "pdf": "13-project_programme.pdf",
+    "subject": "Project programme · {{revision}} · {{project}}",
+    "heading": "Dates for your diary",
+    "preview": "The attached programme shows the order of work, key decisions and which dates depend on earlier tasks.",
+    "body": [
+      "The attached programme shows the order of work, key decisions and which dates depend on earlier tasks.",
+      "Please check when we’ll need access and let me know by {{reply_by}} if any of those dates are difficult."
+    ],
+    "id": "13",
+    "fields": [
+      "name",
+      "project",
+      "reply_by",
+      "revision",
+      "sender"
+    ]
+  },
+  "project_update": {
+    "key": "project_update",
+    "group": "Documents",
+    "area": "Project delivery",
+    "title": "Project update",
+    "pdf": "14-project_update.pdf",
+    "subject": "Progress update · {{project}}",
+    "heading": "This week at {{project}}",
+    "preview": "{{progress_note}}",
+    "body": [
+      "{{progress_note}}",
+      "The attached update covers the next stage, including costs and timing. {{next_step}}"
+    ],
+    "id": "14",
+    "fields": [
+      "name",
+      "next_step",
+      "progress_note",
+      "project",
+      "sender"
+    ]
+  },
+  "change_request": {
+    "key": "change_request",
+    "group": "Documents",
+    "area": "Project delivery",
+    "title": "Change request",
+    "pdf": "15-change_request.pdf",
+    "subject": "Change request {{reference}} · {{project}}",
+    "heading": "A change to the agreed work",
+    "preview": "The attached request compares the proposed change with the original scope, including the effect on price and timing.",
+    "body": [
+      "The attached request compares the proposed change with the original scope, including the effect on price and timing.",
+      "Please reply with {{reference}} and your decision by {{reply_by}}. We’ll wait for written approval before proceeding with this change."
+    ],
+    "id": "15",
+    "fields": [
+      "name",
+      "project",
+      "reference",
+      "reply_by",
+      "sender"
+    ]
+  },
+  "drawing_issue": {
+    "key": "drawing_issue",
+    "group": "Documents",
+    "area": "Project delivery",
+    "title": "Drawing issue",
+    "pdf": "16-drawing_issue.pdf",
+    "subject": "Drawing issue · {{revision}} · {{project}}",
+    "heading": "Drawings for {{issue_purpose}}",
+    "preview": "The attached issue sheet lists the drawings, revisions and intended use for {{project}}.",
+    "body": [
+      "The attached issue sheet lists the drawings, revisions and intended use for {{project}}.",
+      "{{file_instructions}} Please confirm receipt and flag any missing drawings or differences in revision numbers."
+    ],
+    "id": "16",
+    "fields": [
+      "file_instructions",
+      "issue_purpose",
+      "name",
+      "project",
+      "revision",
+      "sender"
+    ]
+  },
+  "price_enquiry": {
+    "key": "price_enquiry",
+    "group": "Documents",
+    "area": "Procurement",
+    "title": "Price enquiry",
+    "pdf": "17-price_enquiry.pdf",
+    "subject": "Request for quotation · {{reference}} · {{project}}",
+    "heading": "Could you price these items?",
+    "preview": "I’ve attached the specifications and quantities we need for {{project}}.",
+    "body": [
+      "I’ve attached the specifications and quantities we need for {{project}}.",
+      "Please send your quotation by {{reply_by}}, showing delivery, fitting and tax separately. Include lead times, exclusions and how long your prices are valid."
+    ],
+    "id": "17",
+    "fields": [
+      "name",
+      "project",
+      "reference",
+      "reply_by",
+      "sender"
+    ]
+  },
+  "purchase_order": {
+    "key": "purchase_order",
+    "group": "Documents",
+    "area": "Procurement",
+    "title": "Purchase order",
+    "pdf": "18-purchase_order.pdf",
+    "subject": "Purchase order {{reference}} · {{project}}",
+    "heading": "Order {{reference}}",
+    "preview": "Please find our purchase order for {{project}} attached. It includes the agreed items, prices and delivery instructions.",
+    "body": [
+      "Please find our purchase order for {{project}} attached. It includes the agreed items, prices and delivery instructions.",
+      "Please confirm the order total and expected delivery date. If anything differs from the order, contact me before proceeding."
+    ],
+    "id": "18",
+    "fields": [
+      "name",
+      "project",
+      "reference",
+      "sender"
+    ]
+  },
+  "delivery_check": {
+    "key": "delivery_check",
+    "group": "Documents",
+    "area": "Procurement",
+    "title": "Delivery check",
+    "pdf": "19-delivery_check.pdf",
+    "subject": "Delivery record · {{reference}} · {{project}}",
+    "heading": "Checking the delivery",
+    "preview": "I’ve attached the delivery record against order {{reference}}, including the quantities received and their condition.",
+    "body": [
+      "I’ve attached the delivery record against order {{reference}}, including the quantities received and their condition.",
+      "{{next_step}} Please quote the order number in your reply."
+    ],
+    "id": "19",
+    "fields": [
+      "name",
+      "next_step",
+      "project",
+      "reference",
+      "sender"
+    ]
+  },
+  "snagging_list": {
+    "key": "snagging_list",
+    "group": "Documents",
+    "area": "Project delivery",
+    "title": "Snagging list",
+    "pdf": "20-snagging_list.pdf",
+    "subject": "Snagging list · {{revision}} · {{project}}",
+    "heading": "The remaining items",
+    "preview": "The attached list records the items to put right, who is responsible and the target dates.",
+    "body": [
+      "The attached list records the items to put right, who is responsible and the target dates.",
+      "Please confirm the dates for your items. Once each is complete, reply with its reference and a photograph so we can arrange the final check."
+    ],
+    "id": "20",
+    "fields": [
+      "name",
+      "project",
+      "revision",
+      "sender"
+    ]
+  },
+  "project_handover": {
+    "key": "project_handover",
+    "group": "Documents",
+    "area": "Project delivery",
+    "title": "Project handover",
+    "pdf": "21-project_handover.pdf",
+    "subject": "Your handover notes · {{project}}",
+    "heading": "Looking after your space",
+    "preview": "Thank you for trusting us with {{project}}. I’ve attached your handover notes, including care information and any outstanding work.",
+    "body": [
+      "Thank you for trusting us with {{project}}. I’ve attached your handover notes, including care information and any outstanding work.",
+      "Please check that you have everything listed and let me know if anything is missing. I’d love to hear how the space works for you once you’ve settled in."
+    ],
+    "id": "21",
+    "fields": [
+      "name",
+      "project",
+      "sender"
+    ]
+  },
+  "quotation": {
+    "key": "quotation",
+    "group": "Documents",
+    "area": "Accounts",
+    "title": "Quotation",
+    "pdf": "22-quotation.pdf",
+    "subject": "Quotation {{reference}} · {{project}}",
+    "heading": "Your quotation",
+    "preview": "I’ve attached quotation {{reference}} for {{amount}}, valid until {{valid_until}}.",
+    "body": [
+      "I’ve attached quotation {{reference}} for {{amount}}, valid until {{valid_until}}.",
+      "Please check what’s included and what sits outside the price. If you’d like to go ahead, reply quoting {{reference}} so we can agree the next steps."
+    ],
+    "id": "22",
+    "fields": [
+      "amount",
+      "name",
+      "project",
+      "reference",
+      "sender",
+      "valid_until"
+    ]
+  },
+  "invoice": {
+    "key": "invoice",
+    "group": "Documents",
+    "area": "Accounts",
+    "title": "Invoice",
+    "pdf": "23-invoice.pdf",
+    "subject": "Invoice {{reference}} · {{project}}",
+    "heading": "Your invoice",
+    "preview": "Invoice {{reference}} for {{project}} is attached.",
+    "body": [
+      "Invoice {{reference}} for {{project}} is attached.",
+      "Please pay {{amount}} by {{due_date}} using the details on the invoice and quote {{reference}}. If you have a question about a charge, reply here before the due date."
+    ],
+    "id": "23",
+    "fields": [
+      "amount",
+      "due_date",
+      "name",
+      "project",
+      "reference",
+      "sender"
+    ]
+  },
+  "credit_note": {
+    "key": "credit_note",
+    "group": "Documents",
+    "area": "Accounts",
+    "title": "Credit note",
+    "pdf": "24-credit_note.pdf",
+    "subject": "Credit note {{reference}} · {{project}}",
+    "heading": "A credit to your account",
+    "preview": "I’ve attached credit note {{reference}} for {{amount}} against invoice {{invoice_ref}}.",
+    "body": [
+      "I’ve attached credit note {{reference}} for {{amount}} against invoice {{invoice_ref}}.",
+      "{{credit_action}} Please keep the credit note with your original invoice."
+    ],
+    "id": "24",
+    "fields": [
+      "amount",
+      "credit_action",
+      "invoice_ref",
+      "name",
+      "project",
+      "reference",
+      "sender"
+    ]
+  },
+  "payment_receipt": {
+    "key": "payment_receipt",
+    "group": "Documents",
+    "area": "Accounts",
+    "title": "Payment receipt",
+    "pdf": "25-payment_receipt.pdf",
+    "subject": "Receipt {{reference}} · {{project}}",
+    "heading": "Payment received",
+    "preview": "Thank you. We received {{amount}} on {{payment_date}} towards invoice {{invoice_ref}}.",
+    "body": [
+      "Thank you. We received {{amount}} on {{payment_date}} towards invoice {{invoice_ref}}.",
+      "Your receipt is attached. The remaining balance on this invoice is {{balance}}."
+    ],
+    "id": "25",
+    "fields": [
+      "amount",
+      "balance",
+      "invoice_ref",
+      "name",
+      "payment_date",
+      "project",
+      "reference",
+      "sender"
+    ]
+  },
+  "account_statement": {
+    "key": "account_statement",
+    "group": "Documents",
+    "area": "Accounts",
+    "title": "Account statement",
+    "pdf": "26-account_statement.pdf",
+    "subject": "Statement to {{statement_date}} · {{project}}",
+    "heading": "Your account statement",
+    "preview": "The attached statement shows invoices, credits and payments recorded up to {{statement_date}}.",
+    "body": [
+      "The attached statement shows invoices, credits and payments recorded up to {{statement_date}}.",
+      "The closing balance is {{balance}}. Please let me know if anything looks unfamiliar or a payment appears to be missing."
+    ],
+    "id": "26",
+    "fields": [
+      "balance",
+      "name",
+      "project",
+      "sender",
+      "statement_date"
+    ]
+  },
+  "continuation_sheet": {
+    "key": "continuation_sheet",
+    "group": "Documents",
+    "area": "Studio",
+    "title": "Continuation sheet",
+    "pdf": "27-continuation_sheet.pdf",
+    "subject": "Additional notes · {{reference}} · {{project}}",
+    "heading": "A little more detail",
+    "preview": "I’ve attached a continuation sheet for {{parent_document}}. Please keep the two documents together.",
+    "body": [
+      "I’ve attached a continuation sheet for {{parent_document}}. Please keep the two documents together.",
+      "{{next_step}}"
+    ],
+    "id": "27",
+    "fields": [
+      "name",
+      "next_step",
+      "parent_document",
+      "project",
+      "reference",
+      "sender"
+    ]
+  },
+  "invite": {
+    "key": "invite",
+    "group": "Account access",
+    "area": "Studio Desk",
+    "title": "Your invitation to Studio Desk",
+    "subject": "Your invitation to Studio Desk · own. Studio Desk",
+    "heading": "You’re invited",
+    "preview": "{{inviter}} has invited you to join {{workspace}} on own. Studio Desk as {{role}}.",
+    "body": [
+      "{{inviter}} has invited you to join {{workspace}} on own. Studio Desk as {{role}}.",
+      "This invitation expires {{expires_at}}. If you weren’t expecting it, you can ignore this email."
+    ],
+    "action": "Accept invitation",
+    "code": false,
+    "id": "28",
+    "fields": [
+      "action_url",
+      "expires_at",
+      "inviter",
+      "name",
+      "role",
+      "workspace"
+    ]
+  },
+  "verify_email": {
+    "key": "verify_email",
+    "group": "Account access",
+    "area": "Studio Desk",
+    "title": "Confirm your email address",
+    "subject": "Confirm your email address · own. Studio Desk",
+    "heading": "Is this your email address?",
+    "preview": "Confirm this address to finish setting up your Studio Desk account.",
+    "body": [
+      "Confirm this address to finish setting up your Studio Desk account.",
+      "The link expires {{expires_at}}. If you didn’t start this registration, leave the link unused."
+    ],
+    "action": "Confirm email",
+    "code": false,
+    "id": "29",
+    "fields": [
+      "action_url",
+      "expires_at",
+      "name"
+    ]
+  },
+  "account_ready": {
+    "key": "account_ready",
+    "group": "Account access",
+    "area": "Studio Desk",
+    "title": "Your Studio Desk account is ready",
+    "subject": "Your Studio Desk account is ready · own. Studio Desk",
+    "heading": "Welcome to Studio Desk",
+    "preview": "Your account is ready for {{workspace}}.",
+    "body": [
+      "Your account is ready for {{workspace}}.",
+      "Sign in with the email address you used to accept your invitation. If you weren’t expecting access, please contact the studio."
+    ],
+    "action": "Open Studio Desk",
+    "code": false,
+    "id": "30",
+    "fields": [
+      "action_url",
+      "name",
+      "workspace"
+    ]
+  },
+  "password_reset": {
+    "key": "password_reset",
+    "group": "Account access",
+    "area": "Studio Desk",
+    "title": "Reset your password",
+    "subject": "Reset your password · own. Studio Desk",
+    "heading": "Choose a new password",
+    "preview": "We received a request to reset your Studio Desk password.",
+    "body": [
+      "We received a request to reset your Studio Desk password.",
+      "This link expires {{expires_at}}. If you didn’t request it, ignore this message. Your password hasn’t changed."
+    ],
+    "action": "Reset password",
+    "code": false,
+    "id": "31",
+    "fields": [
+      "action_url",
+      "expires_at",
+      "name"
+    ]
+  },
+  "two_factor_code": {
+    "key": "two_factor_code",
+    "group": "Account access",
+    "area": "Studio Desk",
+    "title": "Your sign-in code",
+    "subject": "Your sign-in code · own. Studio Desk",
+    "heading": "Confirm your sign-in",
+    "preview": "Enter the code below in the Studio Desk sign-in window you already have open.",
+    "body": [
+      "Enter the code below in the Studio Desk sign-in window you already have open.",
+      "It expires {{expires_at}}. Never share this code, even with the studio. If you didn’t try to sign in, keep the code private and review your account from your usual sign-in page."
+    ],
+    "action": "",
+    "code": true,
+    "id": "32",
+    "fields": [
+      "code",
+      "expires_at",
+      "name"
+    ]
+  },
+  "verify_new_email": {
+    "key": "verify_new_email",
+    "group": "Account access",
+    "area": "Studio Desk",
+    "title": "Confirm your new email address",
+    "subject": "Confirm your new email address · own. Studio Desk",
+    "heading": "Confirm the change",
+    "preview": "Someone asked to use this email address for Studio Desk.",
+    "body": [
+      "Someone asked to use this email address for Studio Desk.",
+      "If this was you, confirm the change by {{expires_at}}. Otherwise, ignore this email and leave the link unused."
+    ],
+    "action": "Confirm new address",
+    "code": false,
+    "id": "33",
+    "fields": [
+      "action_url",
+      "expires_at",
+      "name"
+    ]
+  },
+  "password_changed": {
+    "key": "password_changed",
+    "group": "Security",
+    "area": "Studio Desk",
+    "title": "Your password has changed",
+    "subject": "Your password has changed · own. Studio Desk",
+    "heading": "Password changed",
+    "preview": "Your Studio Desk password changed {{event_time}}.",
+    "body": [
+      "Your Studio Desk password changed {{event_time}}.",
+      "If this wasn’t you, open Studio Desk from your usual bookmark, change your password and contact the studio straight away."
+    ],
+    "action": "",
+    "code": false,
+    "id": "34",
+    "fields": [
+      "event_time",
+      "name"
+    ]
+  },
+  "two_factor_enabled": {
+    "key": "two_factor_enabled",
+    "group": "Security",
+    "area": "Studio Desk",
+    "title": "Two-factor authentication enabled",
+    "subject": "Two-factor authentication enabled · own. Studio Desk",
+    "heading": "Extra sign-in protection",
+    "preview": "Two-factor authentication was switched on for your account {{event_time}}.",
+    "body": [
+      "Two-factor authentication was switched on for your account {{event_time}}.",
+      "You’ll be asked for a second step when signing in. If this wasn’t you, open Studio Desk from your usual bookmark, change your password and contact the studio straight away."
+    ],
+    "action": "",
+    "code": false,
+    "id": "35",
+    "fields": [
+      "event_time",
+      "name"
+    ]
+  },
+  "two_factor_disabled": {
+    "key": "two_factor_disabled",
+    "group": "Security",
+    "area": "Studio Desk",
+    "title": "Two-factor authentication disabled",
+    "subject": "Two-factor authentication disabled · own. Studio Desk",
+    "heading": "Your sign-in settings changed",
+    "preview": "Two-factor authentication was switched off {{event_time}}.",
+    "body": [
+      "Two-factor authentication was switched off {{event_time}}.",
+      "If you made this change, you can turn it back on in your account settings. If this wasn’t you, open Studio Desk from your usual bookmark, change your password and contact the studio straight away."
+    ],
+    "action": "",
+    "code": false,
+    "id": "36",
+    "fields": [
+      "event_time",
+      "name"
+    ]
+  },
+  "new_sign_in": {
+    "key": "new_sign_in",
+    "group": "Security",
+    "area": "Studio Desk",
+    "title": "New sign-in to Studio Desk",
+    "subject": "New sign-in to Studio Desk · own. Studio Desk",
+    "heading": "Was this you?",
+    "preview": "We recorded a new sign-in {{event_time}} using {{device}}.",
+    "body": [
+      "We recorded a new sign-in {{event_time}} using {{device}}.",
+      "If you recognise this sign-in, there’s nothing to do. If this wasn’t you, open Studio Desk from your usual bookmark, change your password and contact the studio straight away."
+    ],
+    "action": "",
+    "code": false,
+    "id": "37",
+    "fields": [
+      "device",
+      "event_time",
+      "name"
+    ]
+  },
+  "email_changed": {
+    "key": "email_changed",
+    "group": "Security",
+    "area": "Studio Desk",
+    "title": "Your sign-in email has changed",
+    "subject": "Your sign-in email has changed · own. Studio Desk",
+    "heading": "Email address changed",
+    "preview": "The email address used to sign in to your account changed {{event_time}}.",
+    "body": [
+      "The email address used to sign in to your account changed {{event_time}}.",
+      "If you didn’t ask for this change, contact the studio straight away using the contact details on own-id.co.uk."
+    ],
+    "action": "",
+    "code": false,
+    "id": "38",
+    "fields": [
+      "event_time",
+      "name"
+    ]
+  },
+  "access_paused": {
+    "key": "access_paused",
+    "group": "Security",
+    "area": "Studio Desk",
+    "title": "Sign-in temporarily paused",
+    "subject": "Sign-in temporarily paused · own. Studio Desk",
+    "heading": "A pause on sign-in",
+    "preview": "We paused sign-in after several unsuccessful attempts.",
+    "body": [
+      "We paused sign-in after several unsuccessful attempts.",
+      "You can try again {{retry_at}}. If you weren’t trying to sign in, contact the studio. Never send a password or verification code by email."
+    ],
+    "action": "",
+    "code": false,
+    "id": "39",
+    "fields": [
+      "name",
+      "retry_at"
+    ]
+  },
+  "role_changed": {
+    "key": "role_changed",
+    "group": "Security",
+    "area": "Studio Desk",
+    "title": "Your access has changed",
+    "subject": "Your access has changed · own. Studio Desk",
+    "heading": "Updated permissions",
+    "preview": "Your role in {{workspace}} changed to {{role}} on {{event_time}}.",
+    "body": [
+      "Your role in {{workspace}} changed to {{role}} on {{event_time}}.",
+      "If the new access looks wrong, please check with your workspace administrator."
+    ],
+    "action": "",
+    "code": false,
+    "id": "40",
+    "fields": [
+      "event_time",
+      "name",
+      "role",
+      "workspace"
+    ]
+  },
+  "file_ready": {
+    "key": "file_ready",
+    "group": "Desk notifications",
+    "area": "Studio Desk",
+    "title": "A document is ready",
+    "subject": "A document is ready · own. Studio Desk",
+    "heading": "Ready to view",
+    "preview": "{{sender}} has shared {{document_title}} for {{project}} in Studio Desk.",
+    "body": [
+      "{{sender}} has shared {{document_title}} for {{project}} in Studio Desk.",
+      "Sign in to view the current version. {{next_step}}"
+    ],
+    "action": "View document",
+    "code": false,
+    "id": "41",
+    "fields": [
+      "action_url",
+      "document_title",
+      "name",
+      "next_step",
+      "project",
+      "sender"
+    ]
+  },
+  "review_requested": {
+    "key": "review_requested",
+    "group": "Desk notifications",
+    "area": "Studio Desk",
+    "title": "Your review is requested",
+    "subject": "Your review is requested · own. Studio Desk",
+    "heading": "A decision for {{project}}",
+    "preview": "{{sender}} has asked you to review {{document_title}}, {{revision}}.",
+    "body": [
+      "{{sender}} has asked you to review {{document_title}}, {{revision}}.",
+      "Please record your decision in Studio Desk by {{reply_by}}. Include any conditions or requested changes."
+    ],
+    "action": "Review document",
+    "code": false,
+    "id": "42",
+    "fields": [
+      "action_url",
+      "document_title",
+      "name",
+      "project",
+      "reply_by",
+      "revision",
+      "sender"
+    ]
+  },
+  "decision_recorded": {
+    "key": "decision_recorded",
+    "group": "Desk notifications",
+    "area": "Studio Desk",
+    "title": "A decision has been recorded",
+    "subject": "A decision has been recorded · own. Studio Desk",
+    "heading": "Review complete",
+    "preview": "{{reviewer}} recorded a decision on {{document_title}}, {{revision}} for {{project}}.",
+    "body": [
+      "{{reviewer}} recorded a decision on {{document_title}}, {{revision}} for {{project}}.",
+      "Open the review to read the decision and any conditions before proceeding."
+    ],
+    "action": "Read decision",
+    "code": false,
+    "id": "43",
+    "fields": [
+      "action_url",
+      "document_title",
+      "name",
+      "project",
+      "reviewer",
+      "revision"
+    ]
+  },
+  "new_message": {
+    "key": "new_message",
+    "group": "Desk notifications",
+    "area": "Studio Desk",
+    "title": "You have a new message",
+    "subject": "You have a new message · own. Studio Desk",
+    "heading": "A note from {{sender}}",
+    "preview": "There’s a new message about {{project}} in Studio Desk.",
+    "body": [
+      "There’s a new message about {{project}} in Studio Desk.",
+      "Open the conversation to read it and reply."
+    ],
+    "action": "Read message",
+    "code": false,
+    "id": "44",
+    "fields": [
+      "action_url",
+      "name",
+      "project",
+      "sender"
+    ]
+  },
+  "appointment": {
+    "key": "appointment",
+    "group": "Desk notifications",
+    "area": "Studio Desk",
+    "title": "Appointment confirmed",
+    "subject": "Appointment confirmed · own. Studio Desk",
+    "heading": "See you soon",
+    "preview": "Your appointment with {{sender}} for {{project}} is confirmed for {{meeting_time}}.",
+    "body": [
+      "Your appointment with {{sender}} for {{project}} is confirmed for {{meeting_time}}.",
+      "We’ll meet at {{meeting_place}}. If you need to rearrange, reply to this email."
+    ],
+    "action": "",
+    "code": false,
+    "id": "45",
+    "fields": [
+      "meeting_place",
+      "meeting_time",
+      "name",
+      "project",
+      "sender"
+    ]
+  },
+  "appointment_reminder": {
+    "key": "appointment_reminder",
+    "group": "Desk notifications",
+    "area": "Studio Desk",
+    "title": "Appointment reminder",
+    "subject": "Appointment reminder · own. Studio Desk",
+    "heading": "A reminder for your diary",
+    "preview": "We’re meeting {{meeting_time}} at {{meeting_place}} to discuss {{project}}.",
+    "body": [
+      "We’re meeting {{meeting_time}} at {{meeting_place}} to discuss {{project}}.",
+      "Please bring any plans or samples you’d like to discuss. Reply here if your plans have changed."
+    ],
+    "action": "",
+    "code": false,
+    "id": "46",
+    "fields": [
+      "meeting_place",
+      "meeting_time",
+      "name",
+      "project"
+    ]
+  },
+  "task_assigned": {
+    "key": "task_assigned",
+    "group": "Desk notifications",
+    "area": "Studio Desk",
+    "title": "A task has been assigned to you",
+    "subject": "A task has been assigned to you · own. Studio Desk",
+    "heading": "Your next task",
+    "preview": "{{sender}} has assigned you a task for {{project}}.",
+    "body": [
+      "{{sender}} has assigned you a task for {{project}}.",
+      "{{task}} is due {{reply_by}}. Open the task to see the details or flag a delay."
+    ],
+    "action": "View task",
+    "code": false,
+    "id": "47",
+    "fields": [
+      "action_url",
+      "name",
+      "project",
+      "reply_by",
+      "sender",
+      "task"
+    ]
+  },
+  "invoice_reminder": {
+    "key": "invoice_reminder",
+    "group": "Desk notifications",
+    "area": "Studio Desk",
+    "title": "Payment reminder",
+    "subject": "Payment reminder · own. Studio Desk",
+    "heading": "A note about your invoice",
+    "preview": "Our records show {{amount}} outstanding on invoice {{reference}} for {{project}}, due {{due_date}}.",
+    "body": [
+      "Our records show {{amount}} outstanding on invoice {{reference}} for {{project}}, due {{due_date}}.",
+      "If you’ve already paid, thank you. Otherwise, please use the details on the original invoice or reply if you’d like to discuss it."
+    ],
+    "action": "",
+    "code": false,
+    "id": "48",
+    "fields": [
+      "amount",
+      "due_date",
+      "name",
+      "project",
+      "reference"
+    ]
+  }
+}

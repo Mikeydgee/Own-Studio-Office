@@ -1,0 +1,11 @@
+Hi {{name}},
+
+The email address used to sign in to your account changed {{event_time}}.
+
+If you didn’t ask for this change, contact the studio straight away using the contact details on own-id.co.uk.
+
+own. Studio Desk
+
+info@own-id.co.uk   /   own-id.co.uk
+Own Interior Design Limited · Registered in England and Wales · 09488159
+Registered office · 30 Clumber Court, Nottingham, NG7 1EE
