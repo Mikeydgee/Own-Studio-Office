@@ -4,18 +4,29 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pagePolicy } from './lib/web-security';
 import { studioSupabaseSettings } from './lib/config';
 
+function hostOf(value: string | null | undefined) {
+  try { return value ? new URL(value).host : null; } catch { return null; }
+}
+
 export async function proxy(request: NextRequest) {
   const nonce = randomBytes(16).toString('base64');
   const policy = pagePolicy(nonce, process.env.NODE_ENV === 'development');
   const headers = new Headers(request.headers);
   headers.set('content-security-policy', policy);
-  // The preview forwarder sends the internal host in x-forwarded-host while
-  // the browser Origin names the public preview host. Next rejects that
-  // mismatch before a server action runs, so development POSTs use the
-  // forwarded host as their origin. Production keeps the normal CSRF check.
-  if (process.env.NODE_ENV === 'development' && request.method === 'POST') {
-    const forwardedHost = headers.get('x-forwarded-host') || headers.get('host');
-    if (forwardedHost) headers.set('origin', `http://${forwardedHost}`);
+  // A forwarder can send the internal host in x-forwarded-host while the
+  // browser Origin names the public host. Next rejects that mismatch before a
+  // server action runs, so a proxied POST uses the forwarded host as its
+  // origin. Development trusts the preview forwarder. Production rewrites only
+  // when the Origin matches the configured public Desk address, so a
+  // cross-site POST still fails the check.
+  if (request.method === 'POST') {
+    const forwardedHost = (headers.get('x-forwarded-host') || '').split(',')[0]?.trim() || headers.get('host');
+    const originHost = hostOf(request.headers.get('origin'));
+    const publicHost = hostOf(process.env.STUDIO_DESK_URL);
+    const trusted = process.env.NODE_ENV === 'development' || Boolean(publicHost && publicHost === originHost);
+    if (forwardedHost && trusted && originHost && originHost !== forwardedHost) {
+      headers.set('origin', `http://${forwardedHost}`);
+    }
   }
 
   const next = () => {
