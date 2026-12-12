@@ -6,6 +6,7 @@ import { isEnquiryId } from '../../lib/studio';
 import {
   isWebhookEventName, WEBHOOK_SECRET_PATTERN, webhookEndpointProblem, type WebhookEventName
 } from '../../lib/webhook-events';
+import { sendWebhookTest } from '../../lib/webhook-test';
 
 export type WebhookFormState = {
   status?: 'error' | 'created' | 'rotated';
@@ -18,6 +19,12 @@ export type WebhookReplayState = {
   status?: 'error' | 'queued';
   message?: string;
   deliveryId?: string;
+};
+
+export type WebhookTestState = {
+  status?: 'error' | 'success' | 'failed';
+  message?: string;
+  endpointId?: string;
 };
 
 function parse(form: FormData) {
@@ -109,6 +116,23 @@ export async function replayWebhookDelivery(
   return {
     status: 'queued', deliveryId: data,
     message: `Replay queued as delivery ${data.slice(0, 8)}…. The worker will send the same event with a new delivery id.`
+  };
+}
+
+export async function testWebhookEndpoint(
+  _state: WebhookTestState,
+  form: FormData
+): Promise<WebhookTestState> {
+  const { db, owner } = await requireMember();
+  if (!owner) return { status: 'error', message: 'Only the studio owner can send a test.' };
+  const endpointId = String(form.get('endpoint') ?? '');
+  if (!isEnquiryId(endpointId)) return { status: 'error', message: 'That webhook was not found.' };
+  const result = await sendWebhookTest({ endpointId, db });
+  revalidatePath('/integrations');
+  return {
+    status: result.ok ? 'success' : 'failed',
+    message: result.message,
+    endpointId
   };
 }
 

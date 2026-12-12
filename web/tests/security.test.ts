@@ -95,6 +95,9 @@ test('migrations apply in order to a clean Postgres database', async () => {
     assert.deepEqual((await db.query<{ column_name: string }>(
       "select column_name from information_schema.columns where table_name='studio_webhook_deliveries' and column_name in ('replay_of','replayed_by','replayed_at') order by column_name"
     )).rows.map((row) => row.column_name), ['replay_of', 'replayed_at', 'replayed_by']);
+    assert.deepEqual((await db.query<{ routine_name: string }>(
+      "select routine_name from information_schema.routines where routine_name in ('studio_webhook_test_create','studio_webhook_test_record') order by routine_name"
+    )).rows.map((row) => row.routine_name), ['studio_webhook_test_create', 'studio_webhook_test_record']);
   } finally {
     await db.close();
   }
@@ -3094,6 +3097,111 @@ test('owner API tokens stay hashed, scoped, auditable and owner-only', async () 
     assert.equal((await db.query<{ ok: boolean }>(
       'select studio_api_rate_ok($1,$2) as ok', ['ip:other', 3]
     )).rows[0].ok, true);
+  } finally {
+    await db.close();
+  }
+});
+
+test('an owner test fire stores one signed test delivery and its real outcome', async () => {
+  const db = await install();
+  try {
+    type Endpoint = { endpoint_id: string; secret: string };
+    type Target = {
+      delivery_id: string; attempt_id: string; claim_token: string;
+      endpoint_url: string; secret: string; request_body: string;
+    };
+    const targetFor = async (endpointId: string) => (await db.query<Target>(
+      'select * from studio_webhook_test_create($1)', [endpointId]
+    )).rows[0] ?? null;
+    const record = async (target: Target, ok: boolean, code: number | null, error: string | null) => (
+      await db.query<{ outcome: string }>(
+        'select studio_webhook_test_record($1,$2,$3,$4,$5,$6) as outcome',
+        [target.delivery_id, target.claim_token, target.attempt_id, ok, code, error]
+      )
+    ).rows[0].outcome;
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const endpoint = (await db.query<Endpoint>(
+      "select * from studio_webhook_endpoint_create('Test receiver','https://receiver.example/test',array['booking.confirmed'])"
+    )).rows[0];
+
+    const first = await targetFor(endpoint.endpoint_id);
+    assert.ok(first);
+    assert.equal(first.secret, endpoint.secret);
+    assert.equal(first.endpoint_url, 'https://receiver.example/test');
+    const payload = JSON.parse(first.request_body) as {
+      version: string; id: string; event: string; occurred_at: string; test: boolean;
+    };
+    assert.equal(payload.version, '2026-12-12');
+    assert.equal(payload.event, 'webhook.test');
+    assert.equal(payload.test, true);
+    assert.match(payload.id, /^[0-9a-f-]{36}$/);
+    assert.match(payload.occurred_at, /Z$/);
+    const timestamp = '1765543200';
+    assert.equal(webhookSignatureValid(endpoint.secret, timestamp, first.request_body,
+      `sha256=${webhookSignature(endpoint.secret, timestamp, first.request_body)}`), true);
+
+    assert.equal(await record(first, true, 204, null), 'delivered');
+    assert.equal(await record(first, true, 204, null), 'stale');
+
+    const second = await targetFor(endpoint.endpoint_id);
+    assert.ok(second);
+    assert.equal(await record(second, false, 500, 'The receiver returned HTTP 500.'), 'failed');
+
+    await assume(db, 'service_role');
+    const rows = (await db.query<{
+      id: string; event_name: string; status: string; attempts: number;
+      next_attempt_at: string | null; last_response_code: number | null; last_error: string | null;
+    }>(
+      'select id,event_name,status,attempts,next_attempt_at,last_response_code,last_error from studio_webhook_deliveries where endpoint_id=$1 order by created_at,id',
+      [endpoint.endpoint_id]
+    )).rows;
+    assert.equal(rows.length, 2);
+    assert.ok(rows.every((row) => row.event_name === 'webhook.test' && row.attempts === 1));
+    const delivered = rows.find((row) => row.status === 'delivered');
+    const failed = rows.find((row) => row.status === 'failed');
+    assert.ok(delivered && failed);
+    assert.equal(delivered.last_response_code, 204);
+    assert.equal(delivered.next_attempt_at, null);
+    assert.equal(failed.last_response_code, 500);
+    assert.equal(failed.last_error, 'The receiver returned HTTP 500.');
+    assert.equal(failed.next_attempt_at, null);
+    assert.deepEqual((await db.query<{ attempt: number; status: string; response_code: number | null }>(
+      'select attempt,status,response_code from studio_webhook_attempts where delivery_id=$1 order by attempt', [failed.id]
+    )).rows, [{ attempt: 1, status: 'failed', response_code: 500 }]);
+    assert.deepEqual((await db.query<{ attempt: number; status: string; response_code: number | null }>(
+      'select attempt,status,response_code from studio_webhook_attempts where delivery_id=$1 order by attempt', [delivered.id]
+    )).rows, [{ attempt: 1, status: 'delivered', response_code: 204 }]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const history = (await db.query<{ event_name: string; status: string }>(
+      'select * from studio_webhook_delivery_list(null,20)'
+    )).rows;
+    assert.equal(history.length, 2);
+    assert.ok(history.every((row) => row.event_name === 'webhook.test'));
+
+    for (const [userId, aal] of [
+      [ids.staff, 'aal2'], [ids.owner, 'aal1'], [undefined, 'aal2']
+    ] as const) {
+      await assume(db, 'authenticated', userId, aal);
+      assert.equal(await targetFor(endpoint.endpoint_id), null);
+      assert.equal(await record(second, true, 200, null), 'denied');
+    }
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_webhook_endpoint_set_enabled($1,false) as ok', [endpoint.endpoint_id]
+    )).rows[0].ok, true);
+    assert.equal(await targetFor(endpoint.endpoint_id), null);
+
+    await assume(db, 'anon');
+    await assert.rejects(() => db.query(
+      'select * from studio_webhook_test_create($1)', [endpoint.endpoint_id]
+    ), /permission denied/);
+    await assert.rejects(() => db.query(
+      'select studio_webhook_test_record($1,$2,$3,true,200,null)',
+      [second.delivery_id, second.claim_token, second.attempt_id]
+    ), /permission denied/);
   } finally {
     await db.close();
   }

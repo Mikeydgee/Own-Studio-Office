@@ -120,7 +120,9 @@ Each request has these headers:
 
 The signature is computed over the timestamp, a dot and the raw request body bytes: `HMAC-SHA256(secret, timestamp + "." + rawBody)`. Verify it before parsing or trusting the JSON. Reject a timestamp older than five minutes to limit replay. The `x-studio-delivery` value is the same on every retry, so a receiver can store it and ignore a repeated delivery.
 
-No new environment variable is required. Each endpoint stores its own absolute receiver URL, so webhook delivery does not use `STUDIO_DESK_URL`. Migration `20261212310000_booking_webhooks.sql` adds the endpoint, delivery and attempt tables, the retry worker functions and the owner-only security-definer functions. Migration `20261212370000_webhook_delivery_replay.sql` adds replay links, owner-scoped delivery history and replay, the `webhooks:read` scope and the service-role delivery reads. The admin page reports when a migration is missing or no endpoint exists.
+Each endpoint also has **Send test**. It creates one real `webhook.test` delivery now, uses the same headers and signature, and records the result at once. A test is never retried, so its delivery stops after one attempt. The result, HTTP status and time appear in the delivery history and the attempt audit list. This proves the receiver and the secret without waiting for a booking event.
+
+No new environment variable is required. Each endpoint stores its own absolute receiver URL, so webhook delivery does not use `STUDIO_DESK_URL`. Migration `20261212310000_booking_webhooks.sql` adds the endpoint, delivery and attempt tables, the retry worker functions and the owner-only security-definer functions. Migration `20261212370000_webhook_delivery_replay.sql` adds replay links, owner-scoped delivery history and replay, the `webhooks:read` scope and the service-role delivery reads. Migration `20261212380000_webhook_test_fire.sql` allows the `webhook.test` event and adds the owner-only test start and record functions. The admin page reports when a migration is missing or no endpoint exists.
 
 ## Booking API and access tokens
 

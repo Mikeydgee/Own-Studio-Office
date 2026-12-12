@@ -6,6 +6,7 @@ import {
   webhookEndpointProblem, webhookHeaders, webhookSignatureBase
 } from '../lib/webhook-events.ts';
 import { webhookSignature, webhookSignatureValid } from '../lib/webhook-signature.ts';
+import { sendWebhookTest, WEBHOOK_TEST_TIMEOUT_MS, type WebhookTestTarget } from '../lib/webhook-test.ts';
 
 test('webhook signature covers the documented timestamp and raw body', () => {
   const secret = 'a'.repeat(64);
@@ -45,4 +46,131 @@ test('webhook URLs require HTTPS except for a local development receiver', () =>
   assert.match(webhookEndpointProblem('ftp://example.com/hooks', true) ?? '', /http/);
   assert.match(webhookEndpointProblem('https://user:pass@example.com/hooks', true) ?? '', /username/);
   assert.match(webhookEndpointProblem('https://example.com/hooks#part', true) ?? '', /fragment/);
+  assert.match(webhookEndpointProblem('not a webhook', true) ?? '', /spaces/);
+  assert.match(webhookEndpointProblem('not-a-url', true) ?? '', /http/);
+  assert.match(webhookEndpointProblem('javascript:alert(1)', true) ?? '', /http/);
+  assert.match(webhookEndpointProblem('https://', true) ?? '', /complete/);
+  assert.match(webhookEndpointProblem('', true) ?? '', /8 and 2,048/);
+});
+
+type TestCall = { name: string; args: Record<string, unknown> | undefined };
+
+function testDb(target: WebhookTestTarget | null) {
+  const calls: TestCall[] = [];
+  return {
+    calls,
+    rpc(name: string, args?: Record<string, unknown>) {
+      calls.push({ name, args });
+      if (name === 'studio_webhook_test_create') {
+        return Promise.resolve({ data: target ? [target] : [], error: null });
+      }
+      return Promise.resolve({ data: 'recorded', error: null });
+    }
+  };
+}
+
+const testTarget = (overrides: Partial<WebhookTestTarget> = {}): WebhookTestTarget => ({
+  delivery_id: '40000000-0000-4000-8000-000000000001',
+  attempt_id: '40000000-0000-4000-8000-000000000002',
+  claim_token: '40000000-0000-4000-8000-000000000003',
+  endpoint_url: 'http://127.0.0.1:4567/hooks',
+  secret: 'a'.repeat(64),
+  request_body: '{"event":"webhook.test","test":true}',
+  ...overrides
+});
+
+const recorded = (calls: TestCall[]) => calls.find((call) => call.name === 'studio_webhook_test_record');
+
+test('a test delivery is signed and a 2xx result is recorded as success', async () => {
+  const target = testTarget();
+  const db = testDb(target);
+  const sent: { url: string; headers: Headers; body: string }[] = [];
+  const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
+    sent.push({ url: String(url), headers: new Headers(init?.headers), body: String(init?.body) });
+    return new Response('', { status: 201 });
+  }) as typeof fetch;
+  const result = await sendWebhookTest({
+    endpointId: 'endpoint-1', db, fetcher, now: 1_765_543_200_000, allowLocal: true
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.responseCode, 201);
+  assert.equal(result.deliveryId, target.delivery_id);
+  assert.match(result.message, /HTTP 201/);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, target.endpoint_url);
+  assert.equal(sent[0].body, target.request_body);
+  const timestamp = sent[0].headers.get(WEBHOOK_TIMESTAMP_HEADER);
+  assert.equal(timestamp, '1765543200');
+  assert.equal(sent[0].headers.get(WEBHOOK_EVENT_HEADER), 'webhook.test');
+  assert.equal(sent[0].headers.get(WEBHOOK_DELIVERY_HEADER), target.delivery_id);
+  assert.equal(webhookSignatureValid(
+    target.secret, timestamp!, sent[0].body, sent[0].headers.get(WEBHOOK_SIGNATURE_HEADER)!
+  ), true);
+  assert.equal(sent[0].headers.get(WEBHOOK_VERSION_HEADER), '2026-12-12');
+  assert.equal(recorded(db.calls)?.args?.p_success, true);
+  assert.equal(recorded(db.calls)?.args?.p_response_code, 201);
+  assert.equal(recorded(db.calls)?.args?.p_error, null);
+});
+
+test('a refused test response is recorded as a failure and does not throw', async () => {
+  const db = testDb(testTarget());
+  const fetcher = (async () => new Response('', { status: 500 })) as typeof fetch;
+  const result = await sendWebhookTest({ endpointId: 'endpoint-1', db, fetcher, allowLocal: true });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.responseCode, 500);
+  assert.match(result.message, /HTTP 500/);
+  assert.equal(recorded(db.calls)?.args?.p_success, false);
+  assert.equal(recorded(db.calls)?.args?.p_response_code, 500);
+  assert.match(String(recorded(db.calls)?.args?.p_error), /HTTP 500/);
+});
+
+test('a network error and a timeout are recorded as failures', async () => {
+  const network = testDb(testTarget());
+  const offline = (async () => { throw new TypeError('fetch failed'); }) as typeof fetch;
+  const offlineResult = await sendWebhookTest({
+    endpointId: 'endpoint-1', db: network, fetcher: offline, allowLocal: true
+  });
+  assert.equal(offlineResult.ok, false);
+  assert.equal(offlineResult.responseCode, null);
+  assert.match(offlineResult.message, /did not answer/);
+  assert.equal(recorded(network.calls)?.args?.p_success, false);
+  assert.equal(recorded(network.calls)?.args?.p_response_code, null);
+
+  assert.equal(WEBHOOK_TEST_TIMEOUT_MS, 8_000);
+  const slow = testDb(testTarget());
+  const timeout = Object.assign(new Error('timed out'), { name: 'TimeoutError' });
+  const tooSlow = (async () => { throw timeout; }) as typeof fetch;
+  const slowResult = await sendWebhookTest({
+    endpointId: 'endpoint-1', db: slow, fetcher: tooSlow, allowLocal: true
+  });
+  assert.equal(slowResult.ok, false);
+  assert.match(slowResult.message, /8 seconds/);
+  assert.equal(recorded(slow.calls)?.args?.p_success, false);
+});
+
+test('a test on a missing or inactive endpoint reports why it did not start', async () => {
+  const db = testDb(null);
+  const fetcher = (async () => new Response('', { status: 200 })) as typeof fetch;
+  const result = await sendWebhookTest({ endpointId: 'endpoint-1', db, fetcher, allowLocal: true });
+  assert.equal(result.ok, false);
+  assert.equal(result.deliveryId, null);
+  assert.match(result.message, /could not start/);
+  assert.equal(recorded(db.calls), undefined);
+});
+
+test('a test URL that is not allowed in production is refused before any request', async () => {
+  const db = testDb(testTarget({ endpoint_url: 'http://example.com/hooks' }));
+  let called = false;
+  const fetcher = (async () => { called = true; return new Response('', { status: 200 }); }) as typeof fetch;
+  const result = await sendWebhookTest({
+    endpointId: 'endpoint-1', db, fetcher, allowLocal: false
+  });
+
+  assert.equal(called, false);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /HTTPS/);
+  assert.equal(recorded(db.calls)?.args?.p_success, false);
+  assert.match(String(recorded(db.calls)?.args?.p_error), /HTTPS/);
 });

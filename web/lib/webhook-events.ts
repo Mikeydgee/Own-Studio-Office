@@ -37,6 +37,11 @@ export const WEBHOOK_EVENT_NAMES = Object.keys(WEBHOOK_EVENTS) as WebhookEventNa
 export const isWebhookEventName = (value: string): value is WebhookEventName =>
   Object.hasOwn(WEBHOOK_EVENTS, value);
 
+/** The synthetic event used by the owner's test fire. Not a subscribable event. */
+export const WEBHOOK_TEST_EVENT = 'webhook.test';
+export const webhookEventLabel = (name: string) =>
+  name === WEBHOOK_TEST_EVENT ? 'Test delivery' : WEBHOOK_EVENTS[name as WebhookEventName]?.label ?? name;
+
 export interface WebhookBooking {
   id: string;
   status: string;

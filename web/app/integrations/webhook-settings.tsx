@@ -6,16 +6,18 @@ import {
   WEBHOOK_BACKOFF_SECONDS, WEBHOOK_DELIVERY_HEADER, WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES,
   WEBHOOK_EVENTS, WEBHOOK_MAX_ATTEMPTS, WEBHOOK_PAYLOAD_EXAMPLE, WEBHOOK_PAYLOAD_VERSION,
   WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBHOOK_VERSION_HEADER,
-  webhookAttemptStatus, webhookStatusTone, type WebhookAttemptRow, type WebhookDeliveryRow,
-  type WebhookEndpointRow, type WebhookEventName
+  webhookAttemptStatus, webhookEventLabel, webhookStatusTone, type WebhookAttemptRow,
+  type WebhookDeliveryRow, type WebhookEndpointRow, type WebhookEventName
 } from '../../lib/webhook-events';
 import {
   createWebhookEndpoint, deleteWebhookEndpoint, replayWebhookDelivery, rotateWebhookSecret,
-  setWebhookEnabled, type WebhookFormState, type WebhookReplayState
+  setWebhookEnabled, testWebhookEndpoint, type WebhookFormState, type WebhookReplayState,
+  type WebhookTestState
 } from './webhook-actions';
 
 const emptyState: WebhookFormState = {};
 const emptyReplayState: WebhookReplayState = {};
+const emptyTestState: WebhookTestState = {};
 
 function Secret({ state }: { state: WebhookFormState }) {
   if (!state.secret) return null;
@@ -36,13 +38,14 @@ export function WebhookSettings({ endpoints, attempts, deliveries, unavailable, 
   const [createState, createAction, creating] = useActionState(createWebhookEndpoint, emptyState);
   const [rotateState, rotateAction, rotating] = useActionState(rotateWebhookSecret, emptyState);
   const [replayState, replayAction, replaying] = useActionState(replayWebhookDelivery, emptyReplayState);
+  const [testState, testAction, testing] = useActionState(testWebhookEndpoint, emptyTestState);
 
   return <section className="panel integration webhook-panel">
     <header className="webhook-heading">
       <div>
         <p className="eyebrow">Outbound webhooks</p>
         <h2>Send booking events to another tool.</h2>
-        <p>Each active endpoint receives one signed JSON request for every matching booking event. Delivery runs in the scheduled worker, so a slow receiver never delays the booking action.</p>
+        <p>Each active endpoint receives one signed JSON request for every matching booking event. Send a test to prove the wiring now; the real booking delivery still runs in the scheduled worker, so a slow receiver never delays the booking action.</p>
       </div>
       <span className="status" data-status={unavailable ? 'failed' : endpoints.length ? 'done' : 'queued'}>
         {unavailable ? 'Unavailable' : endpoints.length ? `${endpoints.length} endpoint${endpoints.length === 1 ? '' : 's'}` : 'No endpoints'}
@@ -80,6 +83,8 @@ expected = hex(HMAC-SHA256(secret, signed))
 X-Studio-Signature must equal "sha256=" + expected`}</pre>
       <p>Reject a timestamp older than five minutes. Treat the request body as raw bytes; do not reserialise it before checking the signature. Retries use the same delivery id. There are at most {WEBHOOK_MAX_ATTEMPTS} attempts. Retry waits are {WEBHOOK_BACKOFF_SECONDS.join(', ')} seconds. A paused or deleted endpoint receives no new request; past attempts stay for audit.</p>
       <p>A replay sends the same event id and signed body again with a new delivery id. De-duplicate on the event id in the payload when a replay is intentional. The original failed delivery and its attempts stay unchanged. Replay is owner-only and accepts a failed delivery once.</p>
+      <h3>Test delivery</h3>
+      <p><strong>Send test</strong> creates one <code>webhook.test</code> event through the same headers and signature. It shows the receiver result at once and adds the attempt to the delivery history below. A test is never retried, so its delivery stops at one attempt.</p>
     </details>
 
     {!unavailable && <form action={createAction} className="stack webhook-create">
@@ -120,6 +125,10 @@ X-Studio-Signature must equal "sha256=" + expected`}</pre>
             : 'No delivery attempt yet.'}
         </p>
         <div className="project-buttons">
+          <form action={testAction}>
+            <input type="hidden" name="endpoint" value={endpoint.id} />
+            <button className="button secondary" disabled={testing}>{testing ? 'Sending test…' : 'Send test'}</button>
+          </form>
           <form action={setWebhookEnabled}>
             <input type="hidden" name="endpoint" value={endpoint.id} />
             <input type="hidden" name="enabled" value={endpoint.enabled ? 'false' : 'true'} />
@@ -135,13 +144,18 @@ X-Studio-Signature must equal "sha256=" + expected`}</pre>
           </form>
         </div>
         {rotateState.endpointId === endpoint.id && <Secret state={rotateState} />}
+        {testState.endpointId === endpoint.id && testState.message && <p
+          role={testState.status === 'error' ? 'alert' : 'status'}
+          className={testState.status === 'success' ? 'muted' : 'notice'}>
+          {testState.message}
+        </p>}
         <div className="webhook-delivery-block">
           <div className="panel-heading"><div><p className="eyebrow">Delivery history</p><h4>Recent deliveries</h4></div><span className="muted">Newest first</span></div>
           {deliveries.filter((delivery) => delivery.endpoint_id === endpoint.id).length
             ? <ul className="webhook-deliveries">
               {deliveries.filter((delivery) => delivery.endpoint_id === endpoint.id).slice(0, 8).map((delivery) => <li key={delivery.delivery_id}>
                 <div>
-                  <strong>{WEBHOOK_EVENTS[delivery.event_name as WebhookEventName]?.label ?? delivery.event_name}</strong>
+                  <strong>{webhookEventLabel(delivery.event_name)}</strong>
                   <small>
                     Attempt {delivery.attempts}/{WEBHOOK_MAX_ATTEMPTS}
                     {delivery.last_response_code ? ` · HTTP ${delivery.last_response_code}` : ''}
@@ -172,7 +186,7 @@ X-Studio-Signature must equal "sha256=" + expected`}</pre>
       {attempts.length ? <ul className="webhook-attempts">
         {attempts.map((attempt) => <li key={attempt.attempt_id}>
           <div>
-            <strong>{WEBHOOK_EVENTS[attempt.event_name as WebhookEventName]?.label ?? attempt.event_name}</strong>
+            <strong>{webhookEventLabel(attempt.event_name)}</strong>
             <small>{attempt.endpoint_label} · attempt {attempt.attempt}{attempt.response_code ? ` · HTTP ${attempt.response_code}` : ''}</small>
             {attempt.error && <small className="muted">{attempt.error}</small>}
           </div>
