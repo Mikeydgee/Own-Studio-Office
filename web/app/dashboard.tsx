@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { ArrowRight, CalendarClock, Check, CircleAlert, Clock3, Inbox, Plus, Sparkles } from 'lucide-react';
 import { approveEmail, changeTask, createTask, deleteFinishedTask, modifyTask } from './studio-actions';
+import { retryMail } from './mail-actions';
+import { mailRetryNoticeOk, mailRetryNotices } from '../lib/mail-retry';
 import { forwardDecision } from './knowledge/actions';
 import { TemplateEmailForm } from './template-email-form';
 import type { EmailTemplate } from '../lib/email-template';
@@ -34,6 +36,7 @@ export interface DashboardParams {
   enquiry?: string;
   lane?: string;
   notice?: string;
+  mail?: string;
 }
 
 function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates }: {
@@ -101,11 +104,19 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
         <input type="hidden" name="task" value={task.id} />
         <button className="button secondary">Send to documentation writer</button>
       </form>}
-      {mail ? <details className="mail">
+      {mail ? <details className="mail" open={mail.status === 'attention'}>
         <summary>Email {mail.status === 'attention' ? 'needs attention' : mail.status}</summary>
         <p><strong>{mail.recipient}</strong> · {mail.subject}</p><p className="prose">{mail.body}</p>
         {mail.template_version ? <p className="muted">From an approved template, version {mail.template_version}.</p> : null}
-        {mail.status === 'attention' && <p className="muted">Check the sending provider before trying again.</p>}
+        {mail.status === 'attention' && <>
+          <p className="muted">{mail.failure_reason ?? 'Check the sending provider before trying again.'}</p>
+          <form action={retryMail}>
+            <input type="hidden" name="mail" value={mail.id} />
+            <input type="hidden" name="view" value="task" />
+            <input type="hidden" name="task" value={task.id} />
+            <button className="button secondary">Retry send</button>
+          </form>
+        </>}
       </details> : outbound && task.status === 'review' && <>
         <details className="mail">
           <summary>Prepare an email</summary>
@@ -189,6 +200,7 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
     </header>
     {briefing && <OwnerBriefing counts={briefing} />}
     {params.notice && Object.hasOwn(notices, params.notice) && <p role="status" className="notice">{notices[params.notice]}</p>}
+    {params.mail && mailRetryNotices[params.mail] && <p role={mailRetryNoticeOk(params.mail) ? 'status' : 'alert'} className="notice">{mailRetryNotices[params.mail]}</p>}
     {unavailable && <p role="alert" className="notice">Studio records could not be loaded. Refresh to try again.</p>}
     {!preview && params.new === '1' && <WorkForm params={params} owner={owner} />}
     {selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} owner={owner}

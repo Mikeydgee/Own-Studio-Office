@@ -1,6 +1,7 @@
 import 'server-only';
 import { sendNotification } from 'web-push';
 import { workerConfigured } from './config';
+import { noticePath } from './notice-target';
 import { ownerNoticeCopy } from './owner-notifications';
 import { validPushEndpoint } from './push-endpoint';
 import { systemClient } from './supabase';
@@ -26,7 +27,7 @@ export async function sendOwnerPush() {
   const topic = delivery.notice_id.replaceAll('-', '');
   try {
     await sendNotification({ endpoint: delivery.endpoint, keys: { p256dh: delivery.p256dh, auth: delivery.auth } },
-      JSON.stringify({ title, body, tag: topic, ...(delivery.kind === 'site_preview' ? { path: '/own.site' } : {}) }), {
+      JSON.stringify({ title, body, tag: topic, path: noticePath(delivery.kind) }), {
         vapidDetails: { subject: process.env.STUDIO_VAPID_SUBJECT!, publicKey: process.env.STUDIO_VAPID_PUBLIC_KEY!, privateKey: process.env.STUDIO_VAPID_PRIVATE_KEY! },
         topic, TTL: 3600, timeout: 8000
       });

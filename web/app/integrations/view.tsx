@@ -22,8 +22,9 @@ interface Health {
   sentToday?: number;
 }
 
-export function Integrations({ preview, health, settings, supabaseNotice, resendNotice, calendarNotice, ownerUid }: {
-  preview?: boolean; health?: Health; settings?: SettingsStatus; supabaseNotice?: string; resendNotice?: string; calendarNotice?: string; ownerUid?: string
+export function Integrations({ preview, health, settings, supabaseNotice, resendNotice, calendarNotice, ownerUid, ownerEmail, outboundIssue, retryable = [], mailNotice }: {
+  preview?: boolean; health?: Health; settings?: SettingsStatus; supabaseNotice?: string; resendNotice?: string; calendarNotice?: string; ownerUid?: string; ownerEmail?: string;
+  outboundIssue?: string; retryable?: import('../../lib/mail-retry').RetryableMail[]; mailNotice?: string;
 }) {
   const model = !preview ? resolveModelSettings(process.env) : null;
   const memoryKeySaved = !preview && (Boolean(process.env.MEM0_API_KEY || process.env.OWN_DESK_AGENT_STORE_MEM0_API_KEY) ||
@@ -50,7 +51,8 @@ export function Integrations({ preview, health, settings, supabaseNotice, resend
         <div className="integration-head"><Icon size={21} strokeWidth={1.6} aria-hidden /><span className="status" data-status={status ? 'done' : 'queued'}>{status ? group === 'mem0' ? 'Key saved' : 'Configured' : 'Setup required'}</span></div>
         <h2>{label}</h2><p>{detail}</p>
         {!preview && group === 'supabase' && <SupabaseConnection settings={settings} notice={supabaseNotice} />}
-        {!preview && group === 'outbound' && ownerUid && <ResendConnection settings={settings} notice={resendNotice} uid={ownerUid} />}
+        {!preview && group === 'outbound' && ownerUid && <ResendConnection settings={settings} notice={resendNotice} uid={ownerUid}
+          ownerEmail={ownerEmail} ready={outboundConfigured()} problem={outboundIssue} retryable={retryable} mailNotice={mailNotice} />}
         {!preview && (group === 'mem0' || group === 'inbound' || group === 'model') && <ProviderConnection group={group} connected={status}
           name={group === 'model' && model ? `Open ${model.label} console` : undefined} href={group === 'model' ? model?.consoleUrl : undefined} />}
         <SettingsFields group={group} settings={settings} title={['supabase', 'mem0', 'outbound'].includes(group) ? 'Enter credentials manually' : undefined} />

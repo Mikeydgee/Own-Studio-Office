@@ -1,11 +1,9 @@
 import 'server-only';
-import { modelConfigured, outboundConfigured } from './config';
-import { resendSendingToken } from './resend-sending';
+import { modelConfigured } from './config';
 import { systemClient } from './supabase';
 import { fields, hasValue, verifiedProposal, type Field, type Project, type Proposal } from './project';
 import { team, type Task } from './studio';
 import { parseDraft, type StudioDraft } from './draft';
-import { messageId, threadReferences } from './mail-thread';
 import { taskFileExcerpts } from './intake-files';
 import { generateText, ModelBudgetReached } from './model';
 import { approvedKnowledge } from './knowledge-context';
@@ -88,56 +86,3 @@ export async function runTask() {
   return true;
 }
 
-export async function sendApprovedMail() {
-  if (!outboundConfigured()) return false;
-  const db = systemClient();
-  const { data, error } = await db.rpc('studio_claim_mail');
-  if (error) throw new Error('Email claim failed');
-  const mail = data?.[0];
-  if (!mail) return false;
-  const { data: member, error: checkError } = await db.from('studio_members')
-    .select('user_id').eq('user_id', mail.approved_by).eq('role', 'owner').eq('enabled', true).maybeSingle();
-  if (checkError) throw new Error('Email approver could not be verified');
-  if (!member) {
-    const { error: holdError } = await db.from('studio_outbox').update({ status: 'attention', claim_token: null })
-      .eq('id', mail.id).eq('claim_token', mail.claim_token);
-    if (holdError) throw new Error('Email hold could not be recorded');
-    return false;
-  }
-
-  let reply: Response;
-  const parent = messageId(mail.in_reply_to);
-  try {
-    const bearer = await resendSendingToken();
-    if (!bearer) throw new Error('Resend bearer unavailable');
-    reply = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${bearer}`,
-        'content-type': 'application/json',
-        'idempotency-key': `studio-mail/${mail.id}`
-      },
-      signal: AbortSignal.timeout(18_000),
-      body: JSON.stringify({
-        from: process.env.STUDIO_FROM_ADDRESS, to: [mail.recipient], subject: mail.subject, text: mail.body,
-        ...(parent ? { headers: { 'In-Reply-To': parent, References: threadReferences(mail.thread_references, parent) } } : {})
-      })
-    });
-  } catch {
-    // Keep the lease on ambiguous failures. A retry will use the same key.
-    throw new Error('Client email delivery failed');
-  }
-  const permanent = reply.status >= 400 && reply.status < 500 && ![408, 409, 429].includes(reply.status);
-  if (!reply.ok && !permanent) throw new Error('Client email delivery deferred');
-
-  const provider = reply.ok ? await reply.json() as { id?: string } : null;
-  if (reply.ok && !provider?.id) throw new Error('Client email response incomplete');
-  const updated = provider
-    ? { status: 'sent', provider_id: provider.id, sent_at: new Date().toISOString(), claim_token: null }
-    : { status: 'attention', claim_token: null };
-  const { error: saveError } = await db.from('studio_outbox').update(updated)
-    .eq('id', mail.id).eq('claim_token', mail.claim_token);
-  if (saveError) throw new Error('Email result could not be recorded');
-  if (!provider) throw new Error('Client email delivery needs attention');
-  return true;
-}

@@ -3,7 +3,9 @@ import { supabaseOAuthConfig, supabaseOAuthRedirectUri } from '../../lib/supabas
 import type { SettingsStatus } from '../../lib/vercel-integration-settings';
 import { SettingsFields } from './settings-fields';
 import { resendOAuthConfig, resendUsesOAuth } from '../../lib/config';
-import { changeResendSending, checkResendConnection, connectResend } from './resend-actions';
+import { changeResendSending, checkResendConnection, connectResend, sendResendTest } from './resend-actions';
+import { retryMail } from '../mail-actions';
+import { mailRetryNoticeOk, mailRetryNotices, type RetryableMail } from '../../lib/mail-retry';
 
 const notices = {
   saved: 'Supabase authorised the current Desk project. Its keys were saved in Vercel. Deploy saved settings to activate them.',
@@ -46,14 +48,47 @@ const resendNotices = {
   'queue-unavailable': 'The client email queue could not be checked. Try again when it is available.',
   'no-key': 'Save and deploy a sending key for the same Resend workspace before selecting API key mode.',
   save: 'Vercel could not save the sending mode. Check the Desk’s Vercel connection.',
-  saved: 'Sending mode saved in Vercel. Deploy saved settings to activate it.'
+  saved: 'Sending mode saved in Vercel. Deploy saved settings to activate it.',
+  'test-sent': 'Resend accepted the test email. Check the recipient inbox for the message.',
+  'test-failed': 'Resend did not accept the test email. Check the verified sender domain and the sending key in Resend.',
+  'test-setup': 'Save a sending key and the verified sender address, then deploy before sending a test.',
+  'test-address': 'Enter one valid email address for the test.'
 };
 
-export function ResendConnection({ settings, notice, uid }: { settings?: SettingsStatus; notice?: string; uid: string }) {
+export function ResendConnection({ settings, notice, uid, ownerEmail, ready, problem, retryable = [], mailNotice }: {
+  settings?: SettingsStatus; notice?: string; uid: string; ownerEmail?: string; ready?: boolean;
+  problem?: string; retryable?: RetryableMail[]; mailNotice?: string;
+}) {
   const oauth = resendUsesOAuth();
   const canConnect = resendOAuthConfig()?.owner === uid;
   return <div className="provider-connection">
     <p>Sending mode <strong>{oauth ? 'Resend OAuth' : 'Resend API key'}</strong></p>
+    {problem && <p className="notice" role="alert">{problem}</p>}
+    {mailNotice && mailRetryNotices[mailNotice] && <p className="notice" role={mailRetryNoticeOk(mailNotice) ? 'status' : 'alert'}>
+      {mailRetryNotices[mailNotice]}
+    </p>}
+    {retryable.length > 0 && <div className="mail-retry">
+      <h3>Emails that need attention</h3>
+      <p>Retry a message through the same approved sender. The exact recipient and subject are shown.</p>
+      <ul className="quote-document-list">{retryable.map((row) => <li key={row.id}>
+        <div><strong>{row.recipient}</strong><small>{row.subject}</small>
+          {row.failure_reason && <small className="muted">{row.failure_reason}</small>}</div>
+        <span className="status" data-status="failed">{row.status === 'attention' ? 'Needs attention' : 'Stuck'}</span>
+        <form action={retryMail}>
+          <input type="hidden" name="mail" value={row.id} />
+          <input type="hidden" name="view" value="integrations" />
+          <button className="button secondary">Retry send</button>
+        </form>
+      </li>)}</ul>
+    </div>}
+    {ready && !problem && <details className="integration-settings">
+      <summary>Send a test email</summary>
+      <form action={sendResendTest} className="stack">
+        <p>Check the sending key and verified sender. This does not add a row to the client email queue.</p>
+        <label>Test recipient<input name="recipient" type="email" maxLength={254} defaultValue={ownerEmail} required autoComplete="off" spellCheck={false} /></label>
+        <button className="button secondary">Send test email</button>
+      </form>
+    </details>}
     {canConnect && <div className="project-buttons">
       <form action={connectResend} className={oauth ? 'stack' : undefined}>
         {oauth && <label className="checkbox"><input type="checkbox" name="same-workspace" value="yes" required /> I’ll reconnect the same Resend workspace.</label>}
@@ -61,7 +96,7 @@ export function ResendConnection({ settings, notice, uid }: { settings?: Setting
       </form>
       <form action={checkResendConnection}><button className="button secondary">Check Resend connection</button></form>
     </div>}
-    {notice && Object.hasOwn(resendNotices, notice) && <p className="notice" role={['returned', 'connected', 'saved'].includes(notice) ? 'status' : 'alert'}>
+    {notice && Object.hasOwn(resendNotices, notice) && <p className="notice" role={['returned', 'connected', 'saved', 'test-sent'].includes(notice) ? 'status' : 'alert'}>
       {resendNotices[notice as keyof typeof resendNotices]}
     </p>}
     {(canConnect || oauth) && settings?.state === 'ready' && <form action={changeResendSending} className="stack integration-settings">

@@ -26,6 +26,10 @@ export const modelConfigured = () => Boolean(workerConfigured() && resolveModelS
 export const resendSendingKey = () => process.env.RESEND_SEND_API_KEY || process.env.RESEND_API_KEY;
 export const resendUsesOAuth = () => process.env.STUDIO_RESEND_AUTH_MODE === 'oauth';
 
+// The verified Own. sender. A STUDIO_FROM_ADDRESS value still wins.
+export const defaultStudioFromAddress = 'Own. Studio Desk <desk@ownsupport.co.uk>';
+export const studioFromAddress = () => process.env.STUDIO_FROM_ADDRESS?.trim() || defaultStudioFromAddress;
+
 export function vercelProductionOrigin() {
   const domain = process.env.VERCEL_PROJECT_PRODUCTION_URL;
   if (process.env.VERCEL !== '1' || process.env.VERCEL_ENV !== 'production' ||
@@ -43,8 +47,14 @@ export function resendOAuthConfig() {
   return { connector, owner, integrationUrl: `${origin}/integrations` };
 }
 
-export const outboundConfigured = () => Boolean(workerConfigured() && process.env.STUDIO_FROM_ADDRESS &&
-  (resendUsesOAuth() ? resendOAuthConfig() : resendSendingKey()));
+export function outboundProblem() {
+  if (!workerConfigured()) return 'Set the Supabase server key before the Desk can send email.';
+  if (resendUsesOAuth()) {
+    return resendOAuthConfig() ? null : 'The Resend OAuth connection is not ready. Add the connector settings, then deploy.';
+  }
+  return resendSendingKey() ? null : 'No Resend sending key is saved. Add it in Integrations → Approved email.';
+}
+export const outboundConfigured = () => workerConfigured() && outboundProblem() === null;
 export const inboundConfigured = () => Boolean(workerConfigured() && process.env.RESEND_RECEIVE_API_KEY && process.env.RESEND_WEBHOOK_SECRET && process.env.STUDIO_INBOUND_ADDRESS);
 export const linkConfigured = () => Boolean(process.env.OWN_SOURCE_DATABASE_URL);
 export function monthlyTokenCap() {

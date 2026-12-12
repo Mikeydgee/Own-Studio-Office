@@ -517,3 +517,21 @@ h3{font-size:1.55rem}
 }
 .followup-secondary{width:100%;min-height:38px;border:1px solid var(--rule);background:var(--paper);font-size:11px;font-weight:600;color:var(--soft)}
 .followup-secondary:hover{background:var(--linen);color:var(--ink)}
+
+/* Quick add, on every screen */
+.quick-add-trigger{position:fixed;right:22px;bottom:22px;z-index:60;display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:0;border-radius:999px;background:var(--ink);color:var(--paper);font:inherit;font-size:12px;letter-spacing:.04em;cursor:pointer;box-shadow:0 14px 34px rgba(38,30,24,.22)}
+.quick-add-trigger:hover{background:var(--walnut)}
+.quick-add-backdrop{position:fixed;inset:0;z-index:70;background:rgba(30,26,22,.16)}
+.quick-add-panel{position:fixed;right:22px;bottom:78px;z-index:80;width:min(400px,calc(100vw - 32px));max-height:calc(100vh - 118px);overflow:auto;padding:18px;border:1px solid var(--rule);border-radius:16px;background:var(--card);box-shadow:0 26px 70px rgba(38,30,24,.2)}
+.quick-add-panel header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px}
+.quick-add-panel h2{margin:2px 0 0;font-size:20px}
+.quick-add-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 14px}
+.quick-add-tabs button{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border:1px solid var(--rule);border-radius:999px;background:transparent;color:var(--ink);font:inherit;font-size:11px;cursor:pointer}
+.quick-add-tabs button[data-active="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.quick-add-context{margin:0 0 12px;font-size:11px;color:var(--stone)}
+.quick-add-ok{margin:0;padding:9px 12px;border-radius:8px;background:rgba(96,124,92,.12);color:#3f5a3c;font-size:12px}
+.quick-add-error{margin:0;padding:9px 12px;border-radius:8px;background:rgba(160,74,54,.1);color:#8a3a2a;font-size:12px}
+@media (max-width:560px){
+  .quick-add-trigger{right:12px;bottom:12px}
+  .quick-add-panel{left:12px;right:12px;bottom:70px;width:auto}
+}

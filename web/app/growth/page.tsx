@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
-import { linkConfigured } from '../../lib/config';
-import { getEnquiries } from '../../lib/enquiries';
+
+import { enquiryFeedConfigured, getEnquiries } from '../../lib/enquiries';
 import { syncEnquiryLeads } from '../../lib/enquiry-lead-sync';
 import {
   londonToday, type Campaign, type GrowthReviewRecord, type Opportunity, type SocialPost
@@ -41,7 +41,7 @@ export default async function Growth({ searchParams }: { searchParams: Promise<{
       socialPosts={(social.data ?? []) as SocialPost[]}
       reviewFocus={(review.data ?? null) as GrowthReviewRecord | null}
       watch={watch}
-      feedAvailable={feedResult.ok && linkConfigured()}
+      feedAvailable={feedResult.ok && enquiryFeedConfigured()}
       unavailable={Boolean(opportunities.error || campaigns.error || social.error || review.error)}
     />
   </Shell>;

@@ -10,7 +10,8 @@ import { sendOwnerPush } from '../../../lib/owner-push';
 import { removeExpiredFiles } from '../../../lib/intake-files';
 import { systemClient } from '../../../lib/supabase';
 import { refreshSitePreviews, siteReleaseConfig } from '../../../lib/site-release';
-import { runTask, sendApprovedMail } from '../../../lib/worker';
+import { sendApprovedMail } from '../../../lib/approved-mail';
+import { runTask } from '../../../lib/worker';
 import type { WorkerError } from '../../../lib/worker-health';
 
 export const dynamic = 'force-dynamic';

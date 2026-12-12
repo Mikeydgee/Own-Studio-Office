@@ -2,6 +2,9 @@ import type { NextConfig } from 'next';
 
 const config: NextConfig = {
   poweredByHeader: false,
+  // Next's dev client only hydrates on an allowed origin. The preview host and
+  // the loopback host are both used to open this app during development.
+  allowedDevOrigins: ['127.0.0.1', '*.freebuff.site', '*.agent37.app'],
   turbopack: { root: process.cwd() },
   outputFileTracingRoot: process.cwd(),
   async headers() {

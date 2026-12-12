@@ -1,5 +1,5 @@
 import 'server-only';
-import { planAutomaticFollowups } from './followup-plan';
+import { planAutomaticFollowups, refreshAutomaticFollowups } from './followup-plan';
 import type { FollowupRepository } from './followup-data';
 import { londonToday } from './growth';
 
@@ -12,7 +12,14 @@ export async function syncFollowups(repo: FollowupRepository, today = londonToda
     const [board, sources] = await Promise.all([repo.load(), repo.loadSources()]);
     if (board.unavailable) return 0;
     const rows = planAutomaticFollowups(sources, board.rows, today);
-    return rows.length ? await repo.addAutomatic(rows) : 0;
+    const refreshes = refreshAutomaticFollowups(sources, board.rows, today);
+    let changed = rows.length ? await repo.addAutomatic(rows) : 0;
+    for (const refresh of refreshes) {
+      if (await repo.updateAutomatic(refresh.id, { detail: refresh.detail, due_on: refresh.due_on })) {
+        changed += 1;
+      }
+    }
+    return changed;
   } catch {
     // Automatic entries never stop the owner opening the page or the worker run.
     return 0;

@@ -200,7 +200,7 @@ Model IDs change. Leave the model blank to use the provider default, or enter th
 | Connection | Setup |
 | --- | --- |
 | **Email intake** | Give Resend a separate receiving address, and forward only the mail you want the studio to process. Configure an `email.received` webhook to `/api/mail/inbound`, its signing secret, the exact receiving address, and a server key that can retrieve received mail. Plain text becomes a review item. Forwarding rules and mailbox access remain in your mail provider. |
-| **Approved email** | Verify the sender in Resend. Configure a sending-only key and `STUDIO_FROM_ADDRESS`. An MFA-verified owner enters or edits the exact email, confirms it, and queues it. The worker reads that immutable approval and uses a stable provider idempotency key. If the outcome is uncertain past the retry window, check Resend before sending again. |
+| **Approved email** | Verify the sender in Resend, then configure a sending-only key. The Desk sends from `Own. Studio Desk <desk@ownsupport.co.uk>`; `STUDIO_FROM_ADDRESS` overrides it. An MFA-verified owner enters or edits the exact email, confirms it, and queues it. The worker reads that immutable approval and uses a stable provider idempotency key. A refused send records the provider’s reason on the queue row and shows it in Integrations, Today and the quote panel. **Retry send** claims that one row and sends it again with the same message, sender and idempotency key. A row with a provider id cannot be retried; a second click loses the claim and says the email is already sent. **Send a test email** in Integrations checks the key and sender without adding a client email. If the outcome is uncertain past the retry window, check Resend before sending again. |
 | **eDesign brief intake** | The source website can POST approved brief summaries to `/api/brief`. Set matching `STUDIO_BRIEF_WEBHOOK_SECRET` values in the two services, and follow the event contract below. Both brief and email intake await staff review before entering the AI queue. |
 | **Model** | Set `STUDIO_AI_PROVIDER`, `STUDIO_AI_API_KEY` and `STUDIO_AI_MODEL`. Supported providers: Anthropic Claude, OpenAI, DeepSeek, OpenCode Zen, OpenRouter, Google Gemini, Groq, Ollama and any custom OpenAI-compatible endpoint (`STUDIO_AI_BASE_URL`). The old `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` still work. Queued tasks send the task title, service lane, supplied brief text and approved company reference to the model. The agents produce text for review. Staff can move tasks to manual review from Today. |
 | **Owner notifications** | Set one internal recipient in `STUDIO_OWNER_NOTIFICATION_EMAIL` and use the existing verified Resend sender. Optionally set `STUDIO_DESK_URL` to the HTTPS desk address. Notices contain only generic action text or counts. Alerts are deduplicated per task or email. The digest runs once per day at 8 am Europe/London. |
@@ -219,6 +219,119 @@ POST a JSON object with `eventId` (stable per brief submission), `reference` (Ow
 The website server can include `attachments` in the signed JSON, with `{ "name", "mediaType", "base64" }` for each file. Use the same signing secret on the website server and Desk. Desk accepts up to five files totalling 3 MiB per email or brief. Supported formats are PDF, DOCX, PNG, JPEG and WebP. Unsupported attachments in email are skipped with a note on the task. The brief endpoint returns `415` for unsupported file content and `413` for oversized briefs.
 
 Attachments are stored in the private Desk bucket and available for download to members who can open the task. After staff request a draft, the worker can use bounded text excerpts from DOCX and the first eight pages of a PDF. Scanned PDFs and photos remain available for manual review. Attached files expire after 90 days. The scheduled worker removes expired files, unfinished uploads after a day, and files from deleted tasks. Keep originals in the studio's source systems if they are needed for longer.
+
+## Mail queue HTTP API
+
+An outside tool can read the mail queue and retry one row over HTTP. Zapier, Make, a cron job or a custom script only needs the integration token. Generate at least 32 random characters for `STUDIO_MAIL_API_TOKEN` and set it in the server environment. The token is never sent to the browser. Treat it like the sending key: anyone with it can read the queue and trigger approved retries. When the variable is empty, both endpoints return `503 api_not_configured`.
+
+Send the token as a bearer token on every request:
+
+```sh
+curl -H "Authorization: Bearer $STUDIO_MAIL_API_TOKEN" \
+  "https://desk.example.com/api/v1/mail/queue"
+```
+
+Every response is JSON with `cache-control: no-store`. Machine-readable errors use this shape:
+
+```json
+{ "error": { "code": "already_sent", "message": "This email is already sent. No second copy was sent." } }
+```
+
+### List queue rows
+
+`GET /api/v1/mail/queue?status=attention&limit=20`
+
+`status` is optional and accepts `queued`, `sending`, `sent` or `attention`. `limit` is optional and accepts 1 to 100; the default is 50. The newest approval is first. The message body is not returned.
+
+```json
+{
+  "data": [
+    {
+      "id": "b3f1c2d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "recipient": "client@example.com",
+      "subject": "Your quote from Own. Interior Design (v5 · ENQ-101)",
+      "status": "attention",
+      "attempts": 2,
+      "failure_reason": "Resend refused the email: The example.com domain is not verified.",
+      "provider_id": null,
+      "approved_at": "2026-12-12T09:15:00+00:00",
+      "claimed_at": "2026-12-12T09:15:04+00:00",
+      "sent_at": null,
+      "task_id": null,
+      "question_id": null,
+      "followup_id": null,
+      "quote_document_id": "7d08bfdf-757f-46cd-b491-b6649aa1ebde"
+    }
+  ],
+  "count": 1
+}
+```
+
+`count` is the number of rows in this response, not the whole table.
+
+### Retry one row
+
+`POST /api/v1/mail/queue/{id}/retry`
+
+The optional `Idempotency-Key` header is recommended. Use 8 to 200 printable characters with no spaces.
+
+```sh
+curl -X POST \
+  -H "Authorization: Bearer $STUDIO_MAIL_API_TOKEN" \
+  -H "Idempotency-Key: retry-enq-101-2026-12-12" \
+  "https://desk.example.com/api/v1/mail/queue/b3f1c2d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d/retry"
+```
+
+A successful send returns `200` with the updated row:
+
+```json
+{
+  "data": {
+    "id": "b3f1c2d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+    "recipient": "client@example.com",
+    "subject": "Your quote from Own. Interior Design (v5 · ENQ-101)",
+    "status": "sent",
+    "attempts": 3,
+    "failure_reason": null,
+    "provider_id": "01a26821-3496-7671-b5ef-269c7158a65f",
+    "approved_at": "2026-12-12T10:01:00+00:00",
+    "claimed_at": "2026-12-12T10:01:00+00:00",
+    "sent_at": "2026-12-12T10:01:02+00:00",
+    "task_id": null,
+    "question_id": null,
+    "followup_id": null,
+    "quote_document_id": "7d08bfdf-757f-46cd-b491-b6649aa1ebde"
+  }
+}
+```
+
+The retry uses the stored approved recipient, subject and body. It uses the same sender default and the same `studio-mail/<row id>` idempotency key as a first send. A provider refusal returns `502 provider_refused` with the exact `failure_reason` in the message, and the row stays in `attention`.
+
+A retry is allowed only when the row has no provider id and it is in `attention`, has been queued for 20 hours or failed five times, or has been stuck in `sending` for four minutes. The approving owner must still be enabled. Otherwise the call returns `409` with a plain reason and no provider request:
+
+| Status | Code | When |
+| --- | --- | --- |
+| 200 | - | Sent, or the stored result of this idempotency key |
+| 400 | `invalid_query` | Unknown `status` or a `limit` outside 1 to 100 |
+| 401 | `missing_token` / `invalid_token` | No bearer token, or a token that does not match |
+| 404 | `not_found` | No queue row has that id |
+| 409 | `already_sent` | The row has a provider id; no second copy is sent |
+| 409 | `in_flight` | Another claim is sending the row now |
+| 409 | `not_ready` | A fresh queued row cannot be retried yet |
+| 409 | `owner_unavailable` | The approving owner is disabled or missing |
+| 409 | `idempotency_in_progress` | The first request with this key is still running |
+| 409 | `idempotency_conflict` | The same key was already used for another row |
+| 422 | `invalid_id` | The id is not a UUID |
+| 422 | `invalid_idempotency_key` | Bad `Idempotency-Key` header |
+| 500 | `database_error` | The queue could not be read or claimed |
+| 502 | `provider_refused` / `send_unconfirmed` | Resend refused the send, or did not confirm it |
+| 503 | `api_not_configured` / `database_not_configured` / `send_not_configured` | A required server setting is missing |
+
+### Duplicate safety
+
+The row claim is one atomic database update. Only one request can take a retryable row; every other request gets `409` and never calls Resend. A row with a provider id can never be claimed again, so two clicks or two tools cannot send two copies.
+
+`Idempotency-Key` adds a second guard for callers that retry after a timeout. The first request stores its final response. A repeat with the same key and row returns that stored response with `"replayed": true` and the original status code. A repeat while the first is still running returns `409 idempotency_in_progress`. The same key on a different row returns `409 idempotency_conflict`. Resend also receives the stable `studio-mail/<row id>` key, so a lost response cannot produce a second delivery.
 
 ## Verify before connecting studio data
 

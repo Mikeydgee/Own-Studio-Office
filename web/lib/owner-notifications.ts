@@ -1,5 +1,6 @@
 import 'server-only';
-import { outboundConfigured } from './config';
+import { outboundConfigured, studioFromAddress } from './config';
+import { noticePath } from './notice-target';
 import { resendSendingToken } from './resend-sending';
 import { isEmail } from './studio';
 import { systemClient } from './supabase';
@@ -57,9 +58,9 @@ export function ownerNotificationConfigured() {
 function studioLink(kind: string) {
   try {
     const url = new URL(process.env.STUDIO_DESK_URL ?? '');
-    if (kind === 'site_preview') url.pathname = '/own.site';
-    if (kind === 'weekly_brief') url.pathname = '/brief';
-    if (kind === 'new_enquiry') url.pathname = '/growth';
+    // Keep any configured base path for notices that have no own screen.
+    const path = noticePath(kind);
+    if (path !== '/') url.pathname = path;
     return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash ? `\n\nOpen Studio Desk: ${url.href}` : '';
   } catch {
     return '';
@@ -88,7 +89,7 @@ export async function sendOwnerNudge(onlyKind?: 'site_preview') {
         'idempotency-key': `studio-notice/${notice.id}`
       },
       signal: AbortSignal.timeout(15_000),
-      body: JSON.stringify({ from: process.env.STUDIO_FROM_ADDRESS, to: [destination], subject, text: text + studioLink(notice.kind) })
+      body: JSON.stringify({ from: studioFromAddress(), to: [destination], subject, text: text + studioLink(notice.kind) })
     });
   } catch {
     throw new Error('Owner notification delivery failed');

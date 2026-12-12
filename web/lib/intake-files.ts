@@ -1,7 +1,7 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { attachmentLimit, wordDocument, type IntakeFile } from './attachment-input';
-import { systemClient } from './supabase';
+import { attachmentLimit, wordDocument, type IntakeFile } from './attachment-input.ts';
+import { systemClient } from './supabase.ts';
 
 export const fileBucket = 'studio-files';
 export interface StudioFile { id: string; name: string; media_type: string; bytes: number }

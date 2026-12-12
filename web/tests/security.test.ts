@@ -619,6 +619,112 @@ test('studio data requires current membership and MFA, and finance and sending r
   }
 });
 
+test('a failed owner email can be retried once and never after it is sent', async () => {
+  const db = await install();
+  try {
+    const { rows: [task] } = await db.query<{ id: string }>(`insert into studio_tasks(title, detail, lane, agent, status)
+      values ('Quote check','Send the quote','Home','pam','review') returning id`);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual((await db.query('select * from studio_retryable_mail()')).rows, []);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    await db.query("insert into studio_outbox(task_id,recipient,subject,body) values ($1,'retry@example.com','Retry','Approved words')", [task.id]);
+    const { rows: [queued] } = await db.query<{ id: string }>(
+      "select id from studio_outbox where recipient = 'retry@example.com'"
+    );
+    assert.deepEqual((await db.query('select * from studio_retryable_mail()')).rows, []);
+    assert.deepEqual((await db.query('select * from studio_retry_mail($1)', [queued.id])).rows, []);
+
+    await assume(db, 'service_role');
+    await db.exec("update studio_outbox set status='attention', failure_reason='Resend refused the email: domain not verified'");
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual((await db.query('select * from studio_retryable_mail()')).rows, []);
+    assert.deepEqual((await db.query('select * from studio_retry_mail($1)', [queued.id])).rows, []);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query('select recipient, failure_reason from studio_retryable_mail()')).rows, [{
+      recipient: 'retry@example.com', failure_reason: 'Resend refused the email: domain not verified'
+    }]);
+    const retried = await db.query<{ status: string; attempts: number; failure_reason: string | null; claim_token: string }>(
+      'select status, attempts, failure_reason, claim_token from studio_retry_mail($1)', [queued.id]
+    );
+    assert.equal(retried.rows.length, 1);
+    assert.equal(retried.rows[0].status, 'sending');
+    assert.equal(retried.rows[0].attempts, 1);
+    assert.equal(retried.rows[0].failure_reason, null);
+    assert.match(retried.rows[0].claim_token, /^[0-9a-f-]{36}$/);
+    assert.deepEqual((await db.query('select * from studio_retry_mail($1)', [queued.id])).rows, []);
+
+    await assume(db, 'service_role');
+    await db.exec("update studio_outbox set status='sent', provider_id='provider-fixture', claim_token=null, claimed_at=null");
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query('select * from studio_retry_mail($1)', [queued.id])).rows, []);
+    assert.deepEqual((await db.query('select * from studio_retryable_mail()')).rows, []);
+  } finally {
+    await db.close();
+  }
+});
+
+test('the HTTP mail API claims one row, records one outcome and keeps its key idempotent', async () => {
+  const db = await install();
+  try {
+    const { rows: [task] } = await db.query<{ id: string }>(`insert into studio_tasks(title, detail, lane, agent, status)
+      values ('API quote','Send the quote','Home','pam','review') returning id`);
+    await assume(db, 'service_role');
+    await db.query(`insert into studio_outbox(task_id,recipient,subject,body,status,failure_reason,approved_by)
+      values ($1,'api@example.com','API retry','Approved words','attention','Resend refused the email: domain not verified',$2)`, [task.id, ids.owner]);
+    const { rows: [mail] } = await db.query<{ id: string }>("select id from studio_outbox where recipient = 'api@example.com'");
+
+    const begin = (key: string, row = mail.id) => db.query<{
+      attempt_id: string; attempt_mail: string; attempt_created: boolean; attempt_state: string;
+    }>('select attempt_id, attempt_mail, attempt_created, attempt_state from studio_api_begin_retry($1,$2)', [row, key]);
+
+    const first = (await begin('idem-key-0001')).rows[0];
+    assert.equal(first.attempt_created, true);
+    assert.equal(first.attempt_mail, mail.id);
+    assert.equal(first.attempt_state, 'in_progress');
+    const repeat = (await begin('idem-key-0001')).rows[0];
+    assert.equal(repeat.attempt_created, false);
+    assert.equal(repeat.attempt_id, first.attempt_id);
+
+    const claimed = (await db.query<{ status: string; attempts: number; failure_reason: string | null }>(
+      'select status, attempts, failure_reason from studio_api_claim_mail($1)', [mail.id]
+    )).rows[0];
+    assert.equal(claimed.status, 'sending');
+    assert.equal(claimed.attempts, 1);
+    assert.equal(claimed.failure_reason, null);
+    assert.deepEqual((await db.query('select * from studio_api_claim_mail($1)', [mail.id])).rows, []);
+
+    assert.equal((await db.query<{ done: boolean }>(
+      "select studio_api_finish_retry($1,200,'{\"ok\":true}'::jsonb) as done", [first.attempt_id]
+    )).rows[0].done, true);
+    assert.deepEqual((await db.query('select state, http_status from studio_mail_api_attempts where id=$1', [first.attempt_id])).rows,
+      [{ state: 'completed', http_status: 200 }]);
+    assert.equal((await db.query<{ done: boolean }>(
+      "select studio_api_finish_retry($1,500,'{}'::jsonb) as done", [first.attempt_id]
+    )).rows[0].done, false);
+
+    await db.query("insert into studio_tasks(title,detail,lane,agent,status) values ('Other work','Other','Home','pam','review')");
+    const { rows: [{ id: other }] } = await db.query<{ id: string }>("select id from studio_tasks where title = 'Other work'");
+    await db.query("insert into studio_outbox(task_id,recipient,subject,body,status) values ($1,'other@example.com','Other','Approved','attention')", [other]);
+    const { rows: [otherMail] } = await db.query<{ id: string }>("select id from studio_outbox where recipient = 'other@example.com'");
+    const reused = (await begin('idem-key-0001', otherMail.id)).rows[0];
+    assert.equal(reused.attempt_created, false);
+    assert.equal(reused.attempt_mail, mail.id);
+
+    await db.query("update studio_outbox set status='sent', provider_id='provider-fixture', claim_token=null where id=$1", [mail.id]);
+    assert.deepEqual((await db.query('select * from studio_api_claim_mail($1)', [mail.id])).rows, []);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    await assert.rejects(db.query('select * from studio_api_claim_mail($1)', [mail.id]), /permission denied/);
+    await assert.rejects(db.query('select * from studio_api_begin_retry($1,$2)', [mail.id, 'idem-key-0002']), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
 test('the task worker leases work and replaces expired claims', async () => {
   const db = await install();
   try {

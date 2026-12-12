@@ -1,10 +1,10 @@
 import 'server-only';
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
-import { cookies } from 'next/headers';
-import { studioSupabaseSettings } from './config';
+import { studioSupabaseSettings } from './config.ts';
 
 export async function sessionClient() {
+  const { cookies } = await import('next/headers');
   const store = await cookies();
   const { url, publishableKey } = studioSupabaseSettings();
   return createServerClient(url!, publishableKey!, {

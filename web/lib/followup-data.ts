@@ -9,6 +9,7 @@ import { studioAuthConfigured } from './config';
 import { demoFollowupSources } from './demo-followup-sources';
 import { getEnquiryFollowupSources } from './enquiries';
 import type { CompletedProject, EnquiryStatusRow, FollowupSources } from './followup-plan';
+import { latestQuoteDocuments } from './quote-document';
 import { londonToday } from './growth';
 import { systemClient } from './supabase';
 import { sampleEnabled } from './web-security';
@@ -184,6 +185,7 @@ export interface FollowupRepository {
   load(): Promise<FollowupBoard>;
   loadSources(): Promise<FollowupSources>;
   addAutomatic(rows: AutomaticFollowup[]): Promise<number>;
+  updateAutomatic(id: string, fields: { detail: string; due_on: string }): Promise<boolean>;
   contact(id: string): Promise<boolean>;
   snooze(id: string, days: number): Promise<boolean>;
   close(id: string): Promise<boolean>;
@@ -224,6 +226,17 @@ function demoRepository(): FollowupRepository {
       });
       return added;
     },
+    async updateAutomatic(id, fields) {
+      let changed = false;
+      await mutateDemo((rows) => {
+        const row = rows.find((item) => item.id === id && item.status === 'open' && item.source !== 'manual');
+        if (!row) return false;
+        Object.assign(row, { detail: fields.detail, due_on: fields.due_on, updated_at: new Date().toISOString() });
+        changed = true;
+        return true;
+      });
+      return changed;
+    },
     contact: contactDemoFollowup,
     snooze: snoozeDemoFollowup,
     close: closeDemoFollowup,
@@ -248,26 +261,54 @@ function supabaseRepository(db: SupabaseClient): FollowupRepository {
       return { rows, unavailable: Boolean(error) };
     },
     async loadSources() {
-      const [projects, pipeline, enquiries] = await Promise.all([
+      const [projects, pipeline, documents, enquiries] = await Promise.all([
         db.from('studio_projects').select('id,title,client_name,location,completed_on')
           .eq('status', 'completed').not('completed_on', 'is', null).limit(200),
         db.from('studio_enquiries').select('enquiry_id,status,status_changed_at,quote_pence,quote_sent_on').limit(1000),
+        db.from('studio_quote_documents').select('enquiry_id,version,valid_until,status,total_pence')
+          .in('status', ['queued', 'sent'])
+          .order('version', { ascending: false }).limit(1000),
         getEnquiryFollowupSources().catch(() => [])
       ]);
+      const latest = latestQuoteDocuments((documents.data ?? []) as {
+        enquiry_id: string; version: number; valid_until: string; total_pence: number;
+      }[]);
+      const rows = ((pipeline.data ?? []) as EnquiryStatusRow[]).map((row) => {
+        const document = latest.get(row.enquiry_id);
+        return document
+          ? {
+            ...row, quote_version: document.version, quote_valid_until: document.valid_until,
+            quote_total_pence: document.total_pence
+          }
+          : row;
+      });
       return {
         projects: (projects.data ?? []) as CompletedProject[],
-        pipeline: (pipeline.data ?? []) as EnquiryStatusRow[],
+        pipeline: rows,
         enquiries
       };
     },
     async addAutomatic(rows) {
+      // Automatic entries are generated on the server. The follow-up table only
+      // grants select to signed-in staff, so the insert uses the service client.
+      const service = systemClient();
       let added = 0;
       for (const row of rows) {
-        const { error } = await db.from('studio_followups').insert(row);
+        const { error } = await service.from('studio_followups').insert(row);
         if (!error) added += 1;
         else if (error.code !== '23505') throw new Error('Automatic follow-up could not be saved');
       }
       return added;
+    },
+    async updateAutomatic(id, fields) {
+      // The nudge is automatic, so the update uses the service client. The
+      // open/automatic filters make a dismissed entry impossible to reopen.
+      const service = systemClient();
+      const { data, error } = await service.from('studio_followups')
+        .update({ detail: fields.detail, due_on: fields.due_on })
+        .eq('id', id).eq('status', 'open').eq('source', 'enquiry').eq('reason', 'quiet')
+        .select('id').maybeSingle();
+      return !error && Boolean(data);
     },
     async contact(id) {
       const { data, error } = await db.rpc('studio_contact_followup', { f: id });

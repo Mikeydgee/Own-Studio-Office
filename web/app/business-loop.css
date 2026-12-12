@@ -327,3 +327,15 @@
   .campaign-result{min-width:560px}
   .social-week{grid-template-columns:1fr}
 }
+
+/* Stored quote versions */
+.quote-document-list{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:8px}
+.quote-document-list li{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--rule)}
+.quote-document-list li:last-child{border-bottom:0}
+.quote-document-list small{display:block;color:var(--stone);font-size:11px;margin-top:3px}
+@media (max-width:560px){.quote-document-list li{grid-template-columns:1fr;gap:6px}}
+
+/* Failed email retries sit in a narrow settings card, so stack each row. */
+.mail-retry{margin:14px 0}
+.mail-retry .quote-document-list li{grid-template-columns:1fr;gap:8px;align-items:start}
+.mail-retry .quote-document-list .button{width:100%}

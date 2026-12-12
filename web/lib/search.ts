@@ -2,12 +2,25 @@ export const searchKindLabels = {
   task: 'Work',
   project: 'Projects',
   enquiry: 'Enquiries',
+  customer: 'Customers',
   question: 'Questions',
   followup: 'Follow-ups',
+  quote: 'Quotes',
+  note: 'Notes',
+  document: 'Knowledge',
+  template: 'Templates',
+  file: 'Files',
   lead: 'Leads'
 } as const;
 
 export type SearchKind = keyof typeof searchKindLabels;
+
+/** One badge per group, so "Enquiries" never becomes "Enquirie". */
+export const searchKindSingular: Record<SearchKind, string> = {
+  task: 'Task', project: 'Project', enquiry: 'Enquiry', customer: 'Customer',
+  question: 'Question', followup: 'Follow-up', quote: 'Quote', note: 'Note',
+  document: 'Knowledge', template: 'Template', file: 'File', lead: 'Lead'
+};
 
 export interface SearchResult {
   id: string;
@@ -24,10 +37,16 @@ export interface SearchGroup {
   items: SearchResult[];
 }
 
-export const searchKindOrder: SearchKind[] = ['enquiry', 'followup', 'question', 'task', 'project', 'lead'];
+export const searchKindOrder: SearchKind[] = [
+  'enquiry', 'customer', 'followup', 'question', 'quote',
+  'task', 'project', 'note', 'document', 'template', 'file', 'lead'
+];
 
-/** Staff may search work, projects and website enquiries. Commercial records stay private. */
-const staffKinds = new Set<SearchKind>(['task', 'project', 'enquiry']);
+/** Staff may search work, projects, website enquiries and company records.
+ * Money and customer care stay private to the owner. */
+const staffKinds = new Set<SearchKind>([
+  'task', 'project', 'enquiry', 'customer', 'note', 'document', 'template', 'file'
+]);
 
 export const searchExamples = ['Alex Sample', 'garden room', 'quote', 'bedroom brief', 'window seat'];
 
@@ -97,6 +116,31 @@ const sampleResults: SearchResult[] = [
     id: 'sample-lead-office', kind: 'lead', title: 'Office refresh, Nottingham',
     detail: 'Lost · £15,000 · Google search · Our reply took four days', at: '2026-11-20T10:00:00Z',
     href: '/preview?view=growth#missed'
+  },
+  {
+    id: 'sample-document-refunds', kind: 'document', title: 'Refund and cancellation policy',
+    detail: 'Policy · Approved · revision 3', at: '2026-11-28T10:00:00Z',
+    href: '/preview?view=knowledge'
+  },
+  {
+    id: 'sample-template-welcome', kind: 'template', title: 'New enquiry welcome',
+    detail: 'First reply · Approved · version 2', at: '2026-11-30T10:00:00Z',
+    href: '/preview?view=templates'
+  },
+  {
+    id: 'sample-note-window', kind: 'note', title: 'Alex Sample · window seat',
+    detail: 'Client wants the seat in oak, not painted. Check the supplier lead time.', at: '2026-12-09T16:00:00Z',
+    href: '/preview?view=customer&name=Alex%20Sample'
+  },
+  {
+    id: 'sample-quote-alex', kind: 'quote', title: 'Alex Sample · quote version 2',
+    detail: '£24,000 · sent 5 December · valid until 4 January', at: '2026-12-05T10:00:00Z',
+    href: '/preview?view=enquiries&enquiry=sample-enquiry-home#quote-documents'
+  },
+  {
+    id: 'sample-customer-alex', kind: 'customer', title: 'Alex Sample',
+    detail: 'alex@example.com · ENQ-024 · Residential', at: '2026-12-08T10:00:00Z',
+    href: '/preview?view=customer&name=Alex%20Sample'
   }
 ];
 

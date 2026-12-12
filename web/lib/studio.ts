@@ -32,12 +32,18 @@ export interface Task {
 }
 
 export interface Mail {
-  task_id: string;
+  // The queue carries task mail, a question reply or a follow-up message.
+  // The database allows exactly one source, so task mail still has a task id.
+  id: string;
+  task_id: string | null;
+  question_id?: string | null;
+  followup_id?: string | null;
   recipient: string;
   subject: string;
   body: string;
   status: 'queued' | 'sending' | 'sent' | 'attention';
   template_version?: number | null;
+  failure_reason?: string | null;
 }
 
 export interface EnquirySummary {

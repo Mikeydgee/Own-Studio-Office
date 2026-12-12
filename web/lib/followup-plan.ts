@@ -24,6 +24,16 @@ export interface EnquiryStatusRow {
   status_changed_at: string;
   quote_pence?: number | null;
   quote_sent_on?: string | null;
+  /** The newest queued or sent proposal for this enquiry, when one exists. */
+  quote_version?: number | null;
+  quote_valid_until?: string | null;
+  quote_total_pence?: number | null;
+}
+
+export interface AutomaticFollowupRefresh {
+  id: string;
+  detail: string;
+  due_on: string;
 }
 
 export interface FollowupSources {
@@ -69,6 +79,51 @@ const daysBetween = (from: string, to: string) =>
 const cleanName = (value: string | null | undefined) => (value ?? '').trim().replace(/\s+/g, ' ');
 
 const detailText = (value: string) => value.slice(0, 500);
+
+/** The version named in a quiet-quote nudge, or null for an older entry. */
+const quoteVersionInDetail = (detail: string) => {
+  const match = detail.match(/\(version (\d{1,3})(?:,|\))/);
+  return match ? Number(match[1]) : null;
+};
+
+function quietNudgeDetail(status: EnquiryStatusRow, countedFrom: string, today: string) {
+  const waited = daysBetween(countedFrom, today);
+  const brief = status.status === 'brief_sent';
+  const pence = status.quote_total_pence ?? status.quote_pence;
+  const quote = !brief && pence != null ? `The ${formatPounds(pence)} quote` : 'The quote';
+  // Name the stored document so the nudge points at the file that was sent.
+  const document = !brief && status.quote_version
+    ? ` (version ${status.quote_version}${status.quote_valid_until ? `, valid until ${plainDate(status.quote_valid_until)}` : ''})`
+    : '';
+  return detailText(`${brief ? 'The brief' : `${quote}${document}`} went out on ${plainDate(countedFrom)}. There has been no reply for ${waited} days. ${brief ? 'A short nudge may help.' : 'A short call may help.'}`);
+}
+
+/**
+ * Refresh open automatic quiet nudges in place when a newer quote version has
+ * been queued. Closed, contacted and snoozed entries stay as they are, so a
+ * dismissed nudge is never reopened.
+ */
+export function refreshAutomaticFollowups(
+  sources: FollowupSources,
+  existing: Followup[],
+  today: string
+): AutomaticFollowupRefresh[] {
+  const pipeline = new Map(sources.pipeline.map((row) => [row.enquiry_id, row]));
+  const updates: AutomaticFollowupRefresh[] = [];
+  for (const row of existing) {
+    if (row.source !== 'enquiry' || row.reason !== 'quiet' || row.status !== 'open' || !row.source_id) continue;
+    const status = pipeline.get(row.source_id);
+    if (!status || status.status !== 'quoted' || !status.quote_version) continue;
+    const currentVersion = quoteVersionInDetail(row.detail);
+    if (currentVersion !== null && status.quote_version <= currentVersion) continue;
+    const countedFrom = status.quote_sent_on ? londonDay(status.quote_sent_on) : londonDay(status.status_changed_at);
+    if (!countedFrom) continue;
+    const detail = quietNudgeDetail(status, countedFrom, today);
+    if (detail === row.detail) continue;
+    updates.push({ id: row.id, detail, due_on: shiftDate(countedFrom, quietAfterDays.quoted) });
+  }
+  return updates;
+}
 
 /**
  * Plan the automatic follow-ups that are missing. The same input returns an
@@ -158,16 +213,13 @@ export function planAutomaticFollowups(
     const key = automaticKey('enquiry', enquiry.id, 'quiet');
     if (seen.has(key)) continue;
     seen.add(key);
-    const waited = daysBetween(countedFrom, today);
-    const brief = status.status === 'brief_sent';
-    const quote = !brief && status.quote_pence != null ? `The ${formatPounds(status.quote_pence)} quote` : 'The quote';
     candidates.push({
       source: 'enquiry',
       source_id: enquiry.id,
       reason: 'quiet',
       customer_name: name.slice(0, 120),
       customer_email: null,
-      detail: detailText(`${brief ? 'The brief' : quote} went out on ${plainDate(countedFrom)}. There has been no reply for ${waited} days. ${brief ? 'A short nudge may help.' : 'A short call may help.'}`),
+      detail: quietNudgeDetail(status, countedFrom, today),
       due_on: dueOn
     });
   }

@@ -2,8 +2,9 @@
 
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
-import { resendOAuthConfig, resendSendingKey, resendUsesOAuth } from '../../lib/config';
+import { outboundConfigured, resendOAuthConfig, resendSendingKey, resendUsesOAuth } from '../../lib/config';
 import { authorizeResend, resendConnectionToken } from '../../lib/resend-sending';
+import { sendTestEmail, testEmailRecipient } from '../../lib/resend-test';
 import { writeSettings } from '../../lib/vercel-integration-settings';
 
 function back(notice: string): never {
@@ -30,6 +31,21 @@ export async function checkResendConnection() {
   back(connected ? 'connected' : 'unavailable');
 }
 
+export async function sendResendTest(form: FormData) {
+  const { owner, uid } = await requireMember();
+  if (!owner) redirect('/?notice=denied');
+  if (!outboundConfigured()) back('test-setup');
+  const recipient = testEmailRecipient(form.get('recipient'));
+  if (!recipient) back('test-address');
+  const sent = await sendTestEmail(recipient).catch((error: unknown) => {
+    console.error('Studio Desk test email failed', error instanceof Error ? error.message : 'unknown error');
+    return null;
+  });
+  if (!sent) back('test-failed');
+  console.info('Studio Desk test email sent', { actor: uid, provider: sent.id });
+  back('test-sent');
+}
+
 export async function changeResendSending(form: FormData) {
   const { db, owner, uid } = await requireMember();
   if (!owner) redirect('/?notice=denied');
@@ -42,7 +58,7 @@ export async function changeResendSending(form: FormData) {
 
   if (mode === 'oauth') {
     const config = resendOAuthConfig();
-    if (!config || config.owner !== uid || !process.env.STUDIO_FROM_ADDRESS) back('setup');
+    if (!config || config.owner !== uid) back('setup');
     if (!await resendConnectionToken(config, true).then(() => true, () => false)) back('unavailable');
   } else if (!resendSendingKey()) back('no-key');
 

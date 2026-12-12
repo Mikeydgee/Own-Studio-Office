@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  buildSearchGroups, demoSearch, matchesQuery, searchHref, type SearchResult
+  buildSearchGroups, demoSearch, matchesQuery, searchHref, searchKindLabels, searchKindOrder,
+  searchKindSingular, type SearchResult
 } from '../lib/search.ts';
 
 const result = (over: Partial<SearchResult>): SearchResult => ({
@@ -15,7 +16,10 @@ const results: SearchResult[] = [
   result({ id: 'question', kind: 'question', title: 'Do you charge for a consultation?', detail: 'Pricing', at: '2026-12-10T10:00:00Z' }),
   result({ id: 'task', kind: 'task', title: 'Review the garden room brief', detail: 'eDesign · Pam', at: '2026-12-07T10:00:00Z' }),
   result({ id: 'project', kind: 'project', title: 'Garden Room Residence', detail: 'Residential · West Bridgford', at: '2026-12-11T10:00:00Z' }),
-  result({ id: 'lead', kind: 'lead', title: 'Garden room, West Bridgford', detail: 'Scoping · £18,500', at: '2026-12-10T10:00:00Z' })
+  result({ id: 'lead', kind: 'lead', title: 'Garden room, West Bridgford', detail: 'Scoping · £18,500', at: '2026-12-10T10:00:00Z' }),
+  result({ id: 'document', kind: 'document', title: 'Garden room policy', detail: 'Policy · Approved', at: '2026-12-01T10:00:00Z' }),
+  result({ id: 'quote', kind: 'quote', title: 'Garden quote', detail: '£24,000 · sent 5 December', at: '2026-12-05T10:00:00Z' }),
+  result({ id: 'note', kind: 'note', title: 'Garden room note', detail: 'Oak seat, not painted', at: '2026-12-09T10:00:00Z' })
 ];
 
 test('search matches any word in a title or detail, without case', () => {
@@ -25,13 +29,22 @@ test('search matches any word in a title or detail, without case', () => {
   assert.equal(matchesQuery('', 'Anything'), false);
 });
 
-test('the owner sees every record type and staff see only work, projects and enquiries', () => {
+test('the owner sees every record type and staff see company records but not money or care', () => {
   const owner = buildSearchGroups(results, 'garden', true);
-  assert.deepEqual(owner.map((group) => group.kind), ['enquiry', 'task', 'project', 'lead']);
+  assert.deepEqual(owner.map((group) => group.kind),
+    ['enquiry', 'quote', 'task', 'project', 'note', 'document', 'lead']);
 
   const staff = buildSearchGroups(results, 'garden', false);
-  assert.deepEqual(staff.map((group) => group.kind), ['enquiry', 'task', 'project']);
-  assert.ok(!staff.some((group) => ['question', 'followup', 'lead'].includes(group.kind)));
+  assert.deepEqual(staff.map((group) => group.kind), ['enquiry', 'task', 'project', 'note', 'document']);
+  assert.ok(!staff.some((group) => ['question', 'followup', 'quote', 'lead'].includes(group.kind)));
+});
+
+test('every label appears once in the kind order', () => {
+  const labels = Object.keys(searchKindLabels).sort();
+  assert.deepEqual([...searchKindOrder].sort(), labels);
+  assert.deepEqual(Object.keys(searchKindSingular).sort(), labels);
+  assert.equal(searchKindSingular.enquiry, 'Enquiry');
+  assert.equal(searchKindSingular.followup, 'Follow-up');
 });
 
 test('each group is newest first and capped at ten results', () => {
@@ -54,9 +67,12 @@ test('search links keep the words and encode them', () => {
   assert.equal(searchHref('  '), '/search');
 });
 
-test('the preview search returns the same grouped shape', () => {
+test('the preview search returns the same grouped shape across every kind', () => {
   const groups = demoSearch('alex');
-  assert.deepEqual(groups.map((group) => group.kind), ['enquiry', 'followup']);
+  assert.deepEqual(groups.map((group) => group.kind),
+    ['enquiry', 'customer', 'followup', 'quote', 'note']);
   assert.equal(groups[0].items[0].title, 'Alex Sample');
+  const knowledge = demoSearch('policy');
+  assert.deepEqual(knowledge.map((group) => group.kind), ['document']);
   assert.deepEqual(demoSearch(''), []);
 });

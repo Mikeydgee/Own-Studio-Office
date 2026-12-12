@@ -2,8 +2,11 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowUpRight, BookOpen, Inbox, CalendarDays, FileText, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, Search, Send, TrendingUp, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { londonToday } from '../lib/growth';
 import { signOut } from './auth-actions';
+import { QuickAdd } from './quick-add/view';
 import { RegisterStudioWorker } from './register-studio-worker';
+import { SearchShortcut } from './search-shortcut';
 
 export function Wordmark() {
   return <div className="brand">
@@ -32,6 +35,8 @@ export function Shell({ active, owner, preview, children }: {
   ];
   return <div className="shell">
     {!preview && <RegisterStudioWorker />}
+    <SearchShortcut preview={preview} />
+    {!preview && <QuickAdd owner={owner} today={londonToday()} />}
     <a className="skip-link" href="#main">Skip to workspace</a>
     <aside className="sidebar">
       <Link className="brand-link" href={preview ? '/preview' : '/'} aria-label="Own. Studio Desk home"><Wordmark /></Link>

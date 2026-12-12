@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  automaticFollowupLimit, planAutomaticFollowups, type EnquirySource, type EnquiryStatusRow,
-  type CompletedProject, type FollowupSources
+  automaticFollowupLimit, planAutomaticFollowups, refreshAutomaticFollowups, type EnquirySource,
+  type EnquiryStatusRow, type CompletedProject, type FollowupSources
 } from '../lib/followup-plan.ts';
 import { followupSourceTag, type Followup } from '../lib/followups.ts';
 
@@ -250,6 +250,47 @@ test('manual entries do not use the automatic daily space', () => {
   const projects = Array.from({ length: 7 }, (_, index) => project(`p${index + 1}`));
   const plan = planAutomaticFollowups(sources({ projects }), manual, today);
   assert.equal(plan.filter((row) => row.due_on === today).length, 5);
+});
+
+const quoteSources = (version: number, totalPence: number, validUntil: string) => sources({
+  enquiries: [enquiry('e1', { contact_name: 'Nadia Hart' })],
+  pipeline: [statusRow('e1', 'quoted', '2026-12-11', {
+    quote_pence: 369_050, quote_sent_on: '2026-12-06',
+    quote_version: version, quote_valid_until: validUntil, quote_total_pence: totalPence
+  })]
+});
+
+const quietNudge = (detail: string, over: Partial<Followup> = {}): Followup => existing({
+  id: '60000000-0000-4000-8000-000000000040', customer_name: 'Nadia Hart',
+  reason: 'quiet', source: 'enquiry', source_id: 'e1', detail, ...over
+});
+
+test('a newer queued quote version refreshes the open nudge in place', () => {
+  const old = quietNudge('The £1,731 quote (version 2, valid until 5 January) went out on 6 December. There has been no reply for 6 days. A short call may help.');
+  const updates = refreshAutomaticFollowups(quoteSources(3, 258_000, '2027-01-11'), [old], '2026-12-12');
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].id, old.id);
+  assert.match(updates[0].detail, /The £2,580 quote/);
+  assert.match(updates[0].detail, /version 3, valid until 11 January/);
+  assert.equal(updates[0].due_on, '2026-12-11');
+});
+
+test('an unchanged open nudge is left alone', () => {
+  const planned = planAutomaticFollowups(quoteSources(3, 258_000, '2027-01-11'), [], '2026-12-12')[0];
+  const saved = quietNudge(planned.detail);
+  assert.deepEqual(refreshAutomaticFollowups(quoteSources(3, 258_000, '2027-01-11'), [saved], '2026-12-12'), []);
+});
+
+test('completed, dismissed and snoozed nudges are never reopened or refreshed', () => {
+  const old = 'The £1,731 quote (version 2, valid until 5 January) went out on 6 December. There has been no reply for 6 days. A short call may help.';
+  for (const over of [
+    { status: 'closed' as const, closed_on: '2026-12-10' },
+    { status: 'contacted' as const, last_contact_on: '2026-12-10' },
+    { status: 'snoozed' as const, snoozed_until: '2026-12-20' }
+  ]) {
+    assert.deepEqual(refreshAutomaticFollowups(quoteSources(3, 258_000, '2027-01-11'),
+      [quietNudge(old, over)], '2026-12-12'), []);
+  }
 });
 
 test('the source tag says in plain words why the entry exists', () => {
