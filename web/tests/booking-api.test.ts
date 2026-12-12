@@ -46,11 +46,12 @@ test('API tokens have one documented format and route scopes stay separate', () 
     webhookDeliveryList: 'webhooks:read', webhookDeliveryRead: 'webhooks:read',
     create: 'bookings:create', cancel: 'bookings:cancel', reschedule: 'bookings:reschedule',
     services: 'services:read', availability: 'availability:read', events: 'events:write',
-    eventsRead: 'events:read'
+    eventsRead: 'events:read', deliveryRedeliver: 'deliveries:redeliver'
   });
   assert.deepEqual(Object.keys(API_SCOPES), [
     'bookings:read', 'bookings:reconcile', 'webhooks:read', 'bookings:create', 'bookings:cancel',
-    'bookings:reschedule', 'services:read', 'availability:read', 'events:write', 'events:read'
+    'bookings:reschedule', 'services:read', 'availability:read', 'events:write', 'events:read',
+    'deliveries:redeliver'
   ]);
   assert.equal(hasScope(['bookings:reconcile'], 'bookings:reconcile'), true);
   assert.equal(hasScope(['bookings:read'], 'bookings:reconcile'), false);
@@ -68,6 +69,8 @@ test('API tokens have one documented format and route scopes stay separate', () 
   assert.equal(hasScope(['bookings:read'], 'events:write'), false);
   assert.equal(hasScope(['events:read'], 'events:read'), true);
   assert.equal(hasScope(['events:write'], 'events:read'), false);
+  assert.equal(hasScope(['deliveries:redeliver'], 'deliveries:redeliver'), true);
+  assert.equal(hasScope(['events:read'], 'deliveries:redeliver'), false);
 });
 
 test('idempotency keys are optional, bounded and payload-sensitive', () => {

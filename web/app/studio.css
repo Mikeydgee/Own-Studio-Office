@@ -213,6 +213,13 @@ h3{font-size:1.55rem}
 .api-event-outcomes li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;padding:6px 8px;border-left:2px solid var(--rule);background:var(--linen)}
 .api-event-outcomes li>div{display:grid;gap:2px;min-width:0}
 .api-event-outcomes small{color:var(--soft);font-size:11px;overflow-wrap:anywhere}
+.api-event-attempts{margin-top:4px}
+.api-event-attempts summary{cursor:pointer;color:var(--soft);font-size:11px}
+.api-event-attempts ul{list-style:none;padding:0;margin:5px 0 0;display:grid;gap:3px}
+.api-event-attempts li{padding:4px 6px;border-left:2px solid var(--rule);background:var(--paper)}
+.api-event-attempts li>div{display:grid;gap:1px;min-width:0}
+.api-event-redeliver{margin-top:6px}
+.api-event-redeliver .button{padding:4px 10px;font-size:11px}
 .api-docs h3{font-size:1rem;margin:15px 0 7px}
 .api-docs p{margin-top:9px}
 .api-scope-list{display:grid;gap:5px;margin-top:10px}

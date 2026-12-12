@@ -43,6 +43,10 @@ export const API_SCOPES = {
   'events:read': {
     label: 'Read received events',
     detail: 'List and read the events pushed through the API, with their webhook deliveries.'
+  },
+  'deliveries:redeliver': {
+    label: 'Redeliver webhooks',
+    detail: 'Queue one more attempt for an event delivery, keeping the same body and signature.'
   }
 } as const;
 
@@ -64,7 +68,8 @@ export const API_ROUTE_SCOPES = {
   services: 'services:read',
   availability: 'availability:read',
   events: 'events:write',
-  eventsRead: 'events:read'
+  eventsRead: 'events:read',
+  deliveryRedeliver: 'deliveries:redeliver'
 } as const satisfies Record<string, ApiScope>;
 
 export const hasScope = (scopes: readonly string[], required: ApiScope) => scopes.includes(required);

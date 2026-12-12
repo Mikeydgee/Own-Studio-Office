@@ -12,6 +12,15 @@ export interface InboundEventProblem {
   message: string;
 }
 
+export interface InboundAttemptOutcome {
+  attempt: number;
+  status: string;
+  http_status: number | null;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
 export interface InboundDeliveryOutcome {
   delivery_id: string;
   endpoint_id: string;
@@ -23,6 +32,17 @@ export interface InboundDeliveryOutcome {
   created_at: string;
   updated_at: string;
   delivered_at: string | null;
+  attempt_history: InboundAttemptOutcome[];
+}
+
+export interface InboundRedeliveryRow {
+  outcome: string;
+  delivery_id: string;
+  event_id: string;
+  status: string;
+  attempts: number;
+  attempt_limit: number;
+  next_attempt_at: string;
 }
 
 export interface InboundEventRow {
@@ -234,7 +254,15 @@ function outcomeView(row: InboundDeliveryOutcome) {
     last_error: row.last_error,
     created_at: iso(row.created_at) ?? row.created_at,
     updated_at: iso(row.updated_at) ?? row.updated_at,
-    delivered_at: row.delivered_at ? iso(row.delivered_at) ?? row.delivered_at : null
+    delivered_at: row.delivered_at ? iso(row.delivered_at) ?? row.delivered_at : null,
+    attempt_history: (row.attempt_history ?? []).map((attempt) => ({
+      attempt: attempt.attempt,
+      status: attempt.status,
+      http_status: attempt.http_status,
+      error: attempt.error,
+      started_at: iso(attempt.started_at) ?? attempt.started_at,
+      finished_at: attempt.finished_at ? iso(attempt.finished_at) ?? attempt.finished_at : null
+    }))
   };
 }
 
@@ -244,4 +272,44 @@ export function inboundEventDetailView(row: InboundEventReadRow) {
     ...inboundEventView(row),
     deliveries: (row.outcomes ?? []).map(outcomeView)
   };
+}
+
+/** A queued redelivery. The worker records the next attempt through the usual path. */
+export function inboundRedeliveryView(row: InboundRedeliveryRow) {
+  return {
+    id: row.delivery_id,
+    event_id: row.event_id,
+    status: row.status,
+    attempts: row.attempts,
+    attempt_limit: row.attempt_limit,
+    next_attempt_at: iso(row.next_attempt_at) ?? row.next_attempt_at
+  };
+}
+
+/** Map one redelivery outcome to a safe JSON error, or null when queued. */
+export function inboundRedeliverProblem(outcome: string):
+  { status: number; code: string; message: string; field?: string } | null {
+  if (outcome === 'ok') return null;
+  if (outcome === 'missing_event') {
+    return { status: 404, code: 'not_found', message: 'No event has that id.' };
+  }
+  if (outcome === 'missing_delivery') {
+    return { status: 404, code: 'not_found', message: 'No delivery has that id.' };
+  }
+  if (outcome === 'mismatch') {
+    return {
+      status: 400, code: 'invalid_input',
+      message: 'The delivery does not belong to this event.', field: 'delivery'
+    };
+  }
+  if (outcome === 'inactive') {
+    return { status: 409, code: 'delivery_inactive', message: 'The endpoint is paused or deleted.' };
+  }
+  if (outcome === 'busy') {
+    return { status: 409, code: 'delivery_busy', message: 'The delivery is being sent. Try again in a moment.' };
+  }
+  if (outcome === 'limit') {
+    return { status: 409, code: 'attempt_limit', message: 'This delivery has used all 8 attempts.' };
+  }
+  return { status: 500, code: 'delivery_failed', message: 'The delivery could not be queued.' };
 }

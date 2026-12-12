@@ -9,10 +9,12 @@ import {
 import type { InboundEventRow } from '../../lib/inbound-events';
 import { WEBHOOK_EVENT_NAMES, WEBHOOK_EVENTS } from '../../lib/webhook-events';
 import {
-  createApiToken, revokeApiToken, type ApiTokenFormState
+  createApiToken, redeliverInboundDelivery, revokeApiToken,
+  type ApiDeliveryState, type ApiTokenFormState
 } from './api-token-actions';
 
 const emptyState: ApiTokenFormState = {};
+const emptyDeliveryState: ApiDeliveryState = {};
 
 function TokenSecret({ state }: { state: ApiTokenFormState }) {
   if (!state.token) return null;
@@ -31,6 +33,7 @@ export function ApiTokenSettings({ tokens, activity, events, unavailable, apiBas
   apiBaseUrl: string | null;
 }) {
   const [state, action, creating] = useActionState(createApiToken, emptyState);
+  const [redeliverState, redeliverAction, redelivering] = useActionState(redeliverInboundDelivery, emptyDeliveryState);
   const base = apiBaseUrl ?? 'https://<desk-domain>';
   const now = Date.now();
 
@@ -39,14 +42,14 @@ export function ApiTokenSettings({ tokens, activity, events, unavailable, apiBas
       <div>
         <p className="eyebrow">Booking API</p>
         <h2>Let another tool discover, read and change bookings.</h2>
-        <p>Owner-issued bearer tokens call the versioned booking API. Every token has explicit scopes, updates its last-used time and can be revoked immediately. A key with <code>events:write</code> can push typed events that fan out to subscribed webhooks; a key with <code>events:read</code> can read them back with their deliveries.</p>
+        <p>Owner-issued bearer tokens call the versioned booking API. Every token has explicit scopes, updates its last-used time and can be revoked immediately. A key with <code>events:write</code> can push typed events that fan out to subscribed webhooks; a key with <code>events:read</code> can read them back with their deliveries, and a key with <code>deliveries:redeliver</code> can queue another attempt.</p>
       </div>
       <span className="status" data-status={unavailable ? 'failed' : tokens.length ? 'done' : 'queued'}>
         {unavailable ? 'Unavailable' : tokens.length ? `${tokens.length} token${tokens.length === 1 ? '' : 's'}` : 'No tokens'}
       </span>
     </header>
 
-    {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply the booking API migrations through <code>20261212500000_event_read_api.sql</code> and refresh.</p>}
+    {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply the booking API migrations through <code>20261212600000_delivery_redeliver.sql</code> and refresh.</p>}
     {!apiBaseUrl && <p className="notice" role="status">No public Desk base URL is set. The API still works on the current host. Set <code>STUDIO_DESK_URL</code> to show copyable examples.</p>}
 
     <details className="integration-settings api-docs">
@@ -73,6 +76,7 @@ export function ApiTokenSettings({ tokens, activity, events, unavailable, apiBas
         <div><code>POST /api/v1/events</code><span>Store a typed event and fan it out to subscribed webhooks. Scope <code>events:write</code>.</span></div>
         <div><code>GET /api/v1/events</code><span>A page of received events with filters. Scope <code>events:read</code>.</span></div>
         <div><code>GET /api/v1/events/&#123;id&#125;</code><span>One event and its delivery outcomes. Scope <code>events:read</code>.</span></div>
+        <div><code>POST /api/v1/events/&#123;id&#125;/deliveries/&#123;deliveryId&#125;/redeliver</code><span>Queue one more attempt for one delivery. Scope <code>deliveries:redeliver</code>.</span></div>
       </div>
       <h3>Send an inbound event</h3>
       <p>Scope <code>events:write</code>. The Desk stores the type, payload, source key and received time, then queues one delivery for every active endpoint subscribed to <strong>Inbound event</strong> (<code>integration.event</code>). The worker signs, retries and records those deliveries exactly like booking events.</p>
@@ -83,7 +87,7 @@ export function ApiTokenSettings({ tokens, activity, events, unavailable, apiBas
       <pre className="webhook-example">{`curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/events?limit=20&type=order.created&since=2026-12-12T00:00:00.000Z"
 
 curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/events/event-uuid"`}</pre>
-      <p><code>limit</code> is 1 to 50 and defaults to 20. <code>type</code> is the exact sender type. <code>since</code> and <code>until</code> are inclusive ISO 8601 timestamps. <code>cursor</code> is the <code>pagination.next_cursor</code> value from the previous page; keep the same filters for the walk. The list returns the event id, type, payload, received time, source key name and delivery counts. The single read returns the same facts plus one row per delivery: endpoint id and label, status, attempts, last HTTP status, last error and timestamps. An unknown or foreign id returns <code>404 not_found</code>. A bad query returns <code>400 invalid_input</code> with a <code>field</code>. Every read updates last-used and appears in the activity list.</p>
+      <p><code>limit</code> is 1 to 50 and defaults to 20. <code>type</code> is the exact sender type. <code>since</code> and <code>until</code> are inclusive ISO 8601 timestamps. <code>cursor</code> is the <code>pagination.next_cursor</code> value from the previous page; keep the same filters for the walk. The list returns the event id, type, payload, received time, source key name and delivery counts. The single read returns the same facts plus one row per delivery: endpoint id and label, status, attempts, last HTTP status, last error, timestamps and the full attempt history. An unknown or foreign id returns <code>404 not_found</code>. A bad query returns <code>400 invalid_input</code> with a <code>field</code>. Every read updates last-used and appears in the activity list.</p>
       <pre className="webhook-example">{`{
   "version": "v1",
   "data": [ { "id": "event-uuid", "type": "order.created",
@@ -92,6 +96,10 @@ curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/events/e
   "pagination": { "limit": 20, "has_more": false, "next_cursor": null },
   "filters": { "type": "order.created", "since": null, "until": null }
 }`}</pre>
+      <h3>Redeliver a webhook delivery</h3>
+      <p>Scope <code>deliveries:redeliver</code>. Queue one more attempt for exactly one delivery from an event you own. The body and signed timestamp stay the same, so the receiver sees the same event and signature. The worker records the next attempt; earlier attempts stay. A wrong event and delivery pair returns <code>400 invalid_input</code> with <code>field: "delivery"</code>. A missing or foreign id returns <code>404 not_found</code>. A delivery with all eight attempts used returns <code>409 attempt_limit</code>, a sending delivery returns <code>409 delivery_busy</code>, and an inactive endpoint returns <code>409 delivery_inactive</code>.</p>
+      <pre className="webhook-example">{`curl -X POST -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/events/event-uuid/deliveries/delivery-uuid/redeliver"`}</pre>
+      <p>The response is <code>202</code> with the delivery id, event id, status <code>queued</code>, attempts, attempt_limit and next_attempt_at. Open the event detail to see each attempt with its number, status, HTTP code, error and timestamps.</p>
       <h3>Check a token</h3>
       <pre className="webhook-example">{`curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\
   "${base}/api/v1/health"`}</pre>
@@ -190,6 +198,7 @@ curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/webhooks
         <div><code>403 insufficient_scope</code><span>The token does not have the scope for this route.</span></div>
         <div><code>404 not_found</code><span>No booking has that id.</span></div>
         <div><code>409 slot_taken / already_cancelled</code><span>The requested time is taken, or the booking is already cancelled.</span></div>
+        <div><code>409 attempt_limit / delivery_busy / delivery_inactive</code><span>The delivery has no attempts left, is sending, or its endpoint is inactive.</span></div>
         <div><code>409 reschedule_exists / same_slot / cancelled</code><span>The booking already has a pending request, the time is unchanged, or the booking is cancelled.</span></div>
         <div><code>400 invalid_slot</code><span>The requested reschedule time is not an offered slot.</span></div>
         <div><code>400 invalid_idempotency_key</code><span>The key is empty or longer than 255 visible characters.</span></div>
@@ -277,6 +286,25 @@ curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/webhooks
                   <small>{outcome.status} · {outcome.attempts} {outcome.attempts === 1 ? 'attempt' : 'attempts'}{outcome.last_status ? ` · HTTP ${outcome.last_status}` : ''}</small>
                   {outcome.last_error && <small className="muted">{outcome.last_error}</small>}
                   <small className="muted">{formatBookingDate(outcome.created_at)}</small>
+                  {outcome.attempt_history?.length ? <details className="api-event-attempts">
+                    <summary>{outcome.attempt_history.length} {outcome.attempt_history.length === 1 ? 'attempt' : 'attempts'}</summary>
+                    <ul>{outcome.attempt_history.map((attempt) => <li key={attempt.attempt}>
+                      <div>
+                        <strong>Attempt {attempt.attempt}</strong>
+                        <small>{attempt.status}{attempt.http_status ? ` · HTTP ${attempt.http_status}` : ''} · {formatBookingDate(attempt.started_at)}</small>
+                        {attempt.error && <small className="muted">{attempt.error}</small>}
+                      </div>
+                    </li>)}</ul>
+                  </details> : null}
+                  <form action={redeliverAction} className="api-event-redeliver">
+                    <input type="hidden" name="event" value={event.event_id} />
+                    <input type="hidden" name="delivery" value={outcome.delivery_id} />
+                    <button className="button secondary" disabled={redelivering}>{redelivering ? 'Queuing…' : 'Redeliver'}</button>
+                  </form>
+                  {redeliverState.deliveryId === outcome.delivery_id && redeliverState.message
+                    && <small role={redeliverState.status === 'error' ? 'alert' : 'status'} className={redeliverState.status === 'error' ? 'notice' : 'muted'}>
+                      {redeliverState.message}
+                    </small>}
                 </div>
                 <span className="status" data-status={outcome.status === 'delivered' ? 'done' : outcome.status === 'failed' ? 'failed' : 'queued'}>
                   {outcome.status === 'delivered' ? 'Delivered' : outcome.status === 'failed' ? 'Failed' : outcome.status}

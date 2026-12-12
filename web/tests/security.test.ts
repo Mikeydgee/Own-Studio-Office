@@ -113,10 +113,16 @@ test('migrations apply in order to a clean Postgres database', async () => {
     )).rows[0].def;
     assert.match(scopes, /events:write/);
     assert.match(scopes, /events:read/);
-    assert.match(scopes, /cardinality\(scopes\) <= 10/);
+    assert.match(scopes, /deliveries:redeliver/);
+    assert.match(scopes, /cardinality\(scopes\) <= 11/);
     assert.deepEqual((await db.query<{ routine_name: string }>(
       "select routine_name from information_schema.routines where routine_name in ('studio_api_event_page','studio_api_event_read') order by routine_name"
     )).rows.map((row) => row.routine_name), ['studio_api_event_page', 'studio_api_event_read']);
+    assert.deepEqual((await db.query<{ routine_name: string }>(
+      "select routine_name from information_schema.routines where routine_name in ('studio_api_delivery_redeliver','studio_inbound_event_delivery_redeliver') order by routine_name"
+    )).rows.map((row) => row.routine_name), [
+      'studio_api_delivery_redeliver', 'studio_inbound_event_delivery_redeliver'
+    ]);
     assert.match((await db.query<{ def: string }>(
       "select pg_get_constraintdef(oid) as def from pg_constraint where conname='studio_webhook_endpoints_events_check'"
     )).rows[0].def, /integration\.event/);
@@ -3639,6 +3645,164 @@ test('API event reads are owner-scoped, filterable and expose delivery outcomes'
     await assume(db, 'anon');
     await assert.rejects(() => db.query(
       'select * from studio_api_event_read($1,$2)', [ids.owner, first.event_id]
+    ), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('delivery redelivery is owner-scoped, queueable and keeps the attempt history', async () => {
+  const db = await install();
+  try {
+    const secondOwner = '20000000-0000-4000-8000-000000000005';
+    await db.query('insert into auth.users values ($1)', [secondOwner]);
+    await db.query("insert into studio_members(user_id,role) values ($1,'owner')", [secondOwner]);
+    type Accepted = { event_id: string; deliveries: number };
+    type Claim = { delivery_id: string; attempt: number; attempt_id: string; claim_token: string };
+    type Attempt = {
+      attempt: number; status: string; http_status: number | null; error: string | null;
+      started_at: string; finished_at: string | null;
+    };
+    type Outcome = {
+      delivery_id: string; endpoint_label: string; status: string; attempts: number;
+      last_status: number | null; last_error: string | null; delivered_at: string | null;
+      attempt_history: Attempt[];
+    };
+    type ReadRow = { event_id: string; outcomes: Outcome[] };
+    type Redeliver = {
+      outcome: string; delivery_id: string | null; event_id: string | null; status: string | null;
+      attempts: number | null; attempt_limit: number | null; next_attempt_at: string | null;
+    };
+    const createEndpoint = async (label: string, url: string, events: string[]) => (await db.query<{ endpoint_id: string }>(
+      'select * from studio_webhook_endpoint_create($1,$2,$3::text[])', [label, url, events]
+    )).rows[0];
+    const createToken = async (name: string, scopes: string[]) => (await db.query<{ token_id: string }>(
+      'select * from studio_api_token_create($1,$2::text[])', [name, scopes]
+    )).rows[0];
+    const accept = async (owner: string, token: string, type: string, payload: unknown) => (await db.query<Accepted>(
+      'select * from studio_inbound_event_accept($1,$2,$3,$4::jsonb)', [owner, token, type, JSON.stringify(payload)]
+    )).rows[0];
+    const claim = async () => (await db.query<Claim>('select * from studio_claim_webhook_delivery()')).rows[0] ?? null;
+    const record = async (item: Claim, ok: boolean, code: number) => (await db.query<{ outcome: string }>(
+      'select studio_webhook_record_attempt($1,$2,$3,$4,$5,$6,false) as outcome',
+      [item.delivery_id, item.claim_token, item.attempt_id, ok, code, ok ? null : `HTTP ${code}`]
+    )).rows[0].outcome;
+    const read = async (owner: string, event: string) => (await db.query<ReadRow>(
+      'select * from studio_api_event_read($1,$2)', [owner, event]
+    )).rows[0] ?? null;
+    const apiRedeliver = async (owner: string, event: string, delivery: string) => (await db.query<Redeliver>(
+      'select * from studio_api_delivery_redeliver($1,$2,$3)', [owner, event, delivery]
+    )).rows[0];
+    const deliveryId = async (event: string) => (await db.query<{ id: string }>(
+      'select id from studio_webhook_deliveries where event_id=$1', [event]
+    )).rows[0].id;
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const endpoint = await createEndpoint('Redeliver receiver', 'https://receiver.example/redeliver', ['integration.event']);
+    const token = await createToken('Redelivery tool', ['events:write', 'events:read', 'deliveries:redeliver']);
+    const scopes = (await db.query<{ scopes: string[] }>('select * from studio_api_token_list()')).rows[0].scopes;
+    assert.deepEqual(scopes, ['deliveries:redeliver', 'events:read', 'events:write']);
+
+    await assume(db, 'service_role');
+    const first = await accept(ids.owner, token.token_id, 'order.created', { order: 1 });
+    const second = await accept(ids.owner, token.token_id, 'order.shipped', { order: 2 });
+    assert.ok(first && second);
+    const firstDelivery = await deliveryId(first.event_id);
+    const secondDelivery = await deliveryId(second.event_id);
+
+    const firstAttempt = await claim();
+    assert.ok(firstAttempt);
+    assert.equal(firstAttempt.delivery_id, firstDelivery);
+    assert.equal(await record(firstAttempt, false, 500), 'failed');
+    const secondAttempt = await claim();
+    assert.ok(secondAttempt);
+    assert.equal(secondAttempt.delivery_id, secondDelivery);
+    assert.equal(await record(secondAttempt, true, 200), 'delivered');
+
+    let detail = await read(ids.owner, first.event_id);
+    assert.ok(detail);
+    assert.equal(detail.outcomes.length, 1);
+    assert.equal(detail.outcomes[0].status, 'failed');
+    assert.equal(detail.outcomes[0].attempts, 1);
+    assert.equal(detail.outcomes[0].last_status, 500);
+    assert.equal(detail.outcomes[0].attempt_history.length, 1);
+    assert.equal(detail.outcomes[0].attempt_history[0].attempt, 1);
+    assert.equal(detail.outcomes[0].attempt_history[0].http_status, 500);
+    assert.ok(detail.outcomes[0].attempt_history[0].finished_at);
+
+    const queued = await apiRedeliver(ids.owner, first.event_id, firstDelivery);
+    assert.equal(queued.outcome, 'ok');
+    assert.equal(queued.status, 'queued');
+    assert.equal(queued.attempts, 1);
+    assert.equal(queued.attempt_limit, 4);
+    assert.ok(queued.next_attempt_at);
+
+    const retry = await claim();
+    assert.ok(retry);
+    assert.equal(retry.delivery_id, firstDelivery);
+    assert.equal(retry.attempt, 2);
+    assert.equal(await record(retry, true, 200), 'delivered');
+
+    detail = await read(ids.owner, first.event_id);
+    assert.ok(detail);
+    assert.equal(detail.outcomes[0].status, 'delivered');
+    assert.equal(detail.outcomes[0].attempts, 2);
+    assert.equal(detail.outcomes[0].last_status, 200);
+    assert.equal(detail.outcomes[0].last_error, null);
+    assert.equal(detail.outcomes[0].attempt_history.length, 2);
+    assert.equal(detail.outcomes[0].attempt_history[0].status, 'failed');
+    assert.equal(detail.outcomes[0].attempt_history[0].http_status, 500);
+    assert.equal(detail.outcomes[0].attempt_history[1].status, 'delivered');
+    assert.equal(detail.outcomes[0].attempt_history[1].http_status, 200);
+    assert.ok(detail.outcomes[0].attempt_history[1].finished_at);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const listed = (await db.query<ReadRow>('select * from studio_inbound_event_list(20)')).rows;
+    const listedFirst = listed.find((row) => row.event_id === first.event_id);
+    assert.ok(listedFirst);
+    assert.equal(listedFirst.outcomes[0].attempt_history.length, 2);
+    const ownerQueued = (await db.query<{ outcome: string }>(
+      'select studio_inbound_event_delivery_redeliver($1,$2) as outcome', [second.event_id, secondDelivery]
+    )).rows[0];
+    assert.deepEqual(ownerQueued, { outcome: 'queued' });
+
+    await assume(db, 'service_role');
+    assert.equal((await apiRedeliver(ids.owner, second.event_id, firstDelivery)).outcome, 'mismatch');
+    assert.equal((await apiRedeliver(ids.owner, '40000000-0000-4000-8000-000000000099', firstDelivery)).outcome, 'missing_event');
+    assert.equal((await apiRedeliver(ids.owner, first.event_id, '40000000-0000-4000-8000-000000000098')).outcome, 'missing_delivery');
+
+    await assume(db, 'authenticated', secondOwner, 'aal2');
+    const secondToken = await createToken('Second redelivery tool', ['events:write', 'deliveries:redeliver']);
+    await assume(db, 'service_role');
+    const foreign = await accept(secondOwner, secondToken.token_id, 'order.created', { order: 9 });
+    assert.ok(foreign);
+    assert.equal((await apiRedeliver(secondOwner, first.event_id, firstDelivery)).outcome, 'missing_event');
+    assert.equal((await apiRedeliver(secondOwner, foreign.event_id, firstDelivery)).outcome, 'missing_delivery');
+
+    const busy = await claim();
+    assert.ok(busy);
+    assert.equal(busy.delivery_id, secondDelivery);
+    assert.equal((await apiRedeliver(ids.owner, second.event_id, secondDelivery)).outcome, 'busy');
+    assert.equal(await record(busy, true, 200), 'delivered');
+
+    await db.query('update studio_webhook_endpoints set enabled=false where id=$1', [endpoint.endpoint_id]);
+    assert.equal((await apiRedeliver(ids.owner, first.event_id, firstDelivery)).outcome, 'inactive');
+    await db.query('update studio_webhook_endpoints set enabled=true where id=$1', [endpoint.endpoint_id]);
+
+    await db.query('update studio_webhook_deliveries set attempts=8, attempt_limit=8 where id=$1', [firstDelivery]);
+    assert.equal((await apiRedeliver(ids.owner, first.event_id, firstDelivery)).outcome, 'limit');
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    await assert.rejects(() => db.query(
+      'select * from studio_api_delivery_redeliver($1,$2,$3)', [ids.owner, first.event_id, firstDelivery]
+    ), /permission denied/);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual((await db.query<{ outcome: string }>(
+      'select studio_inbound_event_delivery_redeliver($1,$2) as outcome', [second.event_id, secondDelivery]
+    )).rows[0], { outcome: 'denied' });
+    await assume(db, 'anon');
+    await assert.rejects(() => db.query(
+      'select studio_inbound_event_delivery_redeliver($1,$2)', [second.event_id, secondDelivery]
     ), /permission denied/);
   } finally {
     await db.close();
