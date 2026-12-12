@@ -77,7 +77,8 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_documents', 'studio_document_revisions', 'studio_email_templates', 'studio_email_template_revisions',
       'studio_opportunities', 'studio_campaigns', 'studio_questions', 'studio_followups',
       'studio_social_posts', 'studio_growth_reviews', 'studio_enquiry_lead_skips',
-      'studio_email_suppressions', 'studio_project_updates', 'studio_sourcing_items', 'studio_bookings']) {
+      'studio_email_suppressions', 'studio_project_updates', 'studio_sourcing_items', 'studio_bookings',
+      'studio_webhook_endpoints', 'studio_webhook_deliveries', 'studio_webhook_attempts']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
   } finally {
@@ -796,6 +797,445 @@ test('calendar export returns only safe fields to MFA members and refuses non-li
     assert.equal((await db.query<{ count: number }>(
       "select count(*)::int as count from studio_tasks where source_event like 'booking-calendar%'"
     )).rows[0].count, 0);
+  } finally {
+    await db.close();
+  }
+});
+
+test('owner webhooks enqueue safe booking events and refuse non-owners', async () => {
+  const db = await install();
+  try {
+    type Endpoint = { endpoint_id: string; secret: string };
+    type EndpointList = { id: string; label: string; url: string; events: string[]; enabled: boolean };
+    type Delivery = { id: string; endpoint_id: string; event_name: string; request_body: string; status: string };
+    const createEndpoint = async (label: string, url: string, events: string[]) => (await db.query<Endpoint>(
+      'select * from studio_webhook_endpoint_create($1,$2,$3::text[])', [label, url, events]
+    )).rows[0];
+    const list = async () => (await db.query<EndpointList>('select * from studio_webhook_endpoint_list()')).rows;
+    const add = async (starts: string, token: string | null = null) => (await db.query<{ id: string }>(
+      `insert into studio_bookings (name,email,phone,notes,kind,starts_at,status,manage_token,manage_token_expires_at)
+       values ('Webhook Client','webhook@example.com','07700 900000','Private webhook note','consultation',$1,'pending',$2,
+       case when $2::text is null then null else now()+interval '30 days' end) returning id`, [starts, token]
+    )).rows[0];
+    const confirm = async (id: string) => { await db.query("update studio_bookings set status='confirmed' where id=$1", [id]); };
+    const slots = bookingSlots(new Date());
+    assert.ok(slots.length >= 8, 'enough future booking slots');
+    const tokenA = 'a'.repeat(64);
+    const tokenB = 'b'.repeat(64);
+    const tokenC = 'c'.repeat(64);
+    const tokenD = 'd'.repeat(64);
+
+    await assume(db, 'service_role');
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const all = await createEndpoint('All events', 'https://receiver.example/all', [
+      'booking.confirmed', 'booking.cancelled', 'booking.rescheduled',
+      'booking.reschedule_requested', 'booking.reschedule_declined'
+    ]);
+    const cancelledOnly = await createEndpoint('Cancelled only', 'https://receiver.example/cancelled', ['booking.cancelled']);
+    const paused = await createEndpoint('Paused', 'https://receiver.example/paused', ['booking.confirmed']);
+    const rotated = await createEndpoint('Rotated', 'https://receiver.example/rotated', ['booking.confirmed', 'booking.cancelled']);
+    assert.match(all.secret, /^[a-f0-9]{64}$/);
+    const listed = await list();
+    assert.equal(listed.length, 4);
+    assert.ok(listed.every((row) => !('secret' in row)));
+    assert.equal((await db.query('select * from studio_webhook_attempt_list()')).rows.length, 0);
+
+    for (const [userId, aal] of [
+      [ids.staff, 'aal2'], [ids.customer, 'aal2'], [undefined, 'aal2'], [ids.owner, 'aal1']
+    ] as const) {
+      await assume(db, 'authenticated', userId ?? undefined, aal);
+      assert.equal((await list()).length, 0);
+      assert.equal((await db.query<Endpoint>(
+        "select * from studio_webhook_endpoint_create('No access','https://receiver.example/no',array['booking.confirmed'])"
+      )).rows.length, 0);
+      assert.equal((await db.query<{ secret: string | null }>(
+        'select studio_webhook_endpoint_rotate_secret($1) as secret', [all.endpoint_id]
+      )).rows[0].secret, null);
+      assert.equal((await db.query<{ ok: boolean }>(
+        'select studio_webhook_endpoint_set_enabled($1,false) as ok', [all.endpoint_id]
+      )).rows[0].ok, false);
+      assert.equal((await db.query<{ ok: boolean }>(
+        'select studio_webhook_endpoint_delete($1) as ok', [all.endpoint_id]
+      )).rows[0].ok, false);
+      assert.equal((await db.query<{ ok: boolean }>(
+        "select studio_webhook_endpoint_update($1,'No access','https://receiver.example/no',array['booking.confirmed']) as ok",
+        [all.endpoint_id]
+      )).rows[0].ok, false);
+      assert.equal((await db.query('select * from studio_webhook_attempt_list()')).rows.length, 0);
+    }
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    for (const table of ['studio_webhook_endpoints', 'studio_webhook_deliveries', 'studio_webhook_attempts']) {
+      await assert.rejects(db.query(`select * from ${table}`), /permission denied/);
+    }
+    await assume(db, 'anon');
+    await assert.rejects(db.query('select * from studio_webhook_endpoint_list()'), /permission denied/);
+    await assert.rejects(db.query(
+      "select * from studio_webhook_endpoint_create('No access','https://receiver.example/no',array['booking.confirmed'])"
+    ), /permission denied/);
+    await assert.rejects(db.query('select * from studio_webhook_attempt_list()'), /permission denied/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const rotatedSecret = (await db.query<{ secret: string }>(
+      'select studio_webhook_endpoint_rotate_secret($1) as secret', [rotated.endpoint_id]
+    )).rows[0].secret;
+    assert.match(rotatedSecret, /^[a-f0-9]{64}$/);
+    assert.notEqual(rotatedSecret, rotated.secret);
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_webhook_endpoint_set_enabled($1,false) as ok', [paused.endpoint_id]
+    )).rows[0].ok, true);
+
+    await assume(db, 'service_role');
+    const confirmed = await add(slots[0].start);
+    await confirm(confirmed.id);
+    const clientCancel = await add(slots[1].start, tokenA);
+    await confirm(clientCancel.id);
+    await assume(db, 'anon');
+    const cancelled = await db.query<{ outcome: string }>(
+      "select * from studio_booking_cancel_by_token($1,'','',false)", [tokenA]
+    );
+    assert.equal(cancelled.rows[0].outcome, 'cancelled');
+
+    await assume(db, 'service_role');
+    const requested = await add(slots[2].start, tokenB);
+    await confirm(requested.id);
+    await assume(db, 'anon');
+    assert.equal((await db.query<{ outcome: string }>(
+      'select studio_booking_request_reschedule($1,$2) as outcome', [tokenB, slots[3].start]
+    )).rows[0].outcome, 'requested');
+
+    await assume(db, 'service_role');
+    const accepted = await add(slots[4].start, tokenC);
+    await confirm(accepted.id);
+    await assume(db, 'anon');
+    assert.equal((await db.query<{ outcome: string }>(
+      'select studio_booking_request_reschedule($1,$2) as outcome', [tokenC, slots[5].start]
+    )).rows[0].outcome, 'requested');
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ outcome: string }>(
+      'select * from studio_booking_decide_reschedule($1,$2,$3,$4,$5,$6)',
+      [accepted.id, 'accept', slots[5].start, '', '', false]
+    )).rows[0].outcome, 'accepted');
+
+    await assume(db, 'service_role');
+    const declined = await add(slots[6].start, tokenD);
+    await confirm(declined.id);
+    await assume(db, 'anon');
+    assert.equal((await db.query<{ outcome: string }>(
+      'select studio_booking_request_reschedule($1,$2) as outcome', [tokenD, slots[7].start]
+    )).rows[0].outcome, 'requested');
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ outcome: string }>(
+      'select * from studio_booking_decide_reschedule($1,$2,$3,$4,$5,$6)',
+      [declined.id, 'decline', slots[7].start, '', '', false]
+    )).rows[0].outcome, 'declined');
+
+    await assume(db, 'service_role');
+    const allDeliveries = (await db.query<Delivery>(
+      'select * from studio_webhook_deliveries where endpoint_id=$1 order by created_at,id', [all.endpoint_id]
+    )).rows;
+    const eventNames = new Set(allDeliveries.map((row) => row.event_name));
+    for (const name of [
+      'booking.confirmed', 'booking.cancelled', 'booking.rescheduled',
+      'booking.reschedule_requested', 'booking.reschedule_declined'
+    ]) assert.ok(eventNames.has(name), name);
+    const cancelledOnlyRows = (await db.query<Delivery>(
+      'select * from studio_webhook_deliveries where endpoint_id=$1', [cancelledOnly.endpoint_id]
+    )).rows;
+    assert.equal(cancelledOnlyRows.length, 1);
+    assert.equal(cancelledOnlyRows[0].event_name, 'booking.cancelled');
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_webhook_deliveries where endpoint_id=$1', [paused.endpoint_id]
+    )).rows[0].count, 0);
+    assert.ok(allDeliveries.every((row) => row.status === 'queued'));
+
+    const confirmedDelivery = allDeliveries.find((row) =>
+      row.event_name === 'booking.confirmed' && JSON.parse(row.request_body).booking.id === confirmed.id
+    );
+    assert.ok(confirmedDelivery);
+    const payload = JSON.parse(confirmedDelivery.request_body) as {
+      version: string; id: string; event: string; occurred_at: string; booking: Record<string, unknown>; reschedule: unknown;
+    };
+    assert.equal(payload.version, '2026-12-12');
+    assert.equal(payload.event, 'booking.confirmed');
+    assert.match(payload.id, /^[0-9a-f-]{36}$/);
+    assert.match(payload.occurred_at, /Z$/);
+    assert.equal(payload.booking.id, confirmed.id);
+    assert.equal(payload.booking.service, 'Consultation');
+    assert.equal(payload.booking.status, 'confirmed');
+    assert.equal(payload.booking.timezone, 'Europe/London');
+    assert.equal(payload.booking.location, 'Own. Interior Design');
+    assert.equal(payload.booking.join_details, null);
+    assert.equal(payload.booking.staff_name, null);
+    assert.equal(payload.booking.calendar_event_id, null);
+    assert.equal(payload.booking.cancelled_via, null);
+    assert.equal(payload.reschedule, null);
+    assert.match(String(payload.booking.starts_at), /Z$/);
+    assert.match(String(payload.booking.ends_at), /Z$/);
+    assert.deepEqual(Object.keys(payload.booking).sort(), [
+      'calendar_event_id', 'cancelled_via', 'ends_at', 'id', 'join_details', 'location',
+      'service', 'staff_name', 'starts_at', 'status', 'timezone', 'updated_at'
+    ]);
+    for (const privateValue of ['webhook@example.com', '07700 900000', 'Private webhook note']) {
+      assert.equal(confirmedDelivery.request_body.includes(privateValue), false);
+    }
+    assert.equal('name' in payload.booking, false);
+    assert.equal('email' in payload.booking, false);
+    assert.equal('phone' in payload.booking, false);
+    assert.equal('notes' in payload.booking, false);
+    assert.equal('payment' in payload.booking, false);
+
+    const cancelledDelivery = allDeliveries.find((row) =>
+      row.event_name === 'booking.cancelled' && JSON.parse(row.request_body).booking.id === clientCancel.id
+    );
+    assert.ok(cancelledDelivery);
+    const cancelledPayload = JSON.parse(cancelledDelivery.request_body);
+    assert.equal(cancelledPayload.booking.cancelled_via, 'client');
+
+    const requestedDelivery = allDeliveries.find((row) =>
+      row.event_name === 'booking.reschedule_requested' && JSON.parse(row.request_body).booking.id === requested.id
+    );
+    assert.ok(requestedDelivery);
+    const requestedPayload = JSON.parse(requestedDelivery.request_body);
+    assert.equal(requestedPayload.booking.id, requested.id);
+    assert.equal(requestedPayload.reschedule.status, 'requested');
+    assert.equal(new Date(requestedPayload.reschedule.requested_starts_at).toISOString(), slots[3].start);
+    assert.equal(new Date(requestedPayload.reschedule.previous_starts_at).toISOString(), slots[2].start);
+
+    const rescheduledDelivery = allDeliveries.find((row) =>
+      row.event_name === 'booking.rescheduled' && JSON.parse(row.request_body).booking.id === accepted.id
+    );
+    assert.ok(rescheduledDelivery);
+    const rescheduledPayload = JSON.parse(rescheduledDelivery.request_body);
+    assert.equal(rescheduledPayload.reschedule.status, 'accepted');
+    assert.equal(new Date(rescheduledPayload.reschedule.previous_starts_at).toISOString(), slots[4].start);
+    assert.equal(new Date(rescheduledPayload.reschedule.requested_starts_at).toISOString(), slots[5].start);
+    assert.match(String(rescheduledPayload.reschedule.request_id), /^[0-9a-f-]{36}$/);
+
+    const declinedDelivery = allDeliveries.find((row) =>
+      row.event_name === 'booking.reschedule_declined' && JSON.parse(row.request_body).booking.id === declined.id
+    );
+    assert.ok(declinedDelivery);
+    const declinedPayload = JSON.parse(declinedDelivery.request_body);
+    assert.equal(declinedPayload.reschedule.status, 'declined');
+    assert.equal(new Date(declinedPayload.reschedule.requested_starts_at).toISOString(), slots[7].start);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_webhook_endpoint_update($1,'All events changed','https://receiver.example/changed',array['booking.confirmed']) as ok",
+      [all.endpoint_id]
+    )).rows[0].ok, true);
+    const changed = (await list()).find((row) => row.id === all.endpoint_id);
+    assert.equal(changed?.label, 'All events changed');
+    assert.equal(changed?.url, 'https://receiver.example/changed');
+    assert.deepEqual(changed?.events, ['booking.confirmed']);
+  } finally {
+    await db.close();
+  }
+});
+
+test('webhook claims once, rotates the secret and ends bounded retries in a failure', async () => {
+  const db = await install();
+  try {
+    type Endpoint = { endpoint_id: string; secret: string };
+    type Claim = {
+      delivery_id: string; endpoint_id: string; endpoint_url: string; secret: string; event_name: string;
+      request_body: string; attempt: number; attempt_id: string; claim_token: string;
+    };
+    const add = async (starts: string) => (await db.query<{ id: string }>(
+      `insert into studio_bookings (name,email,phone,notes,kind,starts_at,status)
+       values ('Webhook Worker','worker@example.com','07700 900000','Private worker note','consultation',$1,'pending') returning id`,
+      [starts]
+    )).rows[0];
+    const confirm = async (id: string) => { await db.query("update studio_bookings set status='confirmed' where id=$1", [id]); };
+    const claim = async () => (await db.query<Claim>('select * from studio_claim_webhook_delivery()')).rows[0] ?? null;
+    const record = async (item: Claim, ok: boolean, code: number | null, error: string | null, retryable: boolean) =>
+      (await db.query<{ outcome: string }>(
+        'select studio_webhook_record_attempt($1,$2,$3,$4,$5,$6,$7) as outcome',
+        [item.delivery_id, item.claim_token, item.attempt_id, ok, code, error, retryable]
+      )).rows[0].outcome;
+    const slots = bookingSlots(new Date());
+    assert.ok(slots.length >= 4, 'enough future booking slots');
+
+    await assume(db, 'service_role');
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const endpoint = (await db.query<Endpoint>(
+      "select * from studio_webhook_endpoint_create('Worker','https://receiver.example/worker',array['booking.confirmed'])"
+    )).rows[0];
+    const oldSecret = endpoint.secret;
+
+    await assume(db, 'service_role');
+    const firstBooking = await add(slots[0].start);
+    await confirm(firstBooking.id);
+    const first = await claim();
+    assert.ok(first);
+    assert.equal(first.endpoint_id, endpoint.endpoint_id);
+    assert.equal(first.event_name, 'booking.confirmed');
+    assert.equal(first.attempt, 1);
+    assert.equal(first.secret, oldSecret);
+    assert.equal(await claim(), null);
+
+    assert.equal(await record(first, false, 503, 'HTTP 503', true), 'retry');
+    const queued = (await db.query<{
+      status: string; attempts: number; next_attempt_at: string | Date;
+    }>('select status,attempts,next_attempt_at from studio_webhook_deliveries where id=$1', [first.delivery_id])).rows[0];
+    assert.equal(queued.status, 'queued');
+    assert.equal(queued.attempts, 1);
+    assert.ok(new Date(queued.next_attempt_at).getTime() > Date.now());
+    assert.deepEqual((await db.query<{ attempt: number; status: string; response_code: number }>(
+      'select attempt,status,response_code from studio_webhook_attempts where delivery_id=$1 order by attempt', [first.delivery_id]
+    )).rows, [{ attempt: 1, status: 'failed', response_code: 503 }]);
+
+    await db.query("update studio_webhook_deliveries set next_attempt_at=now()-interval '1 second' where id=$1", [first.delivery_id]);
+    const retry = await claim();
+    assert.ok(retry);
+    assert.equal(retry.delivery_id, first.delivery_id);
+    assert.equal(retry.attempt, 2);
+    assert.equal(retry.secret, oldSecret);
+    assert.equal(await record(retry, true, 200, null, false), 'delivered');
+    assert.equal(await claim(), null);
+    assert.deepEqual((await db.query<{ status: string; attempts: number }>(
+      'select status,attempts from studio_webhook_deliveries where id=$1', [first.delivery_id]
+    )).rows, [{ status: 'delivered', attempts: 2 }]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const newSecret = (await db.query<{ secret: string }>(
+      'select studio_webhook_endpoint_rotate_secret($1) as secret', [endpoint.endpoint_id]
+    )).rows[0].secret;
+    assert.notEqual(newSecret, oldSecret);
+    await assume(db, 'service_role');
+    const rotatedBooking = await add(slots[1].start);
+    await confirm(rotatedBooking.id);
+    const rotatedClaim = await claim();
+    assert.ok(rotatedClaim);
+    assert.equal(rotatedClaim.secret, newSecret);
+    assert.equal(await record(rotatedClaim, true, 200, null, false), 'delivered');
+
+    const terminalBooking = await add(slots[2].start);
+    await confirm(terminalBooking.id);
+    let terminal = null as Claim | null;
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      terminal = await claim();
+      assert.ok(terminal);
+      assert.equal(terminal.attempt, attempt);
+      assert.equal(await record(terminal, false, 503, 'HTTP 503', true), attempt < 4 ? 'retry' : 'failed');
+      if (attempt < 4) {
+        await db.query("update studio_webhook_deliveries set next_attempt_at=now()-interval '1 second' where id=$1", [terminal.delivery_id]);
+      }
+    }
+    assert.ok(terminal);
+    assert.equal(await claim(), null);
+    assert.deepEqual((await db.query<{ status: string; attempts: number; next_attempt_at: string | null; last_error: string }>(
+      'select status,attempts,next_attempt_at,last_error from studio_webhook_deliveries where id=$1', [terminal.delivery_id]
+    )).rows, [{ status: 'failed', attempts: 4, next_attempt_at: null, last_error: 'HTTP 503' }]);
+    assert.deepEqual((await db.query<{ attempt: number; status: string }>(
+      'select attempt,status from studio_webhook_attempts where delivery_id=$1 order by attempt', [terminal.delivery_id]
+    )).rows, [
+      { attempt: 1, status: 'failed' }, { attempt: 2, status: 'failed' },
+      { attempt: 3, status: 'failed' }, { attempt: 4, status: 'failed' }
+    ]);
+
+    const rejectedBooking = await add(slots[3].start);
+    await confirm(rejectedBooking.id);
+    const rejected = await claim();
+    assert.ok(rejected);
+    assert.equal(await record(rejected, false, 400, 'HTTP 400', false), 'failed');
+    assert.equal(await claim(), null);
+  } finally {
+    await db.close();
+  }
+});
+
+test('paused and deleted webhooks stop sends but keep the attempt audit', async () => {
+  const db = await install();
+  try {
+    type Endpoint = { endpoint_id: string; secret: string };
+    type Claim = { delivery_id: string; attempt: number; attempt_id: string; claim_token: string };
+    const add = async (starts: string) => (await db.query<{ id: string }>(
+      `insert into studio_bookings (name,email,kind,starts_at,status)
+       values ('Webhook Pause','pause@example.com','consultation',$1,'pending') returning id`, [starts]
+    )).rows[0];
+    const confirm = async (id: string) => { await db.query("update studio_bookings set status='confirmed' where id=$1", [id]); };
+    const claim = async () => (await db.query<Claim>('select * from studio_claim_webhook_delivery()')).rows[0] ?? null;
+    const record = async (item: Claim) => (await db.query<{ outcome: string }>(
+      'select studio_webhook_record_attempt($1,$2,$3,true,200,null,false) as outcome',
+      [item.delivery_id, item.claim_token, item.attempt_id]
+    )).rows[0].outcome;
+    const count = async (endpointId: string) => (await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_webhook_deliveries where endpoint_id=$1', [endpointId]
+    )).rows[0].count;
+    const slots = bookingSlots(new Date());
+
+    await assume(db, 'service_role');
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const endpoint = (await db.query<Endpoint>(
+      "select * from studio_webhook_endpoint_create('Pause audit','https://receiver.example/audit',array['booking.confirmed'])"
+    )).rows[0];
+
+    await assume(db, 'service_role');
+    const first = await add(slots[0].start);
+    await confirm(first.id);
+    const delivered = await claim();
+    assert.ok(delivered);
+    assert.equal(await record(delivered), 'delivered');
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_webhook_endpoint_set_enabled($1,false) as ok', [endpoint.endpoint_id]
+    )).rows[0].ok, true);
+    await assume(db, 'service_role');
+    const pausedBooking = await add(slots[1].start);
+    await confirm(pausedBooking.id);
+    assert.equal(await count(endpoint.endpoint_id), 1);
+    assert.equal(await claim(), null);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_webhook_endpoint_set_enabled($1,true) as ok', [endpoint.endpoint_id]
+    )).rows[0].ok, true);
+    await assume(db, 'service_role');
+    const queuedBooking = await add(slots[2].start);
+    await confirm(queuedBooking.id);
+    assert.equal(await count(endpoint.endpoint_id), 2);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_webhook_endpoint_set_enabled($1,false) as ok', [endpoint.endpoint_id]
+    )).rows[0].ok, true);
+    await assume(db, 'service_role');
+    assert.equal(await claim(), null);
+    assert.equal((await db.query<{ status: string }>(
+      "select status from studio_webhook_deliveries where endpoint_id=$1 and status='skipped'", [endpoint.endpoint_id]
+    )).rows.length, 1);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_webhook_endpoint_set_enabled($1,true) as ok', [endpoint.endpoint_id]
+    )).rows[0].ok, true);
+    await assume(db, 'service_role');
+    const second = await add(slots[3].start);
+    await confirm(second.id);
+    assert.equal(await count(endpoint.endpoint_id), 3);
+    const secondClaim = await claim();
+    assert.ok(secondClaim);
+    assert.equal(await record(secondClaim), 'delivered');
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_webhook_endpoint_delete($1) as ok', [endpoint.endpoint_id]
+    )).rows[0].ok, true);
+    assert.equal((await db.query('select * from studio_webhook_endpoint_list()')).rows.length, 0);
+    const attempts = (await db.query<{ endpoint_id: string; status: string }>(
+      'select * from studio_webhook_attempt_list($1,20)', [endpoint.endpoint_id]
+    )).rows;
+    assert.equal(attempts.length, 2);
+    assert.ok(attempts.every((row) => row.status === 'delivered'));
+
+    await assume(db, 'service_role');
+    const deletedBooking = await add(slots[4].start);
+    await confirm(deletedBooking.id);
+    assert.equal(await count(endpoint.endpoint_id), 3);
+    assert.equal(await claim(), null);
   } finally {
     await db.close();
   }

@@ -74,6 +74,52 @@ A `sent` queue row only means Resend accepted the message. Set `RESEND_EVENTS_WE
 
 The public `/book` page offers a consultation or site visit. It reads Google Calendar free/busy for the configured studio calendar and refuses a slot that overlaps. Staff see requests at `/bookings` and can confirm or cancel them. A confirmation writes a Google Calendar event; a cancellation removes it. The request is kept when the calendar is not connected, and the page says the event was not created. The write path needs the `calendar.events.owned` scope. Without it, requests still arrive but no event is written. Confirming or cancelling also queues one client email through the approved email queue. If email is not configured, the booking still changes and the page says the email was not queued. The confirmation email carries a signed client link to `/booking/<token>`. Set `STUDIO_DESK_URL` to the public Desk origin so that link points at the public site; without it the action uses the request origin. The client can cancel, or request another offered time. Every read and write uses a token-scoped security-definer function. A double cancel is idempotent and sends no second email. The calendar removal result and the email result are shown separately. Staff see the requested reschedule time and can accept or decline it in one action at `/bookings`. Accepting moves the booking through an owner-only function, re-checks the offered time and slot conflict, queues one approved update email and moves or creates the calendar event; a stale event id is replaced. Declining keeps the original time and calendar event, queues a clear client email and lets the client ask again. A double decision is refused and sends no second email. The calendar move and email results are shown separately. Staff also see a calendar sync state for each booking, with the last failure reason and attempt time. The **Calendar sync** panel counts the bookings that need sync. **Repair calendar event** fixes one booking. **Sync all that need it** repairs every eligible booking. A confirmed booking gets an event and a cancelled booking keeps no event. A stale or missing event id is replaced. The repair uses the same Google helper and the single calendar recorder as the rest of the diary. It never queues client mail, because it does not change the booking. A double click is refused or reuses the same stable event id. The page reports the real outcome, such as **2 synced, 1 still not connected**. Every confirmed booking also shows **Add to calendar**: a `.ics` download and prefilled Google Calendar and Outlook links. The file is built from the booking record, not from a Google write, so it still works when the calendar is not connected or the last sync failed. It uses a stable booking UID, UTC start and end times, escaped and folded text, and a one-hour default when no end is stored. Pending and cancelled bookings show why there is no live event to add. The download route refuses unknown, pending, cancelled and non-member requests, and the database read function returns only safe booking fields, never client email, phone, notes or payment data. This read is available to MFA-verified owners and staff because it is read-only; owner-only booking writes are unchanged. No new environment variable is needed. Migrations `20261212250000_booking.sql`, `20261212260000_booking_mail.sql`, `20261212270000_booking_self_service.sql`, `20261212280000_booking_reschedule_decision.sql`, `20261212290000_booking_calendar_sync_repair.sql` and `20261212300000_booking_calendar_export.sql` add the booking table, slot guard, email queue function, client token link, cancel and reschedule functions, owner decisions, calendar move outcomes, sync repair, recovery paths and the credential-free calendar export.
 
+## Outbound booking webhooks
+
+An MFA-verified owner opens **Integrations → Outbound webhooks** to register an absolute HTTPS receiver and choose any of these events: `booking.confirmed`, `booking.cancelled`, `booking.rescheduled`, `booking.reschedule_requested` or `booking.reschedule_declined`. The signing secret appears once after creation and once after rotation; copy it then. Rotation replaces it for new deliveries. **Pause** stops new sends and skips queued deliveries; **Resume** allows new sends. **Delete** is a soft delete: the endpoint disappears from the list but its past attempts remain under **Recent delivery attempts**. In development only, a loopback or private-host HTTP receiver is accepted for local testing. Production requires a public HTTPS URL.
+
+The booking mutation writes the endpoint deliveries in the same transaction through a trigger, so a receiver cannot delay the staff or client action. The existing `/api/cron` worker claims one due delivery at a time and sends the request. Retries use exponential backoff after 10, 30 and 90 seconds, with four attempts in total. A 5xx, 408, 409 or 429 response is retried; other 4xx responses and invalid URLs end in `failed`. A receiver that does not answer within 10 seconds is retried. The attempt table keeps every status and HTTP response code. A duplicate worker claim sends nothing.
+
+The versioned payload uses `version: "2026-12-12"`. It identifies the booking by id and carries only these safe fields: `status`, `service`, `starts_at`, `ends_at`, `timezone`, `location`, `join_details`, `staff_name`, `calendar_event_id`, `cancelled_via` and `updated_at`. Reschedule events add `reschedule` with `status`, `requested_starts_at`, `previous_starts_at` and `request_id`; other events use `null`. Client name, email, phone, notes and payment data are never included.
+
+```json
+{
+  "version": "2026-12-12",
+  "id": "event-uuid",
+  "event": "booking.confirmed",
+  "occurred_at": "2026-12-12T10:00:00.000Z",
+  "booking": {
+    "id": "booking-uuid",
+    "status": "confirmed",
+    "service": "Consultation",
+    "starts_at": "2026-12-18T14:00:00.000Z",
+    "ends_at": "2026-12-18T15:00:00.000Z",
+    "timezone": "Europe/London",
+    "location": "Own. Interior Design",
+    "join_details": null,
+    "staff_name": null,
+    "calendar_event_id": null,
+    "cancelled_via": null,
+    "updated_at": "2026-12-12T09:59:00.000Z"
+  },
+  "reschedule": null
+}
+```
+
+Each request has these headers:
+
+| Header | Value |
+| --- | --- |
+| `x-studio-event` | The event name. |
+| `x-studio-delivery` | Stable delivery UUID. Use it to de-duplicate retries. |
+| `x-studio-timestamp` | Unix time in seconds when the request was signed. |
+| `x-studio-signature` | `sha256=<lowercase hex HMAC-SHA256>` |
+| `x-studio-webhook-version` | `2026-12-12` |
+
+The signature is computed over the timestamp, a dot and the raw request body bytes: `HMAC-SHA256(secret, timestamp + "." + rawBody)`. Verify it before parsing or trusting the JSON. Reject a timestamp older than five minutes to limit replay. The `x-studio-delivery` value is the same on every retry, so a receiver can store it and ignore a repeated delivery.
+
+No new environment variable is required. Each endpoint stores its own absolute receiver URL, so webhook delivery does not use `STUDIO_DESK_URL`. Migration `20261212310000_booking_webhooks.sql` adds the endpoint, delivery and attempt tables and the owner-only security-definer functions. The admin page reports when the migration is missing or no endpoint exists.
+
 ## own.site website improvements
 
 The owner-only **own.site** page runs public GET checks against the Own. homepage, `robots.txt` and `sitemap.xml`. It checks browser security headers, title, description, canonical URL, viewport, language and missing image alt attributes. The scheduler requests a check daily at 08:00 UTC when `CRON_SECRET` is configured. The page also has a manual check and shows the last successful scan. Held suggestions remain orange and dismissed suggestions stay hidden when the same check recurs.
