@@ -6,7 +6,29 @@ export const BOOKING_KINDS = {
 export type BookingKind = keyof typeof BOOKING_KINDS;
 export const isBookingKind = (value: string): value is BookingKind => Object.hasOwn(BOOKING_KINDS, value);
 
+export const SLOT_MINUTES = 60;
+export const BOOKING_TIMEZONE = 'Europe/London';
+export const BOOKING_LOCATION = 'Own. Interior Design';
+const SLOT_MS = SLOT_MINUTES * 60_000;
+const SLOT_HOURS = [10, 14] as const;
+const LEAD_MS = 2 * 60 * 60_000;
+export const BOOKING_DAYS = 14;
+
 export interface BookingSlot { start: string; label: string }
+export interface BookingService {
+  kind: BookingKind;
+  name: string;
+  duration_minutes: number;
+  timezone: string;
+  location: string;
+}
+export const BOOKING_SERVICES: BookingService[] = (Object.keys(BOOKING_KINDS) as BookingKind[]).map((kind) => ({
+  kind, name: BOOKING_KINDS[kind], duration_minutes: SLOT_MINUTES,
+  timezone: BOOKING_TIMEZONE, location: BOOKING_LOCATION
+}));
+export function bookingService(value: string): BookingService | null {
+  return isBookingKind(value) ? BOOKING_SERVICES.find((service) => service.kind === value) ?? null : null;
+}
 export interface BusyWindow { start: string; end: string }
 export interface BookingInput {
   name: string;
@@ -31,12 +53,6 @@ export interface ClientBooking {
   requested_starts_at: string | null;
   reschedule_status: string | null;
 }
-
-export const SLOT_MINUTES = 60;
-const SLOT_MS = SLOT_MINUTES * 60_000;
-const SLOT_HOURS = [10, 14] as const;
-const LEAD_MS = 2 * 60 * 60_000;
-export const BOOKING_DAYS = 14;
 
 const datePartsFormat = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -106,6 +122,14 @@ export function availableBookingSlots(slots: BookingSlot[], booked: string[], bu
     if (!Number.isFinite(at) || taken.has(at)) return false;
     const end = at + SLOT_MS;
     return !spans.some((busySpan) => busySpan.start < end && busySpan.end > at);
+  });
+}
+
+export function bookingSlotsBetween(slots: BookingSlot[], from: string, to: string) {
+  return slots.filter(({ start }) => {
+    const parts = londonDateParts(new Date(start));
+    const day = `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
+    return day >= from && day <= to;
   });
 }
 

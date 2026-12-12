@@ -122,7 +122,7 @@ No new environment variable is required. Each endpoint stores its own absolute r
 
 ## Booking API and access tokens
 
-An MFA-verified owner opens **Integrations → Booking API** to create a named token and choose any of `bookings:read`, `bookings:create` and `bookings:cancel`. The plaintext token (`studio_` followed by 64 hex characters) appears once after creation; copy it then. The Desk stores only its SHA-256 hash, the selected scopes, the hint, the last-used time and an expiry 90 days after creation. **Revoke token** takes effect immediately. The audit list keeps past requests after revocation. Each token belongs to the owner who created it, so another owner cannot list or revoke it. Signed-out users, non-owners and the anonymous SQL role are refused by the security-definer functions.
+An MFA-verified owner opens **Integrations → Booking API** to create a named token and choose any of `bookings:read`, `bookings:create`, `bookings:cancel`, `services:read` and `availability:read`. The plaintext token (`studio_` followed by 64 hex characters) appears once after creation; copy it then. The Desk stores only its SHA-256 hash, the selected scopes, the hint, the last-used time and an expiry 90 days after creation. **Revoke token** takes effect immediately. The audit list keeps past requests after revocation. Each token belongs to the owner who created it, so another owner cannot list or revoke it. Signed-out users, non-owners and the anonymous SQL role are refused by the security-definer functions.
 
 The versioned API uses the JSON error and no-store style of the existing routes. Send `Authorization: Bearer studio_…` and `Content-Type: application/json` for a create:
 
@@ -132,14 +132,18 @@ The versioned API uses the JSON error and no-store style of the existing routes.
 | `GET /api/v1/bookings/{id}` | `bookings:read` | One booking. |
 | `POST /api/v1/bookings` | `bookings:create` | Creates a confirmed booking. |
 | `POST /api/v1/bookings/{id}/cancel` | `bookings:cancel` | Cancels a pending or confirmed booking. |
+| `GET /api/v1/services` | `services:read` | Lists the bookable consultation and site-visit services. |
+| `GET /api/v1/availability?service=&from=&to=` | `availability:read` | Lists open slots for one service and a London date range of up to 31 days. |
 
 A create body has `name` and `email`, optional `phone` and `notes`, `kind` (`consultation` or `site_visit`) and `starts_at`. The time must be an offered weekday 10:00 or 14:00 London slot in the next 14 days. The API reuses the staff confirmation and cancellation path, so the calendar step and the `booking.confirmed` or `booking.cancelled` webhook delivery run exactly as they do from `/bookings`. It deliberately does not queue a client email. Both successful routes return `calendar` and `mail: "not_queued"`.
 
+The availability route reuses the same diary and Google Calendar check as the public `/book` page. `service` is `consultation` or `site_visit`; `from` and `to` are `YYYY-MM-DD` London dates. The response reports `calendar` as `checked`, `not_configured` or `not_checked`, and returns `503 calendar_unavailable` rather than offering a slot when the calendar cannot be read. It returns only slot times, labels and public service facts. A missing or invalid query returns `400 invalid_input` with the failing field.
+
 The response `data` object carries only the calendar-safe fields: `id`, `status`, `service`, `starts_at`, `ends_at`, `timezone`, `location`, `join_details`, `staff_name`, `calendar_event_id`, `cancelled_via` and `updated_at`. Client email, phone, notes and payment data are never returned.
 
-Errors are structured JSON with `version`, `error.code`, `error.message` and, for input errors, `error.field`: `400 invalid_json` or `invalid_input`, `401 missing_token` or `invalid_token` (unknown, revoked or expired), `403 insufficient_scope`, `404 not_found`, `409 slot_taken` or `already_cancelled`, `413 body_too_large`, `429 rate_limited` and `500`/`503` server or database errors. Limits are 120 requests per minute per token and 30 per minute per address for missing or invalid tokens. Every request is recorded with its token, route, method, status and time; the owner sees the newest 20 under **Recent API activity**.
+Errors are structured JSON with `version`, `error.code`, `error.message` and, for input errors, `error.field`: `400 invalid_json` or `invalid_input`, `401 missing_token` or `invalid_token` (unknown, revoked or expired), `403 insufficient_scope`, `404 not_found`, `409 slot_taken` or `already_cancelled`, `413 body_too_large`, `429 rate_limited`, `503 calendar_unavailable` and `500`/`503` server or database errors. Limits are 120 requests per minute per token and 30 per minute per address for missing or invalid tokens. Every request is recorded with its token, route, method, status and time; the owner sees the newest 20 under **Recent API activity**.
 
-The API reuses the existing `STUDIO_DESK_URL` value for copyable examples. No new environment variable is required. If it is absent, the routes still work on the current host and the admin page reports that the public base URL is not configured. Migration `20261212320000_booking_api_tokens.sql` adds the token and activity tables and the owner-only security-definer functions. The admin page reports when the migration is missing, no token exists or the base URL is absent.
+The API reuses the existing `STUDIO_DESK_URL` value for copyable examples. No new environment variable is required. If it is absent, the routes still work on the current host and the admin page reports that the public base URL is not configured. Migration `20261212320000_booking_api_tokens.sql` adds the token and activity tables and the owner-only security-definer functions. Migration `20261212330000_booking_api_discovery.sql` widens the token scope constraint for the two discovery scopes. The admin page documents the routes, scopes and all five webhook events, and reports when a migration is missing, no token exists or the base URL is absent.
 
 ## own.site website improvements
 
@@ -173,7 +177,7 @@ npx --yes supabase@3.5.0 start
 npx --yes supabase@3.5.0 db reset
 ```
 
-The reset command rebuilds the local Supabase database and applies every numbered migration. Use it only with disposable local data. CI applies the migrations from scratch in PGlite and runs the row-policy and worker tests. Apply migrations `20261212210000` through `20261212300000` to staging and production in numeric order; they add mail delivery, customer replies, the client portal, sourcing, bookings, calendar sync repair and the credential-free booking calendar export.
+The reset command rebuilds the local Supabase database and applies every numbered migration. Use it only with disposable local data. CI applies the migrations from scratch in PGlite and runs the row-policy and worker tests. Apply migrations `20261212210000` through `20261212330000` to staging and production in numeric order; they add mail delivery, customer replies, the client portal, sourcing, bookings, calendar sync repair, the credential-free booking calendar export, booking webhooks, owner API tokens and the services/availability discovery scopes.
 
 For hosted changes, link the CLI to the **dedicated Studio Desk project**, inspect the pending migrations and apply in order:
 

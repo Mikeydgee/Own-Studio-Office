@@ -52,9 +52,9 @@ async function record(
 }
 
 /**
- * Authenticate one `/api/v1/bookings` request, enforce the token scope and rate
- * limit, run the handler and record the final status. Every refusal is a JSON
- * error with no client data and `cache-control: no-store`.
+ * Authenticate one `/api/v1` request, enforce the token scope and rate limit,
+ * run the handler and record the final status. Every refusal is a JSON error
+ * with no client data and `cache-control: no-store`.
  */
 export async function withBookingApi(
   request: Request, scope: ApiScope, handler: (context: BookingApiContext) => Promise<Response>

@@ -15,6 +15,14 @@ export const API_SCOPES = {
   'bookings:cancel': {
     label: 'Cancel bookings',
     detail: 'Cancel a booking through the API.'
+  },
+  'services:read': {
+    label: 'Read services',
+    detail: 'List the services this token may book.'
+  },
+  'availability:read': {
+    label: 'Read availability',
+    detail: 'List open consultation and site-visit slots.'
   }
 } as const;
 
@@ -27,7 +35,9 @@ export const API_ROUTE_SCOPES = {
   list: 'bookings:read',
   read: 'bookings:read',
   create: 'bookings:create',
-  cancel: 'bookings:cancel'
+  cancel: 'bookings:cancel',
+  services: 'services:read',
+  availability: 'availability:read'
 } as const satisfies Record<string, ApiScope>;
 
 export const hasScope = (scopes: readonly string[], required: ApiScope) => scopes.includes(required);

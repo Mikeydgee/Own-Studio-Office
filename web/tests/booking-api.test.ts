@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bookingSlots } from '../lib/booking.ts';
+import { BOOKING_SERVICES, bookingSlots, bookingSlotsBetween, bookingService } from '../lib/booking.ts';
 import {
   API_ROUTE_SCOPES, API_SCOPES, API_TOKEN_PATTERN, bearerToken, hasScope, tokenHint
 } from '../lib/api-tokens.ts';
 import {
-  bookingApiError, bookingApiView, parseBookingApiInput, type BookingApiSource
+  bookingApiError, bookingApiService, bookingApiSlot, bookingApiView, parseAvailabilityQuery,
+  parseBookingApiInput, type BookingApiSource
 } from '../lib/booking-api-contract.ts';
 
 const token = `studio_${'a'.repeat(64)}`;
@@ -27,9 +28,12 @@ test('API tokens have one documented format and route scopes stay separate', () 
   assert.equal(API_TOKEN_PATTERN.test('studio_' + 'a'.repeat(63)), false);
   assert.deepEqual(API_ROUTE_SCOPES, {
     list: 'bookings:read', read: 'bookings:read',
-    create: 'bookings:create', cancel: 'bookings:cancel'
+    create: 'bookings:create', cancel: 'bookings:cancel',
+    services: 'services:read', availability: 'availability:read'
   });
-  assert.deepEqual(Object.keys(API_SCOPES), ['bookings:read', 'bookings:create', 'bookings:cancel']);
+  assert.deepEqual(Object.keys(API_SCOPES), [
+    'bookings:read', 'bookings:create', 'bookings:cancel', 'services:read', 'availability:read'
+  ]);
   assert.equal(hasScope(['bookings:read'], 'bookings:read'), true);
   assert.equal(hasScope(['bookings:read'], 'bookings:create'), false);
   assert.equal(hasScope(['bookings:create'], 'bookings:read'), false);
@@ -94,6 +98,63 @@ test('API input needs a name, email, known service and offered London slot', () 
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.problem.field, field);
   }
+});
+
+test('service discovery returns only public booking facts', () => {
+  assert.equal(BOOKING_SERVICES.length, 2);
+  assert.deepEqual(BOOKING_SERVICES.map((service) => service.kind), ['consultation', 'site_visit']);
+  for (const service of BOOKING_SERVICES) {
+    assert.deepEqual(Object.keys(service).sort(), [
+      'duration_minutes', 'kind', 'location', 'name', 'timezone'
+    ]);
+    assert.equal(service.duration_minutes, 60);
+    assert.equal(service.timezone, 'Europe/London');
+    assert.equal(service.location, 'Own. Interior Design');
+  }
+  assert.equal(bookingService('consultation')?.name, 'Consultation');
+  assert.equal(bookingService('other'), null);
+  const view = bookingApiService('site_visit');
+  assert.deepEqual(Object.keys(view).sort(), ['duration_minutes', 'kind', 'location', 'name', 'timezone']);
+  assert.equal(JSON.stringify(view).includes('@'), false);
+});
+
+test('availability needs a known service and a bounded London date range', () => {
+  const query = (value: string) => parseAvailabilityQuery(new URLSearchParams(value));
+  const valid = query('service=consultation&from=2026-12-14&to=2026-12-18');
+  assert.equal(valid.ok, true);
+  if (valid.ok) assert.deepEqual(valid.query, {
+    service: 'consultation', from: '2026-12-14', to: '2026-12-18'
+  });
+
+  for (const [value, field] of [
+    ['from=2026-12-14&to=2026-12-18', 'service'],
+    ['service=other&from=2026-12-14&to=2026-12-18', 'service'],
+    ['service=consultation&to=2026-12-18', 'from'],
+    ['service=consultation&from=2026-02-31&to=2026-12-18', 'from'],
+    ['service=consultation&from=2026-12-14', 'to'],
+    ['service=consultation&from=2026-12-18&to=2026-12-14', 'to'],
+    ['service=consultation&from=2026-01-01&to=2026-02-01', 'to']
+  ] as const) {
+    const result = query(value);
+    assert.equal(result.ok, false, value);
+    if (!result.ok) assert.equal(result.problem.field, field, value);
+  }
+});
+
+test('availability slots use the London date, one hour and no client data', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const slots = bookingSlots(now, 14);
+  const selected = bookingSlotsBetween(slots, '2026-12-14', '2026-12-15');
+  assert.ok(selected.length > 0);
+  assert.ok(selected.every((slot) => {
+    const day = new Date(slot.start).toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+    return day >= '2026-12-14' && day <= '2026-12-15';
+  }));
+  const view = bookingApiSlot(selected[0], 'consultation');
+  assert.deepEqual(Object.keys(view).sort(), ['ends_at', 'label', 'service', 'starts_at']);
+  assert.equal(view.service, 'Consultation');
+  assert.equal(new Date(view.ends_at).getTime() - new Date(view.starts_at).getTime(), 3_600_000);
+  assert.equal(JSON.stringify(view).includes('@'), false);
 });
 
 test('API errors carry version, code, optional field, no-store and the right status', async () => {

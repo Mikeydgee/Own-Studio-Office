@@ -9,6 +9,7 @@ import { projectQuestions, verifiedProposal } from '../lib/project.ts';
 import { decisionCostPence } from '../lib/project-decisions.ts';
 import { enquiryLane, isEnquiryId, studioDate } from '../lib/studio.ts';
 import { verifyBriefSignature } from '../lib/signed-event.ts';
+import { webhookSignature, webhookSignatureValid } from '../lib/webhook-signature.ts';
 import { workerState, type WorkerRun } from '../lib/worker-health.ts';
 
 test('brief signatures authenticate the exact input and expire', () => {
@@ -1020,6 +1021,36 @@ test('owner webhooks enqueue safe booking events and refuse non-owners', async (
     const declinedPayload = JSON.parse(declinedDelivery.request_body);
     assert.equal(declinedPayload.reschedule.status, 'declined');
     assert.equal(new Date(declinedPayload.reschedule.requested_starts_at).toISOString(), slots[7].start);
+
+    const timestamp = '1765543200';
+    for (const row of [requestedDelivery, rescheduledDelivery, declinedDelivery]) {
+      const signature = webhookSignature(all.secret, timestamp, row.request_body);
+      assert.equal(webhookSignatureValid(all.secret, timestamp, row.request_body, `sha256=${signature}`), true);
+      for (const privateValue of ['webhook@example.com', '07700 900000', 'Private webhook note']) {
+        assert.equal(row.request_body.includes(privateValue), false);
+      }
+    }
+
+    type Claim = { delivery_id: string; event_name: string; request_body: string; attempt: number; attempt_id: string; claim_token: string };
+    for (let index = 0; index < 30; index += 1) {
+      const claim = (await db.query<Claim>('select * from studio_claim_webhook_delivery()')).rows[0] ?? null;
+      if (!claim) break;
+      const outcome = (await db.query<{ outcome: string }>(
+        'select studio_webhook_record_attempt($1,$2,$3,true,200,null,false) as outcome',
+        [claim.delivery_id, claim.claim_token, claim.attempt_id]
+      )).rows[0].outcome;
+      assert.equal(outcome, 'delivered');
+    }
+    const delivered = (await db.query<{ id: string; event_name: string; status: string; attempts: number }>(
+      'select id,event_name,status,attempts from studio_webhook_deliveries where endpoint_id=$1', [all.endpoint_id]
+    )).rows;
+    assert.ok(delivered.length >= 5);
+    assert.ok(delivered.every((row) => row.status === 'delivered' && row.attempts === 1));
+    const rescheduleRows = delivered.filter((row) => row.event_name.startsWith('booking.reschedule'));
+    for (const name of [
+      'booking.reschedule_requested', 'booking.rescheduled', 'booking.reschedule_declined'
+    ]) assert.ok(rescheduleRows.some((row) => row.event_name === name), name);
+    assert.ok(rescheduleRows.every((row) => row.status === 'delivered' && row.attempts === 1));
 
     await assume(db, 'authenticated', ids.owner, 'aal2');
     assert.equal((await db.query<{ ok: boolean }>(
@@ -2394,13 +2425,17 @@ test('owner API tokens stay hashed, scoped, auditable and owner-only', async () 
     )).rows;
 
     await assume(db, 'authenticated', ids.owner, 'aal2');
-    const made = (await create('Automation', ['bookings:read', 'bookings:cancel']))[0];
+    const made = (await create('Automation', [
+      'bookings:read', 'bookings:cancel', 'services:read', 'availability:read'
+    ]))[0];
     assert.match(made.token, /^studio_[a-f0-9]{64}$/);
     assert.match(made.token_id, /^[0-9a-f-]{36}$/);
     const createdList = await list();
     assert.equal(createdList.length, 1);
     assert.equal(createdList[0].name, 'Automation');
-    assert.deepEqual(createdList[0].scopes, ['bookings:cancel', 'bookings:read']);
+    assert.deepEqual(createdList[0].scopes, [
+      'availability:read', 'bookings:cancel', 'bookings:read', 'services:read'
+    ]);
     assert.equal(createdList[0].last_used_at, null);
     assert.equal(createdList[0].revoked_at, null);
     assert.equal('token' in createdList[0], false);
@@ -2412,7 +2447,9 @@ test('owner API tokens stay hashed, scoped, auditable and owner-only', async () 
     )).rows[0];
     assert.equal(stored.token_hash, createHash('sha256').update(made.token).digest('hex'));
     assert.equal(stored.token_hint, made.token.slice(0, 15));
-    assert.deepEqual(stored.scopes, ['bookings:cancel', 'bookings:read']);
+    assert.deepEqual(stored.scopes, [
+      'availability:read', 'bookings:cancel', 'bookings:read', 'services:read'
+    ]);
     assert.equal((await db.query<{ count: number }>(
       "select count(*)::int as count from information_schema.columns where table_name='studio_api_tokens' and column_name in ('token','plaintext')"
     )).rows[0].count, 0);
@@ -2421,7 +2458,20 @@ test('owner API tokens stay hashed, scoped, auditable and owner-only', async () 
     assert.equal(valid.length, 1);
     assert.equal(valid[0].token_id, made.token_id);
     assert.equal(valid[0].token_name, 'Automation');
-    assert.deepEqual(valid[0].scopes, ['bookings:cancel', 'bookings:read']);
+    assert.deepEqual(valid[0].scopes, [
+      'availability:read', 'bookings:cancel', 'bookings:read', 'services:read'
+    ]);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await create('Unknown scope', ['bookings:read', 'other:read'])).length, 0);
+    assert.equal((await create('Too many scopes', [
+      'bookings:read', 'bookings:create', 'bookings:cancel', 'services:read', 'availability:read', 'bookings:read'
+    ])).length, 0);
+    assert.equal((await list()).length, 1);
+    await assume(db, 'service_role');
+    await assert.rejects(db.query(
+      "insert into studio_api_tokens(name,token_hash,token_hint,scopes) values ('Bad', $1, 'studio_cccccccc', array['other:read'])",
+      ['c'.repeat(64)]
+    ), /violates check constraint/);
     assert.ok((await db.query<{ last_used_at: string | null }>(
       'select last_used_at from studio_api_tokens where id=$1', [made.token_id]
     )).rows[0].last_used_at);
@@ -2470,7 +2520,14 @@ test('owner API tokens stay hashed, scoped, auditable and owner-only', async () 
     assert.equal((await list()).length, 1);
     assert.notEqual((await list())[0].id, made.token_id);
 
+    await assume(db, 'anon');
+    await assert.rejects(db.query(
+      "select studio_private.api_scopes_valid(array['bookings:read'])"
+    ), /permission denied/);
     await assume(db, 'authenticated', ids.owner, 'aal2');
+    await assert.rejects(db.query(
+      "select studio_private.api_scopes_valid(array['bookings:read'])"
+    ), /permission denied/);
     for (const table of ['studio_api_tokens', 'studio_api_activity']) {
       await assert.rejects(db.query(`select * from ${table}`), /permission denied/);
     }

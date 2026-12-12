@@ -6,6 +6,7 @@ import {
   API_SCOPES, API_SCOPE_NAMES, API_VERSION, apiStatusLabel, apiStatusTone,
   type ApiActivityRow, type ApiTokenRow, type ApiScope
 } from '../../lib/api-tokens';
+import { WEBHOOK_EVENT_NAMES, WEBHOOK_EVENTS } from '../../lib/webhook-events';
 import {
   createApiToken, revokeApiToken, type ApiTokenFormState
 } from './api-token-actions';
@@ -35,7 +36,7 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
     <header className="webhook-heading">
       <div>
         <p className="eyebrow">Booking API</p>
-        <h2>Let another tool read and change bookings.</h2>
+        <h2>Let another tool discover, read and change bookings.</h2>
         <p>Owner-issued bearer tokens call the versioned booking API. Every token has explicit scopes, updates its last-used time and can be revoked immediately.</p>
       </div>
       <span className="status" data-status={unavailable ? 'failed' : tokens.length ? 'done' : 'queued'}>
@@ -43,7 +44,7 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
       </span>
     </header>
 
-    {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply migration <code>20261212320000_booking_api_tokens.sql</code> and refresh.</p>}
+    {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply the booking API migrations through <code>20261212330000_booking_api_discovery.sql</code> and refresh.</p>}
     {!apiBaseUrl && <p className="notice" role="status">No public Desk base URL is set. The API still works on the current host. Set <code>STUDIO_DESK_URL</code> to show copyable examples.</p>}
 
     <details className="integration-settings api-docs">
@@ -59,6 +60,8 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
         <div><code>GET /api/v1/bookings/&#123;id&#125;</code><span>One booking. Scope <code>bookings:read</code>.</span></div>
         <div><code>POST /api/v1/bookings</code><span>Create a confirmed booking. Scope <code>bookings:create</code>.</span></div>
         <div><code>POST /api/v1/bookings/&#123;id&#125;/cancel</code><span>Cancel a booking. Scope <code>bookings:cancel</code>.</span></div>
+        <div><code>GET /api/v1/services</code><span>The bookable services. Scope <code>services:read</code>.</span></div>
+        <div><code>GET /api/v1/availability</code><span>Open slots for one service and date range. Scope <code>availability:read</code>.</span></div>
       </div>
       <h3>List and read</h3>
       <pre className="webhook-example">{`curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\
@@ -73,6 +76,17 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
   "notes": "First floor sitting room."
 }`}</pre>
       <p><code>starts_at</code> must be an offered weekday 10:00 or 14:00 London slot in the next 14 days. The API creates a confirmed booking, runs the same calendar step as the staff action and lets the booking webhook fire. It does not queue a client email.</p>
+      <h3>Discover services and availability</h3>
+      <pre className="webhook-example">{`curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/services"\n\ncurl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/availability?service=consultation&from=2026-12-14&to=2026-12-18"`}</pre>
+      <p><code>service</code> is <code>consultation</code> or <code>site_visit</code>. <code>from</code> and <code>to</code> are London dates in <code>YYYY-MM-DD</code> format and the range is at most 31 days. The route reuses the public <code>/book</code> availability check, so the diary and Google Calendar are read once. <code>calendar</code> is <code>checked</code>, <code>not_configured</code> or <code>not_checked</code>. A calendar failure returns <code>503 calendar_unavailable</code> instead of claiming a slot is free.</p>
+      <pre className="webhook-example">{`{
+  "version": "v1",
+  "service": { "kind": "consultation", "name": "Consultation", "duration_minutes": 60, "timezone": "Europe/London", "location": "Own. Interior Design" },
+  "range": { "from": "2026-12-14", "to": "2026-12-18", "timezone": "Europe/London" },
+  "calendar": "not_configured",
+  "count": 1,
+  "data": [{ "starts_at": "2026-12-14T10:00:00.000Z", "ends_at": "2026-12-14T11:00:00.000Z", "label": "Mon 14 Dec, 10:00", "service": "Consultation" }]
+}`}</pre>
       <h3>Response</h3>
       <pre className="webhook-example">{`{
   "version": "v1",
@@ -93,7 +107,13 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
   "calendar": "created",
   "mail": "not_queued"
 }`}</pre>
-      <p>The response carries the same safe booking fields as the calendar export. It never returns client email, phone, notes or payment data.</p>
+      <p>The response carries the same safe booking fields as the calendar export. It never returns client email, phone, notes or payment data. Discovery responses contain only service facts and slot times, with the same no-store policy.</p>
+      <h3>Webhook events</h3>
+      <p>Each enabled endpoint receives only the events selected for it. The same versioned envelope, safe booking fields and signature apply to every event.</p>
+      <div className="api-route-table">{WEBHOOK_EVENT_NAMES.map((event) => <div key={event}>
+        <code>{event}</code><span>{WEBHOOK_EVENTS[event].detail}</span>
+      </div>)}</div>
+      <p>Reschedule events add a <code>reschedule</code> object with <code>status</code>, <code>requested_starts_at</code>, <code>previous_starts_at</code> and <code>request_id</code>. Client email, phone, notes and payment data are never included. Use the signature secret shown when the endpoint was created or rotated.</p>
       <h3>Errors</h3>
       <div className="api-route-table">
         <div><code>400 invalid_input</code><span>Body or field is invalid. The response includes <code>field</code>.</span></div>
@@ -103,6 +123,7 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
         <div><code>409 slot_taken / already_cancelled</code><span>The requested time is taken, or the booking is already cancelled.</span></div>
         <div><code>413 body_too_large</code><span>The JSON body is over 16 KiB.</span></div>
         <div><code>429 rate_limited</code><span>Too many requests. Try again in one minute.</span></div>
+        <div><code>503 calendar_unavailable</code><span>The studio calendar could not be checked. No slot is claimed as free.</span></div>
         <div><code>500 / 503</code><span>The API or database could not complete the request.</span></div>
       </div>
       <p>Limits are 120 requests per minute per token and 30 per minute per address for invalid or missing tokens. Every request is recorded below with its token, route, status and time.</p>

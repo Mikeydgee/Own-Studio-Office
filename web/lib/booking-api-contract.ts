@@ -1,4 +1,7 @@
-import { BOOKING_KINDS, isBookingKind, slotIsAllowed } from './booking.ts';
+import {
+  BOOKING_KINDS, BOOKING_LOCATION, BOOKING_TIMEZONE, bookingService, isBookingKind, slotIsAllowed,
+  type BookingKind, type BookingService, type BookingSlot
+} from './booking.ts';
 import { isEmail } from './studio.ts';
 import { API_VERSION } from './api-tokens.ts';
 
@@ -43,6 +46,71 @@ export interface BookingApiInput {
 
 export type BookingApiProblem = { field: string; message: string };
 
+export interface AvailabilityQuery {
+  service: BookingKind;
+  from: string;
+  to: string;
+}
+
+export interface BookingApiSlot {
+  starts_at: string;
+  ends_at: string;
+  label: string;
+  service: string;
+}
+
+const AVAILABILITY_DAYS = 31;
+const calendarDate = /^\d{4}-\d{2}-\d{2}$/;
+
+function dateValue(value: string) {
+  if (!calendarDate.test(value)) return null;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? date : null;
+}
+
+/** Validate the discovery query before any diary or calendar read. */
+export function parseAvailabilityQuery(search: URLSearchParams):
+  { ok: true; query: AvailabilityQuery } | { ok: false; problem: BookingApiProblem } {
+  const service = (search.get('service') ?? '').trim();
+  if (!isBookingKind(service)) {
+    return { ok: false, problem: { field: 'service', message: 'Use consultation or site_visit.' } };
+  }
+  const from = (search.get('from') ?? '').trim();
+  const fromDate = dateValue(from);
+  if (!fromDate) {
+    return { ok: false, problem: { field: 'from', message: 'Use a date in YYYY-MM-DD format.' } };
+  }
+  const to = (search.get('to') ?? '').trim();
+  const toDate = dateValue(to);
+  if (!toDate) {
+    return { ok: false, problem: { field: 'to', message: 'Use a date in YYYY-MM-DD format.' } };
+  }
+  if (toDate < fromDate) {
+    return { ok: false, problem: { field: 'to', message: 'The end date must be on or after the start date.' } };
+  }
+  if ((toDate.getTime() - fromDate.getTime()) / 86_400_000 + 1 > AVAILABILITY_DAYS) {
+    return { ok: false, problem: { field: 'to', message: 'Choose a range of 31 days or fewer.' } };
+  }
+  return { ok: true, query: { service, from, to } };
+}
+
+/** Only the public service facts are returned. No internal notes or pricing. */
+export function bookingApiService(value: BookingKind): BookingService {
+  return bookingService(value) ?? {
+    kind: value, name: BOOKING_KINDS[value], duration_minutes: 60,
+    timezone: BOOKING_TIMEZONE, location: BOOKING_LOCATION
+  };
+}
+
+export function bookingApiSlot(slot: BookingSlot, service: BookingKind): BookingApiSlot {
+  return {
+    starts_at: new Date(slot.start).toISOString(),
+    ends_at: new Date(Date.parse(slot.start) + 3_600_000).toISOString(),
+    label: slot.label,
+    service: BOOKING_KINDS[service]
+  };
+}
+
 function iso(value: string, fallback = new Date(0).toISOString()) {
   const date = new Date(value);
   return Number.isFinite(date.getTime()) ? date.toISOString() : fallback;
@@ -58,8 +126,8 @@ export function bookingApiView(row: BookingApiSource): BookingApiView {
     service: isBookingKind(row.kind) ? BOOKING_KINDS[row.kind] : 'Booking',
     starts_at: start.toISOString(),
     ends_at: new Date(start.getTime() + 3_600_000).toISOString(),
-    timezone: 'Europe/London',
-    location: 'Own. Interior Design',
+    timezone: BOOKING_TIMEZONE,
+    location: BOOKING_LOCATION,
     join_details: null,
     staff_name: null,
     calendar_event_id: row.calendar_event_id,
