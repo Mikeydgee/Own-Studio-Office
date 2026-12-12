@@ -94,7 +94,7 @@ function replayResponse(row: IdempotencyRow) {
 }
 
 /**
- * Run one mutation through a token-scoped idempotency store. A replay returns
+ * Run one mutation through an owner-scoped idempotency store. A replay returns
  * the saved status and body and never calls `run`, so booking and outbox side
  * effects happen once. The caller supplies the store so this stays testable.
  */
@@ -104,7 +104,7 @@ export async function withIdempotentReplay(
   const read = readIdempotencyKey(request);
   if (!read.present) return run();
   if ('problem' in read) {
-    return bookingApiError(400, 'invalid_idempotency_key', read.problem);
+    return bookingApiError(400, 'invalid_idempotency_key', read.problem, 'idempotency-key');
   }
 
   const draft: IdempotencyDraft = {
@@ -120,7 +120,7 @@ export async function withIdempotentReplay(
   }
   if (row.outcome === 'conflict') {
     return bookingApiError(409, 'idempotency_conflict',
-      'This Idempotency-Key was already used for a different request.');
+      'This Idempotency-Key was already used for a different request.', 'idempotency-key');
   }
   if (row.outcome === 'pending') {
     return bookingApiError(409, 'idempotency_in_progress',

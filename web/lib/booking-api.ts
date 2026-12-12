@@ -193,21 +193,21 @@ export async function withBookingApi(
   const store: IdempotencyStore = {
     begin: async (draft: IdempotencyDraft) => {
       const { data, error } = await db.rpc('studio_api_idempotency_begin', {
-        p_token: context.tokenId, p_key: draft.key, p_method: draft.method,
-        p_route: draft.route, p_hash: draft.hash
+        p_owner: context.ownerId, p_token: context.tokenId, p_key: draft.key,
+        p_method: draft.method, p_route: draft.route, p_hash: draft.hash
       });
       return error ? null : ((data as IdempotencyRow[] | null)?.[0] ?? null);
     },
     finish: async (draft, status, body, location) => {
       const { error } = await db.rpc('studio_api_idempotency_finish', {
-        p_token: context.tokenId, p_key: draft.key, p_status: status,
+        p_owner: context.ownerId, p_key: draft.key, p_status: status,
         p_body: body, p_location: location
       });
       return !error;
     },
     clear: async (draft) => {
       const { error } = await db.rpc('studio_api_idempotency_clear', {
-        p_token: context.tokenId, p_key: draft.key
+        p_owner: context.ownerId, p_key: draft.key
       });
       return !error;
     }

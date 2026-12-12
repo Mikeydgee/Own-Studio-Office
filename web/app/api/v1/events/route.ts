@@ -87,5 +87,5 @@ export async function POST(request: Request) {
         deliveries: row.deliveries
       }
     }, 202);
-  });
+  }, { idempotency: true });
 }

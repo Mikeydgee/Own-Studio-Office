@@ -126,6 +126,15 @@ test('migrations apply in order to a clean Postgres database', async () => {
     assert.match((await db.query<{ def: string }>(
       "select pg_get_constraintdef(oid) as def from pg_constraint where conname='studio_webhook_endpoints_events_check'"
     )).rows[0].def, /integration\.event/);
+    assert.deepEqual((await db.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name='studio_api_idempotency' and column_name in ('owner_id','token_id') order by column_name"
+    )).rows.map((row) => row.column_name), ['owner_id', 'token_id']);
+    assert.match((await db.query<{ def: string }>(
+      "select pg_get_constraintdef(oid) as def from pg_constraint where conname='studio_api_idempotency_owner_id_idem_key_key'"
+    )).rows[0].def, /UNIQUE \(owner_id, idem_key\)/);
+    assert.equal((await db.query<{ args: string }>(
+      "select pg_get_function_arguments(oid) as args from pg_proc where proname='studio_api_idempotency_begin'"
+    )).rows[0].args, 'p_owner uuid, p_token uuid, p_key text, p_method text, p_route text, p_hash text');
   } finally {
     await db.close();
   }
@@ -847,9 +856,12 @@ test('calendar export returns only safe fields to MFA members and refuses non-li
   }
 });
 
-test('API idempotency replays are token-scoped and rate state matches the limiter', async () => {
+test('API idempotency replays are owner-scoped and rate state matches the limiter', async () => {
   const db = await install();
   try {
+    const secondOwner = '20000000-0000-4000-8000-000000000010';
+    await db.query('insert into auth.users values ($1)', [secondOwner]);
+    await db.query("insert into studio_members(user_id,role) values ($1,'owner')", [secondOwner]);
     type Token = { token_id: string; token: string };
     type Idempotency = {
       outcome: string; response_status: number | null;
@@ -870,63 +882,88 @@ test('API idempotency replays are token-scoped and rate state matches the limite
       'select studio_api_idempotency_available() as ok'
     )).rows[0].ok, false);
 
-    await assume(db, 'service_role');
-    const begin = async (token: string, key: string, route: string, hash: string) => (await db.query<Idempotency>(
-      'select * from studio_api_idempotency_begin($1,$2,$3,$4,$5)',
-      [token, key, 'POST', route, hash]
+    await assume(db, 'authenticated', secondOwner, 'aal2');
+    const tokenC = (await db.query<Token>(
+      "select * from studio_api_token_create('Idempotency C',array['bookings:read'])"
     )).rows[0];
-    const finish = async (token: string, key: string, status: number, body: string, location: string | null) =>
+
+    await assume(db, 'service_role');
+    const begin = async (owner: string, token: string, key: string, route: string, hash: string) =>
+      (await db.query<Idempotency>(
+        'select * from studio_api_idempotency_begin($1,$2,$3,$4,$5,$6)',
+        [owner, token, key, 'POST', route, hash]
+      )).rows[0];
+    const finish = async (owner: string, key: string, status: number, body: string, location: string | null) =>
       (await db.query<{ ok: boolean }>(
-        'select studio_api_idempotency_finish($1,$2,$3,$4,$5) as ok', [token, key, status, body, location]
+        'select studio_api_idempotency_finish($1,$2,$3,$4,$5) as ok', [owner, key, status, body, location]
       )).rows[0].ok;
     const route = '/api/v1/bookings';
     const hashA = 'a'.repeat(64);
     const hashB = 'b'.repeat(64);
     const body = '{"version":"v1","data":{"id":"booking-one"}}';
 
-    assert.equal((await begin(tokenA.token_id, 'retry-1', route, hashA)).outcome, 'new');
-    assert.equal(await finish(tokenA.token_id, 'retry-1', 201, body, '/api/v1/bookings/booking-one'), true);
-    const replay = await begin(tokenA.token_id, 'retry-1', route, hashA);
+    assert.equal((await begin(ids.owner, tokenA.token_id, 'retry-1', route, hashA)).outcome, 'new');
+    assert.equal(await finish(ids.owner, 'retry-1', 201, body, '/api/v1/bookings/booking-one'), true);
+    const replay = await begin(ids.owner, tokenA.token_id, 'retry-1', route, hashA);
     assert.equal(replay.outcome, 'replay');
     assert.equal(replay.response_status, 201);
     assert.equal(replay.response_body, body);
     assert.equal(replay.response_location, '/api/v1/bookings/booking-one');
-    assert.equal((await begin(tokenA.token_id, 'retry-1', route, hashB)).outcome, 'conflict');
-    assert.equal((await begin(tokenA.token_id, 'retry-1', '/api/v1/bookings/other', hashA)).outcome, 'conflict');
+    assert.equal((await begin(ids.owner, tokenA.token_id, 'retry-1', route, hashB)).outcome, 'conflict');
+    assert.equal((await begin(
+      ids.owner, tokenA.token_id, 'retry-1', '/api/v1/bookings/other', hashA
+    )).outcome, 'conflict');
 
-    assert.equal((await begin(tokenB.token_id, 'retry-1', route, hashA)).outcome, 'new');
+    // Another key of the same owner replays the original response.
+    assert.equal((await begin(ids.owner, tokenB.token_id, 'retry-1', route, hashA)).outcome, 'replay');
+    // Another owner with the same key is separate and cannot touch the row.
+    assert.equal((await begin(secondOwner, tokenC.token_id, 'retry-1', route, hashA)).outcome, 'new');
+    assert.equal(await finish(secondOwner, 'retry-1', 201, body, null), true);
+    assert.equal((await begin(secondOwner, tokenC.token_id, 'retry-1', route, hashA)).outcome, 'replay');
+    assert.equal((await begin(secondOwner, tokenA.token_id, 'stolen', route, hashA)).outcome, 'invalid');
+    assert.equal(await finish(secondOwner, 'retry-1', 200, body, null), false);
     assert.equal((await db.query<{ count: number }>(
       'select count(*)::int as count from studio_api_idempotency'
     )).rows[0].count, 2);
 
-    await db.query(
-      "update studio_api_idempotency set created_at=now()-interval '2 days', expires_at=now()-interval '1 second' where token_id=$1 and idem_key='retry-1'",
-      [tokenA.token_id]
-    );
-    assert.equal((await begin(tokenA.token_id, 'retry-1', route, hashA)).outcome, 'new');
-
-    assert.equal((await begin(tokenA.token_id, 'stale', route, hashA)).outcome, 'new');
-    await db.query(
-      "update studio_api_idempotency set created_at=now()-interval '3 minutes' where token_id=$1 and idem_key='stale'",
-      [tokenA.token_id]
-    );
-    assert.equal((await begin(tokenA.token_id, 'stale', route, hashA)).outcome, 'new');
-
-    assert.equal((await begin(tokenB.token_id, 'clear-me', route, hashA)).outcome, 'new');
-    assert.equal((await begin(tokenB.token_id, 'clear-me', route, hashA)).outcome, 'pending');
+    assert.equal((await begin(ids.owner, tokenA.token_id, 'cross', route, hashA)).outcome, 'new');
+    assert.equal(await finish(secondOwner, 'cross', 200, body, null), false);
     assert.equal((await db.query<{ ok: boolean }>(
-      'select studio_api_idempotency_clear($1,$2) as ok', [tokenB.token_id, 'clear-me']
+      'select studio_api_idempotency_clear($1,$2) as ok', [secondOwner, 'cross']
+    )).rows[0].ok, false);
+    assert.equal((await begin(ids.owner, tokenA.token_id, 'cross', route, hashA)).outcome, 'pending');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_api_idempotency_clear($1,$2) as ok', [ids.owner, 'cross']
     )).rows[0].ok, true);
-    assert.equal((await begin(tokenB.token_id, 'clear-me', route, hashA)).outcome, 'new');
+
+    await db.query(
+      "update studio_api_idempotency set created_at=now()-interval '2 days', expires_at=now()-interval '1 second' where owner_id=$1 and idem_key='retry-1'",
+      [ids.owner]
+    );
+    assert.equal((await begin(ids.owner, tokenA.token_id, 'retry-1', route, hashA)).outcome, 'new');
+
+    assert.equal((await begin(ids.owner, tokenA.token_id, 'stale', route, hashA)).outcome, 'new');
+    await db.query(
+      "update studio_api_idempotency set created_at=now()-interval '3 minutes' where owner_id=$1 and idem_key='stale'",
+      [ids.owner]
+    );
+    assert.equal((await begin(ids.owner, tokenA.token_id, 'stale', route, hashA)).outcome, 'new');
+
+    assert.equal((await begin(ids.owner, tokenB.token_id, 'clear-me', route, hashA)).outcome, 'new');
+    assert.equal((await begin(ids.owner, tokenB.token_id, 'clear-me', route, hashA)).outcome, 'pending');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_api_idempotency_clear($1,$2) as ok', [ids.owner, 'clear-me']
+    )).rows[0].ok, true);
+    assert.equal((await begin(ids.owner, tokenB.token_id, 'clear-me', route, hashA)).outcome, 'new');
 
     for (const [role, sub, aal] of [
       ['authenticated', ids.owner, 'aal2'], ['anon', undefined, undefined]
     ] as const) {
       await assume(db, role, sub, aal);
-      await assert.rejects(() => begin(tokenA.token_id, 'denied', route, hashA), /permission denied/);
-      await assert.rejects(() => finish(tokenA.token_id, 'denied', 200, body, null), /permission denied/);
+      await assert.rejects(() => begin(ids.owner, tokenA.token_id, 'denied', route, hashA), /permission denied/);
+      await assert.rejects(() => finish(ids.owner, 'denied', 200, body, null), /permission denied/);
       await assert.rejects(db.query(
-        'select studio_api_idempotency_clear($1,$2)', [tokenA.token_id, 'denied']
+        'select studio_api_idempotency_clear($1,$2)', [ids.owner, 'denied']
       ), /permission denied/);
       await assert.rejects(db.query('select * from studio_api_idempotency'), /permission denied/);
       await assert.rejects(db.query(

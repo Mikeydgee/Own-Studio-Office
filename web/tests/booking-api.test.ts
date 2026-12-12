@@ -155,7 +155,9 @@ test('a same-key retry replays once and a changed payload conflicts', async () =
     request('{"name":"Grace","email":"ada@example.com"}'), 'token-a', store, run
   );
   assert.equal(conflict.status, 409);
-  assert.equal((await conflict.json()).error.code, 'idempotency_conflict');
+  const conflictError = (await conflict.json()).error;
+  assert.equal(conflictError.code, 'idempotency_conflict');
+  assert.equal(conflictError.field, 'idempotency-key');
   assert.equal(bookings, 1);
   assert.equal(events, 1);
 
