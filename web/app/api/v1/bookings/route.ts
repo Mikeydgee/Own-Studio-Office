@@ -66,5 +66,5 @@ export async function POST(request: Request) {
     return bookingApiJson({
       data, calendar: confirmed.calendar, mail: 'not_queued', event: 'booking.confirmed'
     }, 201, { location: `/api/v1/bookings/${created.booking.id}` });
-  });
+  }, { idempotency: true });
 }

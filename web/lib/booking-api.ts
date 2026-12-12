@@ -4,6 +4,10 @@ import {
   API_IP_RATE_LIMIT, API_TOKEN_PATTERN, API_TOKEN_RATE_LIMIT, bearerToken, hasScope,
   tokenHint, type ApiScope
 } from './api-tokens';
+import {
+  rateLimitHeaders, withIdempotentReplay, type IdempotencyDraft, type IdempotencyRow,
+  type IdempotencyStore, type RateLimitState
+} from './api-idempotency';
 import { bookingApiError } from './booking-api-contract';
 import { workerConfigured } from './config';
 import { systemClient } from './supabase';
@@ -23,6 +27,10 @@ export interface BookingApiContext {
   scopes: string[];
 }
 
+export interface BookingApiOptions {
+  idempotency?: boolean;
+}
+
 function ipBucket(request: Request) {
   const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
     || request.headers.get('x-real-ip')?.trim() || 'unknown';
@@ -30,9 +38,11 @@ function ipBucket(request: Request) {
   return `ip:${hash}`;
 }
 
-async function allowed(db: StudioDb, bucket: string, limit: number) {
-  const { data, error } = await db.rpc('studio_api_rate_ok', { p_bucket: bucket, p_limit: limit });
-  return error ? null : data === true;
+async function rateState(db: StudioDb, bucket: string, limit: number): Promise<RateLimitState | null> {
+  const { data, error } = await db.rpc('studio_api_rate_state', { p_bucket: bucket, p_limit: limit });
+  if (error) return null;
+  const row = (data as RateLimitState[] | null)?.[0];
+  return row ?? null;
 }
 
 async function record(
@@ -51,13 +61,48 @@ async function record(
   }
 }
 
+interface LimitWindow {
+  bucket: string;
+  limit: number;
+  prefix: 'x-ratelimit' | 'x-ip-ratelimit';
+}
+
+/**
+ * Record the status, then read each enforced window again. Authenticated
+ * requests report both the token and address windows so neither limit is
+ * hidden. The standard x-ratelimit headers describe the window that applies
+ * to the request; x-ip-ratelimit always describes the address window.
+ */
+async function finalize(
+  db: StudioDb, request: Request, response: Response,
+  tokenId: string | null, hint: string | null, recordBucket: string, windows: LimitWindow[]
+) {
+  await record(db, request, tokenId, hint, response.status, recordBucket);
+  for (const window of windows) {
+    const state = await rateState(db, window.bucket, window.limit);
+    if (!state) continue;
+    const headers = rateLimitHeaders(window.limit, state);
+    for (const [name, value] of Object.entries(headers)) {
+      response.headers.set(`${window.prefix}${name.slice('x-ratelimit'.length)}`, value);
+    }
+    if (response.status === 429 && window.prefix === 'x-ratelimit') {
+      response.headers.set('retry-after', headers['x-ratelimit-reset']);
+    }
+  }
+  return response;
+}
+
 /**
  * Authenticate one `/api/v1` request, enforce the token scope and rate limit,
  * run the handler and record the final status. Every refusal is a JSON error
  * with no client data and `cache-control: no-store`.
+ *
+ * A mutating booking route can opt into token-scoped idempotency. The handler
+ * does not run on a replay, so a retry cannot create a second row or webhook.
  */
 export async function withBookingApi(
-  request: Request, scope: ApiScope, handler: (context: BookingApiContext) => Promise<Response>
+  request: Request, scope: ApiScope, handler: (context: BookingApiContext) => Promise<Response>,
+  options: BookingApiOptions = {}
 ) {
   if (!workerConfigured()) {
     return bookingApiError(503, 'database_not_configured', 'The booking API is not configured on the server.');
@@ -69,69 +114,113 @@ export async function withBookingApi(
   const ip = ipBucket(request);
 
   if (!token || !API_TOKEN_PATTERN.test(token)) {
-    const ipAllowed = await allowed(db, ip, API_IP_RATE_LIMIT);
-    if (ipAllowed === null) {
+    const ipState = await rateState(db, ip, API_IP_RATE_LIMIT);
+    if (!ipState) {
       return bookingApiError(503, 'database_error', 'The booking API could not check the request.');
     }
-    if (!ipAllowed) {
-      await record(db, request, null, hint, 429, ip);
-      return bookingApiError(429, 'rate_limited', 'Too many requests. Try again in one minute.', undefined,
+    const response = ipState.allowed
+      ? bookingApiError(401, token ? 'invalid_token' : 'missing_token',
+        'Send a valid bearer token in the Authorization header.', undefined,
+        { 'www-authenticate': 'Bearer' })
+      : bookingApiError(429, 'rate_limited', 'Too many requests. Try again later.', undefined,
         { 'retry-after': '60' });
-    }
-    await record(db, request, null, hint, 401, ip);
-    return bookingApiError(401, token ? 'invalid_token' : 'missing_token',
-      'Send a valid bearer token in the Authorization header.', undefined,
-      { 'www-authenticate': 'Bearer' });
+    return finalize(db, request, response, null, hint, ip, [
+      { bucket: ip, limit: API_IP_RATE_LIMIT, prefix: 'x-ratelimit' }
+    ]);
   }
 
-  const ipAllowed = await allowed(db, ip, API_IP_RATE_LIMIT);
-  if (ipAllowed === null) {
+  const ipState = await rateState(db, ip, API_IP_RATE_LIMIT);
+  if (!ipState) {
     return bookingApiError(503, 'database_error', 'The booking API could not check the request.');
   }
-  if (!ipAllowed) {
-    await record(db, request, null, hint, 429, ip);
-    return bookingApiError(429, 'rate_limited', 'Too many requests. Try again in one minute.', undefined,
+  if (!ipState.allowed) {
+    const response = bookingApiError(429, 'rate_limited', 'Too many requests. Try again later.', undefined,
       { 'retry-after': '60' });
+    return finalize(db, request, response, null, hint, ip, [
+      { bucket: ip, limit: API_IP_RATE_LIMIT, prefix: 'x-ratelimit' }
+    ]);
   }
 
   const { data, error } = await db.rpc('studio_api_token_resolve', { p_token: token });
   if (error) {
-    await record(db, request, null, hint, 500, ip);
-    return bookingApiError(500, 'database_error', 'The booking API could not resolve the token.');
+    const response = bookingApiError(500, 'database_error', 'The booking API could not resolve the token.');
+    return finalize(db, request, response, null, hint, ip, [
+      { bucket: ip, limit: API_IP_RATE_LIMIT, prefix: 'x-ratelimit' }
+    ]);
   }
   const resolved = (data as ResolvedToken[] | null)?.[0];
   if (!resolved) {
-    await record(db, request, null, hint, 401, ip);
-    return bookingApiError(401, 'invalid_token',
+    const response = bookingApiError(401, 'invalid_token',
       'The token is unknown, revoked or expired.', undefined, { 'www-authenticate': 'Bearer' });
+    return finalize(db, request, response, null, hint, ip, [
+      { bucket: ip, limit: API_IP_RATE_LIMIT, prefix: 'x-ratelimit' }
+    ]);
   }
 
   const bucket = `token:${resolved.token_id}`;
-  const tokenAllowed = await allowed(db, bucket, API_TOKEN_RATE_LIMIT);
-  if (tokenAllowed === null) {
-    await record(db, request, resolved.token_id, hint, 503, bucket);
-    return bookingApiError(503, 'database_error', 'The booking API could not check the rate limit.');
+  const tokenState = await rateState(db, bucket, API_TOKEN_RATE_LIMIT);
+  if (!tokenState) {
+    const response = bookingApiError(503, 'database_error', 'The booking API could not check the rate limit.');
+    return finalize(db, request, response, resolved.token_id, hint, bucket, [
+      { bucket, limit: API_TOKEN_RATE_LIMIT, prefix: 'x-ratelimit' }
+    ]);
   }
-  if (!tokenAllowed) {
-    await record(db, request, resolved.token_id, hint, 429, bucket);
-    return bookingApiError(429, 'rate_limited', 'Too many requests for this token. Try again in one minute.', undefined,
+  if (!tokenState.allowed) {
+    const response = bookingApiError(429, 'rate_limited', 'Too many requests for this token. Try again later.', undefined,
       { 'retry-after': '60' });
+    return finalize(db, request, response, resolved.token_id, hint, bucket, [
+      { bucket, limit: API_TOKEN_RATE_LIMIT, prefix: 'x-ratelimit' },
+      { bucket: ip, limit: API_IP_RATE_LIMIT, prefix: 'x-ip-ratelimit' }
+    ]);
   }
 
   if (!hasScope(resolved.scopes, scope)) {
-    await record(db, request, resolved.token_id, hint, 403, bucket);
-    return bookingApiError(403, 'insufficient_scope',
+    const response = bookingApiError(403, 'insufficient_scope',
       `This token needs the ${scope} scope.`, undefined, { 'x-studio-required-scope': scope });
+    return finalize(db, request, response, resolved.token_id, hint, bucket, [
+      { bucket, limit: API_TOKEN_RATE_LIMIT, prefix: 'x-ratelimit' },
+      { bucket: ip, limit: API_IP_RATE_LIMIT, prefix: 'x-ip-ratelimit' }
+    ]);
   }
 
+  const context = {
+    db, tokenId: resolved.token_id, tokenName: resolved.token_name, scopes: resolved.scopes
+  };
+  const store: IdempotencyStore = {
+    begin: async (draft: IdempotencyDraft) => {
+      const { data, error } = await db.rpc('studio_api_idempotency_begin', {
+        p_token: context.tokenId, p_key: draft.key, p_method: draft.method,
+        p_route: draft.route, p_hash: draft.hash
+      });
+      return error ? null : ((data as IdempotencyRow[] | null)?.[0] ?? null);
+    },
+    finish: async (draft, status, body, location) => {
+      const { error } = await db.rpc('studio_api_idempotency_finish', {
+        p_token: context.tokenId, p_key: draft.key, p_status: status,
+        p_body: body, p_location: location
+      });
+      return !error;
+    },
+    clear: async (draft) => {
+      const { error } = await db.rpc('studio_api_idempotency_clear', {
+        p_token: context.tokenId, p_key: draft.key
+      });
+      return !error;
+    }
+  };
   try {
-    const response = await handler({
-      db, tokenId: resolved.token_id, tokenName: resolved.token_name, scopes: resolved.scopes
-    });
-    await record(db, request, resolved.token_id, hint, response.status, bucket);
-    return response;
+    const response = options.idempotency && request.method === 'POST'
+      ? await withIdempotentReplay(request, context.tokenId, store, () => handler(context))
+      : await handler(context);
+    return finalize(db, request, response, resolved.token_id, hint, bucket, [
+      { bucket, limit: API_TOKEN_RATE_LIMIT, prefix: 'x-ratelimit' },
+      { bucket: ip, limit: API_IP_RATE_LIMIT, prefix: 'x-ip-ratelimit' }
+    ]);
   } catch {
-    await record(db, request, resolved.token_id, hint, 500, bucket);
-    return bookingApiError(500, 'server_error', 'The booking could not be processed.');
+    const response = bookingApiError(500, 'server_error', 'The booking could not be processed.');
+    return finalize(db, request, response, resolved.token_id, hint, bucket, [
+      { bucket, limit: API_TOKEN_RATE_LIMIT, prefix: 'x-ratelimit' },
+      { bucket: ip, limit: API_IP_RATE_LIMIT, prefix: 'x-ip-ratelimit' }
+    ]);
   }
 }

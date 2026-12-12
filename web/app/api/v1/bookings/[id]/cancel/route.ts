@@ -42,5 +42,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return bookingApiJson({
       data: view, calendar: cancelled.calendar, mail: 'not_queued', event: 'booking.cancelled'
     });
-  });
+  }, { idempotency: true });
 }

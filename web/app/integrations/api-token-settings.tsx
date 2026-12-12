@@ -44,7 +44,7 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
       </span>
     </header>
 
-    {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply the booking API migrations through <code>20261212340000_booking_api_reschedule.sql</code> and refresh.</p>}
+    {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply the booking API migrations through <code>20261212350000_booking_api_idempotency.sql</code> and refresh.</p>}
     {!apiBaseUrl && <p className="notice" role="status">No public Desk base URL is set. The API still works on the current host. Set <code>STUDIO_DESK_URL</code> to show copyable examples.</p>}
 
     <details className="integration-settings api-docs">
@@ -77,6 +77,10 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
   "notes": "First floor sitting room."
 }`}</pre>
       <p><code>starts_at</code> must be an offered weekday 10:00 or 14:00 London slot in the next 14 days. The API creates a confirmed booking, runs the same calendar step as the staff action and lets the booking webhook fire. It does not queue a client email.</p>
+      <h3>Retries and rate limits</h3>
+      <p>Create, reschedule and cancel accept an optional <code>Idempotency-Key</code> header. Send the same key with the same body and route to replay the original status and body with <code>idempotency-replayed: true</code>. The replay does not create a second booking, reschedule, cancellation or webhook event. Keys belong to one token and last 24 hours. A key reused with a different body or route returns <code>409 idempotency_conflict</code> and never echoes the first payload. A key still being processed returns <code>409 idempotency_in_progress</code>. A missing or expired key runs normally. Use a new key for a new request.</p>
+      <pre className="webhook-example">{`curl -X POST -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -H "Idempotency-Key: create-2026-12-12-001" \\\n  -d '{"name":"Ada Lovelace","email":"ada@example.com","kind":"consultation","starts_at":"2026-12-18T14:00:00.000Z"}' \\\n  "${base}/api/v1/bookings"`}</pre>
+      <p>Every response carries <code>x-ratelimit-limit</code>, <code>x-ratelimit-remaining</code> and <code>x-ratelimit-reset</code>. Authenticated calls also carry <code>x-ip-ratelimit-limit</code>, <code>x-ip-ratelimit-remaining</code> and <code>x-ip-ratelimit-reset</code>. The reset value is seconds until the one-minute window frees a slot. A refused request has <code>remaining: 0</code> and a truthful <code>retry-after</code>.</p>
       <h3>Request a reschedule</h3>
       <pre className="webhook-example">{`curl -X POST -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d '{"starts_at":"2026-12-18T10:00:00.000Z"}' \\\n  "${base}/api/v1/bookings/booking-uuid/reschedule"`}</pre>
       <p>Scope <code>bookings:reschedule</code>. The route uses the same client reschedule RPC as the self-service link, so the notice window, offered slots, same-slot rule and pending-request rule are identical. <code>starts_at</code> must be a different offered weekday 10:00 or 14:00 London slot in the next 14 days. The booking is not moved until the studio accepts the request. The response returns the safe booking fields plus <code>reschedule.status</code> and <code>reschedule.requested_starts_at</code>. It does not queue a client email.</p>
@@ -130,12 +134,15 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
         <div><code>409 slot_taken / already_cancelled</code><span>The requested time is taken, or the booking is already cancelled.</span></div>
         <div><code>409 reschedule_exists / same_slot / cancelled</code><span>The booking already has a pending request, the time is unchanged, or the booking is cancelled.</span></div>
         <div><code>400 invalid_slot</code><span>The requested reschedule time is not an offered slot.</span></div>
+        <div><code>400 invalid_idempotency_key</code><span>The key is empty or longer than 255 visible characters.</span></div>
+        <div><code>409 idempotency_conflict</code><span>The key was already used for a different body or route.</span></div>
+        <div><code>409 idempotency_in_progress</code><span>The first request with this key is still running. Retry with the same key.</span></div>
         <div><code>413 body_too_large</code><span>The JSON body is over 16 KiB.</span></div>
-        <div><code>429 rate_limited</code><span>Too many requests. Try again in one minute.</span></div>
+        <div><code>429 rate_limited</code><span>Too many requests. Check the rate-limit headers, then retry.</span></div>
         <div><code>503 calendar_unavailable</code><span>The studio calendar could not be checked. No slot is claimed as free.</span></div>
         <div><code>500 / 503</code><span>The API or database could not complete the request.</span></div>
       </div>
-      <p>Limits are 120 requests per minute per token and 30 per minute per address for invalid or missing tokens. Every request is recorded below with its token, route, status and time.</p>
+      <p>Limits are 120 requests per minute per token and 30 per minute per address for missing or invalid tokens. The address window is also checked before an authenticated token is resolved. The response headers show both windows when both apply. Every request is recorded below with its token, route, status and time, including replays.</p>
     </details>
 
     {!unavailable && <form action={action} className="stack api-token-create">

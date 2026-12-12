@@ -80,7 +80,7 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_social_posts', 'studio_growth_reviews', 'studio_enquiry_lead_skips',
       'studio_email_suppressions', 'studio_project_updates', 'studio_sourcing_items', 'studio_bookings',
       'studio_webhook_endpoints', 'studio_webhook_deliveries', 'studio_webhook_attempts',
-      'studio_api_tokens', 'studio_api_activity']) {
+      'studio_api_tokens', 'studio_api_activity', 'studio_api_idempotency']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
   } finally {
@@ -799,6 +799,122 @@ test('calendar export returns only safe fields to MFA members and refuses non-li
     assert.equal((await db.query<{ count: number }>(
       "select count(*)::int as count from studio_tasks where source_event like 'booking-calendar%'"
     )).rows[0].count, 0);
+  } finally {
+    await db.close();
+  }
+});
+
+test('API idempotency replays are token-scoped and rate state matches the limiter', async () => {
+  const db = await install();
+  try {
+    type Token = { token_id: string; token: string };
+    type Idempotency = {
+      outcome: string; response_status: number | null;
+      response_body: string | null; response_location: string | null;
+    };
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const tokenA = (await db.query<Token>(
+      "select * from studio_api_token_create('Idempotency A',array['bookings:read'])"
+    )).rows[0];
+    const tokenB = (await db.query<Token>(
+      "select * from studio_api_token_create('Idempotency B',array['bookings:read'])"
+    )).rows[0];
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_api_idempotency_available() as ok'
+    )).rows[0].ok, true);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_api_idempotency_available() as ok'
+    )).rows[0].ok, false);
+
+    await assume(db, 'service_role');
+    const begin = async (token: string, key: string, route: string, hash: string) => (await db.query<Idempotency>(
+      'select * from studio_api_idempotency_begin($1,$2,$3,$4,$5)',
+      [token, key, 'POST', route, hash]
+    )).rows[0];
+    const finish = async (token: string, key: string, status: number, body: string, location: string | null) =>
+      (await db.query<{ ok: boolean }>(
+        'select studio_api_idempotency_finish($1,$2,$3,$4,$5) as ok', [token, key, status, body, location]
+      )).rows[0].ok;
+    const route = '/api/v1/bookings';
+    const hashA = 'a'.repeat(64);
+    const hashB = 'b'.repeat(64);
+    const body = '{"version":"v1","data":{"id":"booking-one"}}';
+
+    assert.equal((await begin(tokenA.token_id, 'retry-1', route, hashA)).outcome, 'new');
+    assert.equal(await finish(tokenA.token_id, 'retry-1', 201, body, '/api/v1/bookings/booking-one'), true);
+    const replay = await begin(tokenA.token_id, 'retry-1', route, hashA);
+    assert.equal(replay.outcome, 'replay');
+    assert.equal(replay.response_status, 201);
+    assert.equal(replay.response_body, body);
+    assert.equal(replay.response_location, '/api/v1/bookings/booking-one');
+    assert.equal((await begin(tokenA.token_id, 'retry-1', route, hashB)).outcome, 'conflict');
+    assert.equal((await begin(tokenA.token_id, 'retry-1', '/api/v1/bookings/other', hashA)).outcome, 'conflict');
+
+    assert.equal((await begin(tokenB.token_id, 'retry-1', route, hashA)).outcome, 'new');
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_api_idempotency'
+    )).rows[0].count, 2);
+
+    await db.query(
+      "update studio_api_idempotency set created_at=now()-interval '2 days', expires_at=now()-interval '1 second' where token_id=$1 and idem_key='retry-1'",
+      [tokenA.token_id]
+    );
+    assert.equal((await begin(tokenA.token_id, 'retry-1', route, hashA)).outcome, 'new');
+
+    assert.equal((await begin(tokenA.token_id, 'stale', route, hashA)).outcome, 'new');
+    await db.query(
+      "update studio_api_idempotency set created_at=now()-interval '3 minutes' where token_id=$1 and idem_key='stale'",
+      [tokenA.token_id]
+    );
+    assert.equal((await begin(tokenA.token_id, 'stale', route, hashA)).outcome, 'new');
+
+    assert.equal((await begin(tokenB.token_id, 'clear-me', route, hashA)).outcome, 'new');
+    assert.equal((await begin(tokenB.token_id, 'clear-me', route, hashA)).outcome, 'pending');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_api_idempotency_clear($1,$2) as ok', [tokenB.token_id, 'clear-me']
+    )).rows[0].ok, true);
+    assert.equal((await begin(tokenB.token_id, 'clear-me', route, hashA)).outcome, 'new');
+
+    for (const [role, sub, aal] of [
+      ['authenticated', ids.owner, 'aal2'], ['anon', undefined, undefined]
+    ] as const) {
+      await assume(db, role, sub, aal);
+      await assert.rejects(() => begin(tokenA.token_id, 'denied', route, hashA), /permission denied/);
+      await assert.rejects(() => finish(tokenA.token_id, 'denied', 200, body, null), /permission denied/);
+      await assert.rejects(db.query(
+        'select studio_api_idempotency_clear($1,$2)', [tokenA.token_id, 'denied']
+      ), /permission denied/);
+      await assert.rejects(db.query('select * from studio_api_idempotency'), /permission denied/);
+      await assert.rejects(db.query(
+        'select * from studio_api_rate_state($1,$2)', ['idem-rate', 3]
+      ), /permission denied/);
+    }
+    await assume(db, 'anon');
+    await assert.rejects(db.query(
+      'select studio_api_idempotency_available()'
+    ), /permission denied/);
+
+    await assume(db, 'service_role');
+    for (let i = 0; i < 3; i += 1) {
+      await db.query(
+        "select studio_api_record_request(null,null,'/api/v1/bookings','GET',200,'idem-rate')"
+      );
+    }
+    const blocked = (await db.query<{ allowed: boolean; remaining: number; reset_at: string }>(
+      'select * from studio_api_rate_state($1,$2)', ['idem-rate', 3]
+    )).rows[0];
+    assert.equal(blocked.allowed, false);
+    assert.equal(blocked.remaining, 0);
+    assert.ok(Date.parse(blocked.reset_at) > Date.now());
+    const open = (await db.query<{ allowed: boolean; remaining: number }>(
+      'select * from studio_api_rate_state($1,$2)', ['idem-rate', 4]
+    )).rows[0];
+    assert.equal(open.allowed, true);
+    assert.equal(open.remaining, 1);
+    assert.deepEqual((await db.query(
+      'select * from studio_api_rate_state($1,$2)', ['bad bucket', 3]
+    )).rows, []);
   } finally {
     await db.close();
   }

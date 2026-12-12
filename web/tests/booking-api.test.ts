@@ -5,6 +5,10 @@ import {
   API_ROUTE_SCOPES, API_SCOPES, API_TOKEN_PATTERN, bearerToken, hasScope, tokenHint
 } from '../lib/api-tokens.ts';
 import {
+  IDEMPOTENCY_KEY_HEADER, idempotencyPayloadHash, rateLimitHeaders, readIdempotencyKey,
+  withIdempotentReplay, type IdempotencyDraft, type IdempotencyRow, type IdempotencyStore
+} from '../lib/api-idempotency.ts';
+import {
   bookingApiError, bookingApiRescheduleView, bookingApiService, bookingApiSlot, bookingApiView,
   bookingRescheduleError, parseAvailabilityQuery, parseBookingApiInput, parseRescheduleApiInput,
   type BookingApiSource
@@ -42,6 +46,116 @@ test('API tokens have one documented format and route scopes stay separate', () 
   assert.equal(hasScope(['bookings:read'], 'bookings:create'), false);
   assert.equal(hasScope(['bookings:create'], 'bookings:read'), false);
   assert.equal(hasScope(['bookings:cancel'], 'bookings:cancel'), true);
+});
+
+test('idempotency keys are optional, bounded and payload-sensitive', () => {
+  const read = (key?: string) => readIdempotencyKey(new Request('https://desk.example/api/v1/bookings', {
+    headers: key === undefined ? {} : { [IDEMPOTENCY_KEY_HEADER]: key }
+  }));
+  assert.deepEqual(read(), { present: false });
+  assert.deepEqual(read('retry-123'), { present: true, key: 'retry-123' });
+  for (const invalid of ['', 'has space', 'x'.repeat(256)]) {
+    const result = read(invalid);
+    assert.equal(result.present, true);
+    assert.ok('problem' in result);
+  }
+
+  const first = idempotencyPayloadHash('{"name":"Ada","email":"ada@example.com"}');
+  const reordered = idempotencyPayloadHash('{ "email": "ada@example.com", "name": "Ada" }');
+  assert.equal(first, reordered);
+  assert.notEqual(first, idempotencyPayloadHash('{"name":"Grace","email":"ada@example.com"}'));
+  assert.notEqual(idempotencyPayloadHash('invalid json one'), idempotencyPayloadHash('invalid json two'));
+});
+
+test('a same-key retry replays once and a changed payload conflicts', async () => {
+  type Saved = { draft: IdempotencyDraft; status: number | null; body: string | null; location: string | null };
+  const rows = new Map<string, Saved>();
+  const store: IdempotencyStore = {
+    begin: async (draft) => {
+      const id = `${draft.token}:${draft.key}`;
+      const saved = rows.get(id);
+      if (!saved) {
+        rows.set(id, { draft, status: null, body: null, location: null });
+        return { outcome: 'new', response_status: null, response_body: null, response_location: null } as IdempotencyRow;
+      }
+      if (saved.draft.hash !== draft.hash || saved.draft.route !== draft.route) {
+        return { outcome: 'conflict', response_status: null, response_body: null, response_location: null } as IdempotencyRow;
+      }
+      return saved.status === null
+        ? { outcome: 'pending', response_status: null, response_body: null, response_location: null }
+        : { outcome: 'replay', response_status: saved.status, response_body: saved.body, response_location: saved.location };
+    },
+    finish: async (draft, status, body, location) => {
+      const saved = rows.get(`${draft.token}:${draft.key}`);
+      if (!saved) return false;
+      saved.status = status;
+      saved.body = body;
+      saved.location = location;
+      return true;
+    },
+    clear: async (draft) => rows.delete(`${draft.token}:${draft.key}`)
+  };
+  let bookings = 0;
+  let events = 0;
+  const run = async () => {
+    bookings += 1;
+    events += 1;
+    return Response.json({ version: 'v1', data: { id: 'booking-one' } }, {
+      status: 201, headers: { location: '/api/v1/bookings/booking-one' }
+    });
+  };
+  const request = (body: string, key = 'retry-1', token = 'token-a') => new Request(
+    'https://desk.example/api/v1/bookings', {
+      method: 'POST', body,
+      headers: { 'content-type': 'application/json', [IDEMPOTENCY_KEY_HEADER]: key }
+    }
+  );
+  const body = '{"name":"Ada","email":"ada@example.com"}';
+  const first = await withIdempotentReplay(request(body), 'token-a', store, run);
+  const replay = await withIdempotentReplay(request(body), 'token-a', store, run);
+  assert.equal(first.status, 201);
+  assert.equal(replay.status, 201);
+  assert.equal(await replay.text(), await first.text());
+  assert.equal(replay.headers.get('idempotency-replayed'), 'true');
+  assert.equal(replay.headers.get('location'), '/api/v1/bookings/booking-one');
+  assert.equal(bookings, 1);
+  assert.equal(events, 1);
+
+  const reordered = await withIdempotentReplay(
+    request('{ "email": "ada@example.com", "name": "Ada" }'), 'token-a', store, run
+  );
+  assert.equal(reordered.status, 201);
+  assert.equal(bookings, 1);
+  const conflict = await withIdempotentReplay(
+    request('{"name":"Grace","email":"ada@example.com"}'), 'token-a', store, run
+  );
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).error.code, 'idempotency_conflict');
+  assert.equal(bookings, 1);
+  assert.equal(events, 1);
+
+  const otherToken = await withIdempotentReplay(request(body, 'retry-1', 'token-b'), 'token-b', store, run);
+  assert.equal(otherToken.status, 201);
+  assert.equal(bookings, 2);
+  const noKey = await withIdempotentReplay(
+    new Request('https://desk.example/api/v1/bookings', { method: 'POST', body }), 'token-a', store, run
+  );
+  assert.equal(noKey.status, 201);
+  assert.equal(bookings, 3);
+});
+
+test('rate-limit headers report the same window as the limiter', () => {
+  const now = Date.parse('2026-12-12T10:00:00.000Z');
+  assert.deepEqual(rateLimitHeaders(30, {
+    allowed: true, remaining: 7, reset_at: '2026-12-12T10:00:23.000Z'
+  }, now), {
+    'x-ratelimit-limit': '30', 'x-ratelimit-remaining': '7', 'x-ratelimit-reset': '23'
+  });
+  assert.deepEqual(rateLimitHeaders(120, {
+    allowed: false, remaining: 0, reset_at: '2026-12-12T09:59:59.000Z'
+  }, now), {
+    'x-ratelimit-limit': '120', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '0'
+  });
 });
 
 test('bearer parsing and hints never expose a full token', () => {
@@ -216,4 +330,10 @@ test('API errors carry version, code, optional field, no-store and the right sta
   const auth = bookingApiError(401, 'invalid_token', 'No token.', undefined, { 'www-authenticate': 'Bearer' });
   assert.equal(auth.headers.get('www-authenticate'), 'Bearer');
   assert.equal((await auth.json()).error.field, undefined);
+
+  const conflict = bookingApiError(409, 'idempotency_conflict', 'The key was used for another request.');
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).error.code, 'idempotency_conflict');
+  const invalidKey = bookingApiError(400, 'invalid_idempotency_key', 'Use a shorter key.');
+  assert.equal((await invalidKey.json()).error.code, 'invalid_idempotency_key');
 });

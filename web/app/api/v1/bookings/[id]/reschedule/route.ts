@@ -63,5 +63,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       mail: 'not_queued',
       event: 'booking.reschedule_requested'
     });
-  });
+  }, { idempotency: true });
 }
