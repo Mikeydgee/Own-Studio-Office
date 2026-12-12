@@ -1,0 +1,98 @@
+import { createHash } from 'node:crypto';
+import { notFound } from 'next/navigation';
+import { ExternalLink, Image as ImageIcon } from 'lucide-react';
+import { workerConfigured } from '../../../../lib/config';
+import { formatSourcingPrice, sourcingStatusLabel, type SourcingItem } from '../../../../lib/sourcing';
+import { systemClient } from '../../../../lib/supabase';
+import { AuthShell } from '../../../shell';
+import { decideSourcingItem } from './actions';
+import styles from '../../sourcing.module.css';
+
+export const dynamic = 'force-dynamic';
+
+interface Board {
+  project_title: string;
+  items: SourcingItem[] | null;
+}
+
+const notices: Record<string, string> = {
+  approved: 'Thank you. Your approval is saved.',
+  declined: 'Thank you. Your note is saved for the studio.',
+  invalid: 'Add your name before you choose.',
+  unavailable: 'That choice could not be saved. The item may have already been decided or the link has expired.'
+};
+
+function statusTone(status: SourcingItem['status']) {
+  if (status === 'declined') return 'failed';
+  if (status === 'approved' || status === 'ordered') return 'done';
+  return undefined;
+}
+
+export default async function SourcingShare({ params, searchParams }: {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<{ notice?: string }>;
+}) {
+  const [{ token }, { notice }] = await Promise.all([params, searchParams]);
+  if (!workerConfigured() || !/^[A-Za-z0-9_-]{43}$/.test(token)) notFound();
+
+  const { data, error } = await systemClient().rpc('studio_sourcing_board', {
+    link_hash: createHash('sha256').update(token).digest('hex')
+  }).maybeSingle<Board>();
+  if (error || !data) notFound();
+
+  const items = (data.items ?? []) as SourcingItem[];
+  const rooms = [...new Set(items.map((item) => item.room))];
+
+  return <AuthShell>
+    <div className={styles.publicHead}>
+      <p className="eyebrow">Sourcing board</p>
+      <h1>{data.project_title}</h1>
+      <p className="prose">Review the pieces selected for this project. Approve or decline each one, and add a note if you want to explain your choice.</p>
+    </div>
+
+    {notice && notices[notice] && <p className="notice" role={notice === 'invalid' || notice === 'unavailable' ? 'alert' : 'status'}>
+      {notices[notice]}
+    </p>}
+
+    {items.length === 0
+      ? <p className="empty">No pieces have been added yet. The studio will update this board.</p>
+      : rooms.map((room) => <section className={styles.publicRoom} key={room}>
+        <h2>{room}</h2>
+        <ul className={styles.publicItems}>
+          {items.filter((item) => item.room === room).map((item) => <li className={styles.publicItem} key={item.id}>
+            {item.image_url
+              ? <img src={item.image_url} alt="" loading="lazy" referrerPolicy="no-referrer" />
+              : <span className={styles.imageFallback}><ImageIcon size={20} aria-hidden /></span>}
+            <div className={styles.publicBody}>
+              <span className="status" data-status={statusTone(item.status)}>{sourcingStatusLabel[item.status]}</span>
+              <a href={item.url} target="_blank" rel="noreferrer">{item.title}<ExternalLink size={12} aria-hidden /></a>
+              <p>{[
+                item.supplier,
+                formatSourcingPrice(item.price_pence),
+                item.lead_time ? `Lead time ${item.lead_time}` : null
+              ].filter(Boolean).join(' · ')}</p>
+              {item.status === 'proposed'
+                ? <details className={styles.decision}>
+                  <summary>Approve or decline</summary>
+                  <form className="stack" action={decideSourcingItem}>
+                    <input type="hidden" name="token" value={token} />
+                    <input type="hidden" name="item" value={item.id} />
+                    <label>Your name<input name="name" required maxLength={120} autoComplete="name" /></label>
+                    <label>Note (optional)<textarea name="note" maxLength={500} rows={2} /></label>
+                    <div className="project-buttons">
+                      <button className="button" name="decision" value="approved">Approve</button>
+                      <button className="button secondary" name="decision" value="declined">Decline</button>
+                    </div>
+                  </form>
+                </details>
+                : <p>{item.status === 'ordered' ? 'Ordered' : sourcingStatusLabel[item.status]}
+                  {item.decided_by_name ? ` by ${item.decided_by_name}` : ''}.
+                  {item.client_note ? ` “${item.client_note}”` : ''}</p>}
+            </div>
+          </li>)}
+        </ul>
+      </section>)}
+
+    <p className="muted">Prices are shown in pounds. This link expires after 30 days.</p>
+  </AuthShell>;
+}

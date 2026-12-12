@@ -38,7 +38,7 @@ function chain(result: QueryResult) {
   return query;
 }
 
-function fakeDb() {
+function fakeDb(suppression: { reason: string } | null = null) {
   const updates: Record<string, unknown>[] = [];
   const rpcCalls: string[] = [];
   return {
@@ -49,6 +49,7 @@ function fakeDb() {
     },
     from(table: string) {
       if (table === 'studio_members') return chain({ data: { user_id: mail.approved_by }, error: null });
+      if (table === 'studio_email_suppressions') return chain({ data: suppression, error: null });
       if (table === 'studio_quote_documents') return chain({ data: { storage_path: 'quotes/x/y.pdf', version: 3 }, error: null });
       if (table === 'studio_outbox') {
         const query = {
@@ -172,6 +173,20 @@ test('a refused retry keeps the exact provider reason', async (t) => {
   assert.equal(db.updates.length, 1);
   assert.equal(db.updates[0].status, 'attention');
   assert.equal(db.updates[0].failure_reason, 'Resend refused the email: The ownsupport.co.uk domain is not verified');
+});
+
+test('a suppressed address is held before any provider request', async (t) => {
+  useSenderEnv(t);
+  const db = fakeDb({ reason: 'bounced' });
+  let called = false;
+  t.mock.method(globalThis, 'fetch', async () => { called = true; return Response.json({ id: 'unused' }); });
+
+  assert.equal(await sendApprovedMail({ db: db as never, mail: retryRow }), false);
+  assert.equal(called, false);
+  assert.equal(db.updates.length, 1);
+  assert.equal(db.updates[0].status, 'attention');
+  assert.equal(db.updates[0].claim_token, null);
+  assert.match(String(db.updates[0].failure_reason), /suppressed after a bounce/);
 });
 
 test('a missing sending key is reported instead of a silent send', async (t) => {

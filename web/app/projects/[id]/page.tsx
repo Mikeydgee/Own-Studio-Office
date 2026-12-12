@@ -1,12 +1,14 @@
 import { notFound } from 'next/navigation';
 import { requireMember } from '../../../lib/access';
 import { modelConfigured } from '../../../lib/config';
+import { getEnquiries } from '../../../lib/enquiries';
 import type { Project, ProjectActivity, ProjectReview } from '../../../lib/project';
 import type { DrawingReference, ProjectDecision } from '../../../lib/project-decisions';
 import { isEnquiryId } from '../../../lib/studio';
 import { Shell } from '../../shell';
 import { ProjectOverview } from '../views';
-import { ClientLinkForm } from '../client-link-form';
+import { ClientPortalPanel, type PortalDecisionRow, type PortalUpdateRow } from '../portal-forms';
+import type { PortalProject } from '../../../lib/client-portal';
 import { DrawingIssues, drawingPageSize } from '../drawing-issues';
 import { DecisionRegister, decisionPageSize } from '../decision-register';
 
@@ -14,10 +16,10 @@ export const dynamic = 'force-dynamic';
 
 export default async function ProjectDetail({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string; drawing?: string; issues?: string;
-    decisions?: string; decisionNotice?: string; decisionDrawing?: string }>
+    decisions?: string; decisionNotice?: string; decisionDrawing?: string; portal?: string }>
 }) {
   const { db, owner } = await requireMember();
-  const [{ id }, { notice, drawing, issues, decisions, decisionNotice, decisionDrawing }] = await Promise.all([params, searchParams]);
+  const [{ id }, { notice, drawing, issues, decisions, decisionNotice, decisionDrawing, portal }] = await Promise.all([params, searchParams]);
   if (!isEnquiryId(id)) notFound();
   const drawingPage = issues && /^\d{1,6}$/.test(issues) ? Number(issues) : 0;
   const firstIssue = drawingPage * drawingPageSize;
@@ -25,7 +27,7 @@ export default async function ProjectDetail({ params, searchParams }: {
   const firstDecision = decisionPage * decisionPageSize;
   const activeDrawings = () => db.from('studio_drawing_issues').select('id,drawing_ref,revision,voided_at')
     .eq('project_id', id).is('voided_at', null);
-  const [project, activity, review, clientLink, drawingIssues, decisionRows, drawingOptions, selectedDrawing] = await Promise.all([
+  const [project, activity, review, clientLink, drawingIssues, decisionRows, drawingOptions, selectedDrawing, portalUpdates, portalDecisions, enquiries] = await Promise.all([
     db.from('studio_projects').select('*').eq('id', id).maybeSingle(),
     db.from('studio_project_activity').select('id,actor,text,created_at')
       .eq('project_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(8),
@@ -42,7 +44,12 @@ export default async function ProjectDetail({ params, searchParams }: {
       .order('needed_by', { ascending: true, nullsFirst: false }).order('created_at', { ascending: false }).order('id', { ascending: false })
       .range(firstDecision, firstDecision + decisionPageSize).overrideTypes<ProjectDecision[], { merge: false }>(),
     activeDrawings().order('issued_on', { ascending: false }).order('recorded_at', { ascending: false }).limit(40),
-    isEnquiryId(decisionDrawing) ? activeDrawings().eq('id', decisionDrawing).maybeSingle<DrawingReference>() : null
+    isEnquiryId(decisionDrawing) ? activeDrawings().eq('id', decisionDrawing).maybeSingle<DrawingReference>() : null,
+    db.from('studio_project_updates').select('id,title,note,image_url,visible,created_at')
+      .eq('project_id', id).order('created_at', { ascending: false }).limit(20),
+    db.from('studio_project_decisions').select('id,title,status,client_visible,needed_by')
+      .eq('project_id', id).eq('status', 'open').order('created_at', { ascending: false }).limit(50),
+    getEnquiries().catch(() => [])
   ]);
   if (project.error || activity.error || review.error) {
     return <Shell active="projects" owner={owner}><p className="notice" role="alert">The project could not be loaded. Check the Studio Desk database and refresh.</p></Shell>;
@@ -54,6 +61,12 @@ export default async function ProjectDetail({ params, searchParams }: {
     <DecisionRegister project={id} entries={decisionRows.error ? null : decisionRows.data ?? []} drawings={drawingOptions.data ?? []}
       preferred={selectedDrawing?.data ?? null} owner={owner} notice={decisionNotice} page={decisionPage} />
     <DrawingIssues project={id} issues={drawingIssues.error ? null : drawingIssues.data ?? []} owner={owner} notice={drawing} page={drawingPage} />
-    {owner && <ClientLinkForm id={id} step={clientLink?.data?.next_step} />}
+    <ClientPortalPanel project={project.data as unknown as PortalProject}
+      updates={portalUpdates.error ? null : (portalUpdates.data ?? []) as PortalUpdateRow[]}
+      decisions={(portalDecisions.data ?? []) as PortalDecisionRow[]}
+      enquiries={(enquiries as { id: string; reference: string; contact_name: string | null }[])
+        .map(({ id: enquiryId, reference, contact_name }) => ({ id: enquiryId, reference, contact_name }))}
+      sourceEnquiryId={(project.data as { source_enquiry_id?: string | null }).source_enquiry_id ?? null}
+      owner={owner} notice={portal} linkStep={clientLink?.data?.next_step} />
   </Shell>;
 }

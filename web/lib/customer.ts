@@ -15,7 +15,22 @@ export interface CustomerProject {
   updated_at?: string | null;
 }
 
-export type CustomerItemKind = 'enquiry' | 'project' | 'question' | 'follow-up' | 'lead';
+export type CustomerItemKind = 'enquiry' | 'project' | 'question' | 'follow-up' | 'lead' | 'email';
+
+export interface CustomerEmail {
+  id: string;
+  direction: 'in' | 'out';
+  email: string;
+  subject: string;
+  body: string;
+  at: string;
+  status?: string | null;
+  failure_reason?: string | null;
+  delivery_status?: string | null;
+  task_id?: string | null;
+  message_id?: string | null;
+  references?: string | null;
+}
 
 export interface CustomerTimelineItem {
   id: string;
@@ -41,6 +56,7 @@ export interface CustomerProfile {
   questions: StudioQuestion[];
   followups: Followup[];
   leads: Opportunity[];
+  emails: CustomerEmail[];
   timeline: CustomerTimelineItem[];
   nextStep: CustomerNextStep | null;
 }
@@ -53,6 +69,7 @@ export interface CustomerInput {
   questions: StudioQuestion[];
   followups: Followup[];
   leads: Opportunity[];
+  emails?: CustomerEmail[];
   /** Sample links stay inside the preview workspace. */
   preview?: boolean;
 }
@@ -131,6 +148,10 @@ export function buildCustomerProfile(input: CustomerInput, today = londonToday()
     ?? input.followups.find((row) => normalise(row.customer_email) === wantedEmail)?.customer_name
     ?? '';
   const matchName = wantedName || clean(emailName);
+  const seedEmail = wantedEmail
+    || normalise(input.enquiries.find((row) => normalise(row.contact_name) === normalise(matchName))?.email)
+    || normalise(input.questions.find((row) => normalise(row.asker_name) === normalise(matchName))?.asker_email)
+    || normalise(input.followups.find((row) => normalise(row.customer_name) === normalise(matchName))?.customer_email);
 
   const enquiries = input.enquiries.filter((row) => customerMatch(
     { name: row.contact_name, email: row.email }, matchName, wantedEmail
@@ -147,6 +168,10 @@ export function buildCustomerProfile(input: CustomerInput, today = londonToday()
   const leads = input.leads.filter((row) => customerMatch(
     { name: row.contact_name || row.name, email: null }, matchName, wantedEmail
   ));
+  const emails = (input.emails ?? [])
+    .filter((row) => Boolean(seedEmail) && normalise(row.email) === seedEmail)
+    .sort((a, b) => timelineDate(a.at).localeCompare(timelineDate(b.at)))
+    .slice(0, 100);
 
   const foundName = [...enquiries.map((row) => row.contact_name), ...questions.map((row) => row.asker_name),
     ...followups.map((row) => row.customer_name), ...leads.map((row) => row.contact_name),
@@ -202,6 +227,20 @@ export function buildCustomerProfile(input: CustomerInput, today = londonToday()
         : row.stage === 'proposal' ? 'Proposal sent' : row.stage === 'won' ? 'Won' : 'Lost',
       formatPounds(row.value_pence), growthChannels[row.channel]].join(' · '),
       href: leadHref
+    })),
+    ...emails.map((row) => ({
+      id: `email-${row.id}`,
+      kind: 'email' as const,
+      at: row.at,
+      title: row.direction === 'out' ? `Email sent: ${row.subject}` : `Email received: ${row.subject}`,
+      detail: [row.direction === 'out' ? 'From the studio' : 'From the client',
+        row.direction === 'out' && row.status ? row.status : null,
+        row.delivery_status === 'delivered' ? 'Delivered'
+          : row.delivery_status === 'delayed' ? 'Delayed'
+            : row.delivery_status === 'bounced' ? 'Bounced'
+              : row.delivery_status === 'complained' ? 'Spam complaint' : null,
+        row.failure_reason].filter(Boolean).join(' · ') || 'Email',
+      href: '#email-thread'
     }))
   ].sort((a, b) => timelineDate(b.at).localeCompare(timelineDate(a.at)));
 
@@ -245,7 +284,7 @@ export function buildCustomerProfile(input: CustomerInput, today = londonToday()
             }
             : null;
 
-  return { name, email, enquiries, projects, questions, followups, leads, timeline, nextStep };
+  return { name, email, enquiries, projects, questions, followups, leads, emails, timeline, nextStep };
 }
 
 const sampleEnquiries: EnquirySummary[] = [{
@@ -275,6 +314,18 @@ const sampleFollowups: Followup[] = [{
   created_at: '2026-12-09T09:00:00Z', updated_at: '2026-12-09T09:00:00Z'
 }];
 
+const sampleEmails: CustomerEmail[] = [{
+  id: 'sample-email-in', direction: 'in', email: 'alex@example.com',
+  subject: 'Re: Your quote from Own. Interior Design (v1 · ENQ-024)',
+  body: 'Thank you. The scope looks right. Can we keep the garden room in the first phase?',
+  at: '2026-12-10T16:40:00Z', status: 'review'
+}, {
+  id: 'sample-email-out', direction: 'out', email: 'alex@example.com',
+  subject: 'Your quote from Own. Interior Design (v1 · ENQ-024)',
+  body: 'Hello Alex,\n\nYour quote is attached. It is valid for 30 days.',
+  at: '2026-12-09T11:10:00Z', status: 'sent', delivery_status: 'delivered'
+}];
+
 const sampleLeads: Opportunity[] = [{
   id: 'sample-lead-garden', name: 'Garden room, West Bridgford', channel: 'website', stage: 'scoping',
   value_pence: 1_850_000, contact_name: 'Alex Sample', source_note: 'Website enquiry, 8 December',
@@ -288,6 +339,6 @@ export function demoCustomer(name = 'Alex Sample') {
   return buildCustomerProfile({
     name, email: name === 'Alex Sample' ? 'alex@example.com' : null,
     enquiries: sampleEnquiries, projects: sampleProjects, questions: sampleQuestions,
-    followups: sampleFollowups, leads: sampleLeads, preview: true
+    followups: sampleFollowups, leads: sampleLeads, emails: sampleEmails, preview: true
   }, '2026-12-11');
 }

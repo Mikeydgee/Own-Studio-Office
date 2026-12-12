@@ -5,7 +5,8 @@ import { workerState, type WorkerRun } from '../../lib/worker-health';
 import { Shell } from '../shell';
 import { TaskHistory, type StudioEvent } from '../task-history';
 import { monthlyTokenCap, outboundProblem } from '../../lib/config';
-import type { RetryableMail } from '../../lib/mail-retry';
+import { mailDeliveryLabel, type RetryableMail } from '../../lib/mail-retry';
+import { clearMailSuppression } from '../mail-actions';
 import { ownerPushConfigured } from '../../lib/owner-push';
 import { PushSettings } from './push-settings';
 import { readSettingsStatus } from '../../lib/vercel-integration-settings';
@@ -29,13 +30,53 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
     db.rpc('studio_retryable_mail')
   ]);
   const unavailable = Boolean(latest.error || completed.error || failure.error || sent.error);
+  const [recent, suppressions] = await Promise.all([
+    db.from('studio_outbox')
+      .select('id,recipient,subject,status,delivery_status,delivery_event_at,failure_reason,sent_at,approved_at')
+      .order('approved_at', { ascending: false }).limit(6),
+    db.from('studio_email_suppressions')
+      .select('address,reason,detail,updated_at')
+      .order('updated_at', { ascending: false }).limit(20)
+  ]);
+  const deliveryStamp = new Intl.DateTimeFormat('en-GB', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London'
+  });
   return <Shell active="integrations" owner><Integrations settings={settings} supabaseNotice={supabase} resendNotice={resend} calendarNotice={calendar} ownerUid={uid} ownerEmail={email}
     outboundIssue={outboundProblem() ?? undefined} retryable={(retryable?.data ?? []) as RetryableMail[]} mailNotice={mail} health={{
     state: unavailable ? 'unavailable' : workerState(latest.data, completed.data),
     lastAt: latest.data?.started_at,
     lastErrors: failure.data?.last_error ?? [],
     sentToday: sent.error || typeof sent.data !== 'number' ? undefined : sent.data
-  }} /><section className="panel integration"><h2>Model usage this month</h2>
+  }} />
+  <section className="panel integration"><h2>Recent email delivery</h2>
+    <p>Resend reports later delivery events against each sent queue row. A bounce or complaint also suppresses the address.</p>
+    {recent.error ? <p role="alert">Delivery events are unavailable. Apply the mail delivery migration.</p>
+      : (recent.data ?? []).length ? <ul className="quote-document-list">
+        {(recent.data as { id: string; recipient: string; subject: string; status: string; delivery_status: string | null; delivery_event_at: string | null; failure_reason: string | null }[]).map((row) => <li key={row.id}>
+          <div><strong>{row.recipient}</strong><small>{row.subject}</small>
+            {row.failure_reason && <small className="muted">{row.failure_reason}</small>}
+            {row.delivery_event_at && <small className="muted">{deliveryStamp.format(new Date(row.delivery_event_at))}</small>}</div>
+          <span className="status" data-status={row.delivery_status === 'delivered' ? 'done'
+            : row.delivery_status === 'bounced' || row.delivery_status === 'complained' || row.status === 'attention' ? 'failed'
+              : row.delivery_status === 'delayed' ? 'attention' : 'queued'}>
+            {row.delivery_status ? mailDeliveryLabel(row.delivery_status) : row.status === 'sent' ? 'Accepted'
+              : row.status === 'attention' ? 'Needs attention' : row.status}
+          </span>
+        </li>)}</ul> : <p className="muted">No emails have been queued yet.</p>}
+  </section>
+  <section className="panel integration"><h2>Suppressed addresses</h2>
+    <p>These addresses are held before the next provider request after a bounce or spam complaint. Remove an entry only after the address is fixed.</p>
+    {suppressions.error ? <p role="alert">The suppression list is unavailable. Apply the mail delivery migration.</p>
+      : (suppressions.data ?? []).length ? <ul className="quote-document-list">
+        {(suppressions.data as { address: string; reason: string; detail: string | null; updated_at: string }[]).map((row) => <li key={row.address}>
+          <div><strong>{row.address}</strong>
+            <small>{row.reason === 'complained' ? 'Spam complaint' : 'Bounced'}{row.detail ? ` · ${row.detail}` : ''}</small>
+            <small className="muted">{deliveryStamp.format(new Date(row.updated_at))}</small></div>
+          <form action={clearMailSuppression}><input type="hidden" name="address" value={row.address} />
+            <button className="button secondary">Remove</button></form>
+        </li>)}</ul> : <p className="muted">No address is suppressed.</p>}
+  </section>
+  <section className="panel integration"><h2>Model usage this month</h2>
     {usage.data ? <dl className="project-facts">
       <div><dt>Input tokens</dt><dd>{usage.data.input_tokens.toLocaleString('en-GB')}</dd></div>
       <div><dt>Output tokens</dt><dd>{usage.data.output_tokens.toLocaleString('en-GB')}</dd></div>

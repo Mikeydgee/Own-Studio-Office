@@ -6,14 +6,16 @@ import { followupDueText, followupReasons } from '../../lib/followups';
 import { formatPounds, isOpenStage } from '../../lib/growth';
 import { stages } from '../../lib/project';
 import { questionCategories, questionStatuses } from '../../lib/questions';
-import type { CustomerProfile, CustomerTimelineItem } from '../../lib/customer';
+import type { CustomerEmail, CustomerProfile, CustomerTimelineItem } from '../../lib/customer';
+import { replyToCustomer } from './actions';
 
 const kindLabels = {
   enquiry: 'Enquiry',
   project: 'Project',
   question: 'Question',
   'follow-up': 'Follow-up',
-  lead: 'Lead'
+  lead: 'Lead',
+  email: 'Email'
 } as const;
 
 const kindIcons = {
@@ -21,8 +23,29 @@ const kindIcons = {
   project: BriefcaseBusiness,
   question: MessageCircleQuestion,
   'follow-up': Send,
-  lead: TrendingUp
+  lead: TrendingUp,
+  email: Mail
 } as const;
+
+const emailNotices: Record<string, string> = {
+  'reply-queued': 'Reply added to the approved email queue. The worker sends it on its next run.',
+  'reply-confirm': 'Confirm that you checked this reply before it can be queued.',
+  'reply-invalid': 'Keep the subject under 160 characters and the message under 8,000 characters.',
+  'reply-address': 'The customer has no valid email address.',
+  'reply-failed': 'The reply could not be queued. Check the approved email queue and try again.'
+};
+
+const emailState = (message: CustomerEmail) => {
+  if (message.direction === 'in') return 'Received from the client';
+  if (message.status === 'attention') return `Not sent${message.failure_reason ? `: ${message.failure_reason}` : ''}`;
+  if (message.status === 'queued') return 'Queued to send';
+  if (message.status === 'sending') return 'Sending';
+  if (message.delivery_status === 'delivered') return 'Delivered';
+  if (message.delivery_status === 'delayed') return 'Delayed';
+  if (message.delivery_status === 'bounced') return 'Bounced';
+  if (message.delivery_status === 'complained') return 'Spam complaint';
+  return message.status === 'sent' ? 'Accepted by Resend' : 'Queued';
+};
 
 const dateText = (value: string) => {
   if (!value) return 'No date';
@@ -83,8 +106,9 @@ export function CustomerLookup({ name = '', email = '', action = '/customers' }:
   </>;
 }
 
-export function CustomerView({ profile, today, unavailable, searchPath = '/search', lookupPath = '/customers' }: {
-  profile: CustomerProfile; today: string; unavailable?: boolean; searchPath?: string; lookupPath?: string;
+export function CustomerView({ profile, today, unavailable, emailNotice, searchPath = '/search', lookupPath = '/customers' }: {
+  profile: CustomerProfile; today: string; unavailable?: boolean; emailNotice?: string;
+  searchPath?: string; lookupPath?: string;
 }) {
   const waiting = profile.questions.filter((row) => row.status === 'waiting');
   const due = profile.followups.filter((row) => row.status === 'open' && row.due_on <= today);
@@ -92,6 +116,11 @@ export function CustomerView({ profile, today, unavailable, searchPath = '/searc
   const activeProjects = profile.projects.filter((row) => row.status === 'active' || row.status === 'paused');
   const recentWins = profile.leads.filter((row) => row.stage === 'won').slice(0, 3);
   const hasAny = profile.timeline.length > 0;
+  const latestInbound = [...profile.emails].reverse().find((message) => message.direction === 'in');
+  const defaultSubject = latestInbound
+    ? (latestInbound.subject.toLowerCase().startsWith('re:')
+      ? latestInbound.subject : `Re: ${latestInbound.subject}`).slice(0, 160)
+    : 'Re: your enquiry';
 
   return <>
     <header className="page-heading customer-head">
@@ -109,6 +138,9 @@ export function CustomerView({ profile, today, unavailable, searchPath = '/searc
     </header>
 
     {unavailable && <p role="alert" className="notice">Some customer records could not be loaded. Try refreshing the page.</p>}
+    {emailNotice && emailNotices[emailNotice] && <p className="notice" role={emailNotice === 'reply-queued' ? 'status' : 'alert'}>
+      {emailNotices[emailNotice]}
+    </p>}
 
     {profile.nextStep ? <Link className="customer-next" href={profile.nextStep.href} data-tone={profile.nextStep.tone}>
       <span className="customer-next-icon"><ArrowRight size={18} aria-hidden /></span>
@@ -131,6 +163,35 @@ export function CustomerView({ profile, today, unavailable, searchPath = '/searc
       <div className="growth-figure" data-tone={due.length ? 'lost' : 'won'}><dt>Follow-ups due</dt><dd>{due.length}</dd><small>{due.length ? 'Contact them today' : 'Nothing due today'}</small></div>
       <div className="growth-figure"><dt>Leads</dt><dd>{openLeads.length}</dd><small>{recentWins.length ? `${recentWins.length} won` : 'No wins yet'}</small></div>
     </dl>
+
+    <section className="panel email-thread-panel" id="email-thread" aria-labelledby="email-thread-title">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Client email</p><h2 id="email-thread-title">One conversation</h2></div>
+        <span className="status">{profile.emails.length} {profile.emails.length === 1 ? 'message' : 'messages'}</span>
+      </div>
+      {profile.emails.length ? <ol className="email-thread">
+        {profile.emails.map((message) => <li className="email-message" data-direction={message.direction} key={message.id}>
+          <div className="email-message-top">
+            <span className="customer-kind">{message.direction === 'in' ? 'From client' : 'From studio'}</span>
+            <time dateTime={message.at || undefined}>{dateText(message.at)}</time>
+          </div>
+          <strong>{message.subject}</strong>
+          <details><summary>Read the message</summary><p>{message.body}</p></details>
+          <small className="muted">{emailState(message)}</small>
+        </li>)}
+      </ol> : <p className="customer-hint">No emails yet. Inbound client replies and replies queued here appear in this thread.</p>}
+      {profile.email && <form action={replyToCustomer} className="email-reply stack">
+        <input type="hidden" name="email" value={profile.email} />
+        <input type="hidden" name="name" value={profile.name} />
+        <input type="hidden" name="parent" value={latestInbound?.message_id ?? ''} />
+        <input type="hidden" name="references" value={latestInbound?.references ?? ''} />
+        <label>Subject<input name="subject" defaultValue={defaultSubject} maxLength={160} required /></label>
+        <label>Reply<textarea name="body" rows={5} maxLength={8000} required placeholder="Write the reply to the client." /></label>
+        <label className="checkbox"><input type="checkbox" name="confirmed" value="yes" required /> I checked the recipient, subject and message. The worker will send this approved reply.</label>
+        <button className="button"><Send size={15} aria-hidden /> Queue reply</button>
+        <p className="customer-hint">The reply joins the approved email queue. Delivery and bounce events appear above.</p>
+      </form>}
+    </section>
 
     <div className="customer-layout">
       <section className="panel customer-timeline-panel" aria-labelledby="customer-timeline-title">

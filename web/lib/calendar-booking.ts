@@ -1,0 +1,110 @@
+import 'server-only';
+import { getToken, type ConnectTokenParams } from '@vercel/connect';
+import { googleCalendarConfig } from './google-calendar.ts';
+import { BOOKING_KINDS, type BookingKind, type BusyWindow } from './booking.ts';
+
+const READ_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned.readonly';
+const WRITE_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned';
+const API = 'https://www.googleapis.com/calendar/v3';
+
+type CalendarConfig = NonNullable<ReturnType<typeof googleCalendarConfig>>;
+
+function tokenParams(config: CalendarConfig, scopes: string[]): ConnectTokenParams {
+  return { subject: { type: 'user', id: config.owner }, scopes };
+}
+
+export interface BookingCalendarEvent {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  kind: BookingKind;
+  starts_at: string;
+  notes: string | null;
+}
+
+export async function bookingBusy(config: CalendarConfig, timeMin: string, timeMax: string): Promise<BusyWindow[]> {
+  // A connector may hold the read-only scope or the broader write scope. Try
+  // the narrow grant first, then the write grant after a re-consent.
+  let token: string;
+  try {
+    token = await getToken(config.connector, tokenParams(config, [READ_SCOPE]));
+  } catch {
+    token = await getToken(config.connector, tokenParams(config, [WRITE_SCOPE]), { forceRefresh: true });
+  }
+  const response = await fetch(`${API}/freeBusy`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      timeMin, timeMax, timeZone: 'Europe/London', items: [{ id: config.calendar }]
+    }),
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(5000)
+  });
+  if (!response.ok) throw new Error('Calendar availability unavailable');
+  const body = await response.json() as {
+    calendars?: Record<string, { busy?: { start?: unknown; end?: unknown }[] }>;
+  };
+  const busy = body.calendars?.[config.calendar]?.busy ?? [];
+  return busy.flatMap((span) => typeof span.start === 'string' && typeof span.end === 'string'
+    && Number.isFinite(Date.parse(span.start)) && Number.isFinite(Date.parse(span.end))
+    ? [{ start: span.start, end: span.end }] : []);
+}
+
+// The connector may still have a read-only grant. A missing write scope or a
+// refused event returns null, and the booking stays in the Desk for the owner
+// to confirm. This function never throws to the public action.
+export async function createBookingEvent(config: CalendarConfig, booking: BookingCalendarEvent): Promise<string | null> {
+  try {
+    const token = await getToken(config.connector, tokenParams(config, [WRITE_SCOPE]), { forceRefresh: true });
+    const start = new Date(booking.starts_at);
+    const end = new Date(start.getTime() + 60 * 60_000);
+    const description = [
+      `Booking with ${booking.name}`,
+      `Email: ${booking.email}`,
+      booking.phone ? `Phone: ${booking.phone}` : null,
+      booking.notes ? `Note: ${booking.notes}` : null
+    ].filter(Boolean).join('\n');
+    const response = await fetch(
+      `${API}/calendars/${encodeURIComponent(config.calendar)}/events?sendUpdates=none`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          summary: `Own. Interior Design · ${BOOKING_KINDS[booking.kind]}`,
+          description,
+          start: { dateTime: start.toISOString(), timeZone: 'Europe/London' },
+          end: { dateTime: end.toISOString(), timeZone: 'Europe/London' }
+        }),
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000)
+      }
+    );
+    if (!response.ok) return null;
+    const body = await response.json() as { id?: unknown };
+    return typeof body.id === 'string' && body.id ? body.id : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteBookingEvent(config: CalendarConfig, eventId: string): Promise<boolean> {
+  try {
+    const token = await getToken(config.connector, tokenParams(config, [WRITE_SCOPE]), { forceRefresh: true });
+    const response = await fetch(
+      `${API}/calendars/${encodeURIComponent(config.calendar)}/events/${encodeURIComponent(eventId)}?sendUpdates=none`,
+      {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${token}` },
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000)
+      }
+    );
+    return response.ok || response.status === 404;
+  } catch {
+    return false;
+  }
+}

@@ -44,6 +44,8 @@ export interface Mail {
   status: 'queued' | 'sending' | 'sent' | 'attention';
   template_version?: number | null;
   failure_reason?: string | null;
+  delivery_status?: 'delivered' | 'delayed' | 'bounced' | 'complained' | null;
+  delivery_event_at?: string | null;
 }
 
 export interface EnquirySummary {

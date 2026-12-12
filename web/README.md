@@ -50,9 +50,29 @@ The Desk validates new Supabase keys against its current Auth project. A manual 
 
 In the Desk's **Approved email → Resend OAuth setup**, save the connector UID (`oauth/…`) and your Desk owner user ID, then deploy. Sign in with Resend, choose the workspace with the verified sender, and select **Check Resend connection**. The check requests a sending token and sends no email. Save OAuth sending mode when the approval queue is empty, pause new approvals until the next deployment completes, and use the same Resend workspace on both sides of a switch to preserve delivery idempotency. OAuth applies to approved email and owner notices. Receiving credentials and the webhook stay in **Email intake**. To revert, verify that the saved sending key is for the same Resend workspace, save API key sending mode and deploy. To retire a grant, revoke it in the provider or Vercel Connect. Use separate connectors for staging and live workspaces.
 
-**Log in with Google** connects a single calendar to the Projects page. Create a Google connector in Vercel Connect and give the Desk project access in Production. Set the connector's Google Calendar scope to `calendar.events.owned.readonly`. In Google Calendar, create a separate studio calendar owned by the account that will grant access. Under **Settings and sharing → Integrate calendar**, copy its `@group.calendar.google.com` ID. In Studio Desk's **Integrations → Google Calendar**, save the connector UID (`google/…`), your Desk owner user ID and the calendar ID, then deploy. Sign in with Google and select **Check calendar access**. Use a separate test calendar and connector for staging. [Vercel Google connector](https://vercel.com/connect/google) · [Google Calendar scopes](https://developers.google.com/workspace/calendar/api/auth)
+**Log in with Google** connects a single calendar to the Projects page and the booking diary. Create a Google connector in Vercel Connect and give the Desk project access in Production. Set the connector's Google Calendar scopes to `calendar.events.owned.readonly` and `calendar.events.owned` so the Projects view can read and bookings can create and remove events; a read-only grant still shows busy times but cannot write them. Reconnect Google after changing the scopes. In Google Calendar, create a separate studio calendar owned by the account that will grant access. Under **Settings and sharing → Integrate calendar**, copy its `@group.calendar.google.com` ID. In Studio Desk's **Integrations → Google Calendar**, save the connector UID (`google/…`), your Desk owner user ID and the calendar ID, then deploy. Sign in with Google and select **Check calendar access**. Use a separate test calendar and connector for staging. [Vercel Google connector](https://vercel.com/connect/google) · [Google Calendar scopes](https://developers.google.com/workspace/calendar/api/auth)
 
 Projects shows up to eight event titles and times from the next 30 days to signed-in Desk staff and owners. The read is limited to the configured studio calendar. Private, confidential and cancelled events are omitted. Calendar data is requested on demand for the staff view and is excluded from Desk storage, agent prompts and public project links. Keep details suitable for staff sharing on the selected calendar. To end access, use **Disconnect Google** and revoke the app's access in your Google account if the provider grant remains active.
+
+## Client conversations
+
+The owner-only **Customers** page finds a customer by name or email and shows one thread of inbound replies and studio emails, next to their enquiries, projects, questions, follow-ups and leads. Staff can write a reply from the thread. The reply becomes a review task and one approved queue row, with the inbound Message-ID as its parent; the normal worker sends it. The RPC `studio_queue_customer_reply` keeps the insert atomic and owner-only. Migration `20261212220000_customer_reply.sql` adds it.
+
+## Client project page
+
+Each project can create a public client link. The linked page shows the current stage, photo updates, decisions waiting for approval, quote and payment status, and a signoff button. The link is a capability URL: treat it like a password and revoke it when work ends. The owner project page creates, copies and revokes the link, and records photo updates, decisions and payments. Migration `20261212230000_client_portal.sql` adds the tables and RPCs.
+
+## Email delivery events and suppression
+
+A `sent` queue row only means Resend accepted the message. Set `RESEND_EVENTS_WEBHOOK_SECRET` (the Svix signing secret) and register `https://<desk-domain>/api/mail/events` in Resend. Signed `email.delivered`, `email.delivery_delayed`, `email.bounced` and `email.complained` events update `studio_outbox.delivery_status` and are shown on the task, quote and Integrations rows and in the mail API. A bounce or complaint adds the address to `studio_email_suppressions`; later sends to that address are held in `attention` before any provider request. Owners can review and remove a suppression in **Integrations**. Migration `20261212210000_mail_delivery.sql` adds the columns and list. The endpoint returns 503 until the secret is set.
+
+## Sourcing board
+
+**Sourcing** collects products from links. The Desk fetches the page metadata for the image, title, supplier, price and lead time, then adds the item to a project room. A public share link lets the client approve or decline each item. Approved items become project orders with a reference. Migration `20261212240000_sourcing.sql` adds the tables and share RPCs. A link that cannot be fetched can still be saved with the details entered by hand.
+
+## Booking and calendar
+
+The public `/book` page offers a consultation or site visit. It reads Google Calendar free/busy for the configured studio calendar and refuses a slot that overlaps. Staff see requests at `/bookings` and can confirm or cancel them. A confirmation writes a Google Calendar event; a cancellation removes it. The request is kept when the calendar is not connected, and the page says the event was not created. The write path needs the `calendar.events.owned` scope. Without it, requests still arrive but no event is written. Migration `20261212250000_booking.sql` adds the booking table and slot guard.
 
 ## own.site website improvements
 
@@ -86,7 +106,7 @@ npx --yes supabase@3.5.0 start
 npx --yes supabase@3.5.0 db reset
 ```
 
-The reset command rebuilds the local Supabase database and applies every numbered migration. Use it only with disposable local data. CI applies the migrations from scratch in PGlite and runs the row-policy and worker tests.
+The reset command rebuilds the local Supabase database and applies every numbered migration. Use it only with disposable local data. CI applies the migrations from scratch in PGlite and runs the row-policy and worker tests. Apply migrations `20261212210000` through `20261212250000` to staging and production in numeric order; they add mail delivery, customer replies, the client portal, sourcing and bookings.
 
 For hosted changes, link the CLI to the **dedicated Studio Desk project**, inspect the pending migrations and apply in order:
 

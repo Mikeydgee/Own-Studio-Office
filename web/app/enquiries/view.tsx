@@ -10,7 +10,7 @@ import {
 } from '../../lib/quote-document';
 import { createQuoteDocument, recordEnquiryQuote, sendQuoteDocument, skipEnquiryLead, updateEnquiry } from './actions';
 import { retryMail } from '../mail-actions';
-import { mailRetryNoticeOk, mailRetryNotices } from '../../lib/mail-retry';
+import { mailDeliveryLabel, mailRetryNoticeOk, mailRetryNotices } from '../../lib/mail-retry';
 
 const accountLabels = {
   matched: 'Matching account',
@@ -88,6 +88,7 @@ function EnquiryDetail({ enquiry, preview, owner, progress, count, documents = [
               <div>
                 <strong>Version {document.version}</strong>
                 <small>{formatPounds(document.total_pence)} · sent {growthDate(document.sent_on)} · valid until {growthDate(document.valid_until)}</small>
+                {document.delivery_status && <small className="muted">Delivery: {mailDeliveryLabel(document.delivery_status)}</small>}
                 {document.status === 'attention' && document.failure_reason && <small className="muted">{document.failure_reason}</small>}
                 {document.status === 'attention' && document.mail_id && <form action={retryMail}>
                   <input type="hidden" name="mail" value={document.mail_id} />

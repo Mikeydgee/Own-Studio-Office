@@ -1,0 +1,254 @@
+.add summary.addSummary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 22px;
+  min-height: 54px;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+.add summary.addSummary::-webkit-details-marker {
+  display: none;
+}
+.add[open] summary.addSummary {
+  border-bottom: 1px solid var(--rule);
+}
+.addForm {
+  padding: 20px 22px 22px;
+}
+.room {
+  margin-top: 20px;
+}
+.room + .room {
+  border-top: 1px solid var(--rule);
+  padding-top: 18px;
+}
+.room h3 {
+  font-size: 1.45rem;
+  margin-bottom: 8px;
+}
+.items {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 12px;
+}
+.item {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  background: var(--card);
+  min-width: 0;
+}
+.image {
+  width: 92px;
+  height: 92px;
+  object-fit: cover;
+  background: var(--linen);
+}
+.imageFallback {
+  width: 92px;
+  height: 92px;
+  display: grid;
+  place-items: center;
+  background: var(--linen);
+  color: var(--soft);
+}
+.itemBody {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.itemTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.roomTag {
+  color: var(--soft);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.itemTitle {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.itemTitle svg {
+  flex-shrink: 0;
+}
+.meta {
+  color: var(--soft);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.note {
+  color: var(--soft);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.inlineForm {
+  display: flex;
+  gap: 12px;
+  border-top: 1px solid var(--rule);
+  padding-top: 8px;
+  margin-top: 2px;
+}
+.inlineForm button {
+  font-size: 11px;
+}
+.orderForm {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  border-top: 1px solid var(--rule);
+  padding-top: 9px;
+  margin-top: 2px;
+}
+.orderForm input {
+  min-width: 0;
+  width: 130px;
+  padding: 6px 8px;
+  border: 1px solid var(--stone);
+  background: var(--paper);
+  font-size: 11px;
+}
+.orderForm :global(.button) {
+  min-height: 32px;
+  padding: 5px 9px;
+  font-size: 10px;
+}
+.share {
+  margin-bottom: 14px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+.share summary {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 10px 12px;
+  min-height: 42px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  list-style: none;
+}
+.share summary::-webkit-details-marker {
+  display: none;
+}
+.share form {
+  padding: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.publicHead h1 {
+  font-size: clamp(2.7rem, 5vw, 4.3rem);
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+.publicHead > p:not(.eyebrow) {
+  color: var(--soft);
+  font-size: 14px;
+}
+.publicRoom {
+  margin-top: 26px;
+}
+.publicRoom h2 {
+  font-size: 1.85rem;
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 8px;
+}
+.publicItems {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.publicItem {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--rule);
+  background: var(--card);
+}
+.publicItem img {
+  width: 110px;
+  height: 110px;
+  object-fit: cover;
+  background: var(--linen);
+}
+.publicBody {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  min-width: 0;
+}
+.publicBody > a {
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.publicBody p {
+  color: var(--soft);
+  font-size: 12px;
+}
+.decision {
+  margin-top: 4px;
+  border-top: 1px solid var(--rule);
+  padding-top: 6px;
+}
+.decision summary {
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  color: #7f4427;
+  min-height: 28px;
+}
+.decision form {
+  margin-top: 8px;
+}
+.decision label {
+  font-size: 11px;
+}
+.decision input,
+.decision textarea {
+  font-size: 12px;
+}
+@media (max-width: 680px) {
+  .item {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+  .image,
+  .imageFallback {
+    width: 72px;
+    height: 72px;
+  }
+  .publicItem {
+    grid-template-columns: 1fr;
+  }
+  .publicItem img {
+    width: 100%;
+    height: 180px;
+  }
+}

@@ -339,3 +339,19 @@
 .mail-retry{margin:14px 0}
 .mail-retry .quote-document-list li{grid-template-columns:1fr;gap:8px;align-items:start}
 .mail-retry .quote-document-list .button{width:100%}
+
+/* One conversation per client. */
+.email-thread-panel{margin-bottom:18px}
+.email-thread{list-style:none;display:grid;gap:10px;margin:0;padding:16px 18px}
+.email-message{display:grid;gap:6px;padding:13px 15px;border:1px solid var(--rule);background:var(--paper)}
+.email-message[data-direction="in"]{background:var(--blush);border-color:#dfc3ae}
+.email-message-top{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.email-message-top time{font-size:11px;color:var(--soft)}
+.email-message strong{font-size:13px}
+.email-message details{margin-top:2px}
+.email-message summary{font-size:11px;color:var(--clay);cursor:pointer;list-style:none}
+.email-message summary::-webkit-details-marker{display:none}
+.email-message p{margin:8px 0 0;white-space:pre-wrap;font-size:12.5px;line-height:1.6;color:var(--soft)}
+.email-message small.muted{font-size:11px}
+.email-reply{margin:0 18px 18px;padding:14px 15px;border:1px solid var(--rule);background:var(--blush)}
+.email-reply .button{justify-self:start}

@@ -48,6 +48,8 @@ export interface QuoteDocumentRecord {
   failure_reason?: string | null;
   mail_id?: string | null;
   mail_status?: string | null;
+  delivery_status?: string | null;
+  delivery_event_at?: string | null;
 }
 
 /** A quote is valid for 30 days from the day it is sent. */

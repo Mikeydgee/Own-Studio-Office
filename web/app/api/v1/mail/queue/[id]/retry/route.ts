@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FIELDS = 'id,recipient,subject,status,attempts,failure_reason,provider_id,approved_at,claimed_at,sent_at,task_id,question_id,followup_id,quote_document_id';
+const FIELDS = 'id,recipient,subject,status,attempts,failure_reason,provider_id,approved_at,claimed_at,sent_at,task_id,question_id,followup_id,quote_document_id,delivery_status,delivery_event_at';
 const NO_STORE = { 'cache-control': 'no-store' };
 
 interface Attempt {

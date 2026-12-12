@@ -1,0 +1,196 @@
+export const paymentStatuses = ['not_set', 'deposit_due', 'deposit_paid', 'paid_in_full'] as const;
+export type PaymentStatus = (typeof paymentStatuses)[number];
+
+export const paymentLabels: Record<PaymentStatus, string> = {
+  not_set: 'No payment update yet',
+  deposit_due: 'Deposit due',
+  deposit_paid: 'Deposit paid',
+  paid_in_full: 'Paid in full'
+};
+
+export function isPaymentStatus(value: unknown): value is PaymentStatus {
+  return typeof value === 'string' && (paymentStatuses as readonly string[]).includes(value);
+}
+
+export function paymentLabel(value: unknown): string {
+  return isPaymentStatus(value) ? paymentLabels[value] : paymentLabels.not_set;
+}
+
+export const isPortalToken = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
+
+export const isUuid = (value: unknown): value is string =>
+  typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
+export interface PortalProject {
+  id: string;
+  title: string;
+  payment_status: PaymentStatus;
+  signoff_status: 'pending' | 'signed' | null;
+  open_snags: number | null;
+  source_enquiry_id?: string | null;
+}
+
+export interface PortalUpdate {
+  id: string;
+  title: string;
+  note: string;
+  image_url: string | null;
+  created_at: string;
+}
+
+export interface PortalDecision {
+  id: string;
+  title: string;
+  detail: string;
+  needed_by: string | null;
+}
+
+export interface PortalQuote {
+  version: number;
+  status: string;
+  sent_at: string | null;
+}
+
+export interface ClientPortalData {
+  project: {
+    title: string;
+    current_stage: number;
+    progress: number;
+    next_step: string;
+    payment_status: PaymentStatus;
+    signoff_status: 'pending' | 'signed' | null;
+    can_sign: boolean;
+  };
+  updates: PortalUpdate[];
+  decisions: PortalDecision[];
+  quote: PortalQuote | null;
+}
+
+const text = (value: unknown, max: number) =>
+  typeof value === 'string' && value.trim().length > 0 && value.length <= max ? value : null;
+
+const optionalText = (value: unknown, max: number) =>
+  typeof value === 'string' && value.length <= max ? value : null;
+
+const whole = (value: unknown, min: number, max: number) =>
+  typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : null;
+
+// The RPC returns JSON. This projection is the second guard: only fields the
+// client may see survive, even if the SQL projection changes later.
+export function safePortal(value: unknown): ClientPortalData | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const project = raw.project;
+  if (!project || typeof project !== 'object' || Array.isArray(project)) return null;
+  const p = project as Record<string, unknown>;
+  const title = text(p.title, 160);
+  const stage = whole(p.current_stage, 0, 6);
+  const progress = whole(p.progress, 0, 100);
+  const nextStep = optionalText(p.next_step, 300);
+  const signoff = p.signoff_status === 'pending' || p.signoff_status === 'signed' ? p.signoff_status : null;
+  if (!title || stage === null || progress === null || nextStep === null) return null;
+
+  const updates = Array.isArray(raw.updates) ? raw.updates.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const row = item as Record<string, unknown>;
+    const id = isUuid(row.id) ? row.id : null;
+    const updateTitle = text(row.title, 160);
+    const note = text(row.note, 2000);
+    const created = typeof row.created_at === 'string' ? row.created_at : null;
+    if (!id || !updateTitle || !note || !created) return [];
+    const image = typeof row.image_url === 'string' && isPortalImageUrl(row.image_url) ? row.image_url : null;
+    return [{ id, title: updateTitle, note, image_url: image, created_at: created }];
+  }) : [];
+
+  const decisions = Array.isArray(raw.decisions) ? raw.decisions.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const row = item as Record<string, unknown>;
+    const id = isUuid(row.id) ? row.id : null;
+    const decisionTitle = text(row.title, 160);
+    const detail = text(row.detail, 2000);
+    if (!id || !decisionTitle || !detail) return [];
+    return [{ id, title: decisionTitle, detail, needed_by: typeof row.needed_by === 'string' ? row.needed_by : null }];
+  }) : [];
+
+  let quote: PortalQuote | null = null;
+  if (raw.quote && typeof raw.quote === 'object' && !Array.isArray(raw.quote)) {
+    const q = raw.quote as Record<string, unknown>;
+    const version = whole(q.version, 1, 999);
+    const status = typeof q.status === 'string' ? q.status : null;
+    if (version !== null && status) {
+      quote = { version, status, sent_at: typeof q.sent_at === 'string' ? q.sent_at : null };
+    }
+  }
+
+  return {
+    project: {
+      title,
+      current_stage: stage,
+      progress,
+      next_step: nextStep,
+      payment_status: isPaymentStatus(p.payment_status) ? p.payment_status : 'not_set',
+      signoff_status: signoff,
+      can_sign: p.can_sign === true
+    },
+    updates,
+    decisions,
+    quote
+  };
+}
+
+export function canClientSign(project: Pick<ClientPortalData['project'], 'signoff_status' | 'can_sign'>): boolean {
+  return project.signoff_status === 'pending' && project.can_sign;
+}
+
+export function isPortalImageUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 2048) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password && Boolean(url.hostname)
+      && (!url.port || url.port === '443');
+  } catch {
+    return false;
+  }
+}
+
+export function portalImagePath(token: string, update: string): string {
+  return `/client/${token}/photo/${update}`;
+}
+
+// The public image route fetches a staff-supplied URL. It must never reach a
+// loopback or private address, including an IPv4 address embedded in IPv6.
+export function isPublicAddress(address: string): boolean {
+  const lower = address.toLowerCase();
+  if (/^::ffff:(\d+\.\d+\.\d+\.\d+)$/.test(lower)) {
+    return isPublicAddress(lower.replace('::ffff:', ''));
+  }
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(lower)) {
+    const [a, b] = lower.split('.').map(Number);
+    if (a === 0 || a === 10 || a === 127) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a === 192 && b === 0) return false;
+    if (a === 198 && (b === 18 || b === 19)) return false;
+    if (a >= 224) return false;
+    return true;
+  }
+  if (!lower.includes(':')) return false;
+  if (lower === '::' || lower === '::1') return false;
+  if (/^f[cd][0-9a-f]{2}:/.test(lower)) return false;
+  if (/^fe[89ab][0-9a-f]:/.test(lower)) return false;
+  if (/^ff[0-9a-f]{2}:/.test(lower)) return false;
+  if (/^2001:db8:/.test(lower)) return false;
+  return true;
+}
+
+export const portalNotices: Record<string, string> = {
+  approved: 'Decision approved. The studio can see your answer.',
+  declined: 'Decision declined. The studio can see your answer.',
+  signed: 'Thank you. The project is signed off.',
+  invalid: 'That action could not be completed. Check the details and try again.'
+};
+
+export const portalNoticeIsError = (code: string | undefined) => code === 'invalid';

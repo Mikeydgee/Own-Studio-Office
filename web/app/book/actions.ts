@@ -1,0 +1,97 @@
+'use server';
+
+import { workerConfigured } from '../../lib/config';
+import { googleCalendarConfig } from '../../lib/google-calendar';
+import { createBookingEvent } from '../../lib/calendar-booking';
+import {
+  BOOKING_KINDS, bookingIcs, bookingProblem, formatBookingDate, isBookingKind, type BookingState
+} from '../../lib/booking';
+import { systemClient } from '../../lib/supabase';
+
+const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
+
+export async function createBooking(_: BookingState, form: FormData): Promise<BookingState> {
+  if (!workerConfigured()) return { ok: false, message: 'The booking diary is not available right now.' };
+  if (value(form, 'website')) return { ok: true, message: 'Thank you. The studio will confirm by email.' };
+  if (form.get('consent') !== 'yes') return { ok: false, message: 'Please agree to be contacted about this booking.' };
+
+  const input = {
+    name: value(form, 'name'),
+    email: value(form, 'email').toLowerCase(),
+    phone: value(form, 'phone'),
+    kind: value(form, 'kind'),
+    slot: value(form, 'slot'),
+    notes: value(form, 'notes')
+  };
+  const problem = bookingProblem(input);
+  if (problem) return { ok: false, message: problem };
+  if (!isBookingKind(input.kind)) return { ok: false, message: 'Choose a consultation or a site visit.' };
+
+  const db = systemClient();
+  const startsAt = new Date(input.slot).toISOString();
+  const { data: existing } = await db.from('studio_bookings').select('id')
+    .eq('starts_at', startsAt).in('status', ['pending', 'confirmed']).maybeSingle();
+  if (existing) return { ok: false, message: 'That time was just taken. Please choose another.' };
+
+  const { data: booking, error } = await db.from('studio_bookings').insert({
+    name: input.name.slice(0, 120),
+    email: input.email,
+    phone: input.phone || null,
+    kind: input.kind,
+    starts_at: startsAt,
+    notes: input.notes ? input.notes.slice(0, 2000) : null
+  }).select('id,name,email,phone,kind,starts_at,notes').single();
+  if (error || !booking) {
+    return {
+      ok: false,
+      message: error?.code === '23505'
+        ? 'That time was just taken. Please choose another.'
+        : 'The booking could not be saved. Please try again.'
+    };
+  }
+
+  const label = BOOKING_KINDS[input.kind];
+  const when = formatBookingDate(booking.starts_at);
+  const detail = [
+    `New ${label.toLowerCase()} request.`,
+    `Name: ${input.name}`,
+    `Email: ${input.email}`,
+    input.phone ? `Phone: ${input.phone}` : null,
+    `Time: ${when} (Europe/London)`,
+    input.notes ? `Note:\n${input.notes}` : null
+  ].filter(Boolean).join('\n').slice(0, 8000);
+
+  const { data: task } = await db.from('studio_tasks').insert({
+    title: `Booking: ${label} — ${input.name}`.slice(0, 160),
+    detail,
+    lane: 'Studio',
+    agent: 'michael',
+    status: 'review',
+    source_email: input.email,
+    due_at: booking.starts_at,
+    source_event: `booking:${booking.id}`
+  }).select('id').maybeSingle();
+  if (task?.id) await db.from('studio_bookings').update({ task_id: task.id }).eq('id', booking.id);
+
+  const config = googleCalendarConfig();
+  const eventId = config ? await createBookingEvent(config, {
+    id: booking.id,
+    name: booking.name,
+    email: booking.email,
+    phone: booking.phone,
+    kind: input.kind,
+    starts_at: booking.starts_at,
+    notes: booking.notes
+  }) : null;
+  if (eventId) await db.from('studio_bookings').update({ calendar_event_id: eventId }).eq('id', booking.id);
+
+  return {
+    ok: true,
+    message: `Thank you, ${input.name}. Your ${label.toLowerCase()} request is in. The studio will confirm by email.`,
+    when,
+    ics: bookingIcs({
+      id: booking.id, starts_at: booking.starts_at, kind: input.kind,
+      name: booking.name, email: booking.email, notes: booking.notes
+    })
+  };
+}

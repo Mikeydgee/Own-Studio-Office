@@ -121,6 +121,43 @@ test('customer links keep both search values and encode spaces', () => {
   assert.equal(customerHref('', ''), '/customers');
 });
 
+test('a customer conversation shows only that email and keeps messages in time order', () => {
+  const profile = buildCustomerProfile(base({
+    emails: [
+      {
+        id: 'mail-in', direction: 'in', email: 'Alex@Example.com', subject: 'Re: the quote',
+        body: 'The scope looks right.', at: '2026-12-10T16:40:00Z', status: 'review',
+        message_id: '<in@example.com>'
+      },
+      {
+        id: 'mail-out', direction: 'out', email: 'alex@example.com', subject: 'Your quote',
+        body: 'The quote is attached.', at: '2026-12-09T11:10:00Z', status: 'sent', delivery_status: 'delivered'
+      },
+      {
+        id: 'mail-other', direction: 'in', email: 'sam@example.com', subject: 'Unrelated',
+        body: 'Different customer.', at: '2026-12-11T09:00:00Z'
+      }
+    ]
+  }), '2026-12-11');
+  assert.deepEqual(profile.emails.map((message) => message.id), ['mail-out', 'mail-in']);
+  assert.equal(profile.timeline[0].kind, 'email');
+  assert.match(profile.timeline[0].title, /Email received/);
+  assert.match(profile.timeline[0].detail, /Delivered|Received|From the client/);
+  assert.equal(profile.timeline.filter((item) => item.kind === 'email').length, 2);
+});
+
+test('a name lookup still finds the customer email thread', () => {
+  const profile = buildCustomerProfile(base({
+    email: '',
+    emails: [{
+      id: 'mail-in', direction: 'in', email: 'alex@example.com', subject: 'Re: the quote',
+      body: 'The scope looks right.', at: '2026-12-10T16:40:00Z'
+    }]
+  }), '2026-12-11');
+  assert.equal(profile.email, 'alex@example.com');
+  assert.equal(profile.emails.length, 1);
+});
+
 test('the preview customer uses the same builder and has a useful next action', () => {
   const profile = demoCustomer('Alex Sample');
   assert.equal(profile.name, 'Alex Sample');

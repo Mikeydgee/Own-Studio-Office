@@ -75,7 +75,8 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_drawing_issues', 'studio_project_decisions', 'studio_notifications', 'studio_runs', 'studio_site_scan', 'studio_site_suggestions',
       'studio_documents', 'studio_document_revisions', 'studio_email_templates', 'studio_email_template_revisions',
       'studio_opportunities', 'studio_campaigns', 'studio_questions', 'studio_followups',
-      'studio_social_posts', 'studio_growth_reviews', 'studio_enquiry_lead_skips']) {
+      'studio_social_posts', 'studio_growth_reviews', 'studio_enquiry_lead_skips',
+      'studio_email_suppressions', 'studio_project_updates', 'studio_sourcing_items', 'studio_bookings']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
   } finally {
@@ -87,6 +88,50 @@ async function assume(db: PGlite, role: 'authenticated' | 'anon' | 'service_role
   await db.exec(`set role ${role}`);
   await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal })]);
 }
+
+test('suppressed addresses stay owner-visible and a customer reply queues one approved email', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    await db.query("insert into studio_email_suppressions(address,reason,detail) values ('bounced@resend.dev','bounced','Mailbox full')");
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ address: string }>('select address from studio_email_suppressions')).rows.length, 1);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await db.query('select address from studio_email_suppressions')).rows.length, 0);
+    assert.equal((await db.query<{ mail: string | null }>(
+      "select studio_queue_customer_reply('nadia@example.com','Re: your quote','Hello','<parent@example.com>','<parent@example.com>') as mail"
+    )).rows[0].mail, null);
+
+    await assume(db, 'anon');
+    await assert.rejects(db.query('select address from studio_email_suppressions'));
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const created = await db.query<{ mail: string }>(
+      "select studio_queue_customer_reply('nadia@example.com','Re: your quote','Hello Nadia','<parent@example.com>','<parent@example.com>') as mail"
+    );
+    const mailId = created.rows[0].mail;
+    assert.match(mailId, /^[0-9a-f-]{36}$/);
+    const row = await db.query<{
+      source_email: string; status: string; recipient: string; in_reply_to: string | null; subject: string;
+    }>('select t.source_email, t.status, o.recipient, o.in_reply_to, o.subject ' +
+      'from studio_outbox o join studio_tasks t on t.id = o.task_id where o.id = $1', [mailId]);
+    assert.equal(row.rows[0].source_email, 'nadia@example.com');
+    assert.equal(row.rows[0].status, 'review');
+    assert.equal(row.rows[0].recipient, 'nadia@example.com');
+    assert.equal(row.rows[0].in_reply_to, '<parent@example.com>');
+    assert.equal(row.rows[0].subject, 'Re: your quote');
+    assert.equal((await db.query<{ mail: string | null }>(
+      "select studio_queue_customer_reply('not-an-email','Re: x','Hello',null,null) as mail"
+    )).rows[0].mail, null);
+
+    await db.query('delete from studio_email_suppressions where address = $1', ['bounced@resend.dev']);
+    assert.equal((await db.query('select address from studio_email_suppressions')).rows.length, 0);
+  } finally {
+    await db.close();
+  }
+});
 
 test('company documents stay hidden until the owner approves each revision', async () => {
   const db = await install();

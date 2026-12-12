@@ -4,7 +4,7 @@ import { systemClient } from '../../../../../lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
-const FIELDS = 'id,recipient,subject,status,attempts,failure_reason,provider_id,approved_at,claimed_at,sent_at,task_id,question_id,followup_id,quote_document_id';
+const FIELDS = 'id,recipient,subject,status,attempts,failure_reason,provider_id,approved_at,claimed_at,sent_at,task_id,question_id,followup_id,quote_document_id,delivery_status,delivery_event_at';
 
 export async function GET(request: Request) {
   const auth = mailApiAuth(request);

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { ArrowRight, CalendarClock, Check, CircleAlert, Clock3, Inbox, Plus, Sparkles } from 'lucide-react';
 import { approveEmail, changeTask, createTask, deleteFinishedTask, modifyTask } from './studio-actions';
 import { retryMail } from './mail-actions';
-import { mailRetryNoticeOk, mailRetryNotices } from '../lib/mail-retry';
+import { mailDeliveryLabel, mailRetryNoticeOk, mailRetryNotices } from '../lib/mail-retry';
 import { forwardDecision } from './knowledge/actions';
 import { TemplateEmailForm } from './template-email-form';
 import type { EmailTemplate } from '../lib/email-template';
@@ -107,6 +107,8 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
       {mail ? <details className="mail" open={mail.status === 'attention'}>
         <summary>Email {mail.status === 'attention' ? 'needs attention' : mail.status}</summary>
         <p><strong>{mail.recipient}</strong> · {mail.subject}</p><p className="prose">{mail.body}</p>
+        {mail.delivery_status && <p className="muted">Delivery: {mailDeliveryLabel(mail.delivery_status)}
+          {mail.delivery_event_at ? ` · ${ukDate.format(new Date(mail.delivery_event_at))}` : ''}</p>}
         {mail.template_version ? <p className="muted">From an approved template, version {mail.template_version}.</p> : null}
         {mail.status === 'attention' && <>
           <p className="muted">{mail.failure_reason ?? 'Check the sending provider before trying again.'}</p>

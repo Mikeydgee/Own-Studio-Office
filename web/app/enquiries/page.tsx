@@ -33,17 +33,21 @@ export default async function EnquiryPage({ searchParams }: { searchParams: Prom
   ]) : [null, null, null];
   const quoteDocuments = (documents?.data ?? []) as QuoteDocumentRecord[];
   const mailRows = quoteDocuments.length
-    ? await db.from('studio_outbox').select('id,quote_document_id,failure_reason,status')
+    ? await db.from('studio_outbox').select('id,quote_document_id,failure_reason,status,delivery_status,delivery_event_at')
       .in('quote_document_id', quoteDocuments.map((document) => document.id))
     : null;
   const documentsWithReasons = quoteDocuments.map((document) => {
-    const row = (mailRows?.data ?? []).find((item: { quote_document_id: string; id: string; failure_reason: string | null; status: string }) =>
-      item.quote_document_id === document.id);
+    const row = (mailRows?.data ?? []).find((item: {
+      quote_document_id: string; id: string; failure_reason: string | null; status: string;
+      delivery_status: string | null; delivery_event_at: string | null;
+    }) => item.quote_document_id === document.id);
     return {
       ...document,
       failure_reason: row?.failure_reason ?? null,
       mail_id: row?.id ?? null,
-      mail_status: row?.status ?? null
+      mail_status: row?.status ?? null,
+      delivery_status: row?.delivery_status ?? null,
+      delivery_event_at: row?.delivery_event_at ?? null
     };
   });
   return <Shell active="enquiries" owner={owner}>

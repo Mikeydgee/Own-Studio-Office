@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { requireMember } from '../lib/access';
 import { sendApprovedMail } from '../lib/approved-mail';
 import { outboundProblem } from '../lib/config';
-import { isEnquiryId } from '../lib/studio';
+import { isEmail, isEnquiryId } from '../lib/studio';
 
 function followUp(form: FormData, code: string): never {
   const view = form.get('view');
@@ -17,6 +17,16 @@ function followUp(form: FormData, code: string): never {
     redirect(`/?task=${task}&mail=${code}#review`);
   }
   redirect(`/integrations?mail=${code}`);
+}
+
+// Removing a suppression allows a fixed address to receive studio email again.
+export async function clearMailSuppression(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/?notice=denied');
+  const address = String(form.get('address') ?? '').trim().toLowerCase();
+  if (!isEmail(address)) redirect('/integrations?mail=suppression-invalid');
+  const { error } = await db.from('studio_email_suppressions').delete().eq('address', address);
+  redirect(`/integrations?mail=${error ? 'suppression-failed' : 'suppression-cleared'}`);
 }
 
 // The retry claim and the provider send use one row. A sent row has a provider

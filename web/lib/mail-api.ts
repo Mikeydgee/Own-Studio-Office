@@ -53,6 +53,8 @@ export interface QueueRow {
   question_id: string | null;
   followup_id: string | null;
   quote_document_id: string | null;
+  delivery_status: string | null;
+  delivery_event_at: string | null;
 }
 
 export function mailApiRow(row: QueueRow) {
@@ -70,7 +72,9 @@ export function mailApiRow(row: QueueRow) {
     task_id: row.task_id,
     question_id: row.question_id,
     followup_id: row.followup_id,
-    quote_document_id: row.quote_document_id
+    quote_document_id: row.quote_document_id,
+    delivery_status: row.delivery_status,
+    delivery_event_at: row.delivery_event_at
   };
 }
 

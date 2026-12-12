@@ -51,11 +51,13 @@ test('the API row keeps the queue facts and leaves the message body out', () => 
     id: '11111111-1111-4111-8111-111111111111', recipient: 'client@example.com',
     subject: 'Your quote', status: 'attention', attempts: 2, failure_reason: 'Resend refused the email: domain not verified',
     provider_id: null, approved_at: '2026-12-12T09:00:00+00:00', claimed_at: null, sent_at: null,
-    task_id: null, question_id: null, followup_id: null, quote_document_id: null
+    task_id: null, question_id: null, followup_id: null, quote_document_id: null,
+    delivery_status: 'bounced', delivery_event_at: '2026-12-12T10:00:00+00:00'
   };
   const output = mailApiRow(row);
   assert.equal(output.failure_reason, 'Resend refused the email: domain not verified');
   assert.equal(output.attempts, 2);
+  assert.equal(output.delivery_status, 'bounced');
   assert.ok(!('body' in output));
 });
 

@@ -48,6 +48,22 @@ export async function sendApprovedMail(deps: { db?: ReturnType<typeof systemClie
     return false;
   }
 
+  // A bounced or complaining address is held before the provider call. The
+  // owner can remove a wrong suppression from Integrations.
+  const { data: suppressed, error: suppressionError } = await db.from('studio_email_suppressions')
+    .select('reason').eq('address', mail.recipient.trim().toLowerCase()).maybeSingle();
+  if (suppressionError) throw new Error('Suppression list unavailable');
+  if (suppressed) {
+    const reason = suppressed.reason === 'complained'
+      ? 'This address is suppressed after a spam complaint. An owner can remove the suppression in Integrations.'
+      : 'This address is suppressed after a bounce. An owner can remove the suppression in Integrations.';
+    const { error: holdError } = await db.from('studio_outbox').update({
+      status: 'attention', claim_token: null, failure_reason: reason, delivery_status: null, delivery_event_at: null
+    }).eq('id', mail.id).eq('claim_token', mail.claim_token);
+    if (holdError) throw new Error('Email hold could not be recorded');
+    return false;
+  }
+
   // A quote email carries its stored PDF. A missing file stops the send, so
   // the queue keeps the row for a retry instead of sending a broken promise.
   let attachments: { filename: string; content: string }[] | undefined;
