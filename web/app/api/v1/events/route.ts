@@ -1,8 +1,48 @@
 import { withBookingApi } from '../../../../lib/booking-api';
 import { bookingApiError, bookingApiJson } from '../../../../lib/booking-api-contract';
-import { INBOUND_BODY_MAX_BYTES, parseInboundEvent } from '../../../../lib/inbound-events';
+import {
+  INBOUND_BODY_MAX_BYTES, encodeInboundEventCursor, inboundEventView, parseInboundEvent,
+  parseInboundEventQuery, type InboundEventApiRow
+} from '../../../../lib/inbound-events';
 
 export const dynamic = 'force-dynamic';
+
+/** One page of received events, newest first, with an optional type and time filter. */
+export async function GET(request: Request) {
+  return withBookingApi(request, 'events:read', async ({ db, ownerId }) => {
+    const parsed = parseInboundEventQuery(new URL(request.url).searchParams);
+    if (!parsed.ok) {
+      return bookingApiError(400, 'invalid_input', parsed.problem.message, parsed.problem.field);
+    }
+    const query = parsed.query;
+    const { data, error } = await db.rpc('studio_api_event_page', {
+      p_owner: ownerId,
+      p_limit: query.limit + 1,
+      p_type: query.type,
+      p_since: query.since,
+      p_until: query.until,
+      p_cursor_at: query.cursor?.at ?? null,
+      p_cursor_id: query.cursor?.id ?? null
+    });
+    if (error) {
+      return bookingApiError(500, 'database_error', 'Received events could not be read.');
+    }
+    const found = (data ?? []) as InboundEventApiRow[];
+    const rows = found.slice(0, query.limit);
+    const last = rows[rows.length - 1];
+    return bookingApiJson({
+      data: rows.map(inboundEventView),
+      pagination: {
+        limit: query.limit,
+        has_more: found.length > query.limit,
+        next_cursor: found.length > query.limit && last
+          ? encodeInboundEventCursor({ at: last.received_at, id: last.event_id })
+          : null
+      },
+      filters: { type: query.type, since: query.since, until: query.until }
+    });
+  });
+}
 
 /**
  * Accept one typed event from an external tool. The event is stored with its

@@ -108,9 +108,15 @@ test('migrations apply in order to a clean Postgres database', async () => {
     assert.deepEqual((await db.query<{ routine_name: string }>(
       "select routine_name from information_schema.routines where routine_name in ('studio_inbound_event_accept','studio_inbound_event_list') order by routine_name"
     )).rows.map((row) => row.routine_name), ['studio_inbound_event_accept', 'studio_inbound_event_list']);
-    assert.match((await db.query<{ def: string }>(
+    const scopes = (await db.query<{ def: string }>(
       "select pg_get_constraintdef(oid) as def from pg_constraint where conname='studio_api_tokens_scopes_check'"
-    )).rows[0].def, /events:write/);
+    )).rows[0].def;
+    assert.match(scopes, /events:write/);
+    assert.match(scopes, /events:read/);
+    assert.match(scopes, /cardinality\(scopes\) <= 10/);
+    assert.deepEqual((await db.query<{ routine_name: string }>(
+      "select routine_name from information_schema.routines where routine_name in ('studio_api_event_page','studio_api_event_read') order by routine_name"
+    )).rows.map((row) => row.routine_name), ['studio_api_event_page', 'studio_api_event_read']);
     assert.match((await db.query<{ def: string }>(
       "select pg_get_constraintdef(oid) as def from pg_constraint where conname='studio_webhook_endpoints_events_check'"
     )).rows[0].def, /integration\.event/);
@@ -3505,6 +3511,135 @@ test('an API event is stored, fanned out to subscribed webhooks and owner-visibl
     // Invalid type and payload are refused before storage.
     assert.equal(await accept(secondOwner, secondToken.token_id, 'Order Created', {}), null);
     assert.equal(await accept(secondOwner, secondToken.token_id, 'order.created', ['a']), null);
+  } finally {
+    await db.close();
+  }
+});
+
+test('API event reads are owner-scoped, filterable and expose delivery outcomes', async () => {
+  const db = await install();
+  try {
+    const secondOwner = '20000000-0000-4000-8000-000000000004';
+    await db.query('insert into auth.users values ($1)', [secondOwner]);
+    await db.query("insert into studio_members(user_id,role) values ($1,'owner')", [secondOwner]);
+    type Accepted = { event_id: string; received_at: string; deliveries: number };
+    type Outcome = {
+      delivery_id: string; endpoint_id: string; endpoint_label: string; status: string;
+      attempts: number; last_status: number | null; last_error: string | null;
+      created_at: string; updated_at: string; delivered_at: string | null;
+    };
+    type PageRow = {
+      event_id: string; event_type: string; payload: Record<string, unknown>; source_name: string | null;
+      received_at: string; deliveries: number; delivered: number; failed: number;
+    };
+    type ReadRow = PageRow & { outcomes: Outcome[] };
+    type ListRow = PageRow & {
+      source_token_name: string | null; source_hint: string | null; outcomes: Outcome[];
+    };
+    type Claim = { delivery_id: string; event_name: string; claim_token: string; attempt_id: string };
+    const createEndpoint = async (label: string, url: string, events: string[]) => (await db.query<{ endpoint_id: string }>(
+      'select * from studio_webhook_endpoint_create($1,$2,$3::text[])', [label, url, events]
+    )).rows[0];
+    const createToken = async (name: string, scopes: string[]) => (await db.query<{ token_id: string; token: string }>(
+      'select * from studio_api_token_create($1,$2::text[])', [name, scopes]
+    )).rows[0];
+    const accept = async (owner: string, token: string, type: string, payload: unknown) => (await db.query<Accepted>(
+      'select * from studio_inbound_event_accept($1,$2,$3,$4::jsonb)', [owner, token, type, JSON.stringify(payload)]
+    )).rows[0];
+    const page = async (owner: string, limit: number, type: string | null = null, since: string | null = null,
+      until: string | null = null, at: string | null = null, id: string | null = null) => (await db.query<PageRow>(
+      'select * from studio_api_event_page($1,$2,$3,$4,$5,$6,$7)', [owner, limit, type, since, until, at, id]
+    )).rows;
+    const read = async (owner: string, event: string) => (await db.query<ReadRow>(
+      'select * from studio_api_event_read($1,$2)', [owner, event]
+    )).rows[0] ?? null;
+    const claim = async () => (await db.query<Claim>('select * from studio_claim_webhook_delivery()')).rows[0] ?? null;
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    await createEndpoint('Inbound receiver', 'https://receiver.example/inbound', ['integration.event']);
+    const token = await createToken('Event reader', ['events:read', 'events:write']);
+    const tokenList = (await db.query<{ scopes: string[] }>('select * from studio_api_token_list()')).rows;
+    assert.deepEqual(tokenList[0].scopes, ['events:read', 'events:write']);
+
+    await assume(db, 'service_role');
+    const first = await accept(ids.owner, token.token_id, 'order.created', { order: 1 });
+    const second = await accept(ids.owner, token.token_id, 'order.created', { order: 2 });
+    const third = await accept(ids.owner, token.token_id, 'order.shipped', { order: 3 });
+    assert.ok(first && second && third);
+    await db.query(
+      "update studio_inbound_events set received_at = case id when $1 then '2026-12-12T10:00:00Z'::timestamptz " +
+      "when $2 then '2026-12-12T10:05:00Z'::timestamptz else '2026-12-12T10:10:00Z'::timestamptz end " +
+      'where id in ($1,$2,$3)',
+      [first.event_id, second.event_id, third.event_id]
+    );
+
+    const newest = await page(ids.owner, 2);
+    assert.deepEqual(newest.map((row) => row.event_id), [third.event_id, second.event_id]);
+    assert.equal(newest[0].deliveries, 1);
+    assert.equal(newest[0].source_name, 'Event reader');
+    assert.equal(newest[0].event_type, 'order.shipped');
+    assert.deepEqual(newest[0].payload, { order: 3 });
+    const cursorAt = new Date(newest[1].received_at).toISOString();
+    const older = await page(ids.owner, 2, null, null, null, cursorAt, newest[1].event_id);
+    assert.deepEqual(older.map((row) => row.event_id), [first.event_id]);
+
+    assert.deepEqual((await page(ids.owner, 20, 'order.created')).map((row) => row.event_id), [second.event_id, first.event_id]);
+    assert.deepEqual((await page(ids.owner, 20, null, '2026-12-12T10:04:00Z')).map((row) => row.event_id), [third.event_id, second.event_id]);
+    assert.deepEqual((await page(ids.owner, 20, null, null, '2026-12-12T10:06:00Z')).map((row) => row.event_id), [second.event_id, first.event_id]);
+    assert.deepEqual((await page(ids.owner, 20, 'order.created', '2026-12-12T10:04:00Z', '2026-12-12T10:06:00Z')).map((row) => row.event_id), [second.event_id]);
+    assert.deepEqual(await page(ids.owner, 20, 'order.none'), []);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const pending = await claim();
+      if (!pending) break;
+      assert.equal(pending.event_name, 'integration.event');
+      await db.query('select studio_webhook_record_attempt($1,$2,$3,true,200,null,false)', [
+        pending.delivery_id, pending.claim_token, pending.attempt_id
+      ]);
+    }
+
+    const detail = await read(ids.owner, first.event_id);
+    assert.ok(detail);
+    assert.equal(detail.event_type, 'order.created');
+    assert.equal(detail.source_name, 'Event reader');
+    assert.deepEqual(detail.payload, { order: 1 });
+    assert.equal(detail.outcomes.length, 1);
+    assert.equal(detail.outcomes[0].endpoint_label, 'Inbound receiver');
+    assert.equal(detail.outcomes[0].status, 'delivered');
+    assert.equal(detail.outcomes[0].attempts, 1);
+    assert.equal(detail.outcomes[0].last_status, 200);
+    assert.equal(detail.outcomes[0].last_error, null);
+    assert.ok(detail.outcomes[0].created_at);
+    assert.ok(detail.outcomes[0].delivered_at);
+
+    await assume(db, 'authenticated', secondOwner, 'aal2');
+    const secondToken = await createToken('Second reader', ['events:read', 'events:write']);
+    await createEndpoint('Second receiver', 'https://receiver.example/second', ['integration.event']);
+    await assume(db, 'service_role');
+    const foreign = await accept(secondOwner, secondToken.token_id, 'order.created', { order: 9 });
+    assert.ok(foreign);
+    assert.equal(foreign.deliveries, 1);
+    assert.equal((await page(ids.owner, 20)).some((row) => row.event_id === foreign.event_id), false);
+    assert.deepEqual((await page(secondOwner, 20)).map((row) => row.event_id), [foreign.event_id]);
+    assert.equal(await read(ids.owner, foreign.event_id), null);
+    assert.equal(await read(secondOwner, first.event_id), null);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const listed = (await db.query<ListRow>('select * from studio_inbound_event_list(20)')).rows;
+    const listedFirst = listed.find((row) => row.event_id === first.event_id);
+    assert.ok(listedFirst);
+    assert.equal(listedFirst.source_token_name, 'Event reader');
+    assert.equal(listedFirst.source_hint, token.token.slice(0, 15));
+    assert.equal(listedFirst.outcomes.length, 1);
+    assert.equal(listedFirst.outcomes[0].status, 'delivered');
+    await assert.rejects(() => db.query(
+      'select * from studio_api_event_page($1,20,null,null,null,null,null)', [ids.owner]
+    ), /permission denied/);
+
+    await assume(db, 'anon');
+    await assert.rejects(() => db.query(
+      'select * from studio_api_event_read($1,$2)', [ids.owner, first.event_id]
+    ), /permission denied/);
   } finally {
     await db.close();
   }
