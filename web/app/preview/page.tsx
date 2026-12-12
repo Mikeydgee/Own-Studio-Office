@@ -215,7 +215,7 @@ export default async function Preview({ searchParams }: {
       : active === 'growth' ? <GrowthView opportunities={opportunities} campaigns={campaigns} socialPosts={socialPosts}
         reviewFocus={reviewFocus} watch={watch} feedAvailable today="2026-12-11" preview />
       : active === 'office' ? <OfficeView work={officeWork} owner now={officeSampleTime} preview />
-      : <Dashboard tasks={tasks} mail={[]} params={params} owner model={false} outbound={false} preview
+      : <Dashboard tasks={tasks} mail={[]} params={params} owner model={false} outbound={false} preview handoffs={[]}
         briefing={{ reviewTasks: 2, reviewTitle: 'Review the bedroom brief', pendingDocuments: 1,
           pendingTemplates: 1, waitingQuestions, dueFollowups, openOpportunities: 3, openPipelinePence: 6_850_000,
           dueOpportunities: 2, liveCampaigns: 2, siteIdeas: 3, sentThisWeek: 7, completedThisWeek: 5 }} />}

@@ -80,7 +80,8 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_social_posts', 'studio_growth_reviews', 'studio_enquiry_lead_skips',
       'studio_email_suppressions', 'studio_project_updates', 'studio_sourcing_items', 'studio_bookings',
       'studio_webhook_endpoints', 'studio_webhook_deliveries', 'studio_webhook_attempts',
-      'studio_api_tokens', 'studio_api_activity', 'studio_api_idempotency', 'studio_inbound_events']) {
+      'studio_api_tokens', 'studio_api_activity', 'studio_api_idempotency', 'studio_inbound_events',
+      'studio_expenses', 'studio_handoffs']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
     assert.deepEqual((await db.query<{ column_name: string }>(
@@ -135,6 +136,36 @@ test('migrations apply in order to a clean Postgres database', async () => {
     assert.equal((await db.query<{ args: string }>(
       "select pg_get_function_arguments(oid) as args from pg_proc where proname='studio_api_idempotency_begin'"
     )).rows[0].args, 'p_owner uuid, p_token uuid, p_key text, p_method text, p_route text, p_hash text');
+    assert.deepEqual((await db.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name='studio_expenses' and column_name in ('amount_pence','decision_id','project_id','sourcing_item_id','vat_pence') order by column_name"
+    )).rows.map((row) => row.column_name), ['amount_pence', 'decision_id', 'project_id', 'sourcing_item_id', 'vat_pence']);
+    assert.deepEqual((await db.query<{ routine_name: string }>(
+      "select routine_name from information_schema.routines where routine_name in ('studio_expense_mark_invoiced','studio_expense_mark_paid','studio_expense_void','studio_submit_expense') order by routine_name"
+    )).rows.map((row) => row.routine_name), [
+      'studio_expense_mark_invoiced', 'studio_expense_mark_paid', 'studio_expense_void', 'studio_submit_expense'
+    ]);
+    assert.deepEqual((await db.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name='studio_sourcing_items' and column_name in ('committed_on','decision_id','delivery_confirmed_on','expected_on','finish','needed_on','quantity','void_reason','voided_at','voided_by') order by column_name"
+    )).rows.map((row) => row.column_name), [
+      'committed_on', 'decision_id', 'delivery_confirmed_on', 'expected_on', 'finish',
+      'needed_on', 'quantity', 'void_reason', 'voided_at', 'voided_by'
+    ]);
+    assert.deepEqual((await db.query<{ routine_name: string }>(
+      "select routine_name from information_schema.routines where routine_name in ('studio_sourcing_board','studio_sourcing_decide','studio_void_sourcing_item') order by routine_name"
+    )).rows.map((row) => row.routine_name), [
+      'studio_sourcing_board', 'studio_sourcing_decide', 'studio_void_sourcing_item'
+    ]);
+    assert.deepEqual((await db.query<{ routine_name: string }>(
+      "select routine_name from information_schema.routines where routine_name in ('studio_send_handoff','studio_task_handoffs','studio_worker_handoff') order by routine_name"
+    )).rows.map((row) => row.routine_name), [
+      'studio_send_handoff', 'studio_task_handoffs', 'studio_worker_handoff'
+    ]);
+    assert.deepEqual((await db.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name='studio_tasks' and column_name in ('mailbox_id','owner_only') order by column_name"
+    )).rows.map((row) => row.column_name), ['mailbox_id', 'owner_only']);
+    assert.deepEqual((await db.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name='studio_outbox' and column_name='mailbox_id'"
+    )).rows.map((row) => row.column_name), ['mailbox_id']);
   } finally {
     await db.close();
   }
@@ -2203,6 +2234,34 @@ test('intake attaches private files atomically, awaits review and remains dedupl
   }
 });
 
+test('mailbox intake assigns the receiving agent and copies the inbox to a reply', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const enquiry = { title: 'Test enquiry', detail: 'A customer message', lane: 'eDesign',
+      agent: 'pam', mailbox_id: 'enquiries', source_ref: 'Email enquiry', source_event: 'resend:mailbox-enquiry' };
+    const teamMessage = { title: 'Test team message', detail: 'A team message', lane: 'Studio',
+      agent: 'michael', mailbox_id: 'team', source_ref: 'Team inbox', source_event: 'resend:mailbox-team' };
+    assert.deepEqual((await db.query('select studio_finish_intake($1,$2) as saved', [enquiry, []])).rows, [{ saved: true }]);
+    assert.deepEqual((await db.query('select studio_finish_intake($1,$2) as saved', [teamMessage, []])).rows, [{ saved: true }]);
+    assert.deepEqual((await db.query<{ agent: string; lane: string; mailbox_id: string; source_ref: string }>(
+      'select agent, lane, mailbox_id, source_ref from studio_tasks where source_event=$1', [enquiry.source_event]
+    )).rows, [{ agent: 'pam', lane: 'eDesign', mailbox_id: 'enquiries', source_ref: 'Email enquiry' }]);
+    assert.deepEqual((await db.query<{ agent: string; lane: string; mailbox_id: string; source_ref: string }>(
+      'select agent, lane, mailbox_id, source_ref from studio_tasks where source_event=$1', [teamMessage.source_event]
+    )).rows, [{ agent: 'michael', lane: 'Studio', mailbox_id: 'team', source_ref: 'Team inbox' }]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const { rows: [task] } = await db.query<{ id: string }>('select id from studio_tasks where source_event=$1', [enquiry.source_event]);
+    await db.query("insert into studio_outbox(task_id,recipient,subject,body) values ($1,'customer@example.com','Re: Test enquiry','Hello')", [task.id]);
+    await assume(db, 'service_role');
+    assert.deepEqual((await db.query<{ mailbox_id: string }>('select mailbox_id from studio_outbox')).rows,
+      [{ mailbox_id: 'enquiries' }]);
+  } finally {
+    await db.close();
+  }
+});
+
 test('studio data requires current membership and MFA, and finance and sending require the owner', async () => {
   const db = await install();
   try {
@@ -3841,6 +3900,425 @@ test('delivery redelivery is owner-scoped, queueable and keeps the attempt histo
     await assert.rejects(() => db.query(
       'select studio_inbound_event_delivery_redeliver($1,$2)', [second.event_id, secondDelivery]
     ), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('staff submit expenses and only owners see and settle the ledger', async () => {
+  const db = await install();
+  const staff2 = '10000000-0000-4000-8000-000000000004';
+  try {
+    await db.query('insert into auth.users(id) values ($1)', [staff2]);
+    await assume(db, 'service_role');
+    const project = (await db.query<{ id: string }>(
+      "insert into studio_projects(title, project_type) values ('Finance project', 'Residential') returning id"
+    )).rows[0].id;
+    const otherProject = (await db.query<{ id: string }>(
+      "insert into studio_projects(title, project_type) values ('Other project', 'Commercial') returning id"
+    )).rows[0].id;
+    const item = (await db.query<{ id: string }>(
+      "insert into studio_sourcing_items(project_id, room, title, url, status) values ($1, 'Office', 'Oak chair', 'https://example.com/chair', 'approved') returning id",
+      [project]
+    )).rows[0].id;
+    await db.query("insert into studio_members(user_id, role) values ($1, 'staff')", [staff2]);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const first = (await db.query<{ id: string | null }>(
+      "select studio_submit_expense($1::uuid, $2::uuid, null::uuid, 'Fabric house', 'INV-1', 'materials', '2020-01-01'::date, 12000, 2000, 'invoiced', 'https://example.com/receipt', 'Living room') as id",
+      [project, item]
+    )).rows[0].id;
+    assert.ok(first);
+    const mismatch = (await db.query<{ id: string | null }>(
+      "select studio_submit_expense($1::uuid, $2::uuid, null::uuid, 'Fabric house', 'INV-2', 'materials', '2020-01-01'::date, 12000, 2000, 'invoiced', null, null) as id",
+      [otherProject, item]
+    )).rows[0].id;
+    assert.equal(mismatch, null);
+
+    assert.equal((await db.query('select id from studio_expenses')).rows.length, 1);
+    await assert.rejects(() => db.query(
+      "insert into studio_expenses(supplier, reference, category, document_date, amount_pence) values ('Direct', 'INV-X', 'other', '2020-01-01', 100)"
+    ), /permission denied/);
+
+    // A disabled member with a live AAL2 session loses access to their rows.
+    await assume(db, 'service_role');
+    await db.query('update studio_members set enabled=false where user_id=$1', [ids.staff]);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await db.query('select id from studio_expenses')).rows.length, 0);
+    await assume(db, 'service_role');
+    await db.query('update studio_members set enabled=true where user_id=$1', [ids.staff]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query('select id from studio_expenses')).rows.length, 1);
+    await assume(db, 'authenticated', staff2, 'aal2');
+    assert.equal((await db.query('select id from studio_expenses')).rows.length, 0);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual((await db.query<{ paid: boolean }>(
+      "select studio_expense_mark_paid($1::uuid, 1, '2020-01-02'::date) as paid", [first]
+    )).rows[0], { paid: false });
+    assert.deepEqual((await db.query<{ voided: boolean }>(
+      "select studio_expense_void($1::uuid, 1, 'Not mine to void') as voided", [first]
+    )).rows[0], { voided: false });
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query<{ paid: boolean }>(
+      "select studio_expense_mark_paid($1::uuid, 1, '2020-01-02'::date) as paid", [first]
+    )).rows[0], { paid: true });
+    let state = (await db.query<{ status: string; paid_on: string; version: number }>(
+      'select status, paid_on::text, version from studio_expenses where id=$1', [first]
+    )).rows[0];
+    assert.deepEqual(state, { status: 'paid', paid_on: '2020-01-02', version: 2 });
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const second = (await db.query<{ id: string | null }>(
+      "select studio_submit_expense(null::uuid, null::uuid, null::uuid, 'Courier', 'INV-3', 'delivery', '2020-01-15'::date, 5000, 0, 'committed', null, null) as id"
+    )).rows[0].id;
+    assert.ok(second);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query<{ invoiced: boolean }>(
+      "select studio_expense_mark_invoiced($1::uuid, 1, '2020-02-01'::date) as invoiced", [second]
+    )).rows[0], { invoiced: true });
+    assert.deepEqual((await db.query<{ paid: boolean }>(
+      "select studio_expense_mark_paid($1::uuid, 2, '2020-02-02'::date) as paid", [second]
+    )).rows[0], { paid: true });
+    state = (await db.query<{ status: string; paid_on: string; version: number }>(
+      'select status, paid_on::text, version from studio_expenses where id=$1', [second]
+    )).rows[0];
+    assert.deepEqual(state, { status: 'paid', paid_on: '2020-02-02', version: 3 });
+
+    assert.deepEqual((await db.query<{ voided: boolean }>(
+      "select studio_expense_void($1::uuid, 2, 'Duplicate invoice') as voided", [first]
+    )).rows[0], { voided: true });
+    const voided = (await db.query<{ voided_at: string | null; void_reason: string; version: number }>(
+      'select voided_at::text, void_reason, version from studio_expenses where id=$1', [first]
+    )).rows[0];
+    assert.ok(voided.voided_at);
+    assert.equal(voided.void_reason, 'Duplicate invoice');
+    assert.equal(voided.version, 3);
+
+    await assume(db, 'anon');
+    await assert.rejects(() => db.query('select id from studio_expenses'), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('procurement scheduling keeps staff edits and owner voiding inside the database policy', async () => {
+  const db = await install();
+  const tokenHash = createHash('sha256').update('procurement-token').digest('hex');
+  try {
+    await assume(db, 'service_role');
+    const project = (await db.query<{ id: string }>(
+      "insert into studio_projects(title, project_type) values ('Procurement project', 'Residential') returning id"
+    )).rows[0].id;
+    const otherProject = (await db.query<{ id: string }>(
+      "insert into studio_projects(title, project_type) values ('Other procurement project', 'Commercial') returning id"
+    )).rows[0].id;
+    const decision = (await db.query<{ id: string }>(
+      "insert into studio_project_decisions(project_id,title,detail,kind,status,outcome_evidence,outcome_on,resolved_at) values ($1,'Oak finish','Approved oak sample','design','approved','Client email 1 Dec','2026-12-01',now()) returning id",
+      [project]
+    )).rows[0].id;
+    const item = (await db.query<{ id: string }>(
+      "insert into studio_sourcing_items(project_id,room,title,url,status,quantity,finish,needed_on,expected_on,delivery_confirmed_on,committed_on,decision_id,order_ref) values ($1,'Living room','Oak chair','https://example.com/chair','ordered',2,'Natural oak','2026-12-20','2026-12-18','2026-12-10','2026-12-01',$2,'PO-1') returning id",
+      [project, decision]
+    )).rows[0].id;
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await db.query(
+      "update studio_sourcing_items set quantity=3, finish='Walnut', needed_on='2026-12-22', expected_on='2026-12-20', delivery_confirmed_on='2026-12-11', committed_on='2026-12-02', decision_id=$2, status='delivered', order_ref='PO-2', updated_at=now() where id=$1 returning id",
+      [item, decision]
+    )).rows.length, 1);
+    await assert.rejects(() => db.query(
+      "update studio_sourcing_items set voided_at=now(), voided_by=$1, void_reason='Mistake' where id=$2",
+      [ids.staff, item]
+    ), /permission denied/);
+    assert.deepEqual((await db.query<{ voided: boolean }>(
+      "select studio_void_sourcing_item($1,'Mistake') as voided", [item]
+    )).rows[0], { voided: false });
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query<{ voided: boolean }>(
+      "select studio_void_sourcing_item($1,'Mistake') as voided", [item]
+    )).rows[0], { voided: true });
+    assert.deepEqual((await db.query<{ voided: boolean }>(
+      "select studio_void_sourcing_item($1,'Again') as voided", [item]
+    )).rows[0], { voided: false });
+    assert.equal((await db.query("select id from studio_sourcing_items where voided_at is not null")).rows.length, 1);
+
+    await assume(db, 'service_role');
+    await db.query('update studio_members set enabled=false where user_id=$1', [ids.staff]);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await db.query('select id from studio_sourcing_items')).rows.length, 0);
+    await assert.rejects(() => db.query(
+      "insert into studio_sourcing_items(project_id,room,title,url) values ($1,'Office','Disabled insert','https://example.com/disabled')",
+      [project]
+    ), /row-level security|permission denied/);
+    assert.equal((await db.query(
+      "update studio_sourcing_items set quantity=4 where id=$1 returning id", [item]
+    )).rows.length, 0);
+
+    await assume(db, 'service_role');
+    await db.query('update studio_members set enabled=true where user_id=$1', [ids.staff]);
+    await db.query('delete from studio_members where user_id=$1', [ids.staff]);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await db.query('select id from studio_sourcing_items')).rows.length, 0);
+    await assert.rejects(() => db.query(
+      "insert into studio_sourcing_items(project_id,room,title,url) values ($1,'Office','Removed insert','https://example.com/removed')",
+      [project]
+    ), /row-level security|permission denied/);
+    assert.equal((await db.query(
+      "update studio_sourcing_items set quantity=4 where id=$1 returning id", [item]
+    )).rows.length, 0);
+
+    await assume(db, 'service_role');
+    await db.query("insert into studio_members(user_id, role) values ($1, 'staff')", [ids.staff]);
+    const sample = (await db.query<{ id: string }>(
+      "insert into studio_sourcing_items(project_id,room,title,url,status,quantity,finish,needed_on) values ($1,'Living room','Linen lamp','https://example.com/lamp','sample_ordered',1,'Linen','2026-12-24') returning id",
+      [project]
+    )).rows[0].id;
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    await assert.rejects(() => db.query(
+      "insert into studio_sourcing_links(project_id, token_hash, expires_at) values ($1, $2, now() + interval '1 day')",
+      [project, 'staff-link']
+    ), /row-level security|permission denied/);
+    const staffItem = (await db.query<{ id: string }>(
+      "insert into studio_sourcing_items(project_id,room,title,url,quantity,finish,needed_on,decision_id) values ($1,'Office','Desk','https://example.com/desk',2,'Oak','2026-12-30',$2) returning id",
+      [project, decision]
+    )).rows[0].id;
+    assert.ok(staffItem);
+    await assert.rejects(() => db.query(
+      "insert into studio_sourcing_items(project_id,room,title,url,voided_at,voided_by,void_reason) values ($1,'Office','Bad','https://example.com/bad',now(),$2,'x')",
+      [project, ids.staff]
+    ), /permission denied/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    await db.query(
+      "insert into studio_sourcing_links(project_id, token_hash, expires_at) values ($1, $2, now() + interval '1 day')",
+      [project, tokenHash]
+    );
+
+    await assume(db, 'service_role');
+    const board = (await db.query<{ items: unknown }>(
+      'select items from studio_sourcing_board($1)', [tokenHash]
+    )).rows[0];
+    const boardItems = (typeof board.items === 'string' ? JSON.parse(board.items) : board.items) as {
+      id: string; quantity: number; finish: string | null; [key: string]: unknown;
+    }[];
+    assert.deepEqual(boardItems.map((row) => row.id).sort(), [sample, staffItem].sort());
+    const publicSample = boardItems.find((row) => row.id === sample);
+    assert.ok(publicSample);
+    assert.equal(publicSample.quantity, 1);
+    assert.equal(publicSample.finish, 'Linen');
+    for (const key of ['order_ref', 'decision_id', 'expected_on', 'committed_on',
+      'delivery_confirmed_on', 'voided_at', 'voided_by', 'void_reason']) {
+      assert.equal(Object.hasOwn(publicSample, key), false, `public board omits ${key}`);
+    }
+    assert.deepEqual((await db.query<{ decided: boolean }>(
+      "select studio_sourcing_decide($1,$2,'approved','Client','Looks good') as decided", [tokenHash, sample]
+    )).rows[0], { decided: true });
+    assert.deepEqual((await db.query<{ decided: boolean }>(
+      "select studio_sourcing_decide($1,$2,'approved','Client','No') as decided", [tokenHash, item]
+    )).rows[0], { decided: false });
+
+    const voidedProposed = (await db.query<{ id: string }>(
+      "insert into studio_sourcing_items(project_id,room,title,url,status) values ($1,'Office','Voided proposal','https://example.com/voided','proposed') returning id",
+      [project]
+    )).rows[0].id;
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query<{ voided: boolean }>(
+      "select studio_void_sourcing_item($1,'Wrong room') as voided", [voidedProposed]
+    )).rows[0], { voided: true });
+    await assume(db, 'service_role');
+    assert.deepEqual((await db.query<{ decided: boolean }>(
+      "select studio_sourcing_decide($1,$2,'approved','Client','No') as decided", [tokenHash, voidedProposed]
+    )).rows[0], { decided: false });
+
+    await assert.rejects(() => db.query(
+      "insert into studio_sourcing_items(project_id,room,title,url,decision_id) values ($1,'Office','Wrong decision','https://example.com/wrong',$2)",
+      [otherProject, decision]
+    ), /foreign key/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('agents hand work through Michael and a direct hop needs an audited exception', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const addTask = async (title: string, agent: string, status = 'review', result: string | null = null) =>
+      (await db.query<{ id: string }>(
+        'insert into studio_tasks(title,detail,lane,agent,status,result) values ($1,$2,$3,$4,$5,$6) returning id',
+        [title, `Original brief for ${title}.`, 'Home', agent, status, result]
+      )).rows[0].id;
+    const pam = await addTask('Pam brief', 'pam', 'review', 'Pam reviewed the brief.');
+    const directSource = await addTask('Direct brief', 'pam');
+    const oscar = await addTask('Finance question', 'oscar', 'review', 'Owner-only finance result.');
+    const workerClaim = '11111111-1111-4111-8111-111111111111';
+    const worker = (await db.query<{ id: string }>(
+      "insert into studio_tasks(title,detail,lane,agent,status,result,attempts,claim_token,claimed_at) values ('Worker brief','Process this brief.','Studio','pam','running','Saved result',1,$1,now()) returning id",
+      [workerClaim]
+    )).rows[0].id;
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const first = (await db.query<{ task: string | null }>(
+      "select studio_send_handoff($1,'michael','Review the measurements','Please check the measured plan before Meredith prices the room.',$2::jsonb,null) as task",
+      [pam, JSON.stringify({ room: 'Main bedroom', width_mm: 3200 })]
+    )).rows[0].task;
+    assert.match(first ?? '', /^[0-9a-f-]{36}$/);
+    const firstRow = (await db.query<{
+      hop: number; from_agent: string; to_agent: string; status: string; exception_reason: string | null;
+      sensitive: boolean; chain_id: string; parent_id: string | null; task_id: string; room: string;
+    }>(
+      'select hop,from_agent,to_agent,status,exception_reason,sensitive,chain_id,parent_id,task_id,payload->>\'room\' as room '
+        + 'from studio_handoffs where task_id=$1', [first]
+    )).rows[0];
+    assert.deepEqual({
+      hop: firstRow.hop, from: firstRow.from_agent, to: firstRow.to_agent, status: firstRow.status,
+      reason: firstRow.exception_reason, sensitive: firstRow.sensitive, parent: firstRow.parent_id, room: firstRow.room
+    }, { hop: 1, from: 'pam', to: 'michael', status: 'queued', reason: null, sensitive: false, parent: null, room: 'Main bedroom' });
+    const created = (await db.query<{ agent: string; status: string; source_ref: string; owner_only: boolean; detail: string }>(
+      'select agent,status,source_ref,owner_only,detail from studio_tasks where id=$1', [first]
+    )).rows[0];
+    assert.equal(created.agent, 'michael');
+    assert.equal(created.status, 'queued');
+    assert.equal(created.source_ref, 'handoff');
+    assert.equal(created.owner_only, false);
+    assert.match(created.detail, /Please check the measured plan/);
+    assert.match(created.detail, /"width_mm": 3200/);
+    assert.match(created.detail, /Pam reviewed the brief/);
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_task_handoffs($1)', [pam]
+    )).rows[0].count, 1);
+
+    assert.equal((await db.query<{ task: string | null }>(
+      "select studio_send_handoff($1,'michael','Again','Duplicate.', '{}'::jsonb,null) as task", [pam]
+    )).rows[0].task, null);
+    assert.equal((await db.query<{ task: string | null }>(
+      "select studio_send_handoff($1,'meredith','No reason','Direct without a reason.','{}'::jsonb,null) as task", [directSource]
+    )).rows[0].task, null);
+    const directTask = (await db.query<{ task: string }>(
+      "select studio_send_handoff($1,'meredith','Measured plan','Meredith owns the measured plan and must price the joinery.','{}'::jsonb,'Meredith owns the measured plan and the supplier quote.') as task",
+      [directSource]
+    )).rows[0].task;
+    const directRow = (await db.query<{
+      hop: number; chain_id: string; exception_reason: string; sensitive: boolean;
+    }>('select hop,chain_id,exception_reason,sensitive from studio_handoffs where task_id=$1', [directTask])).rows[0];
+    assert.equal(directRow.hop, 1);
+    assert.equal(directRow.exception_reason, 'Meredith owns the measured plan and the supplier quote.');
+    assert.equal(directRow.sensitive, false);
+
+    const second = (await db.query<{ task: string }>(
+      "select studio_send_handoff($1,'michael','Escalate the quote','Send the quote decision to Michael for the studio review.','{}'::jsonb,null) as task",
+      [directTask]
+    )).rows[0].task;
+    const secondRow = (await db.query<{ hop: number; chain_id: string; parent_id: string }>(
+      'select hop,chain_id,parent_id from studio_handoffs where task_id=$1', [second]
+    )).rows[0];
+    assert.equal(secondRow.hop, 2);
+    assert.equal(secondRow.chain_id, directRow.chain_id);
+    assert.ok(secondRow.parent_id);
+
+    assert.equal((await db.query<{ task: string | null }>(
+      "select studio_send_handoff($1,'michael','Finance','Staff cannot send finance work.','{}'::jsonb,null) as task", [oscar]
+    )).rows[0].task, null);
+    await assert.rejects(db.query(
+      "insert into studio_handoffs(chain_id,from_agent,to_agent,subject,message,payload) values (gen_random_uuid(),'pam','michael','Direct','Not allowed','{}'::jsonb)"
+    ), /permission denied/);
+    await assert.rejects(db.query(
+      'select studio_worker_handoff($1,$2,$3,$4,$5,$6::jsonb,$7)',
+      [worker, workerClaim, 'michael', 'Worker', 'Worker message', '{}', null]
+    ), /permission denied/);
+    assert.equal((await db.query<{ count: number }>('select count(*)::int as count from studio_handoffs')).rows[0].count, 3);
+
+    await assume(db, 'anon');
+    await assert.rejects(db.query('select * from studio_handoffs'));
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const financeTask = (await db.query<{ task: string }>(
+      "select studio_send_handoff($1,'michael','Finance review','Michael, review the supplier invoice before I approve payment.',$2::jsonb,'Keep the supplier invoice ownership with the owner.') as task",
+      [oscar, JSON.stringify({ supplier: 'Sample Supplier', amount_pence: 48000 })]
+    )).rows[0].task;
+    const financeRow = (await db.query<{ sensitive: boolean; from_agent: string; to_agent: string }>(
+      'select sensitive,from_agent,to_agent from studio_handoffs where task_id=$1', [financeTask]
+    )).rows[0];
+    assert.deepEqual(financeRow, { sensitive: true, from_agent: 'oscar', to_agent: 'michael' });
+    assert.equal((await db.query<{ owner_only: boolean }>(
+      'select owner_only from studio_tasks where id=$1', [financeTask]
+    )).rows[0].owner_only, true);
+
+    const financeNext = (await db.query<{ task: string }>(
+      "select studio_send_handoff($1,'pam','Finance follow-up','Pam, prepare the owner-approved supplier note.','{}'::jsonb,null) as task",
+      [financeTask]
+    )).rows[0].task;
+    assert.equal((await db.query<{ sensitive: boolean }>(
+      'select sensitive from studio_handoffs where task_id=$1', [financeNext]
+    )).rows[0].sensitive, true);
+    assert.equal((await db.query<{ owner_only: boolean }>(
+      'select owner_only from studio_tasks where id=$1', [financeNext]
+    )).rows[0].owner_only, true);
+    assert.equal((await db.query<{ count: number }>('select count(*)::int as count from studio_handoffs')).rows[0].count, 5);
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_task_handoffs($1)', [financeTask]
+    )).rows[0].count, 2);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_tasks where id in ($1,$2)', [financeTask, financeNext]
+    )).rows[0].count, 0);
+    assert.equal((await db.query<{ count: number }>('select count(*)::int as count from studio_handoffs')).rows[0].count, 3);
+    assert.equal((await db.query<{ task: string | null }>(
+      "select studio_send_handoff($1,'meredith','Leak','Staff must not route this.','{}'::jsonb,'This must not be allowed at all.') as task", [financeTask]
+    )).rows[0].task, null);
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_review_task($1,'manual') as ok", [financeTask]
+    )).rows[0].ok, false);
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_modify_task($1,'assign','{\"agent\":\"pam\"}'::jsonb) as ok", [financeTask]
+    )).rows[0].ok, false);
+
+    await assume(db, 'service_role');
+    await db.query("update studio_tasks set status='review' where id=$1", [worker]);
+    assert.equal((await db.query<{ task: string | null }>(
+      'select studio_worker_handoff($1,$2,$3,$4,$5,$6::jsonb,$7) as task',
+      [worker, workerClaim, 'michael', 'Worker handoff', 'The draft is ready for Michael.', '{}', null]
+    )).rows[0].task !== null, true);
+    assert.equal((await db.query<{ task: string | null }>(
+      'select studio_worker_handoff($1,$2,$3,$4,$5,$6::jsonb,$7) as task',
+      [worker, '22222222-2222-4222-8222-222222222222', 'michael', 'Wrong claim', 'Not allowed.', '{}', null]
+    )).rows[0].task, null);
+
+    const financeClaim = '33333333-3333-4333-8333-333333333333';
+    await db.query("update studio_tasks set status='running',claim_token=$2 where id=$1", [financeTask, financeClaim]);
+    assert.equal((await db.query<{ task: string | null }>(
+      'select studio_worker_handoff($1,$2,$3,$4,$5,$6::jsonb,$7) as task',
+      [financeTask, financeClaim, 'pam', 'Finance automatic', 'Must stay with the owner.', '{}', null]
+    )).rows[0].task, null);
+
+    const firstHandoff = (await db.query<{ id: string; chain_id: string }>(
+      'select id,chain_id from studio_handoffs where task_id=$1', [first]
+    )).rows[0];
+    await db.query("update studio_tasks set status='done' where id=$1", [first]);
+    const completed = (await db.query<{ status: string; completed_at: string | Date | null }>(
+      'select status,completed_at from studio_handoffs where task_id=$1', [first]
+    )).rows[0];
+    assert.equal(completed.status, 'completed');
+    assert.ok(completed.completed_at);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const followUp = (await db.query<{ task: string }>(
+      "select studio_send_handoff($1,'meredith','Follow-up','Meredith now owns the revised supplier comparison.','{}'::jsonb,'Meredith owns the revised supplier comparison and quote.') as task",
+      [pam]
+    )).rows[0].task;
+    const followUpRow = (await db.query<{ hop: number; chain_id: string; parent_id: string }>(
+      'select hop,chain_id,parent_id from studio_handoffs where task_id=$1', [followUp]
+    )).rows[0];
+    assert.equal(followUpRow.hop, 2);
+    assert.equal(followUpRow.chain_id, firstHandoff.chain_id);
+    assert.equal(followUpRow.parent_id, firstHandoff.id);
   } finally {
     await db.close();
   }

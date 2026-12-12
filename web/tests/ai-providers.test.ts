@@ -1,9 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aiBaseUrl, buildModelRequest, readModelReply, resolveModelSettings } from '../lib/ai-providers.ts';
+import { aiBaseUrl, buildModelRequest, deepSeekFlashModel, readModelReply, resolveModelSettings } from '../lib/ai-providers.ts';
 import { integrationValues } from '../lib/integration-settings.ts';
 
 test('model settings resolve for every provider family, including the legacy Anthropic keys', () => {
+  const unconfiguredProvider = resolveModelSettings({ STUDIO_AI_API_KEY: 'sk-test-1234' });
+  assert.ok(unconfiguredProvider);
+  assert.equal(unconfiguredProvider.provider, 'deepseek');
+  assert.equal(unconfiguredProvider.model, deepSeekFlashModel);
+  assert.equal(unconfiguredProvider.model, 'deepseek-flash');
+  assert.equal(unconfiguredProvider.maxTokensField, 'max_tokens');
+
+  const deepseekKey = resolveModelSettings({ DEEPSEEK_API_KEY: 'sk-deepseek-1234' });
+  assert.ok(deepseekKey);
+  assert.equal(deepseekKey.provider, 'deepseek');
+  assert.equal(deepseekKey.model, 'deepseek-flash');
+  assert.equal(deepseekKey.apiKey, 'sk-deepseek-1234');
+  assert.equal(resolveModelSettings({ DEEPSEEK_API_KEY: 'sk-deepseek-1234', STUDIO_AI_PROVIDER: 'openai' }), null);
+
   const deepseek = resolveModelSettings({
     STUDIO_AI_PROVIDER: 'deepseek', STUDIO_AI_API_KEY: 'sk-test-1234', STUDIO_AI_MODEL: 'deepseek-v4-pro'
   });
@@ -26,6 +40,10 @@ test('model settings resolve for every provider family, including the legacy Ant
   const openaiRequest = buildModelRequest(chatgpt, 'system', 'content', 900);
   assert.deepEqual(openaiRequest.headers.authorization, 'Bearer sk-test-1234');
   assert.equal(openaiRequest.body.max_completion_tokens, 900);
+  assert.equal(Object.hasOwn(openaiRequest.body, 'thinking'), false);
+  const deepseekRequest = buildModelRequest(deepseek, 'system', 'content', 900);
+  assert.deepEqual(deepseekRequest.body.thinking, { type: 'disabled' });
+  assert.deepEqual(deepseekRequest.body.response_format, { type: 'json_object' });
 
   const legacy = resolveModelSettings({ ANTHROPIC_API_KEY: 'sk-ant-test-1234', ANTHROPIC_MODEL: 'claude-test' });
   assert.ok(legacy);

@@ -24,6 +24,9 @@ export const workerConfigured = () => {
 };
 export const modelConfigured = () => Boolean(workerConfigured() && resolveModelSettings(process.env));
 export const resendSendingKey = () => process.env.RESEND_SEND_API_KEY || process.env.RESEND_API_KEY;
+// Receiving can reuse the full-access Marketplace key when no separate scoped
+// receiving key is saved.
+export const resendReceivingKey = () => process.env.RESEND_RECEIVE_API_KEY || process.env.RESEND_API_KEY;
 export const resendUsesOAuth = () => process.env.STUDIO_RESEND_AUTH_MODE === 'oauth';
 
 // The verified Own. sender. A STUDIO_FROM_ADDRESS value still wins.
@@ -36,6 +39,19 @@ export function vercelProductionOrigin() {
       (process.env.VERCEL_TARGET_ENV && process.env.VERCEL_TARGET_ENV !== 'production') ||
       !domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) return null;
   return `https://${domain.toLowerCase()}`;
+}
+
+// A canonical HTTPS origin for provider webhooks and owner links.
+export function studioDeskOrigin() {
+  const configured = process.env.STUDIO_DESK_URL?.trim();
+  if (configured) {
+    try {
+      const url = new URL(configured);
+      if (url.protocol === 'https:' && !url.username && !url.password &&
+          url.pathname === '/' && !url.search && !url.hash) return url.origin;
+    } catch { /* Fall back to the Vercel production origin. */ }
+  }
+  return vercelProductionOrigin();
 }
 
 export function resendOAuthConfig() {
@@ -55,7 +71,7 @@ export function outboundProblem() {
   return resendSendingKey() ? null : 'No Resend sending key is saved. Add it in Integrations → Approved email.';
 }
 export const outboundConfigured = () => workerConfigured() && outboundProblem() === null;
-export const inboundConfigured = () => Boolean(workerConfigured() && process.env.RESEND_RECEIVE_API_KEY && process.env.RESEND_WEBHOOK_SECRET && process.env.STUDIO_INBOUND_ADDRESS);
+export const inboundConfigured = () => Boolean(workerConfigured() && resendReceivingKey() && process.env.RESEND_WEBHOOK_SECRET);
 export const resendEventsConfigured = () => Boolean(workerConfigured() && process.env.RESEND_EVENTS_WEBHOOK_SECRET);
 export const linkConfigured = () => Boolean(process.env.OWN_SOURCE_DATABASE_URL);
 export function monthlyTokenCap() {

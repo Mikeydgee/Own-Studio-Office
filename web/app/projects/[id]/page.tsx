@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireMember } from '../../../lib/access';
 import { modelConfigured } from '../../../lib/config';
@@ -60,6 +61,20 @@ export default async function ProjectDetail({ params, searchParams }: {
       review={review.data as ProjectReview | null} model={modelConfigured()} owner={owner} notice={notice} />
     <DecisionRegister project={id} entries={decisionRows.error ? null : decisionRows.data ?? []} drawings={drawingOptions.data ?? []}
       preferred={selectedDrawing?.data ?? null} owner={owner} notice={decisionNotice} page={decisionPage} />
+    <section className="panel" id="procurement">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Procurement</p><h2>Furniture and finishes</h2></div>
+        <Link className="button secondary" href={`/sourcing?project=${id}`}>Open schedule</Link>
+      </div>
+      <p className="integration-note">Track quantities, finishes, samples, orders, expected delivery and installation for this project.</p>
+    </section>
+    <section className="panel" id="costs">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Finance</p><h2>Project costs</h2></div>
+        <Link className="button secondary" href={`/finance?project=${id}`}>Open finance</Link>
+      </div>
+      <p className="integration-note">Submit a receipt or review what has been committed, invoiced and paid for this project.</p>
+    </section>
     <DrawingIssues project={id} issues={drawingIssues.error ? null : drawingIssues.data ?? []} owner={owner} notice={drawing} page={drawingPage} />
     <ClientPortalPanel project={project.data as unknown as PortalProject}
       updates={portalUpdates.error ? null : (portalUpdates.data ?? []) as PortalUpdateRow[]}

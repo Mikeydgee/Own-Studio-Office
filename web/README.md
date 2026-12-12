@@ -14,7 +14,7 @@ STUDIO_DEMO_ENABLED=true npm run dev
 
 Open `/preview` on the development server for a sample-only walkthrough. Production builds return 404 for this route even when the sample flag is set. The real routes require a configured Supabase project and staff account. The fixture never reads the database and turns off when the studio Auth settings are present.
 
-The Office tab shows each role's current task and open workload. Finance stays visible only to owners. A running draft gets a remaining-time estimate once its role has at least three usable completed drafts from the past 30 days. Queued tasks and review decisions show their state and any review date.
+The Office tab shows each role's current task and open workload. Finance stays visible only to owners; staff can submit an expense without seeing the ledger. A running draft gets a remaining-time estimate once its role has at least three usable completed drafts from the past 30 days. Queued tasks and review decisions show their state and any review date.
 
 ## Set up Supabase and Vercel
 
@@ -27,7 +27,7 @@ The Office tab shows each role's current task and open workload. Finance stays v
    ```
 
    Replace the UUID with the actual Auth user ID. Use `staff` for workspace access without Finance or sending privileges. The first sign-in prompts for an authenticator. To withdraw access, set that user's `enabled` flag to `false` and revoke their Auth sessions. Configure a short Auth access-token lifetime appropriate for staff use.
-3. Import this fork into Vercel as a **separate project**, with **Root Directory `web`**, Node.js **24.x**, and a plan that permits commercial use and five-minute Cron Jobs. Configure the intended branch and domain. Verify the setup with staging credentials before pointing the domain at the live deployment.
+3. Import this fork into Vercel as a **separate project**, with **Root Directory `web`**, Node.js **24.x**, and a plan that permits commercial use. See the scheduler note below for the Hobby daily-job limit. Configure the intended branch and domain. Verify the setup with staging credentials before pointing the domain at the live deployment.
 4. Set the variables from [.env.example](.env.example) in Vercel. The dedicated project's URL and publishable key are used by the server to act as the signed-in user. Put `SUPABASE_SECRET_KEY`, model and connector credentials, and webhook secrets in Vercel's sensitive variables. Keep them out of source, browser variables and logs. Assign production credentials to Production only. Generate a separate random secret of at least 32 characters for each webhook or cron purpose.
 
 `SUPABASE_SECRET_KEY` permits background jobs to update Desk state. It is a high-privilege credential for the **dedicated Desk project**. Provide the existing Own. database through the read-only connection below.
@@ -54,6 +54,24 @@ In the Desk's **Approved email → Resend OAuth setup**, save the connector UID 
 
 Projects shows up to eight event titles and times from the next 30 days to signed-in Desk staff and owners. The read is limited to the configured studio calendar. Private, confidential and cancelled events are omitted. Calendar data is requested on demand for the staff view and is excluded from Desk storage, agent prompts and public project links. Keep details suitable for staff sharing on the selected calendar. To end access, use **Disconnect Google** and revoke the app's access in your Google account if the provider grant remains active.
 
+## Agent model and handoffs
+
+Every agent task uses one shared model path. Meredith’s project review, Pam’s brief checks, Oscar’s finance notes and every other role call the same `generateText` function, so a model change applies to the whole Desk. The default provider is **DeepSeek** and the default model is **DeepSeek 4.1 Flash** (`deepseek-flash`). If `STUDIO_AI_API_KEY` is set without `STUDIO_AI_PROVIDER`, the Desk selects DeepSeek. Set the following in Vercel Production:
+
+```sh
+STUDIO_AI_PROVIDER=deepseek
+STUDIO_AI_API_KEY=…
+STUDIO_AI_MODEL=deepseek-flash
+```
+
+`DEEPSEEK_API_KEY` is also accepted when `STUDIO_AI_API_KEY` is empty. An explicit provider or model still wins, so a deliberate alternative configuration is not overwritten. The Integrations page shows the model that every agent will use. DeepSeek drafting runs with thinking disabled so the bounded JSON review completes within the task budget. `STUDIO_AI_BASE_URL` is only needed for a custom gateway.
+
+Agents can pass work and data to each other from a task review. Each handoff has a sender, recipient, subject, message, a small JSON data object and optional exception reason. Sending one creates a queued task for the receiving agent, copies the message and source result into its brief and continues the same chain. A chain can make up to eight hops. A task has at most one open outgoing handoff.
+
+**Michael is the enforced default route.** The sender is the current task’s agent and cannot be chosen by the browser. A handoff to Michael needs no reason. A handoff from Michael to any agent needs no reason. A direct handoff between two other agents needs a recorded exception reason of 8 to 400 characters. The database check, the server action and the model prompt apply the same rule. The model may include an optional handoff recommendation in its JSON draft; the worker queues it only after the draft is saved and the model rule passes. Oscar’s finance work never auto-routes, and a finance handoff is marked owner-only so staff cannot read the chain.
+
+The **Handoffs** page shows the last 100 messages grouped by chain, with the route, status, exception reason, shared data and links to the source and receiving tasks. Each task also shows its own chain and a handoff form. Deleting a finished task also removes the handoff rows that reference it, so their message and data do not remain behind. Apply [20261213000000_agent_handoffs.sql](supabase/migrations/20261213000000_agent_handoffs.sql). It adds the handoff table and policies, the owner-only task flag, the chain and worker functions, and the task-status trigger. No additional environment variable is required beyond the DeepSeek settings above.
+
 ## Client conversations
 
 The owner-only **Customers** page finds a customer by name or email and shows one thread of inbound replies and studio emails, next to their enquiries, projects, questions, follow-ups and leads. Staff can write a reply from the thread. The reply becomes a review task and one approved queue row, with the inbound Message-ID as its parent; the normal worker sends it. The RPC `studio_queue_customer_reply` keeps the insert atomic and owner-only. Migration `20261212220000_customer_reply.sql` adds it.
@@ -66,9 +84,15 @@ Each project can create a public client link. The linked page shows the current 
 
 A `sent` queue row only means Resend accepted the message. Set `RESEND_EVENTS_WEBHOOK_SECRET` (the Svix signing secret) and register `https://<desk-domain>/api/mail/events` in Resend. Signed `email.delivered`, `email.delivery_delayed`, `email.bounced` and `email.complained` events update `studio_outbox.delivery_status` and are shown on the task, quote and Integrations rows and in the mail API. A bounce or complaint adds the address to `studio_email_suppressions`; later sends to that address are held in `attention` before any provider request. Owners can review and remove a suppression in **Integrations**. Migration `20261212210000_mail_delivery.sql` adds the columns and list. The endpoint returns 503 until the secret is set.
 
-## Sourcing board
+## Procurement and delivery scheduling
 
-**Sourcing** collects products from links. The Desk fetches the page metadata for the image, title, supplier, price and lead time, then adds the item to a project room. A public share link lets the client approve or decline each item. Approved items become project orders with a reference. Migration `20261212240000_sourcing.sql` adds the tables and share RPCs. A link that cannot be fetched can still be saved with the details entered by hand.
+**Procurement** collects products from links and turns them into a delivery schedule. The Desk fetches the page metadata for the image, title, supplier, price and lead time. Staff add the room, quantity, finish or sample, needed-on-site date and an optional linked decision. The schedule tracks proposed, sample ordered, approved, declined, ordered, delivered and installed.
+
+Staff record the order reference, the date the purchase commitment was confirmed and the expected arrival. They can mark a sample ordered, a delivery received and an installation complete. The page flags an item when its needed-on-site date has passed or when the expected arrival is after that date. It also flags an ordered item until the supplier confirms delivery. The buying view groups active items by supplier and shows each line total and the supplier total. The summary counts open items, late items, unconfirmed deliveries and committed value.
+
+A public share link lets the client approve or decline a proposed item or a sample. The link shows the quantity and finish. It does not show the needed, expected, commitment or delivery dates, the linked decision or the void history. Owners manage share links and can void a mistaken row with a reason. Voiding keeps the record, removes it from the active board, buying view and share link, and is enforced by an owner-only database function. Staff can edit the schedule and order steps but cannot change the void columns.
+
+Apply [20261212900000_procurement.sql](supabase/migrations/20261212900000_procurement.sql) after the finance migration. It adds the schedule fields, statuses, constraints, decision link, owner-only void function and updated share functions. Migration `20261212240000_sourcing.sql` adds the original tables and share RPCs. A link that cannot be fetched can still be saved with the details entered by hand.
 
 ## Booking and calendar
 
@@ -218,7 +242,7 @@ npx --yes supabase@3.5.0 start
 npx --yes supabase@3.5.0 db reset
 ```
 
-The reset command rebuilds the local Supabase database and applies every numbered migration. Use it only with disposable local data. CI applies the migrations from scratch in PGlite and runs the row-policy and worker tests. Apply migrations `20261212210000` through `20261212360000` to staging and production in numeric order; they add mail delivery, customer replies, the client portal, sourcing, bookings, calendar sync repair, the credential-free booking calendar export, booking webhooks, owner API tokens, the services/availability discovery scopes, the API reschedule scope, token-scoped API idempotency and owner-scoped reconciliation reads.
+The reset command rebuilds the local Supabase database and applies every numbered migration. Use it only with disposable local data. CI applies the migrations from scratch in PGlite and runs the row-policy and worker tests. Apply migrations `20261212210000` through `20261213100000` to staging and production in numeric order; they add mail delivery, customer replies, the client portal, sourcing, bookings, calendar sync repair, the credential-free booking calendar export, booking webhooks, owner API tokens, the services/availability discovery scopes, the API reschedule scope, token-scoped API idempotency and owner-scoped reconciliation reads.
 
 For hosted changes, link the CLI to the **dedicated Studio Desk project**, inspect the pending migrations and apply in order:
 
@@ -248,9 +272,17 @@ Meredith can review a brief when the model is configured. Proposed facts carry a
 
 After emailing an AutoCAD drawing to the client, open **Drawing issues** on the project and record the drawing reference or DWG filename, revision and date emailed. Add the subject to help the team find the message in Sent mail. The register shows recent issues first. Owners can mark a mistaken entry as recorded in error and staff can then record the corrected revision. The register is available to MFA-verified Desk staff and is excluded from public project links.
 
-Use **Decisions and changes** to record a design decision or scope change, optionally with a deadline, cost and programme impact, and a link to an issued drawing. Staff can edit open decisions. Owners record an outcome with its date and evidence. **Projects → Open decisions** surfaces blockers across the studio. See the [project operations plan](docs/project-workflow.md) for the follow-on procurement, finance, client pack and Michael workflows.
+Use **Decisions and changes** to record a design decision or scope change, optionally with a deadline, cost and programme impact, and a link to an issued drawing. Staff can edit open decisions. Owners record an outcome with its date and evidence. **Projects → Open decisions** surfaces blockers across the studio. See the [project operations plan](docs/project-workflow.md) for the follow-on procurement, client pack and Michael workflows.
 
 The sign-off panel tracks requests internally. It opens for eligible projects once the recorded open snag count is zero. The owner records the client's approval evidence and completes the project.
+
+## Finance and expenses
+
+The **Finance** page is the studio ledger. Staff can submit an expense for a project or studio overhead. Owners see every row; staff see only their own submissions.
+
+An expense records the supplier, invoice or receipt reference, category, document date, gross amount, VAT and an optional receipt link. It starts as a **Commitment** or an **Invoice received**. An owner records the invoice date and payment. The page totals open commitments, invoices to pay and paid rows for the selected date range. It warns about possible duplicate rows and invoices without a receipt link. **Download CSV** exports the selected range for the accountant. **Void** keeps the row and its reason in the record. The receipt stays in your document store; the Desk stores the HTTPS link.
+
+Apply [20261212800000_finance.sql](supabase/migrations/20261212800000_finance.sql). Owners can open a project's finance page from **Project costs** on the project. All amounts are calculated in pence. The owner boundary covers the ledger, the CSV and the payment actions.
 
 ## Company knowledge and documentation
 
@@ -307,7 +339,7 @@ Real data lives in **`studio_followups`**. Apply [20261211203000_customer_follow
 
 ## The business loop
 
-The owner-only **Studio brief** at `/brief` is the Monday read. It counts new enquiries, questions waiting, follow-ups due, work won and lost, and the next seven days. It names the first useful action in plain English. John can read it on screen or queue it as an approved email from the page. The worker queues one brief each Monday morning as an owner notice. It never sends without the same exact-message approval as every other email.
+The owner-only **Studio brief** at `/brief` is the Monday read. It counts new enquiries, questions waiting, follow-ups due, work won and lost, and the next seven days. It names the first useful action in plain English. John can read it on screen or queue it as an approved email from the page. The worker queues one brief each Monday morning when it runs; on the Hobby plan, call the worker from an external scheduler. It never sends without the same exact-message approval as every other email.
 
 **Questions** now records the customer email and shows the exact reply before approval. **Approve, send and publish** adds the answer to the public page and puts the email in the approved-email queue in one step. The reply state follows the queue: queued, sent or needs attention. If no email is on record, the answer publishes and the page says why no email was sent.
 
@@ -331,12 +363,14 @@ Model IDs change. Leave the model blank to use the provider default, or enter th
 
 | Connection | Setup |
 | --- | --- |
-| **Email intake** | Give Resend a separate receiving address, and forward only the mail you want the studio to process. Configure an `email.received` webhook to `/api/mail/inbound`, its signing secret, the exact receiving address, and a server key that can retrieve received mail. Plain text becomes a review item. Forwarding rules and mailbox access remain in your mail provider. |
+| **Email intake** | Resend sends every address on the verified receiving domain to `/api/mail/inbound`. The owner configures up to two inbox routes in **Integrations → Mailboxes**. The routes are stored in Vercel as `STUDIO_MAILBOX_CONFIG`, never in Git. Each route names its address, receiving agent, sending agents and purpose. Configure the `email.received` webhook and its signing secret, plus a server key that can retrieve received mail. Plain text becomes a review item. `STUDIO_INBOUND_ADDRESS` remains an optional legacy fallback. |
 | **Approved email** | Verify the sender in Resend, then configure a sending-only key. The Desk sends from `Own. Studio Desk <desk@ownsupport.co.uk>`; `STUDIO_FROM_ADDRESS` overrides it. An MFA-verified owner enters or edits the exact email, confirms it, and queues it. The worker reads that immutable approval and uses a stable provider idempotency key. A refused send records the provider’s reason on the queue row and shows it in Integrations, Today and the quote panel. **Retry send** claims that one row and sends it again with the same message, sender and idempotency key. A row with a provider id cannot be retried; a second click loses the claim and says the email is already sent. **Send a test email** in Integrations checks the key and sender without adding a client email. If the outcome is uncertain past the retry window, check Resend before sending again. |
 | **eDesign brief intake** | The source website can POST approved brief summaries to `/api/brief`. Set matching `STUDIO_BRIEF_WEBHOOK_SECRET` values in the two services, and follow the event contract below. Both brief and email intake await staff review before entering the AI queue. |
-| **Model** | Set `STUDIO_AI_PROVIDER`, `STUDIO_AI_API_KEY` and `STUDIO_AI_MODEL`. Supported providers: Anthropic Claude, OpenAI, DeepSeek, OpenCode Zen, OpenRouter, Google Gemini, Groq, Ollama and any custom OpenAI-compatible endpoint (`STUDIO_AI_BASE_URL`). The old `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` still work. Queued tasks send the task title, service lane, supplied brief text and approved company reference to the model. The agents produce text for review. Staff can move tasks to manual review from Today. |
-| **Owner notifications** | Set one internal recipient in `STUDIO_OWNER_NOTIFICATION_EMAIL` and use the existing verified Resend sender. Optionally set `STUDIO_DESK_URL` to the HTTPS desk address. Notices contain only generic action text or counts. Alerts are deduplicated per task or email. The digest runs once per day at 8 am Europe/London. |
-| **Scheduler** | Set `CRON_SECRET` with at least 32 random characters. Vercel calls `/api/cron` every five minutes in production. A staging run can call the endpoint with `Authorization: Bearer <staging cron secret>`. Jobs are leased, checked against their lease token, and retried within bounded limits. Check the Vercel run logs if queue items are delayed. |
+| **Model** | The default is DeepSeek 4.1 Flash: set `STUDIO_AI_PROVIDER=deepseek`, `STUDIO_AI_API_KEY` and `STUDIO_AI_MODEL=deepseek-flash`. Every agent uses this one shared model. Supported providers: Anthropic Claude, OpenAI, DeepSeek, OpenCode Zen, OpenRouter, Google Gemini, Groq, Ollama and any custom OpenAI-compatible endpoint (`STUDIO_AI_BASE_URL`). The old `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` still work. Queued tasks send the task title, service lane, supplied brief text, approved company reference and handoff context to the model. The agents produce text for review and may recommend one handoff. Staff can move tasks to manual review from Today. |
+| **Owner notifications** | Set one internal recipient in `STUDIO_OWNER_NOTIFICATION_EMAIL` and use the existing verified Resend sender. Optionally set `STUDIO_DESK_URL` to the HTTPS desk address. Notices contain only generic action text or counts. Alerts are deduplicated per task or email. The digest is not scheduled on the Hobby plan; call it from an external scheduler when needed. |
+| **Scheduler** | Set `CRON_SECRET` with at least 32 random characters. On the Hobby plan, Vercel schedules only the daily `/api/site-scan`; call `/api/cron` by hand or from an external scheduler. A staging run can call the endpoint with `Authorization: Bearer <staging cron secret>`. Jobs are leased, checked against their lease token, and retried within bounded limits. Check the Vercel run logs if queue items are delayed. |
+
+Two routes cover the shared addresses. **Enquiries** emulates a customer using the Own. website **create your brief** form: new mail becomes an eDesign task for its configured receiving agent, with the same review and draft flow. **Team** is the shared team address: new mail becomes a Studio task for its configured receiving agent so they can delegate it or pass it to the owner. The team route can let every agent send from that address. Resend has no separate mailbox object for each address: every address on the verified domain reaches the one `email.received` webhook, and the Desk chooses the route by recipient. The per-address routes and agent permissions therefore live in Vercel. The owner can change the address, receiving agent, sending agents and enabled state in **Integrations → Mailboxes**; the form saves the JSON to Vercel. The owner still approves every outbound email. Use **Send test email** on a saved route to check delivery and receiving. Use **Create receiving webhook** to create or find the Resend `email.received` webhook and save its signing secret. Use a Resend Full access key for **Create receiving webhook**. A Receiving-only key can read mail if you create the webhook in Resend yourself. The Marketplace send-only key cannot read received mail or manage webhooks. Deploy the saved Vercel settings before relying on changed routes.
 
 Integrations shows the latest worker run, the most recent error category and client emails sent since midnight in London. After three consecutive failed runs the worker queues one alert for the configured owner. A successful run resets the streak. Set an uptime monitor on `/api/health` to cover a stopped scheduler or unavailable database or mail provider. This endpoint returns `200` for a healthy worker and `503` when its status is failing, unavailable or overdue by more than 15 minutes. A run stuck for over two minutes also returns `503`.
 

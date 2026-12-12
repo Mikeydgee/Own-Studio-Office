@@ -1,5 +1,6 @@
 import { createECDH, X509Certificate } from 'node:crypto';
 import { aiBaseUrl, aiProviders, isAiProvider } from './ai-providers.ts';
+import { parseMailboxConfig } from './mailboxes.ts';
 
 type Validator = (value: string) => string | null;
 type SettingType = 'plain' | 'sensitive';
@@ -107,7 +108,11 @@ export const integrationSettings = {
   inbound: [
     field('RESEND_RECEIVE_API_KEY', 'Resend receiving key', resendKey, secret),
     field('RESEND_WEBHOOK_SECRET', 'Resend webhook signing secret', pattern(/^whsec_[A-Za-z0-9+/=_-]{12,}$/), secret),
-    field('STUDIO_INBOUND_ADDRESS', 'Resend receiving address', email, { maxLength: 254 })
+    field('STUDIO_INBOUND_ADDRESS', 'Legacy receiving address (optional)', email, { maxLength: 254 })
+  ],
+  mailboxes: [
+    field('STUDIO_MAILBOX_CONFIG', 'Mailbox routing', (value) => parseMailboxConfig(value) ? value : null,
+      { multiline: true, maxLength: 8000 })
   ],
   outbound: [
     field('RESEND_SEND_API_KEY', 'Resend sending key', resendKey, secret),

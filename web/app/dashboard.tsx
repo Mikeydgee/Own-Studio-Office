@@ -9,7 +9,10 @@ import type { EmailTemplate } from '../lib/email-template';
 import { OwnerBriefing } from './owner-briefing';
 import type { BriefingCounts } from '../lib/briefing';
 import { isEnquiryId, lanes, team, ukDate, type Mail, type Task } from '../lib/studio';
+import type { Mailbox } from '../lib/mailboxes';
 import { TaskHistory, type StudioEvent } from './task-history';
+import { HandoffPanel } from './handoffs/panel';
+import type { Handoff } from '../lib/handoffs';
 import type { StudioFile } from '../lib/intake-files';
 
 const notices: Record<string, string> = {
@@ -20,7 +23,8 @@ const notices: Record<string, string> = {
   deleted: 'Finished task deleted.',
   failed: 'The change could not be saved. Refresh and try again.',
   denied: 'This action requires the studio owner and a configured integration.',
-  invalid: 'Check the required fields and their lengths.'
+  invalid: 'Check the required fields and their lengths.',
+  'handoff-sent': 'Handoff sent. The next agent’s task is queued.'
 };
 
 const statusLabel = { queued: 'In queue', running: 'In progress', review: 'Needs review', done: 'Complete', failed: 'Check needed' };
@@ -39,10 +43,14 @@ export interface DashboardParams {
   mail?: string;
 }
 
-function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates }: {
+function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates, handoffs, mailboxes }: {
   task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean; owner: boolean;
-  history: StudioEvent[]; viewer?: string; files: StudioFile[]; templates: EmailTemplate[];
+  history: StudioEvent[]; viewer?: string; files: StudioFile[]; templates: EmailTemplate[]; handoffs: Handoff[];
+  mailboxes: Mailbox[];
 }) {
+  const sendMailboxes = mailboxes.filter((mailbox) => mailbox.enabled && mailbox.send_agents.includes(task.agent));
+  const defaultMailbox = sendMailboxes.find((mailbox) => mailbox.id === task.mailbox_id)?.id ?? '';
+  const sentFrom = mail?.mailbox_id ? mailboxes.find((mailbox) => mailbox.id === mail.mailbox_id) : null;
   return <section className="review panel" aria-labelledby="review-title" id="review">
     <div className="panel-heading">
       <div><p className="eyebrow">{task.lane} · {team[task.agent].name}</p><h2 id="review-title">{task.title}</h2></div>
@@ -66,6 +74,7 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
       </details>}
       {task.project_id && <Link className="text-link" href={`/projects/${task.project_id}#supervisor`}>Open project review</Link>}
       {task.reopen_reason && <p className="prose">Reopened · {task.reopen_reason}</p>}
+      {!preview && <HandoffPanel task={task} handoffs={handoffs} owner={owner} />}
       {!task.project_id && task.status !== 'running' && mail?.status !== 'queued' && mail?.status !== 'sending' && <details className="mail">
         <summary>{task.status === 'done' ? 'Reopen task' : 'Edit, reassign or reschedule'}</summary>
         {task.status === 'done' ? <form className="stack" action={modifyTask}>
@@ -106,7 +115,9 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
       </form>}
       {mail ? <details className="mail" open={mail.status === 'attention'}>
         <summary>Email {mail.status === 'attention' ? 'needs attention' : mail.status}</summary>
-        <p><strong>{mail.recipient}</strong> · {mail.subject}</p><p className="prose">{mail.body}</p>
+        <p><strong>{mail.recipient}</strong> · {mail.subject}</p>
+        {sentFrom && <p className="muted">From {sentFrom.label} · {sentFrom.address}</p>}
+        <p className="prose">{mail.body}</p>
         {mail.delivery_status && <p className="muted">Delivery: {mailDeliveryLabel(mail.delivery_status)}
           {mail.delivery_event_at ? ` · ${ukDate.format(new Date(mail.delivery_event_at))}` : ''}</p>}
         {mail.template_version ? <p className="muted">From an approved template, version {mail.template_version}.</p> : null}
@@ -127,6 +138,10 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
             <label>Recipient<input name="recipient" type="email" required maxLength={254} defaultValue={task.source_email ?? ''} /></label>
             <label>Subject<input name="subject" required maxLength={160} defaultValue={task.inbound_message_id && !/^re:/i.test(task.title) ? `Re: ${task.title}`.slice(0, 160) : task.title} /></label>
             {task.inbound_message_id && <p className="muted">Sending to the original sender keeps this reply in their email thread.</p>}
+            {sendMailboxes.length > 0 && <label>Send from<select name="mailbox" defaultValue={defaultMailbox}>
+              {!task.mailbox_id && <option value="">Studio Desk default</option>}
+              {sendMailboxes.map((mailbox) => <option key={mailbox.id} value={mailbox.id}>{mailbox.label} · {mailbox.address}</option>)}
+            </select></label>}
             <label>Message<textarea name="body" required maxLength={10000} rows={7} defaultValue={task.draft_sections?.draft} placeholder="Write the exact message to send" /></label>
             <label className="checkbox"><input name="confirmed" type="checkbox" value="yes" required /> I approve this exact message and recipient.</label>
             <button className="button">Approve and queue send</button>
@@ -174,9 +189,10 @@ function WorkForm({ params, owner }: { params: DashboardParams; owner: boolean }
   </section>;
 }
 
-export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer, files = [], templates = [], briefing }: {
+export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer, files = [], templates = [], handoffs = [], mailboxes = [], briefing }: {
   tasks: Task[]; complete?: Task[]; mail: Mail[]; params: DashboardParams; owner: boolean; model: boolean; outbound: boolean; preview?: boolean; unavailable?: boolean;
-  history?: StudioEvent[]; viewer?: string; files?: StudioFile[]; templates?: EmailTemplate[]; briefing?: BriefingCounts | null;
+  history?: StudioEvent[]; viewer?: string; files?: StudioFile[]; templates?: EmailTemplate[]; handoffs?: Handoff[]; mailboxes?: Mailbox[];
+  briefing?: BriefingCounts | null;
 }) {
   const open = tasks.filter((t) => t.status !== 'done');
   const decisions = open.filter((t) => t.status === 'review' || t.status === 'failed');
@@ -206,7 +222,8 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
     {unavailable && <p role="alert" className="notice">Studio records could not be loaded. Refresh to try again.</p>}
     {!preview && params.new === '1' && <WorkForm params={params} owner={owner} />}
     {selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} owner={owner}
-      history={history} viewer={viewer} files={files} templates={templates} />}
+      history={history} viewer={viewer} files={files} templates={templates}
+      handoffs={handoffs} mailboxes={mailboxes} />}
     <div className="metrics">
       {metrics.map(({ id, label, count, icon: Icon, note }) =>
         <Link href={`${root}?filter=${id}#work-queue`} className="metric" key={id} data-tone={id}>

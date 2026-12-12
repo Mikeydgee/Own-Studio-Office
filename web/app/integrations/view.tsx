@@ -32,7 +32,7 @@ export function Integrations({ preview, health, settings, supabaseNotice, resend
   const entries = [
     { group: 'supabase', label: 'Desk database and sign-in', status: !preview && studioAuthConfigured() && workerConfigured(), icon: Database, detail: 'Manages the keys for the current Studio Desk Supabase project.' },
     { group: 'enquiries', label: 'Own. enquiry feed', status: !preview && linkConfigured(), icon: Database, detail: 'Reads website enquiries, briefs and matching account details from a restricted view.' },
-    { group: 'model', label: 'Agent drafts', status: !preview && modelConfigured(), icon: Sparkles, detail: model ? `Drafts run on ${model.label} with ${model.model}.` : 'Produces a review draft from the details supplied in a queued task.' },
+    { group: 'model', label: 'Agent drafts', status: !preview && modelConfigured(), icon: Sparkles, detail: model ? `Every agent uses ${model.label} with ${model.model}.` : 'Produces a review draft from the details supplied in a queued task. The default is DeepSeek 4.1 Flash.' },
     { group: 'brief', label: 'eDesign brief intake', status: !preview && workerConfigured() && (process.env.STUDIO_BRIEF_WEBHOOK_SECRET?.length ?? 0) >= 32, icon: Inbox, detail: 'Accepts signed brief events from the Own. website.' },
     { group: 'inbound', label: 'Email intake', status: !preview && inboundConfigured(), icon: Inbox, detail: 'Routes email and supported attachments through the verified Resend webhook.' },
     { group: 'outbound', label: 'Approved email', status: !preview && outboundConfigured(), icon: Mail, detail: 'Sends approved messages from the verified studio sender.' },

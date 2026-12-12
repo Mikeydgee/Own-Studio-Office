@@ -1,6 +1,7 @@
 import { brandedMail } from './brand-mail.ts';
 import 'server-only';
 import { outboundConfigured, studioFromAddress } from './config.ts';
+import { mailboxById, mailboxConfigFromEnv, senderIdentity } from './mailboxes.ts';
 import { fileBucket } from './intake-files.ts';
 import { messageId, threadReferences } from './mail-thread.ts';
 import { resendSendingToken } from './resend-sending.ts';
@@ -20,6 +21,7 @@ export interface ClaimedMail {
   approved_by: string;
   claim_token: string;
   quote_document_id?: string | null;
+  mailbox_id?: string | null;
   in_reply_to?: string | null;
   thread_references?: string | null;
 }
@@ -65,6 +67,18 @@ export async function sendApprovedMail(deps: { db?: ReturnType<typeof systemClie
     return false;
   }
 
+  // A selected inbox must still be enabled. Refuse rather than silently
+  // sending from the shared desk address when the owner chose another one.
+  const mailbox = mailboxById(mailboxConfigFromEnv(), mail.mailbox_id);
+  if (mail.mailbox_id && (!mailbox || !mailbox.enabled)) {
+    const { error: holdError } = await db.from('studio_outbox').update({
+      status: 'attention', claim_token: null, failure_reason: 'The selected sending inbox is no longer enabled.'
+    }).eq('id', mail.id).eq('claim_token', mail.claim_token);
+    if (holdError) throw new Error('Email hold could not be recorded');
+    return false;
+  }
+  const sender = mailbox ? senderIdentity(mailbox) : studioFromAddress();
+
   // A quote email carries its stored PDF. A missing file stops the send, so
   // the queue keeps the row for a retry instead of sending a broken promise.
   let attachments: { filename: string; content: string }[] | undefined;
@@ -94,7 +108,7 @@ export async function sendApprovedMail(deps: { db?: ReturnType<typeof systemClie
       },
       signal: AbortSignal.timeout(18_000),
       body: JSON.stringify({
-        from: studioFromAddress(), to: [mail.recipient], ...brandedMail(mail.subject, mail.body, attachments),
+        from: sender, to: [mail.recipient], ...brandedMail(mail.subject, mail.body, attachments),
         ...(parent ? { headers: { 'In-Reply-To': parent, References: threadReferences(mail.thread_references, parent) } } : {})
       })
     });

@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { requireMember } from '../lib/access';
 import { modelConfigured, outboundConfigured } from '../lib/config';
 import { getEnquiry } from '../lib/enquiries';
+import { mailboxConfigFromEnv, mailboxesForAgent } from '../lib/mailboxes';
 import { isEmail, isEnquiryId, lanes, studioDate, team, type Agent, type Lane } from '../lib/studio';
 
 function value(form: FormData, key: string) {
@@ -78,6 +79,7 @@ export async function deleteFinishedTask(form: FormData) {
 export async function approveEmail(form: FormData) {
   const { db, owner } = await requireMember();
   if (!owner || !outboundConfigured()) redirect('/?notice=denied');
+  const id = taskId(form);
   const recipient = value(form, 'recipient').toLowerCase();
   const subject = value(form, 'subject');
   const body = value(form, 'body');
@@ -85,8 +87,22 @@ export async function approveEmail(form: FormData) {
       !body || body.length > 10000 || value(form, 'confirmed') !== 'yes') {
     redirect('/?notice=invalid');
   }
+  const { data: task, error: taskError } = await db.from('studio_tasks')
+    .select('agent,mailbox_id').eq('id', id).maybeSingle();
+  if (taskError || !task) redirect('/?notice=invalid');
+  const configured = mailboxConfigFromEnv();
+  const allowed = mailboxesForAgent(configured, task.agent as Agent);
+  const requested = value(form, 'mailbox');
+  // Keep the shared Desk sender for work that did not arrive through an inbox.
+  const mailbox = requested
+    ? allowed.find((item) => item.id === requested) ?? null
+    : allowed.find((item) => item.id === task.mailbox_id) ?? null;
+  if (requested && !mailbox) redirect('/?notice=invalid');
+  // A task received at an inbox must reply from an inbox this agent may use.
+  // Falling back to the shared Desk sender would bypass the route permissions.
+  if (task.mailbox_id && !mailbox) redirect('/?notice=invalid');
   const { error } = await db.from('studio_outbox').insert({
-    task_id: taskId(form), recipient, subject, body
+    task_id: id, recipient, subject, body, ...(mailbox ? { mailbox_id: mailbox.id } : {})
   });
   if (error?.code === '23505') redirect('/?notice=duplicate');
   redirect(error ? '/?notice=failed' : '/?notice=approved');

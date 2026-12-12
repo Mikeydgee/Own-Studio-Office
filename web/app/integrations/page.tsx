@@ -4,13 +4,15 @@ import { requireMember } from '../../lib/access';
 import { workerState, type WorkerRun } from '../../lib/worker-health';
 import { Shell } from '../shell';
 import { TaskHistory, type StudioEvent } from '../task-history';
-import { monthlyTokenCap, outboundProblem } from '../../lib/config';
+import { inboundConfigured, monthlyTokenCap, outboundConfigured, outboundProblem } from '../../lib/config';
+import { mailboxConfigFromEnv } from '../../lib/mailboxes';
 import { mailDeliveryLabel, type RetryableMail } from '../../lib/mail-retry';
 import { clearMailSuppression } from '../mail-actions';
 import { ownerPushConfigured } from '../../lib/owner-push';
 import { PushSettings } from './push-settings';
 import { WebhookSettings } from './webhook-settings';
 import { ApiTokenSettings } from './api-token-settings';
+import { MailboxSettings } from './mailbox-settings';
 import { readSettingsStatus } from '../../lib/vercel-integration-settings';
 import type { WebhookAttemptRow, WebhookDeliveryRow, WebhookEndpointRow } from '../../lib/webhook-events';
 import type { ApiActivityRow, ApiTokenRow } from '../../lib/api-tokens';
@@ -18,10 +20,11 @@ import type { InboundEventRow } from '../../lib/inbound-events';
 
 export const dynamic = 'force-dynamic';
 
-export default async function IntegrationPage({ searchParams }: { searchParams: Promise<{ supabase?: string; resend?: string; calendar?: string; mail?: string }> }) {
+export default async function IntegrationPage({ searchParams }: { searchParams: Promise<{ supabase?: string; resend?: string; calendar?: string; mail?: string; mailbox?: string }> }) {
   const { db, owner, uid, email } = await requireMember();
   if (!owner) redirect('/?notice=denied');
-  const { supabase, resend, calendar, mail } = await searchParams;
+  const { supabase, resend, calendar, mail, mailbox: mailboxNotice } = await searchParams;
+  const mailboxes = mailboxConfigFromEnv();
   const runs = () => db.from('studio_runs').select('started_at,status,last_error')
     .order('started_at', { ascending: false }).order('id', { ascending: false });
   const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts, webhookDeliveries, apiTokens, apiActivity, inboundEvents, idempotencyReady, reconcileReady] = await Promise.all([
@@ -54,7 +57,9 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
   const deliveryStamp = new Intl.DateTimeFormat('en-GB', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London'
   });
-  return <Shell active="integrations" owner><Integrations settings={settings} supabaseNotice={supabase} resendNotice={resend} calendarNotice={calendar} ownerUid={uid} ownerEmail={email}
+  return <Shell active="integrations" owner><MailboxSettings mailboxes={mailboxes} settings={settings} notice={mailboxNotice}
+    sendingReady={outboundConfigured()} webhookReady={inboundConfigured()} deskUrl={process.env.STUDIO_DESK_URL} />
+  <Integrations settings={settings} supabaseNotice={supabase} resendNotice={resend} calendarNotice={calendar} ownerUid={uid} ownerEmail={email}
     outboundIssue={outboundProblem() ?? undefined} retryable={(retryable?.data ?? []) as RetryableMail[]} mailNotice={mail} health={{
     state: unavailable ? 'unavailable' : workerState(latest.data, completed.data),
     lastAt: latest.data?.started_at,

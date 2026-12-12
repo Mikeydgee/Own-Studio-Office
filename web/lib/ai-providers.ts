@@ -16,6 +16,8 @@ export interface AiProviderPreset {
   consoleUrl: string;
 }
 
+export const deepSeekFlashModel = 'deepseek-flash';
+
 export const aiProviders = {
   anthropic: {
     label: 'Anthropic Claude', format: 'anthropic', baseUrl: 'https://api.anthropic.com/v1',
@@ -27,7 +29,7 @@ export const aiProviders = {
   },
   deepseek: {
     label: 'DeepSeek', format: 'openai', baseUrl: 'https://api.deepseek.com',
-    defaultModel: 'deepseek-v4-pro', maxTokensField: 'max_tokens', consoleUrl: 'https://platform.deepseek.com/api_keys'
+    defaultModel: deepSeekFlashModel, maxTokensField: 'max_tokens', consoleUrl: 'https://platform.deepseek.com/api_keys'
   },
   opencode: {
     label: 'OpenCode Zen', format: 'openai', baseUrl: 'https://opencode.ai/inference/openai/v1',
@@ -107,7 +109,7 @@ export function resolveModelSettings(env: Record<string, string | undefined>): M
   const apiKey = env.STUDIO_AI_API_KEY?.trim();
   if (apiKey) {
     const requested = env.STUDIO_AI_PROVIDER?.trim();
-    const provider = requested ? normaliseProvider(requested) : 'openai';
+    const provider = requested ? normaliseProvider(requested) : 'deepseek';
     if (!provider) return null;
     const preset = aiProviders[provider];
     const baseUrl = aiBaseUrl(env.STUDIO_AI_BASE_URL?.trim() || preset.baseUrl);
@@ -116,6 +118,20 @@ export function resolveModelSettings(env: Record<string, string | undefined>): M
     return {
       provider, label: preset.label, format: preset.format, baseUrl, model, apiKey,
       maxTokensField: preset.maxTokensField, consoleUrl: preset.consoleUrl
+    };
+  }
+
+  const deepSeekKey = env.DEEPSEEK_API_KEY?.trim();
+  if (deepSeekKey) {
+    const requested = env.STUDIO_AI_PROVIDER?.trim();
+    if (requested && normaliseProvider(requested) !== 'deepseek') return null;
+    const preset = aiProviders.deepseek;
+    const baseUrl = aiBaseUrl(env.STUDIO_AI_BASE_URL?.trim() || preset.baseUrl);
+    const model = env.STUDIO_AI_MODEL?.trim() || deepSeekFlashModel;
+    if (!baseUrl || !model) return null;
+    return {
+      provider: 'deepseek', label: preset.label, format: preset.format, baseUrl, model,
+      apiKey: deepSeekKey, maxTokensField: preset.maxTokensField, consoleUrl: preset.consoleUrl
     };
   }
 
@@ -164,7 +180,10 @@ export function buildModelRequest(
     body: {
       model: settings.model,
       [settings.maxTokensField]: maxTokens,
-      messages: [{ role: 'system', content: system }, { role: 'user', content }]
+      messages: [{ role: 'system', content: system }, { role: 'user', content }],
+      ...(settings.provider === 'deepseek'
+        ? { thinking: { type: 'disabled' }, response_format: { type: 'json_object' } }
+        : {})
     }
   };
 }

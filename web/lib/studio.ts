@@ -26,6 +26,7 @@ export interface Task {
   source_ref: string | null;
   source_email: string | null;
   inbound_message_id?: string | null;
+  mailbox_id?: string | null;
   reopen_reason?: string | null;
   project_id?: string | null;
   created_at: string;
@@ -38,6 +39,7 @@ export interface Mail {
   task_id: string | null;
   question_id?: string | null;
   followup_id?: string | null;
+  mailbox_id?: string | null;
   recipient: string;
   subject: string;
   body: string;

@@ -1,5 +1,6 @@
 import { Webhook } from 'svix';
-import { inboundConfigured } from '../../../../lib/config';
+import { inboundConfigured, resendReceivingKey } from '../../../../lib/config';
+import { mailboxConfigFromEnv, matchMailbox } from '../../../../lib/mailboxes';
 import { messageId, threadReferences } from '../../../../lib/mail-thread';
 import { receivedIntake, saveIntake } from '../../../../lib/intake-files';
 import { resendAttachments } from '../../../../lib/resend-attachments';
@@ -17,7 +18,10 @@ export async function POST(request: Request) {
   const raw = await request.text();
   if (raw.length > 250_000) return new Response(null, { status: 413 });
 
-  let event: { type?: string; data?: { email_id?: string; to?: string[]; from?: string; subject?: string } };
+  let event: {
+    type?: string;
+    data?: { email_id?: string; to?: string[]; received_for?: string[]; from?: string; subject?: string };
+  };
   try {
     new Webhook(process.env.RESEND_WEBHOOK_SECRET!).verify(raw, {
       'svix-id': request.headers.get('svix-id') ?? '',
@@ -33,15 +37,25 @@ export async function POST(request: Request) {
   if (!payload?.email_id || !/^[\da-f-]{36}$/i.test(payload.email_id) || !Array.isArray(payload.to)) {
     return new Response(null, { status: 400 });
   }
-  const recipient = process.env.STUDIO_INBOUND_ADDRESS!.trim().toLowerCase();
-  if (!payload.to.some((address) => typeof address === 'string' && bareAddress(address) === recipient)) {
+
+  // Resend sends every address on the receiving domain to this one webhook.
+  // Route by the configured address, including a forwarded received_for value.
+  const recipients = [...payload.to, ...(Array.isArray(payload.received_for) ? payload.received_for : [])]
+    .filter((address): address is string => typeof address === 'string')
+    .map(bareAddress);
+  const mailbox = matchMailbox(mailboxConfigFromEnv(), recipients);
+  const legacy = process.env.STUDIO_INBOUND_ADDRESS?.trim().toLowerCase();
+  if (!mailbox && !(legacy && recipients.includes(bareAddress(legacy)))) {
     return new Response(null, { status: 204 });
   }
+
   const sourceEvent = `resend:${payload.email_id}`;
   try {
     if (await receivedIntake(sourceEvent)) return new Response(null, { status: 204 });
+    const key = resendReceivingKey();
+    if (!key) return new Response(null, { status: 503 });
     const response = await fetch(`https://api.resend.com/emails/receiving/${payload.email_id}?html_format=cid`, {
-      headers: { authorization: `Bearer ${process.env.RESEND_RECEIVE_API_KEY}` },
+      headers: { authorization: `Bearer ${key}` },
       signal: AbortSignal.timeout(7000)
     });
     if (!response.ok) return new Response(null, { status: 503 });
@@ -53,11 +67,20 @@ export async function POST(request: Request) {
     const { files, skipped } = email.attachments?.length ? await resendAttachments(payload.email_id) : { files: [], skipped: false };
     const detail = email.text?.trim() || (files.length ? 'The sender supplied files with this email.' :
       'This message has no plain-text part. Review the original in Resend.');
+    const enquiry = mailbox?.purpose === 'enquiry';
     await saveIntake({
       title: (email.subject ?? payload.subject ?? '').trim().slice(0, 160) || 'New studio email',
       detail: skipped ? `${detail.slice(0, 7900)}\n\nSome attachments were outside the supported types or size limits.` : detail.slice(0, 8000),
-      lane: 'Studio', source_email: isEmail(sender) ? sender : null, inbound_message_id: parent,
-      inbound_references: parent ? threadReferences(headers.references ?? headers['in-reply-to'], parent) : null, source_event: sourceEvent
+      lane: enquiry ? 'eDesign' : 'Studio',
+      ...(mailbox ? {
+        agent: mailbox.receive_agent,
+        mailbox_id: mailbox.id,
+        source_ref: enquiry ? 'Email enquiry' : 'Team inbox'
+      } : {}),
+      source_email: isEmail(sender) ? sender : null,
+      inbound_message_id: parent,
+      inbound_references: parent ? threadReferences(headers.references ?? headers['in-reply-to'], parent) : null,
+      source_event: sourceEvent
     }, files);
     return new Response(null, { status: 204 });
   } catch {

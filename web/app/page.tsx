@@ -4,6 +4,8 @@ import type { EmailTemplate } from '../lib/email-template';
 import type { BriefingCounts } from '../lib/briefing';
 import { londonToday, shiftDate } from '../lib/growth';
 import type { Mail, Task } from '../lib/studio';
+import type { Handoff } from '../lib/handoffs';
+import { mailboxConfigFromEnv } from '../lib/mailboxes';
 import { Dashboard, type DashboardParams } from './dashboard';
 import { RefreshWorkspace } from './refresh-workspace';
 import type { StudioEvent } from './task-history';
@@ -15,14 +17,15 @@ export const dynamic = 'force-dynamic';
 export default async function Today({ searchParams }: { searchParams: Promise<DashboardParams> }) {
   const { db, owner, uid } = await requireMember();
   const params = await searchParams;
-  const [tasks, selected, mail, complete, history, files, templates] = await Promise.all([
-    db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,created_at,project_id')
+  const mailboxes = mailboxConfigFromEnv();
+  const [tasks, selected, mail, complete, history, files, templates, handoffs] = await Promise.all([
+    db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,mailbox_id,created_at,project_id')
       .neq('status', 'done').order('created_at', { ascending: false }).limit(100),
     params.task && /^[\da-f-]{36}$/i.test(params.task)
-      ? db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,reopen_reason,created_at,project_id').eq('id', params.task).maybeSingle()
+      ? db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,mailbox_id,reopen_reason,created_at,project_id').eq('id', params.task).maybeSingle()
       : null,
     owner && params.task && /^[\da-f-]{36}$/i.test(params.task)
-      ? db.from('studio_outbox').select('id,task_id,recipient,subject,body,status,template_version,failure_reason,delivery_status,delivery_event_at').eq('task_id', params.task)
+      ? db.from('studio_outbox').select('id,task_id,recipient,subject,body,status,mailbox_id,template_version,failure_reason,delivery_status,delivery_event_at').eq('task_id', params.task)
       : null,
     params.filter === 'done' ? db.from('studio_tasks').select('id,title,lane,agent,status,due_at').eq('status', 'done')
       .order('closed_at', { ascending: false }).limit(100) : null,
@@ -32,7 +35,9 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
       .eq('task_id', params.task).limit(5) : null,
     owner && params.task && outboundConfigured() ? db.from('studio_email_templates')
       .select('id,name,use_case,version,studio_email_template_revisions(revision,subject,body,status)')
-      .eq('status', 'approved').order('name').limit(50) : null
+      .eq('status', 'approved').order('name').limit(50) : null,
+    params.task && /^[\da-f-]{36}$/i.test(params.task)
+      ? db.rpc('studio_task_handoffs', { target: params.task }) : null
   ]);
   const emailTemplates: EmailTemplate[] = ((templates?.data ?? []) as {
     id: string; name: string; use_case: EmailTemplate['use_case']; version: number;
@@ -86,8 +91,8 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
   return <Shell active="today" owner={owner}>
     <RefreshWorkspace />
     <Dashboard tasks={queue} complete={(complete?.data ?? []) as Task[]} history={(history?.data ?? []) as StudioEvent[]} viewer={uid}
-      files={(files?.data ?? []) as StudioFile[]}
-      mail={(mail?.data ?? []) as Mail[]} owner={owner} params={params} templates={emailTemplates} briefing={briefing}
+      files={(files?.data ?? []) as StudioFile[]} handoffs={(handoffs?.data ?? []) as Handoff[]}
+      mailboxes={mailboxes} mail={(mail?.data ?? []) as Mail[]} owner={owner} params={params} templates={emailTemplates} briefing={briefing}
       model={modelConfigured()} outbound={owner && outboundConfigured()}
       unavailable={Boolean(tasks.error || selected?.error || mail?.error || complete?.error || templates?.error)} />
   </Shell>;

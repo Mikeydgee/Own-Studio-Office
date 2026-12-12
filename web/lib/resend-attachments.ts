@@ -1,9 +1,12 @@
 import 'server-only';
 import { allowedMedia, attachmentCount, attachmentLimit, inputFile, limitedBody, type IntakeFile } from './attachment-input';
+import { resendReceivingKey } from './config.ts';
 
 export async function resendAttachments(emailId: string): Promise<{ files: IntakeFile[]; skipped: boolean }> {
+  const key = resendReceivingKey();
+  if (!key) throw new Error('Receiving key unavailable');
   const listed = await fetch(`https://api.resend.com/emails/receiving/${emailId}/attachments?limit=${attachmentCount}`, {
-    headers: { authorization: `Bearer ${process.env.RESEND_RECEIVE_API_KEY}` }, signal: AbortSignal.timeout(5000)
+    headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(5000)
   });
   if (!listed.ok) throw new Error('Attachment metadata unavailable');
   const list = await listed.json() as { data?: Array<{ filename: string; content_type: string; download_url: string; size: number }>; has_more?: boolean };

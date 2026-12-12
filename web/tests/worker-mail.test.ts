@@ -21,7 +21,7 @@ const mail = {
   approved_by: '2decbb15-c3f5-4ba7-a4ef-006f9dca6d1f',
   status: 'sending', claim_token: 'claim-fixture', attempts: 1,
   claimed_at: '2026-12-12T01:07:55.276161+00:00', approved_at: '2026-12-12T01:07:55.276161+00:00',
-  provider_id: null, sent_at: null, in_reply_to: null, thread_references: null,
+  provider_id: null, sent_at: null, mailbox_id: null, in_reply_to: null, thread_references: null,
   template_id: null, template_version: null, failure_reason: null
 };
 
@@ -38,14 +38,14 @@ function chain(result: QueryResult) {
   return query;
 }
 
-function fakeDb(suppression: { reason: string } | null = null) {
+function fakeDb(suppression: { reason: string } | null = null, claimed: Record<string, unknown> = mail) {
   const updates: Record<string, unknown>[] = [];
   const rpcCalls: string[] = [];
   return {
     updates, rpcCalls,
     rpc: async (name: string) => {
       rpcCalls.push(name);
-      return name === 'studio_claim_mail' ? { data: [mail], error: null } : { data: null, error: null };
+      return name === 'studio_claim_mail' ? { data: [claimed], error: null } : { data: null, error: null };
     },
     from(table: string) {
       if (table === 'studio_members') return chain({ data: { user_id: mail.approved_by }, error: null });
@@ -173,6 +173,39 @@ test('a refused retry keeps the exact provider reason', async (t) => {
   assert.equal(db.updates.length, 1);
   assert.equal(db.updates[0].status, 'attention');
   assert.equal(db.updates[0].failure_reason, 'Resend refused the email: The ownsupport.co.uk domain is not verified');
+});
+
+const mailboxConfig = JSON.stringify({ version: 1, mailboxes: [
+  { id: 'team', label: 'Own. Team', address: 'team@example.com', purpose: 'team',
+    receive_agent: 'michael', send_agents: ['michael', 'pam'], enabled: true }
+] });
+
+test('a reply from a mailbox uses that address and a disabled inbox is held', async (t) => {
+  useSenderEnv(t);
+  process.env.STUDIO_MAILBOX_CONFIG = mailboxConfig;
+  t.after(() => { delete process.env.STUDIO_MAILBOX_CONFIG; });
+  const claimed = { ...mail, mailbox_id: 'team' };
+  const db = fakeDb(null, claimed);
+  let request: { body: Record<string, unknown> } | undefined;
+  t.mock.method(globalThis, 'fetch', async (_input: URL | string, init: RequestInit) => {
+    request = { body: JSON.parse(String(init.body)) as Record<string, unknown> };
+    return Response.json({ id: 'provider-team-1' });
+  });
+
+  assert.equal(await sendApprovedMail({ db: db as never }), true);
+  assert.equal(request?.body.from, 'Own. Team <team@example.com>');
+
+  process.env.STUDIO_MAILBOX_CONFIG = JSON.stringify({ version: 1, mailboxes: [
+    { id: 'team', label: 'Own. Team', address: 'team@example.com', purpose: 'team',
+      receive_agent: 'michael', send_agents: ['michael'], enabled: false }
+  ] });
+  const held = fakeDb(null, claimed);
+  let called = false;
+  t.mock.method(globalThis, 'fetch', async () => { called = true; return Response.json({ id: 'unused' }); });
+  assert.equal(await sendApprovedMail({ db: held as never }), false);
+  assert.equal(called, false);
+  assert.equal(held.updates[0].status, 'attention');
+  assert.match(String(held.updates[0].failure_reason), /no longer enabled/);
 });
 
 test('a suppressed address is held before any provider request', async (t) => {

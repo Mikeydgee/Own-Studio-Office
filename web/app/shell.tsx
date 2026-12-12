@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowUpRight, BookOpen, Inbox, CalendarClock, CalendarDays, FileText, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, PackageSearch, Search, Send, TrendingUp, Users } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, PackageSearch, ReceiptText, Search, Send, TrendingUp, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { londonToday } from '../lib/growth';
 import { signOut } from './auth-actions';
@@ -16,18 +16,20 @@ export function Wordmark() {
 }
 
 export function Shell({ active, owner, preview, children }: {
-  active: 'today' | 'brief' | 'office' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations'; owner: boolean; preview?: boolean; children: ReactNode;
+  active: 'today' | 'brief' | 'office' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations'; owner: boolean; preview?: boolean; children: ReactNode;
 }) {
   const items = [
     { key: 'today', label: 'Today', icon: CalendarDays, path: preview ? '/preview' : '/' },
     ...(owner ? [{ key: 'brief' as const, label: 'Studio brief', icon: FileText, path: preview ? '/preview?view=brief' : '/brief' }] : []),
     { key: 'office', label: 'Office', icon: LayoutGrid, path: preview ? '/preview?view=office' : '/office' },
+    ...(!preview ? [{ key: 'handoffs' as const, label: 'Handoffs', icon: GitBranch, path: '/handoffs' }] : []),
     ...(!preview ? [{ key: 'bookings' as const, label: 'Bookings', icon: CalendarClock, path: '/bookings' }] : []),
     { key: 'enquiries', label: 'Enquiries', icon: Inbox, path: preview ? '/preview?view=enquiries' : '/enquiries' },
     ...(owner ? [{ key: 'questions' as const, label: 'Questions', icon: MessageCircleQuestion, path: preview ? '/preview?view=questions' : '/questions' }] : []),
     ...(owner ? [{ key: 'follow-ups' as const, label: 'Follow-ups', icon: Send, path: preview ? '/preview?view=follow-ups' : '/follow-ups' }] : []),
     { key: 'projects', label: 'Projects', icon: BriefcaseBusiness, path: preview ? '/preview?view=projects' : '/projects' },
-    ...(!preview ? [{ key: 'sourcing' as const, label: 'Sourcing', icon: PackageSearch, path: '/sourcing' }] : []),
+    ...(!preview ? [{ key: 'finance' as const, label: owner ? 'Finance' : 'Expenses', icon: ReceiptText, path: '/finance' }] : []),
+    ...(!preview ? [{ key: 'sourcing' as const, label: 'Procurement', icon: PackageSearch, path: '/sourcing' }] : []),
     ...(owner ? [{ key: 'growth' as const, label: 'Growth', icon: TrendingUp, path: preview ? '/preview?view=growth' : '/growth' }] : []),
     ...(owner ? [{ key: 'customers' as const, label: 'Customers', icon: Users, path: preview ? '/preview?view=customer' : '/customers' }] : []),
     ...(!preview ? [{ key: 'knowledge' as const, label: 'Knowledge', icon: BookOpen, path: '/knowledge' }] : []),

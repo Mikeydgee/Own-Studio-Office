@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { ExternalLink, Image as ImageIcon } from 'lucide-react';
 import { workerConfigured } from '../../../../lib/config';
-import { formatSourcingPrice, sourcingStatusLabel, type SourcingItem } from '../../../../lib/sourcing';
+import {
+  canDecideSourcing, formatSourcingQuantity, sourcingDecisionLabel, sourcingStatusLabel,
+  sourcingStatusTone, type SourcingItem
+} from '../../../../lib/sourcing';
 import { systemClient } from '../../../../lib/supabase';
 import { AuthShell } from '../../../shell';
 import { decideSourcingItem } from './actions';
@@ -21,12 +24,6 @@ const notices: Record<string, string> = {
   invalid: 'Add your name before you choose.',
   unavailable: 'That choice could not be saved. The item may have already been decided or the link has expired.'
 };
-
-function statusTone(status: SourcingItem['status']) {
-  if (status === 'declined') return 'failed';
-  if (status === 'approved' || status === 'ordered') return 'done';
-  return undefined;
-}
 
 export default async function SourcingShare({ params, searchParams }: {
   params: Promise<{ token: string }>;
@@ -64,14 +61,15 @@ export default async function SourcingShare({ params, searchParams }: {
               ? <img src={item.image_url} alt="" loading="lazy" referrerPolicy="no-referrer" />
               : <span className={styles.imageFallback}><ImageIcon size={20} aria-hidden /></span>}
             <div className={styles.publicBody}>
-              <span className="status" data-status={statusTone(item.status)}>{sourcingStatusLabel[item.status]}</span>
+              <span className="status" data-status={sourcingStatusTone(item.status)}>{sourcingStatusLabel[item.status]}</span>
               <a href={item.url} target="_blank" rel="noreferrer">{item.title}<ExternalLink size={12} aria-hidden /></a>
               <p>{[
                 item.supplier,
-                formatSourcingPrice(item.price_pence),
+                formatSourcingQuantity(item),
+                item.finish ? `Finish ${item.finish}` : null,
                 item.lead_time ? `Lead time ${item.lead_time}` : null
               ].filter(Boolean).join(' · ')}</p>
-              {item.status === 'proposed'
+              {canDecideSourcing(item.status)
                 ? <details className={styles.decision}>
                   <summary>Approve or decline</summary>
                   <form className="stack" action={decideSourcingItem}>
@@ -85,7 +83,7 @@ export default async function SourcingShare({ params, searchParams }: {
                     </div>
                   </form>
                 </details>
-                : <p>{item.status === 'ordered' ? 'Ordered' : sourcingStatusLabel[item.status]}
+                : <p>{sourcingDecisionLabel(item.status)}
                   {item.decided_by_name ? ` by ${item.decided_by_name}` : ''}.
                   {item.client_note ? ` “${item.client_note}”` : ''}</p>}
             </div>
