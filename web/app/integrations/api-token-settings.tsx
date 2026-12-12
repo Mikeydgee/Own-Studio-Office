@@ -56,6 +56,7 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
       </div>)}</div>
       <h3>Routes</h3>
       <div className="api-route-table">
+        <div><code>GET /api/v1/health</code><span>Check that a token is live. Any valid token; no extra scope.</span></div>
         <div><code>GET /api/v1/bookings</code><span>Upcoming pending and confirmed bookings. Scope <code>bookings:read</code>.</span></div>
         <div><code>GET /api/v1/bookings/&#123;id&#125;</code><span>One booking. Scope <code>bookings:read</code>.</span></div>
         <div><code>GET /api/v1/reconcile/bookings</code><span>A paginated booking list with filters. Scope <code>bookings:reconcile</code>.</span></div>
@@ -68,6 +69,10 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
         <div><code>GET /api/v1/services</code><span>The bookable services. Scope <code>services:read</code>.</span></div>
         <div><code>GET /api/v1/availability</code><span>Open slots for one service and date range. Scope <code>availability:read</code>.</span></div>
       </div>
+      <h3>Check a token</h3>
+      <pre className="webhook-example">{`curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\
+  "${base}/api/v1/health"`}</pre>
+      <p>The health route needs any valid token but no extra scope. It returns the token name, its scopes and the server time. A missing, unknown, revoked or expired token returns the same JSON 401 as the other routes.</p>
       <h3>List and read</h3>
       <pre className="webhook-example">{`curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\
   "${base}/api/v1/bookings"`}</pre>

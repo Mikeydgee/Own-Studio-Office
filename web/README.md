@@ -134,6 +134,7 @@ The versioned API uses the JSON error and no-store style of the existing routes.
 
 | Route | Scope | Result |
 | --- | --- | --- |
+| `GET /api/v1/health` | Any valid token | Confirms the token is live and returns its name, scopes and the server time. |
 | `GET /api/v1/bookings` | `bookings:read` | Up to 100 upcoming pending and confirmed bookings, earliest first. |
 | `GET /api/v1/bookings/{id}` | `bookings:read` | One booking. |
 | `GET /api/v1/reconcile/bookings` | `bookings:reconcile` | Paginated booking list with a stable cursor, start-time window, status and `updated_since` filters. |
@@ -145,6 +146,8 @@ The versioned API uses the JSON error and no-store style of the existing routes.
 | `POST /api/v1/bookings/{id}/reschedule` | `bookings:reschedule` | Requests a different offered time for a pending or confirmed booking. |
 | `GET /api/v1/services` | `services:read` | Lists the bookable consultation and site-visit services. |
 | `GET /api/v1/availability?service=&from=&to=` | `availability:read` | Lists open slots for one service and a London date range of up to 31 days. |
+
+The health route needs no scope beyond a live token, so a tool can check its credentials before it calls a data route. It updates last-used and is recorded in the activity list like every other call. A missing, unknown, revoked or expired token returns `401 missing_token` or `invalid_token` as JSON.
 
 A token reads only bookings owned by its owner. A create from the API records that owner on the new booking. Public and service-created bookings belong to the first enabled studio owner. Another owner's token cannot list, read, cancel or reschedule them. This keeps owner data separate while the staff pages keep their studio-wide view through the service role.
 

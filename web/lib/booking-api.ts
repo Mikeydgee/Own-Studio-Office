@@ -101,9 +101,10 @@ async function finalize(
  *
  * A mutating booking route can opt into token-scoped idempotency. The handler
  * does not run on a replay, so a retry cannot create a second row or webhook.
+ * A null scope accepts any valid live token (the health check).
  */
 export async function withBookingApi(
-  request: Request, scope: ApiScope, handler: (context: BookingApiContext) => Promise<Response>,
+  request: Request, scope: ApiScope | null, handler: (context: BookingApiContext) => Promise<Response>,
   options: BookingApiOptions = {}
 ) {
   if (!workerConfigured()) {
@@ -176,7 +177,7 @@ export async function withBookingApi(
     ]);
   }
 
-  if (!hasScope(resolved.scopes, scope)) {
+  if (scope && !hasScope(resolved.scopes, scope)) {
     const response = bookingApiError(403, 'insufficient_scope',
       `This token needs the ${scope} scope.`, undefined, { 'x-studio-required-scope': scope });
     return finalize(db, request, response, resolved.token_id, hint, bucket, [
