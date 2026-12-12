@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { bookingSlots } from '../lib/booking.ts';
 import { londonTime } from '../lib/studio-time.ts';
 import { projectQuestions, verifiedProposal } from '../lib/project.ts';
 import { decisionCostPence } from '../lib/project-decisions.ts';
@@ -185,6 +186,155 @@ test('a booking status email is queued once and only by the owner', async () => 
       'select studio_queue_booking_email($1,$2,$3,$4) as mail',
       [bookingId, 'confirmed', 'Bad body', '']
     )).rows[0].mail, null);
+  } finally {
+    await db.close();
+  }
+});
+
+test('a client booking token can cancel once and request one reschedule', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const tokenA = 'a'.repeat(64);
+    const tokenB = 'b'.repeat(64);
+    const tokenC = 'c'.repeat(64);
+    const expired = 'd'.repeat(64);
+    const inserted = await db.query<{ id: string; name: string }>(
+      `insert into studio_bookings
+        (name,email,kind,starts_at,status,manage_token,manage_token_expires_at,calendar_event_id)
+       values
+        ('Nadia Hart','nadia@example.com','consultation','2020-01-01T10:00:00Z','confirmed',$1,now()+interval '30 days','evt_nadia'),
+        ('Sam Reed','sam@example.com','site_visit','2020-01-02T10:00:00Z','confirmed',$2,now()+interval '30 days',null),
+        ('Eve Stone','eve@example.com','consultation','2020-01-03T10:00:00Z','confirmed',$3,now()+interval '30 days',null),
+        ('Old Link','old@example.com','site_visit','2020-01-04T10:00:00Z','confirmed',$4,now()-interval '1 day',null)
+       returning id,name`,
+      [tokenA, tokenB, tokenC, expired]
+    );
+    const byName = Object.fromEntries(inserted.rows.map((row) => [row.name, row.id]));
+    const idA = byName['Nadia Hart'];
+    const idB = byName['Sam Reed'];
+    const idC = byName['Eve Stone'];
+    assert.ok(idA && idB && idC);
+
+    await assume(db, 'anon');
+    const viewA = await db.query<{ name: string; kind: string; status: string }>(
+      'select name, kind, status from studio_booking_manage_view($1)', [tokenA]
+    );
+    assert.equal(viewA.rows.length, 1);
+    assert.equal(viewA.rows[0].name, 'Nadia');
+    assert.equal(viewA.rows[0].kind, 'consultation');
+    assert.equal(viewA.rows[0].status, 'confirmed');
+    assert.equal((await db.query<{ name: string }>('select name from studio_booking_manage_view($1)', [tokenB])).rows[0].name, 'Sam');
+    assert.equal((await db.query('select * from studio_booking_manage_view($1)', ['z'.repeat(64)])).rows.length, 0);
+    assert.equal((await db.query('select * from studio_booking_manage_view($1)', [expired])).rows.length, 0);
+    assert.equal((await db.query('select * from studio_booking_manage_view($1)', ['a'.repeat(63)])).rows.length, 0);
+
+    const cancelled = await db.query<{ outcome: string; calendar_event_id: string | null; mail_queued: boolean }>(
+      'select * from studio_booking_cancel_by_token($1,$2,$3,$4)',
+      [tokenA, 'Booking update — test', 'Hello Nadia, your booking is cancelled.', true]
+    );
+    assert.equal(cancelled.rows[0].outcome, 'cancelled');
+    assert.equal(cancelled.rows[0].calendar_event_id, 'evt_nadia');
+    assert.equal(cancelled.rows[0].mail_queued, true);
+
+    await assume(db, 'service_role');
+    const a = await db.query<{
+      status: string; cancelled_via: string; calendar_cleanup_status: string; calendar_event_id: string | null;
+    }>('select status,cancelled_via,calendar_cleanup_status,calendar_event_id from studio_bookings where id=$1', [idA]);
+    assert.equal(a.rows[0].status, 'cancelled');
+    assert.equal(a.rows[0].cancelled_via, 'client');
+    assert.equal(a.rows[0].calendar_cleanup_status, 'pending');
+    assert.equal(a.rows[0].calendar_event_id, 'evt_nadia');
+    assert.equal((await db.query<{ status: string }>('select status from studio_bookings where id=$1', [idB])).rows[0].status, 'confirmed');
+
+    const mail = await db.query<{
+      recipient: string; subject: string; body: string; approved_by: string; source_event: string; status: string;
+    }>('select o.recipient,o.subject,o.body,o.approved_by,t.source_event,t.status '
+      + 'from studio_outbox o join studio_tasks t on t.id = o.task_id where t.source_event = $1',
+    [`booking-cancel-client:${idA}`]);
+    assert.equal(mail.rows.length, 1);
+    assert.equal(mail.rows[0].recipient, 'nadia@example.com');
+    assert.equal(mail.rows[0].approved_by, ids.owner);
+    assert.equal(mail.rows[0].status, 'review');
+    assert.equal(mail.rows[0].source_event, `booking-cancel-client:${idA}`);
+
+    await assume(db, 'anon');
+    const again = await db.query<{ outcome: string; mail_queued: boolean }>(
+      'select * from studio_booking_cancel_by_token($1,$2,$3,$4)',
+      [tokenA, 'Booking update — test', 'Hello Nadia, your booking is cancelled.', true]
+    );
+    assert.equal(again.rows[0].outcome, 'already_cancelled');
+    assert.equal(again.rows[0].mail_queued, false);
+    await assume(db, 'service_role');
+    assert.equal((await db.query<{ count: number }>('select count(*)::int as count from studio_outbox')).rows[0].count, 1);
+
+    await assume(db, 'anon');
+    const slots = bookingSlots(new Date());
+    assert.equal((await db.query<{ outcome: string }>(
+      'select studio_booking_request_reschedule($1,$2) as outcome', [tokenA, slots[0].start]
+    )).rows[0].outcome, 'cancelled');
+
+    const noMail = await db.query<{ outcome: string; mail_queued: boolean }>(
+      'select * from studio_booking_cancel_by_token($1,$2,$3,$4)', [tokenB, '', '', false]
+    );
+    assert.equal(noMail.rows[0].outcome, 'cancelled');
+    assert.equal(noMail.rows[0].mail_queued, false);
+    await assume(db, 'service_role');
+    assert.equal((await db.query<{ count: number }>('select count(*)::int as count from studio_outbox')).rows[0].count, 1);
+
+    await assume(db, 'anon');
+    const requested = await db.query<{ outcome: string }>(
+      'select studio_booking_request_reschedule($1,$2) as outcome', [tokenC, slots[0].start]
+    );
+    assert.equal(requested.rows[0].outcome, 'requested');
+    await assume(db, 'service_role');
+    const c = await db.query<{ requested_starts_at: string | Date; reschedule_status: string }>(
+      'select requested_starts_at,reschedule_status from studio_bookings where id=$1', [idC]
+    );
+    assert.equal(new Date(c.rows[0].requested_starts_at).toISOString(), slots[0].start);
+    assert.equal(c.rows[0].reschedule_status, 'requested');
+    const task = await db.query<{ status: string; source_event: string }>(
+      'select status,source_event from studio_tasks where source_event=$1', [`booking-reschedule:${idC}`]
+    );
+    assert.equal(task.rows[0].status, 'review');
+    assert.equal(task.rows[0].source_event, `booking-reschedule:${idC}`);
+
+    await assume(db, 'anon');
+    assert.equal((await db.query<{ outcome: string }>(
+      'select studio_booking_request_reschedule($1,$2) as outcome', [tokenC, slots[0].start]
+    )).rows[0].outcome, 'requested');
+    await assume(db, 'service_role');
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_tasks where source_event=$1', [`booking-reschedule:${idC}`]
+    )).rows[0].count, 1);
+    await assume(db, 'anon');
+    assert.equal((await db.query<{ outcome: string }>(
+      'select studio_booking_request_reschedule($1,$2) as outcome', [tokenC, slots[1].start]
+    )).rows[0].outcome, 'already_requested');
+
+    assert.equal((await db.query<{ outcome: string }>(
+      'select studio_booking_request_reschedule($1,$2) as outcome', ['z'.repeat(64), slots[0].start]
+    )).rows[0].outcome, 'invalid');
+    assert.equal((await db.query<{ outcome: string }>(
+      'select studio_booking_request_reschedule($1,$2) as outcome', [expired, slots[0].start]
+    )).rows[0].outcome, 'invalid');
+    assert.equal((await db.query<{ outcome: string }>(
+      'select outcome from studio_booking_cancel_by_token($1,$2,$3,$4)', [expired, 'x', 'y', true]
+    )).rows[0].outcome, 'invalid');
+
+    await assume(db, 'service_role');
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_booking_record_calendar_cleanup($1,'removed') as ok", [tokenA]
+    )).rows[0].ok, true);
+    const cleaned = await db.query<{ calendar_event_id: string | null; calendar_cleanup_status: string }>(
+      'select calendar_event_id,calendar_cleanup_status from studio_bookings where id=$1', [idA]
+    );
+    assert.equal(cleaned.rows[0].calendar_event_id, null);
+    assert.equal(cleaned.rows[0].calendar_cleanup_status, 'removed');
+
+    await assume(db, 'anon');
+    await assert.rejects(db.query("select studio_booking_record_calendar_cleanup($1,'failed')", [tokenA]));
+    assert.equal((await db.query<{ status: string }>('select status from studio_booking_manage_view($1)', [tokenA])).rows[0].status, 'cancelled');
   } finally {
     await db.close();
   }

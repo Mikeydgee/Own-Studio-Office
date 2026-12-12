@@ -1,10 +1,12 @@
 'use server';
 
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
 import {
   bookingCalendarAction, bookingEmailBody, bookingEmailSubject, isBookingKind, type BookingEmailKind
 } from '../../lib/booking';
+import { bookingManagePath, newBookingToken } from '../../lib/booking-token';
 import { createBookingEvent, deleteBookingEvent } from '../../lib/calendar-booking';
 import { outboundProblem } from '../../lib/config';
 import { googleCalendarConfig } from '../../lib/google-calendar';
@@ -21,16 +23,81 @@ interface BookingRow {
   notes: string | null;
   status: string;
   calendar_event_id: string | null;
+  manage_token: string | null;
+  manage_token_expires_at: string | null;
 }
 
 type StudioDb = ReturnType<typeof systemClient>;
 
+function configuredOrigin() {
+  const value = process.env.STUDIO_DESK_URL?.trim();
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin;
+  } catch {
+    // Fall back to the request headers.
+  }
+  return null;
+}
+
+async function requestOrigin() {
+  const configured = configuredOrigin();
+  if (configured) return configured;
+  const values = await headers();
+  // A browser action carries the public page origin. The proxy host can be an
+  // internal address, so prefer the origin or referer before the host header.
+  for (const key of ['referer', 'origin']) {
+    const value = values.get(key);
+    if (!value) continue;
+    try {
+      const url = new URL(value);
+      if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin;
+    } catch {
+      // Try the next header.
+    }
+  }
+  const host = (values.get('x-forwarded-host') ?? values.get('host') ?? '').split(',')[0].trim().toLowerCase();
+  const proto = (values.get('x-forwarded-proto') ?? 'http').split(',')[0].trim().toLowerCase();
+  if (!/^[a-z0-9.-]+(?::\d+)?$/.test(host)) return null;
+  return `${proto === 'https' ? 'https' : 'http'}://${host}`;
+}
+
+async function ensureManageToken(booking: BookingRow) {
+  const expires = booking.manage_token_expires_at ? Date.parse(booking.manage_token_expires_at) : NaN;
+  if (booking.manage_token && Number.isFinite(expires) && expires > Date.now()) return booking.manage_token;
+  const token = newBookingToken();
+  const { error } = await systemClient().from('studio_bookings').update({
+    manage_token: token,
+    manage_token_expires_at: new Date(Date.now() + 180 * 86_400_000).toISOString()
+  }).eq('id', booking.id);
+  return error ? null : token;
+}
+
+async function confirmationManageUrl(booking: BookingRow) {
+  const origin = await requestOrigin();
+  if (!origin) return null;
+  const token = await ensureManageToken(booking);
+  if (!token) return null;
+  const path = bookingManagePath(token);
+  return path ? `${origin}${path}` : null;
+}
+
 async function queueBookingEmail(db: StudioDb, booking: BookingRow, kind: BookingEmailKind) {
   if (!isBookingKind(booking.kind) || outboundProblem()) return false;
   const subject = bookingEmailSubject({ kind: booking.kind, status: kind });
-  const body = bookingEmailBody({
-    name: booking.name, kind: booking.kind, starts_at: booking.starts_at, status: kind
-  });
+  let body: string;
+  if (kind === 'confirmed') {
+    const manageUrl = await confirmationManageUrl(booking);
+    if (!manageUrl) return false;
+    body = bookingEmailBody({
+      name: booking.name, kind: booking.kind, starts_at: booking.starts_at, status: kind, manage_url: manageUrl
+    });
+  } else {
+    body = bookingEmailBody({
+      name: booking.name, kind: booking.kind, starts_at: booking.starts_at, status: kind
+    });
+  }
   try {
     const { data, error } = await db.rpc('studio_queue_booking_email', {
       booking: booking.id, email_kind: kind, q_subject: subject, q_body: body
@@ -47,6 +114,9 @@ async function queueBookingEmail(db: StudioDb, booking: BookingRow, kind: Bookin
   }
 }
 
+const calendarFlag = (outcome: string) =>
+  outcome === 'removed' ? '1' : outcome === 'none' ? 'none' : '0';
+
 export async function updateBooking(form: FormData) {
   const { db: sessionDb, owner } = await requireMember();
   if (!owner) redirect('/bookings?notice=denied');
@@ -56,22 +126,34 @@ export async function updateBooking(form: FormData) {
 
   const db = systemClient();
   const { data, error } = await db.from('studio_bookings')
-    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,manage_token,manage_token_expires_at')
     .eq('id', id).maybeSingle();
   const booking = data as BookingRow | null;
   if (error || !booking) redirect('/bookings?notice=missing');
   if (booking.status === 'cancelled') redirect('/bookings?notice=invalid');
 
   if (operation === 'cancel') {
-    let calendarOutcome = 'none';
+    let calendarOutcome: 'none' | 'removed' | 'failed' | 'not_configured' = 'none';
     if (booking.calendar_event_id) {
       const config = googleCalendarConfig();
-      calendarOutcome = config ? (await deleteBookingEvent(config, booking.calendar_event_id) ? '1' : '0') : '0';
+      calendarOutcome = !config
+        ? 'not_configured'
+        : await deleteBookingEvent(config, booking.calendar_event_id) ? 'removed' : 'failed';
     }
-    const { error: saveError } = await db.from('studio_bookings').update({ status: 'cancelled' }).eq('id', id);
+    const { error: saveError } = await db.from('studio_bookings').update({
+      status: 'cancelled',
+      cancelled_via: 'studio',
+      requested_starts_at: null,
+      reschedule_status: null,
+      calendar_cleanup_status: calendarOutcome,
+      ...(calendarOutcome === 'removed' ? { calendar_event_id: null } : {})
+    }).eq('id', id);
     if (saveError) redirect('/bookings?notice=failed');
+    await db.from('studio_tasks').update({
+      status: 'done', closed_at: new Date().toISOString(), result: 'The studio cancelled the booking.'
+    }).eq('source_event', `booking-reschedule:${id}`).eq('status', 'review');
     const emailQueued = await queueBookingEmail(sessionDb, { ...booking, status: 'cancelled' }, 'cancelled');
-    redirect(`/bookings?notice=cancelled&calendar=${calendarOutcome}&email=${emailQueued ? '1' : '0'}`);
+    redirect(`/bookings?notice=cancelled&calendar=${calendarFlag(calendarOutcome)}&email=${emailQueued ? '1' : '0'}`);
   }
 
   let eventId = booking.calendar_event_id;
@@ -106,7 +188,7 @@ export async function createBookingCalendarEvent(form: FormData) {
 
   const db = systemClient();
   const { data, error } = await db.from('studio_bookings')
-    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,manage_token,manage_token_expires_at')
     .eq('id', id).maybeSingle();
   const booking = data as BookingRow | null;
   if (error || !booking) redirect('/bookings?notice=missing');

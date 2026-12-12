@@ -23,6 +23,15 @@ export interface BookingState {
   ics?: string;
 }
 
+export interface ClientBooking {
+  name: string;
+  kind: string;
+  starts_at: string;
+  status: string;
+  requested_starts_at: string | null;
+  reschedule_status: string | null;
+}
+
 export const SLOT_MINUTES = 60;
 const SLOT_MS = SLOT_MINUTES * 60_000;
 const SLOT_HOURS = [10, 14] as const;
@@ -136,7 +145,7 @@ export function bookingEmailSubject(input: { kind: BookingKind; status: BookingE
 }
 
 export function bookingEmailBody(input: {
-  name: string; kind: BookingKind; starts_at: string; status: BookingEmailKind;
+  name: string; kind: BookingKind; starts_at: string; status: BookingEmailKind; manage_url?: string | null;
 }) {
   const first = input.name.trim().split(/\s+/)[0] || 'there';
   const label = BOOKING_KINDS[input.kind].toLowerCase();
@@ -158,6 +167,11 @@ export function bookingEmailBody(input: {
       '',
       `Your ${label} is confirmed for ${when} (Europe/London).`,
       '',
+      ...(input.manage_url ? [
+        'You can change or cancel this booking here:',
+        input.manage_url,
+        ''
+      ] : []),
       'Please reply to this email if you need to change the time.',
       '',
       'With best wishes,',
@@ -165,6 +179,26 @@ export function bookingEmailBody(input: {
       'Own. Interior Design'
     ];
   return lines.join('\n').slice(0, 8000);
+}
+
+export function clientCancelNotice(calendar?: string, email?: string) {
+  const calendarText = calendar === 'removed'
+    ? 'The studio calendar event was removed.'
+    : calendar === 'failed'
+      ? 'The studio could not remove the calendar event. The studio will check it.'
+      : calendar === 'not_configured'
+        ? 'The studio calendar is not connected. The studio will check it.'
+        : calendar === 'none'
+          ? 'There was no calendar event to remove.'
+          : 'The studio has your cancellation.';
+  const emailOk = email === '1';
+  return {
+    text: `Your booking is cancelled. ${calendarText} ${emailOk
+      ? 'A cancellation email is queued.'
+      : 'The cancellation email was not queued. The studio can see your cancellation here.'}`,
+    tone: (calendar === 'removed' || calendar === 'none' || calendar === undefined) && emailOk
+      ? 'status' as const : 'alert' as const
+  };
 }
 
 export type BookingCalendarAction = 'ready' | 'exists' | 'invalid' | 'setup';

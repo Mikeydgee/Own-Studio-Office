@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   availableBookingSlots, bookingCalendarAction, bookingEmailBody, bookingEmailSubject, bookingIcs,
-  bookingProblem, bookingSlots, formatBookingDate, slotIsAllowed, type BookingInput
+  bookingProblem, bookingSlots, clientCancelNotice, formatBookingDate, slotIsAllowed, type BookingInput
 } from '../lib/booking.ts';
+import { newBookingToken, signedBookingToken, verifyBookingToken } from '../lib/booking-token.ts';
 
 const fridayNoon = new Date('2026-12-11T12:00:00Z');
 
@@ -56,6 +57,12 @@ test('booking emails give the client the confirmed time and a clear next step', 
   assert.match(confirmed, /consultation is confirmed for Tue, 15 Dec 2026, 10:00/);
   assert.match(confirmed, /Europe\/London/);
   assert.match(confirmed, /change the time/);
+  const linked = bookingEmailBody({
+    name: 'Alex Sample', kind: 'consultation', starts_at: '2026-12-15T10:00:00.000Z', status: 'confirmed',
+    manage_url: 'https://desk.example/booking/abc.def'
+  });
+  assert.match(linked, /change or cancel this booking here/i);
+  assert.match(linked, /https:\/\/desk\.example\/booking\/abc\.def/);
   assert.equal(bookingEmailSubject({ kind: 'site_visit', status: 'confirmed' }),
     'Your site visit is confirmed — Own. Interior Design');
 
@@ -66,6 +73,36 @@ test('booking emails give the client the confirmed time and a clear next step', 
   assert.match(cancelled, /arrange another time/);
   assert.equal(bookingEmailSubject({ kind: 'consultation', status: 'cancelled' }),
     'Booking update — Own. Interior Design');
+});
+
+test('booking links carry a server signature and refuse a changed token', () => {
+  const secret = 'booking-link-test-secret';
+  const raw = newBookingToken();
+  assert.match(raw, /^[a-f0-9]{64}$/);
+  const signed = signedBookingToken(raw, secret);
+  assert.ok(signed.startsWith(`${raw}.`));
+  assert.equal(verifyBookingToken(signed, secret), raw);
+  assert.equal(verifyBookingToken(signed, 'other-secret'), null);
+  assert.equal(verifyBookingToken(signed.slice(0, -1) + (signed.endsWith('A') ? 'B' : 'A'), secret), null);
+  assert.equal(verifyBookingToken(signed.replace(raw, raw.slice(0, -1) + (raw.endsWith('a') ? 'b' : 'a')), secret), null);
+  assert.equal(verifyBookingToken(signed, ''), null);
+  assert.equal(signedBookingToken(raw, ''), '');
+});
+
+test('client cancellation messages report the calendar and email outcome honestly', () => {
+  const removed = clientCancelNotice('removed', '1');
+  assert.match(removed.text, /calendar event was removed/i);
+  assert.match(removed.text, /cancellation email is queued/i);
+  assert.equal(removed.tone, 'status');
+
+  const setup = clientCancelNotice('not_configured', '0');
+  assert.match(setup.text, /not connected/i);
+  assert.match(setup.text, /was not queued/i);
+  assert.equal(setup.tone, 'alert');
+
+  const none = clientCancelNotice('none', '1');
+  assert.match(none.text, /no calendar event/i);
+  assert.equal(none.tone, 'status');
 });
 
 test('calendar event recovery is only offered for confirmed bookings without an event', () => {

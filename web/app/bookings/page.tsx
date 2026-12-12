@@ -69,6 +69,21 @@ interface BookingRow {
   status: 'pending' | 'confirmed' | 'cancelled';
   calendar_event_id: string | null;
   task_id: string | null;
+  requested_starts_at: string | null;
+  reschedule_status: string | null;
+  cancelled_via: string | null;
+  calendar_cleanup_status: string | null;
+}
+
+function calendarCleanupText(row: BookingRow) {
+  switch (row.calendar_cleanup_status) {
+    case 'removed': return 'Calendar event removed.';
+    case 'failed': return 'Calendar event could not be removed. Remove it in Google Calendar.';
+    case 'not_configured': return 'Calendar not connected. Check the calendar for an event.';
+    case 'pending': return 'Calendar removal pending.';
+    case 'none': return 'There was no calendar event.';
+    default: return row.calendar_event_id ? 'Calendar event saved.' : 'No calendar event yet.';
+  }
 }
 
 const statusTone = (status: BookingRow['status']) =>
@@ -82,7 +97,7 @@ export default async function BookingsPage({ searchParams }: {
   const outcome = outcomeNotice(notice, calendar, email);
   const db = systemClient();
   const { data, error } = await db.from('studio_bookings')
-    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,task_id')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,task_id,requested_starts_at,reschedule_status,cancelled_via,calendar_cleanup_status')
     .order('starts_at', { ascending: true }).limit(100);
   const rows = (data ?? []) as BookingRow[];
 
@@ -115,8 +130,12 @@ export default async function BookingsPage({ searchParams }: {
               {' '}<span className="status" data-status={statusTone(row.status)}>{row.status === 'pending' ? 'To confirm' : row.status === 'confirmed' ? 'Confirmed' : 'Cancelled'}</span></p>
             <p className="muted">{row.email}{row.phone ? ` · ${row.phone}` : ''}</p>
             {row.notes && <p className="prose">{row.notes}</p>}
+            {row.reschedule_status === 'requested' && row.requested_starts_at && <p className="notice" role="status">
+              Reschedule requested: {formatBookingDate(row.requested_starts_at)}. The client is waiting for the studio.
+            </p>}
             <p className="muted">
-              {row.calendar_event_id ? 'Calendar event saved' : 'No calendar event yet'}
+              {calendarCleanupText(row)}
+              {row.cancelled_via === 'client' && ' · Cancelled by the client'}
               {row.task_id && <> · <Link className="text-link" href={`/?task=${row.task_id}#review`}>Open the studio task</Link></>}
             </p>
             {owner && row.status !== 'cancelled' && <div className="project-buttons">
