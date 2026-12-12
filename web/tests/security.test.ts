@@ -2774,9 +2774,11 @@ test('worker availability requires a fresh success or a fresh run following one'
     started_at: new Date(now - minutesAgo * 60_000).toISOString(), status, last_error: []
   });
   assert.equal(workerState(null, null, now), 'never');
-  assert.equal(workerState(run(16, 'ok'), null, now), 'stale');
+  assert.equal(workerState(run(26, 'ok'), null, now), 'stale');
+  // One missed 12-minute call leaves the worker healthy; two do not.
+  assert.equal(workerState(run(24, 'ok'), null, now), 'healthy');
   assert.equal(workerState(run(3, 'running'), run(5, 'ok'), now), 'stale');
-  assert.equal(workerState(run(1, 'running'), run(16, 'ok'), now), 'starting');
+  assert.equal(workerState(run(1, 'running'), run(26, 'ok'), now), 'starting');
   assert.equal(workerState(run(1, 'running'), run(5, 'ok'), now), 'healthy');
   assert.equal(workerState(run(1, 'running'), run(5, 'failed'), now), 'failed');
   assert.equal(workerState(run(2, 'failed'), run(5, 'ok'), now), 'failed');

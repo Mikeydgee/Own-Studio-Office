@@ -6,6 +6,12 @@ export interface WorkerRun {
   last_error: WorkerError[];
 }
 
+// The external scheduler calls the worker every 12 minutes. Allow one missed
+// call (24 minutes) before the desk reports an overdue worker.
+export const workerStaleMinutes = 25;
+const staleMs = workerStaleMinutes * 60_000;
+const runningLimitMs = 2 * 60_000;
+
 export const workerErrors: Record<WorkerError, string> = {
   reviews: 'Draft processing',
   client_mail: 'Client email delivery',
@@ -18,10 +24,10 @@ export const workerErrors: Record<WorkerError, string> = {
 export function workerState(latest: WorkerRun | null, lastCompleted: WorkerRun | null, time = Date.now()) {
   if (!latest) return 'never';
   const age = time - Date.parse(latest.started_at);
-  if (!Number.isFinite(age) || age > 15 * 60_000 || (latest.status === 'running' && age > 2 * 60_000)) return 'stale';
+  if (!Number.isFinite(age) || age > staleMs || (latest.status === 'running' && age > runningLimitMs)) return 'stale';
   if (latest.status === 'failed') return 'failed';
   if (latest.status === 'running') {
-    if (!lastCompleted || time - Date.parse(lastCompleted.started_at) > 15 * 60_000) return 'starting';
+    if (!lastCompleted || time - Date.parse(lastCompleted.started_at) > staleMs) return 'starting';
     if (lastCompleted.status === 'failed') return 'failed';
   }
   return 'healthy';
