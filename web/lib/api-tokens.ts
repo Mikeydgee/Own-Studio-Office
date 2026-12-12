@@ -16,6 +16,10 @@ export const API_SCOPES = {
     label: 'Cancel bookings',
     detail: 'Cancel a booking through the API.'
   },
+  'bookings:reschedule': {
+    label: 'Request reschedules',
+    detail: 'Ask to move a booking to another offered time.'
+  },
   'services:read': {
     label: 'Read services',
     detail: 'List the services this token may book.'
@@ -36,6 +40,7 @@ export const API_ROUTE_SCOPES = {
   read: 'bookings:read',
   create: 'bookings:create',
   cancel: 'bookings:cancel',
+  reschedule: 'bookings:reschedule',
   services: 'services:read',
   availability: 'availability:read'
 } as const satisfies Record<string, ApiScope>;

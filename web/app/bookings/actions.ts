@@ -7,8 +7,8 @@ import {
   bookingCalendarAction, bookingEmailBody, bookingEmailSubject, bookingRescheduleEmailBody,
   bookingRescheduleEmailSubject, isBookingKind, type BookingEmailKind, type BookingRescheduleDecision
 } from '../../lib/booking';
-import { bookingManagePath, newBookingToken } from '../../lib/booking-token';
-import { cancelBooking, confirmBooking } from '../../lib/booking-workflow';
+import { bookingManagePath } from '../../lib/booking-token';
+import { cancelBooking, confirmBooking, ensureBookingManageToken } from '../../lib/booking-workflow';
 import { createBookingEvent, deleteBookingEvent, moveBookingEvent, repairBookingEvent } from '../../lib/calendar-booking';
 import { outboundProblem } from '../../lib/config';
 import { googleCalendarConfig } from '../../lib/google-calendar';
@@ -90,21 +90,10 @@ async function requestOrigin() {
   return `${proto === 'https' ? 'https' : 'http'}://${host}`;
 }
 
-async function ensureManageToken(booking: BookingRow) {
-  const expires = booking.manage_token_expires_at ? Date.parse(booking.manage_token_expires_at) : NaN;
-  if (booking.manage_token && Number.isFinite(expires) && expires > Date.now()) return booking.manage_token;
-  const token = newBookingToken();
-  const { error } = await systemClient().from('studio_bookings').update({
-    manage_token: token,
-    manage_token_expires_at: new Date(Date.now() + 180 * 86_400_000).toISOString()
-  }).eq('id', booking.id);
-  return error ? null : token;
-}
-
 async function confirmationManageUrl(booking: BookingRow) {
   const origin = await requestOrigin();
   if (!origin) return null;
-  const token = await ensureManageToken(booking);
+  const token = await ensureBookingManageToken(booking);
   if (!token) return null;
   const path = bookingManagePath(token);
   return path ? `${origin}${path}` : null;

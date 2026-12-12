@@ -23,7 +23,7 @@ export const WEBHOOK_EVENTS = {
   },
   'booking.reschedule_requested': {
     label: 'Reschedule requested',
-    detail: 'A client used the self-service link to ask for another time.'
+    detail: 'A client link or an API caller asked for another time.'
   },
   'booking.reschedule_declined': {
     label: 'Reschedule declined',

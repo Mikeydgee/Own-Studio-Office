@@ -44,7 +44,7 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
       </span>
     </header>
 
-    {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply the booking API migrations through <code>20261212330000_booking_api_discovery.sql</code> and refresh.</p>}
+    {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply the booking API migrations through <code>20261212340000_booking_api_reschedule.sql</code> and refresh.</p>}
     {!apiBaseUrl && <p className="notice" role="status">No public Desk base URL is set. The API still works on the current host. Set <code>STUDIO_DESK_URL</code> to show copyable examples.</p>}
 
     <details className="integration-settings api-docs">
@@ -60,6 +60,7 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
         <div><code>GET /api/v1/bookings/&#123;id&#125;</code><span>One booking. Scope <code>bookings:read</code>.</span></div>
         <div><code>POST /api/v1/bookings</code><span>Create a confirmed booking. Scope <code>bookings:create</code>.</span></div>
         <div><code>POST /api/v1/bookings/&#123;id&#125;/cancel</code><span>Cancel a booking. Scope <code>bookings:cancel</code>.</span></div>
+        <div><code>POST /api/v1/bookings/&#123;id&#125;/reschedule</code><span>Request an offered new time. Scope <code>bookings:reschedule</code>.</span></div>
         <div><code>GET /api/v1/services</code><span>The bookable services. Scope <code>services:read</code>.</span></div>
         <div><code>GET /api/v1/availability</code><span>Open slots for one service and date range. Scope <code>availability:read</code>.</span></div>
       </div>
@@ -76,6 +77,12 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
   "notes": "First floor sitting room."
 }`}</pre>
       <p><code>starts_at</code> must be an offered weekday 10:00 or 14:00 London slot in the next 14 days. The API creates a confirmed booking, runs the same calendar step as the staff action and lets the booking webhook fire. It does not queue a client email.</p>
+      <h3>Request a reschedule</h3>
+      <pre className="webhook-example">{`curl -X POST -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d '{"starts_at":"2026-12-18T10:00:00.000Z"}' \\\n  "${base}/api/v1/bookings/booking-uuid/reschedule"`}</pre>
+      <p>Scope <code>bookings:reschedule</code>. The route uses the same client reschedule RPC as the self-service link, so the notice window, offered slots, same-slot rule and pending-request rule are identical. <code>starts_at</code> must be a different offered weekday 10:00 or 14:00 London slot in the next 14 days. The booking is not moved until the studio accepts the request. The response returns the safe booking fields plus <code>reschedule.status</code> and <code>reschedule.requested_starts_at</code>. It does not queue a client email.</p>
+      <h3>Cancel</h3>
+      <pre className="webhook-example">{`curl -X POST -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/bookings/booking-uuid/cancel"`}</pre>
+      <p>Scope <code>bookings:cancel</code>. The route uses the same cancellation helper as the staff action. It removes the calendar event when connected, closes an open reschedule request and emits <code>booking.cancelled</code>. It does not queue a client email.</p>
       <h3>Discover services and availability</h3>
       <pre className="webhook-example">{`curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/services"\n\ncurl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/availability?service=consultation&from=2026-12-14&to=2026-12-18"`}</pre>
       <p><code>service</code> is <code>consultation</code> or <code>site_visit</code>. <code>from</code> and <code>to</code> are London dates in <code>YYYY-MM-DD</code> format and the range is at most 31 days. The route reuses the public <code>/book</code> availability check, so the diary and Google Calendar are read once. <code>calendar</code> is <code>checked</code>, <code>not_configured</code> or <code>not_checked</code>. A calendar failure returns <code>503 calendar_unavailable</code> instead of claiming a slot is free.</p>
@@ -121,6 +128,8 @@ export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: 
         <div><code>403 insufficient_scope</code><span>The token does not have the scope for this route.</span></div>
         <div><code>404 not_found</code><span>No booking has that id.</span></div>
         <div><code>409 slot_taken / already_cancelled</code><span>The requested time is taken, or the booking is already cancelled.</span></div>
+        <div><code>409 reschedule_exists / same_slot / cancelled</code><span>The booking already has a pending request, the time is unchanged, or the booking is cancelled.</span></div>
+        <div><code>400 invalid_slot</code><span>The requested reschedule time is not an offered slot.</span></div>
         <div><code>413 body_too_large</code><span>The JSON body is over 16 KiB.</span></div>
         <div><code>429 rate_limited</code><span>Too many requests. Try again in one minute.</span></div>
         <div><code>503 calendar_unavailable</code><span>The studio calendar could not be checked. No slot is claimed as free.</span></div>

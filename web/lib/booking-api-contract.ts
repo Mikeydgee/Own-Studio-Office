@@ -59,6 +59,18 @@ export interface BookingApiSlot {
   service: string;
 }
 
+export interface BookingApiReschedule {
+  status: 'requested';
+  requested_starts_at: string;
+}
+
+export interface BookingApiErrorSpec {
+  status: number;
+  code: string;
+  message: string;
+  field?: string;
+}
+
 const AVAILABILITY_DAYS = 31;
 const calendarDate = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -109,6 +121,55 @@ export function bookingApiSlot(slot: BookingSlot, service: BookingKind): Booking
     label: slot.label,
     service: BOOKING_KINDS[service]
   };
+}
+
+/** Validate the reschedule body with the same offered-slot rule as the client link. */
+export function parseRescheduleApiInput(value: unknown, now = new Date()):
+  { ok: true; starts_at: string } | { ok: false; problem: BookingApiProblem } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { ok: false, problem: { field: 'body', message: 'Send a JSON object.' } };
+  }
+  const startsAt = text((value as Record<string, unknown>).starts_at);
+  if (!startsAt || !Number.isFinite(Date.parse(startsAt)) || !slotIsAllowed(startsAt, now)) {
+    return {
+      ok: false,
+      problem: {
+        field: 'starts_at',
+        message: 'Use an offered weekday 10:00 or 14:00 London slot in the next 14 days.'
+      }
+    };
+  }
+  return { ok: true, starts_at: new Date(startsAt).toISOString() };
+}
+
+/** The response keeps the requested time outside the safe booking fields. */
+export function bookingApiRescheduleView(startsAt: string): BookingApiReschedule {
+  return { status: 'requested', requested_starts_at: iso(startsAt) };
+}
+
+/** Stable, non-leaking errors for every reschedule RPC outcome. */
+export function bookingRescheduleError(outcome: string): BookingApiErrorSpec | null {
+  if (outcome === 'ok') return null;
+  if (outcome === 'cancelled') {
+    return { status: 409, code: 'cancelled', message: 'This booking is cancelled.' };
+  }
+  if (outcome === 'already_requested') {
+    return { status: 409, code: 'reschedule_exists', message: 'This booking already has a reschedule request.' };
+  }
+  if (outcome === 'same_slot') {
+    return { status: 409, code: 'same_slot', message: 'That is the time the booking already has.' };
+  }
+  if (outcome === 'invalid_slot') {
+    return {
+      status: 400, code: 'invalid_slot',
+      message: 'Choose an offered weekday 10:00 or 14:00 London slot in the next 14 days.',
+      field: 'starts_at'
+    };
+  }
+  if (outcome === 'missing') {
+    return { status: 404, code: 'not_found', message: 'No booking has that id.' };
+  }
+  return { status: 500, code: 'booking_failed', message: 'The reschedule request could not be saved.' };
 }
 
 function iso(value: string, fallback = new Date(0).toISOString()) {

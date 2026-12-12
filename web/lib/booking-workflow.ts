@@ -1,5 +1,6 @@
 import 'server-only';
 import { isBookingKind } from './booking';
+import { newBookingToken } from './booking-token';
 import { createBookingEvent, deleteBookingEvent, type BookingCalendarEvent } from './calendar-booking';
 import { googleCalendarConfig } from './google-calendar';
 import { systemClient } from './supabase';
@@ -18,6 +19,10 @@ export interface BookingWorkflowRow {
   cancelled_via?: string | null;
   calendar_sync_at?: string | null;
   calendar_move_at?: string | null;
+  manage_token?: string | null;
+  manage_token_expires_at?: string | null;
+  requested_starts_at?: string | null;
+  reschedule_status?: string | null;
 }
 
 export interface BookingWorkflowInput {
@@ -39,7 +44,31 @@ export interface BookingMutationResult {
   event_id: string | null;
 }
 
+export interface BookingRescheduleResult {
+  ok: boolean;
+  code: 'ok' | 'missing' | 'cancelled' | 'already_requested' | 'same_slot' | 'invalid_slot' | 'failed';
+  requested_starts_at: string | null;
+}
+
 const columns = 'id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,created_at,cancelled_via,calendar_sync_at,calendar_move_at';
+
+/**
+ * Return a valid client manage token, or create one for this booking. The API
+ * reschedule route and the staff confirmation path share this plumbing, so a
+ * booking always uses the same client-scoped RPC and its exact rules.
+ */
+export async function ensureBookingManageToken(
+  row: Pick<BookingWorkflowRow, 'id' | 'manage_token' | 'manage_token_expires_at'>
+): Promise<string | null> {
+  const expires = row.manage_token_expires_at ? Date.parse(row.manage_token_expires_at) : NaN;
+  if (row.manage_token && Number.isFinite(expires) && expires > Date.now()) return row.manage_token;
+  const token = newBookingToken();
+  const { error } = await systemClient().from('studio_bookings').update({
+    manage_token: token,
+    manage_token_expires_at: new Date(Date.now() + 180 * 86_400_000).toISOString()
+  }).eq('id', row.id);
+  return error ? null : token;
+}
 
 function calendarBooking(row: BookingWorkflowRow): BookingCalendarEvent | null {
   if (!isBookingKind(row.kind)) return null;
@@ -120,6 +149,41 @@ export async function cancelBooking(row: BookingWorkflowRow): Promise<BookingMut
     calendar,
     event_id: calendar === 'removed' ? null : row.calendar_event_id
   };
+}
+
+/**
+ * Request a different offered time through the same token-scoped RPC and
+ * trigger used by the client self-service link. The API route supplies a
+ * server-side manage token, so it never exposes that token to the caller. This
+ * function never queues client mail; the request webhook fires in the trigger.
+ */
+export async function requestBookingReschedule(
+  row: BookingWorkflowRow, startsAt: string
+): Promise<BookingRescheduleResult> {
+  if (row.status === 'cancelled') {
+    return { ok: false, code: 'cancelled', requested_starts_at: null };
+  }
+  const token = await ensureBookingManageToken(row);
+  if (!token) return { ok: false, code: 'failed', requested_starts_at: null };
+
+  const { data, error } = await systemClient().rpc('studio_booking_request_reschedule', {
+    p_token: token, p_starts_at: startsAt
+  });
+  if (error) return { ok: false, code: 'failed', requested_starts_at: null };
+  if (data === null || data === undefined) {
+    return { ok: false, code: 'missing', requested_starts_at: null };
+  }
+  if (typeof data !== 'string') {
+    return { ok: false, code: 'failed', requested_starts_at: null };
+  }
+  if (data === 'requested') {
+    return { ok: true, code: 'ok', requested_starts_at: new Date(startsAt).toISOString() };
+  }
+  if (data === 'already_requested') return { ok: false, code: 'already_requested', requested_starts_at: null };
+  if (data === 'same_slot') return { ok: false, code: 'same_slot', requested_starts_at: null };
+  if (data === 'invalid_slot') return { ok: false, code: 'invalid_slot', requested_starts_at: null };
+  if (data === 'cancelled') return { ok: false, code: 'cancelled', requested_starts_at: null };
+  return { ok: false, code: 'failed', requested_starts_at: null };
 }
 
 /** Insert an owner-created booking as pending, before the shared confirm step. */

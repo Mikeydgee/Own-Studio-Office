@@ -5,8 +5,9 @@ import {
   API_ROUTE_SCOPES, API_SCOPES, API_TOKEN_PATTERN, bearerToken, hasScope, tokenHint
 } from '../lib/api-tokens.ts';
 import {
-  bookingApiError, bookingApiService, bookingApiSlot, bookingApiView, parseAvailabilityQuery,
-  parseBookingApiInput, type BookingApiSource
+  bookingApiError, bookingApiRescheduleView, bookingApiService, bookingApiSlot, bookingApiView,
+  bookingRescheduleError, parseAvailabilityQuery, parseBookingApiInput, parseRescheduleApiInput,
+  type BookingApiSource
 } from '../lib/booking-api-contract.ts';
 
 const token = `studio_${'a'.repeat(64)}`;
@@ -28,12 +29,15 @@ test('API tokens have one documented format and route scopes stay separate', () 
   assert.equal(API_TOKEN_PATTERN.test('studio_' + 'a'.repeat(63)), false);
   assert.deepEqual(API_ROUTE_SCOPES, {
     list: 'bookings:read', read: 'bookings:read',
-    create: 'bookings:create', cancel: 'bookings:cancel',
+    create: 'bookings:create', cancel: 'bookings:cancel', reschedule: 'bookings:reschedule',
     services: 'services:read', availability: 'availability:read'
   });
   assert.deepEqual(Object.keys(API_SCOPES), [
-    'bookings:read', 'bookings:create', 'bookings:cancel', 'services:read', 'availability:read'
+    'bookings:read', 'bookings:create', 'bookings:cancel', 'bookings:reschedule',
+    'services:read', 'availability:read'
   ]);
+  assert.equal(hasScope(['bookings:reschedule'], 'bookings:reschedule'), true);
+  assert.equal(hasScope(['bookings:read', 'services:read'], 'bookings:reschedule'), false);
   assert.equal(hasScope(['bookings:read'], 'bookings:read'), true);
   assert.equal(hasScope(['bookings:read'], 'bookings:create'), false);
   assert.equal(hasScope(['bookings:create'], 'bookings:read'), false);
@@ -116,6 +120,48 @@ test('service discovery returns only public booking facts', () => {
   const view = bookingApiService('site_visit');
   assert.deepEqual(Object.keys(view).sort(), ['duration_minutes', 'kind', 'location', 'name', 'timezone']);
   assert.equal(JSON.stringify(view).includes('@'), false);
+});
+
+test('reschedule input needs a future offered slot and maps every refusal', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const slot = bookingSlots(now)[1];
+  const parsed = parseRescheduleApiInput({ starts_at: ` ${slot.start} ` }, now);
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) assert.equal(parsed.starts_at, new Date(slot.start).toISOString());
+
+  for (const [body, field] of [
+    [{}, 'starts_at'],
+    [{ starts_at: 'not-a-date' }, 'starts_at'],
+    [{ starts_at: '2026-12-12T10:00:00.000Z' }, 'starts_at'],
+    [[], 'body']
+  ] as const) {
+    const result = parseRescheduleApiInput(body, now);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.problem.field, field);
+  }
+
+  const view = bookingApiRescheduleView(slot.start);
+  assert.deepEqual(Object.keys(view).sort(), ['requested_starts_at', 'status']);
+  assert.equal(view.status, 'requested');
+  assert.equal(view.requested_starts_at, new Date(slot.start).toISOString());
+  assert.equal(JSON.stringify(view).includes('@'), false);
+
+  assert.equal(bookingRescheduleError('ok'), null);
+  const expected = {
+    cancelled: [409, 'cancelled'],
+    already_requested: [409, 'reschedule_exists'],
+    same_slot: [409, 'same_slot'],
+    invalid_slot: [400, 'invalid_slot'],
+    missing: [404, 'not_found'],
+    failed: [500, 'booking_failed']
+  } as const;
+  for (const [outcome, [status, code]] of Object.entries(expected)) {
+    const problem = bookingRescheduleError(outcome);
+    assert.ok(problem);
+    assert.equal(problem.status, status);
+    assert.equal(problem.code, code);
+  }
+  assert.equal(bookingRescheduleError('invalid_slot')?.field, 'starts_at');
 });
 
 test('availability needs a known service and a bounded London date range', () => {
