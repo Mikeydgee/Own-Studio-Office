@@ -52,31 +52,35 @@ export async function bookingBusy(config: CalendarConfig, timeMin: string, timeM
     ? [{ start: span.start, end: span.end }] : []);
 }
 
+function bookingEventData(booking: BookingCalendarEvent) {
+  const start = new Date(booking.starts_at);
+  const end = new Date(start.getTime() + 60 * 60_000);
+  const description = [
+    `Booking with ${booking.name}`,
+    `Email: ${booking.email}`,
+    booking.phone ? `Phone: ${booking.phone}` : null,
+    booking.notes ? `Note: ${booking.notes}` : null
+  ].filter(Boolean).join('\n');
+  return {
+    summary: `Own. Interior Design · ${BOOKING_KINDS[booking.kind]}`,
+    description,
+    start: { dateTime: start.toISOString(), timeZone: 'Europe/London' },
+    end: { dateTime: end.toISOString(), timeZone: 'Europe/London' }
+  };
+}
+
 // The connector may still have a read-only grant. A missing write scope or a
 // refused event returns null, and the booking stays in the Desk for the owner
 // to confirm. This function never throws to the public action.
 export async function createBookingEvent(config: CalendarConfig, booking: BookingCalendarEvent): Promise<string | null> {
   try {
     const token = await getToken(config.connector, tokenParams(config, [WRITE_SCOPE]), { forceRefresh: true });
-    const start = new Date(booking.starts_at);
-    const end = new Date(start.getTime() + 60 * 60_000);
-    const description = [
-      `Booking with ${booking.name}`,
-      `Email: ${booking.email}`,
-      booking.phone ? `Phone: ${booking.phone}` : null,
-      booking.notes ? `Note: ${booking.notes}` : null
-    ].filter(Boolean).join('\n');
     const response = await fetch(
       `${API}/calendars/${encodeURIComponent(config.calendar)}/events?sendUpdates=none`,
       {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          summary: `Own. Interior Design · ${BOOKING_KINDS[booking.kind]}`,
-          description,
-          start: { dateTime: start.toISOString(), timeZone: 'Europe/London' },
-          end: { dateTime: end.toISOString(), timeZone: 'Europe/London' }
-        }),
+        body: JSON.stringify(bookingEventData(booking)),
         cache: 'no-store',
         redirect: 'error',
         signal: AbortSignal.timeout(5000)
@@ -87,6 +91,41 @@ export async function createBookingEvent(config: CalendarConfig, booking: Bookin
     return typeof body.id === 'string' && body.id ? body.id : null;
   } catch {
     return null;
+  }
+}
+
+export interface BookingEventMove {
+  id: string | null;
+  outcome: 'updated' | 'created' | 'failed';
+}
+
+// Move the existing event. A stale event id is replaced with a new event, so a
+// cancelled or deleted Google event never leaves the booking pointed at a
+// missing event. Other failures leave the old event untouched and report them.
+export async function moveBookingEvent(
+  config: CalendarConfig, eventId: string, booking: BookingCalendarEvent
+): Promise<BookingEventMove> {
+  try {
+    const token = await getToken(config.connector, tokenParams(config, [WRITE_SCOPE]), { forceRefresh: true });
+    const response = await fetch(
+      `${API}/calendars/${encodeURIComponent(config.calendar)}/events/${encodeURIComponent(eventId)}?sendUpdates=none`,
+      {
+        method: 'PATCH',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(bookingEventData(booking)),
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000)
+      }
+    );
+    if (response.ok) return { id: eventId, outcome: 'updated' };
+    if (response.status === 404 || response.status === 410) {
+      const replacement = await createBookingEvent(config, booking);
+      return replacement ? { id: replacement, outcome: 'created' } : { id: null, outcome: 'failed' };
+    }
+    return { id: null, outcome: 'failed' };
+  } catch {
+    return { id: null, outcome: 'failed' };
   }
 }
 

@@ -48,6 +48,8 @@ export default async function BookingManagePage({ params, searchParams }: {
   const when = formatBookingDate(booking.starts_at);
   const requested = booking.requested_starts_at && booking.reschedule_status === 'requested'
     ? formatBookingDate(booking.requested_starts_at) : null;
+  const accepted = booking.reschedule_status === 'accepted';
+  const declined = booking.reschedule_status === 'declined';
 
   if (booking.status === 'cancelled') {
     const cancellation = notice === 'cancelled'
@@ -90,6 +92,12 @@ export default async function BookingManagePage({ params, searchParams }: {
     <p><span className="status" data-status={booking.status === 'confirmed' ? 'done' : 'attention'}>{statusLabel}</span></p>
 
     {requestNotice && <p className="notice" role={notice === 'reschedule-requested' ? 'status' : 'alert'}>{requestNotice}</p>}
+    {accepted && <p className="notice" role="status">
+      The studio moved this booking to the time above.
+    </p>}
+    {declined && <p className="notice" role="alert">
+      We could not move your booking. Your original time is still booked. You can request another time below.
+    </p>}
     {requested && <p className="notice" role="status">
       You asked to move this booking to <strong>{requested}</strong>. The studio will confirm the new time.
     </p>}

@@ -4,10 +4,11 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
 import {
-  bookingCalendarAction, bookingEmailBody, bookingEmailSubject, isBookingKind, type BookingEmailKind
+  bookingCalendarAction, bookingEmailBody, bookingEmailSubject, bookingRescheduleEmailBody,
+  bookingRescheduleEmailSubject, isBookingKind, type BookingEmailKind, type BookingRescheduleDecision
 } from '../../lib/booking';
 import { bookingManagePath, newBookingToken } from '../../lib/booking-token';
-import { createBookingEvent, deleteBookingEvent } from '../../lib/calendar-booking';
+import { createBookingEvent, deleteBookingEvent, moveBookingEvent } from '../../lib/calendar-booking';
 import { outboundProblem } from '../../lib/config';
 import { googleCalendarConfig } from '../../lib/google-calendar';
 import { isEnquiryId } from '../../lib/studio';
@@ -25,6 +26,16 @@ interface BookingRow {
   calendar_event_id: string | null;
   manage_token: string | null;
   manage_token_expires_at: string | null;
+  requested_starts_at: string | null;
+  reschedule_status: string | null;
+}
+
+interface RescheduleDecisionResult {
+  outcome: string;
+  starts_at: string | null;
+  calendar_event_id: string | null;
+  mail_queued: boolean;
+  request_id: string | null;
 }
 
 type StudioDb = ReturnType<typeof systemClient>;
@@ -178,6 +189,98 @@ export async function updateBooking(form: FormData) {
   if (saveError) redirect('/bookings?notice=failed');
   const emailQueued = await queueBookingEmail(sessionDb, { ...booking, status: 'confirmed' }, 'confirmed');
   redirect(`/bookings?notice=confirmed&calendar=${eventId ? '1' : '0'}&email=${emailQueued ? '1' : '0'}`);
+}
+
+export async function decideReschedule(form: FormData) {
+  const { db: sessionDb, owner } = await requireMember();
+  if (!owner) redirect('/bookings?notice=denied');
+  const id = String(form.get('booking') ?? '');
+  const decision = String(form.get('decision') ?? '');
+  const requested = String(form.get('requested') ?? '');
+  const expected = Date.parse(requested);
+  if (!isEnquiryId(id) || !['accept', 'decline'].includes(decision) || !Number.isFinite(expected)) {
+    redirect('/bookings?notice=invalid');
+  }
+
+  const db = systemClient();
+  const { data, error } = await db.from('studio_bookings')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,manage_token,manage_token_expires_at,requested_starts_at,reschedule_status')
+    .eq('id', id).maybeSingle();
+  const booking = data as BookingRow | null;
+  if (error || !booking) redirect('/bookings?notice=missing');
+  if (!isBookingKind(booking.kind)) redirect('/bookings?notice=invalid');
+
+  const emailDecision: BookingRescheduleDecision = decision === 'accept' ? 'accepted' : 'declined';
+  const canMail = booking.reschedule_status === 'requested'
+    && booking.requested_starts_at !== null
+    && Date.parse(booking.requested_starts_at) === expected
+    && outboundProblem() === null;
+  const manageUrl = canMail ? await confirmationManageUrl(booking) : null;
+  const queueMail = Boolean(canMail && manageUrl);
+  const requestedAt = booking.requested_starts_at ?? new Date(expected).toISOString();
+  const subject = queueMail
+    ? bookingRescheduleEmailSubject(booking.kind, emailDecision)
+    : '';
+  const body = queueMail && manageUrl
+    ? bookingRescheduleEmailBody({
+      name: booking.name, kind: booking.kind, decision: emailDecision,
+      original_starts_at: booking.starts_at, requested_starts_at: requestedAt, manage_url: manageUrl
+    })
+    : '';
+
+  const { data: resultData, error: resultError } = await sessionDb.rpc('studio_booking_decide_reschedule', {
+    p_booking: id,
+    p_decision: decision,
+    p_expected_requested_at: new Date(expected).toISOString(),
+    p_subject: subject,
+    p_body: body,
+    p_queue_mail: queueMail
+  });
+  const result = (resultData as RescheduleDecisionResult[] | null)?.[0];
+  if (resultError || !result) redirect('/bookings?notice=failed');
+
+  if (result.outcome === 'accepted') {
+    const newStart = result.starts_at ?? requestedAt;
+    let calendar = 'none';
+    let movedEventId: string | null = null;
+    const config = googleCalendarConfig();
+    const calendarBooking = {
+      id: booking.id, name: booking.name, email: booking.email, phone: booking.phone,
+      kind: booking.kind, starts_at: newStart, notes: booking.notes
+    };
+    if (!config) {
+      calendar = 'not_configured';
+    } else if (result.calendar_event_id) {
+      const moved = await moveBookingEvent(config, result.calendar_event_id, calendarBooking);
+      calendar = moved.outcome;
+      movedEventId = moved.id;
+    } else {
+      const created = await createBookingEvent(config, calendarBooking);
+      calendar = created ? 'created' : 'failed';
+      movedEventId = created;
+    }
+    await db.rpc('studio_booking_record_calendar_move', {
+      p_booking: id, p_outcome: calendar, p_event_id: movedEventId
+    });
+    redirect(`/bookings?notice=reschedule-accepted&calendar=${calendar}&email=${result.mail_queued ? '1' : '0'}`);
+  }
+  if (result.outcome === 'declined') {
+    redirect(`/bookings?notice=reschedule-declined&email=${result.mail_queued ? '1' : '0'}`);
+  }
+
+  const notices: Record<string, string> = {
+    already_accepted: 'reschedule-already-accepted',
+    already_declined: 'reschedule-already-declined',
+    stale: 'reschedule-stale',
+    cancelled: 'reschedule-cancelled',
+    expired: 'reschedule-expired',
+    conflict: 'reschedule-conflict',
+    invalid_slot: 'reschedule-invalid-slot',
+    denied: 'denied',
+    missing: 'missing',
+    invalid: 'invalid'
+  };
+  redirect(`/bookings?notice=${notices[result.outcome] ?? 'failed'}`);
 }
 
 export async function createBookingCalendarEvent(form: FormData) {

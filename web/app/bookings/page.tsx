@@ -1,9 +1,11 @@
 import Link from 'next/link';
 import { requireMember } from '../../lib/access';
-import { BOOKING_KINDS, formatBookingDate, isBookingKind } from '../../lib/booking';
+import {
+  BOOKING_KINDS, calendarMoveText, formatBookingDate, isBookingKind, rescheduleDecisionNotice
+} from '../../lib/booking';
 import { systemClient } from '../../lib/supabase';
 import { Shell } from '../shell';
-import { createBookingCalendarEvent, updateBooking } from './actions';
+import { createBookingCalendarEvent, decideReschedule, updateBooking } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +16,15 @@ const notices: Record<string, string> = {
   'calendar-setup': 'The Google Calendar connection is not configured. Add the connector and calendar ID, then try again.',
   'calendar-failed': 'The calendar event was not created. Check the Google Calendar scope and connection.',
   'calendar-exists': 'This booking already has a calendar event.',
-  denied: 'Only the studio owner can confirm or cancel bookings.',
+  'reschedule-stale': 'That request changed or was already handled. Refresh and check the booking.',
+  'reschedule-conflict': 'That time is now taken. The booking was not moved. Decline the request or ask the client for another time.',
+  'reschedule-invalid-slot': 'The requested time is no longer valid. The booking was not moved.',
+  'reschedule-expired': 'The booking has already passed. The request cannot be accepted.',
+  'reschedule-cancelled': 'The booking is cancelled. The request cannot be accepted.',
+  'reschedule-already-accepted': 'This request was already accepted.',
+  'reschedule-already-declined': 'This request was already declined.',
+  'reschedule-failed': 'The reschedule decision could not be saved. Try again.',
+  denied: 'Only the studio owner can confirm, cancel or move bookings.',
   invalid: 'That booking cannot be changed.',
   missing: 'That booking was not found.',
   failed: 'The booking could not be updated. Try again.'
@@ -22,7 +32,8 @@ const notices: Record<string, string> = {
 
 const alertNotices = new Set([
   'confirmed-no-calendar', 'cancelled-calendar', 'calendar-setup', 'calendar-failed',
-  'denied', 'invalid', 'missing', 'failed'
+  'reschedule-stale', 'reschedule-conflict', 'reschedule-invalid-slot', 'reschedule-expired',
+  'reschedule-cancelled', 'reschedule-failed', 'denied', 'invalid', 'missing', 'failed'
 ]);
 
 function outcomeNotice(notice?: string, calendar?: string, email?: string) {
@@ -55,6 +66,14 @@ function outcomeNotice(notice?: string, calendar?: string, email?: string) {
       tone: (calendarNone || calendarOk) && emailOk ? 'status' as const : 'alert' as const
     };
   }
+  if (notice === 'reschedule-accepted') {
+    if (calendar === undefined && email === undefined) return { text: 'Reschedule accepted.', tone: 'status' as const };
+    return rescheduleDecisionNotice('accepted', calendar, email);
+  }
+  if (notice === 'reschedule-declined') {
+    if (calendar === undefined && email === undefined) return { text: 'Reschedule declined.', tone: 'status' as const };
+    return rescheduleDecisionNotice('declined', calendar, email);
+  }
   return null;
 }
 
@@ -73,6 +92,7 @@ interface BookingRow {
   reschedule_status: string | null;
   cancelled_via: string | null;
   calendar_cleanup_status: string | null;
+  calendar_move_status: string | null;
 }
 
 function calendarCleanupText(row: BookingRow) {
@@ -97,7 +117,7 @@ export default async function BookingsPage({ searchParams }: {
   const outcome = outcomeNotice(notice, calendar, email);
   const db = systemClient();
   const { data, error } = await db.from('studio_bookings')
-    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,task_id,requested_starts_at,reschedule_status,cancelled_via,calendar_cleanup_status')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,task_id,requested_starts_at,reschedule_status,cancelled_via,calendar_cleanup_status,calendar_move_status')
     .order('starts_at', { ascending: true }).limit(100);
   const rows = (data ?? []) as BookingRow[];
 
@@ -133,12 +153,34 @@ export default async function BookingsPage({ searchParams }: {
             {row.reschedule_status === 'requested' && row.requested_starts_at && <p className="notice" role="status">
               Reschedule requested: {formatBookingDate(row.requested_starts_at)}. The client is waiting for the studio.
             </p>}
+            {row.reschedule_status === 'accepted' && <p className="notice" role="status">
+              Reschedule accepted. The booking is at {formatBookingDate(row.starts_at)}.
+            </p>}
+            {row.reschedule_status === 'declined' && <p className="notice" role="alert">
+              Reschedule declined. The booking stays at {formatBookingDate(row.starts_at)}.
+            </p>}
             <p className="muted">
-              {calendarCleanupText(row)}
+              {row.status === 'cancelled'
+                ? calendarCleanupText(row)
+                : calendarMoveText(Boolean(row.calendar_event_id), row.calendar_move_status)}
               {row.cancelled_via === 'client' && ' · Cancelled by the client'}
               {row.task_id && <> · <Link className="text-link" href={`/?task=${row.task_id}#review`}>Open the studio task</Link></>}
             </p>
             {owner && row.status !== 'cancelled' && <div className="project-buttons">
+              {row.reschedule_status === 'requested' && row.requested_starts_at && <>
+                <form action={decideReschedule}>
+                  <input type="hidden" name="booking" value={row.id} />
+                  <input type="hidden" name="decision" value="accept" />
+                  <input type="hidden" name="requested" value={row.requested_starts_at} />
+                  <button className="button secondary">Accept new time</button>
+                </form>
+                <form action={decideReschedule}>
+                  <input type="hidden" name="booking" value={row.id} />
+                  <input type="hidden" name="decision" value="decline" />
+                  <input type="hidden" name="requested" value={row.requested_starts_at} />
+                  <button className="button secondary">Decline</button>
+                </form>
+              </>}
               {row.status === 'pending' && <form action={updateBooking}>
                 <input type="hidden" name="booking" value={row.id} />
                 <button className="button secondary" name="operation" value="confirm">Confirm</button>

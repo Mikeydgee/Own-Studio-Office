@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   availableBookingSlots, bookingCalendarAction, bookingEmailBody, bookingEmailSubject, bookingIcs,
-  bookingProblem, bookingSlots, clientCancelNotice, formatBookingDate, slotIsAllowed, type BookingInput
+  bookingProblem, bookingRescheduleEmailBody, bookingRescheduleEmailSubject, bookingSlots,
+  calendarMoveText, clientCancelNotice, formatBookingDate, rescheduleDecisionNotice, slotIsAllowed,
+  type BookingInput
 } from '../lib/booking.ts';
 import { newBookingToken, signedBookingToken, verifyBookingToken } from '../lib/booking-token.ts';
 
@@ -103,6 +105,52 @@ test('client cancellation messages report the calendar and email outcome honestl
   const none = clientCancelNotice('none', '1');
   assert.match(none.text, /no calendar event/i);
   assert.equal(none.tone, 'status');
+});
+
+test('reschedule emails explain the moved time or the unchanged original time', () => {
+  const accepted = bookingRescheduleEmailBody({
+    name: 'Nadia Hart', kind: 'consultation', decision: 'accepted',
+    original_starts_at: '2026-12-15T10:00:00.000Z', requested_starts_at: '2026-12-17T14:00:00.000Z',
+    manage_url: 'https://desk.example/booking/abc.def'
+  });
+  assert.match(accepted, /has moved to Thu, 17 Dec 2026, 14:00/);
+  assert.match(accepted, /change or cancel this booking here/i);
+  assert.match(accepted, /https:\/\/desk\.example\/booking\/abc\.def/);
+  assert.equal(bookingRescheduleEmailSubject('consultation', 'accepted'),
+    'Your consultation has moved — Own. Interior Design');
+
+  const declined = bookingRescheduleEmailBody({
+    name: 'Sam Reed', kind: 'site_visit', decision: 'declined',
+    original_starts_at: '2026-12-15T10:00:00.000Z', requested_starts_at: '2026-12-17T14:00:00.000Z',
+    manage_url: 'https://desk.example/booking/abc.def'
+  });
+  assert.match(declined, /could not move your site visit to Thu, 17 Dec 2026, 14:00/);
+  assert.match(declined, /original time, Tue, 15 Dec 2026, 10:00/);
+  assert.match(declined, /ask for another time or cancel/i);
+  assert.equal(bookingRescheduleEmailSubject('site_visit', 'declined'),
+    'Your booking time could not be changed — Own. Interior Design');
+});
+
+test('reschedule notices report calendar and mail failures honestly', () => {
+  const moved = rescheduleDecisionNotice('accepted', 'updated', '1');
+  assert.match(moved.text, /booking moved/i);
+  assert.match(moved.text, /calendar event was moved/i);
+  assert.match(moved.text, /update email is queued/i);
+  assert.equal(moved.tone, 'status');
+
+  const setup = rescheduleDecisionNotice('accepted', 'not_configured', '0');
+  assert.match(setup.text, /not connected/i);
+  assert.match(setup.text, /was not queued/i);
+  assert.equal(setup.tone, 'alert');
+
+  const declined = rescheduleDecisionNotice('declined', undefined, '1');
+  assert.match(declined.text, /original time/i);
+  assert.match(declined.text, /calendar event was not changed/i);
+  assert.equal(declined.tone, 'status');
+
+  assert.equal(calendarMoveText(true, 'updated'), 'Calendar event moved.');
+  assert.match(calendarMoveText(true, 'not_configured'), /not connected/i);
+  assert.equal(calendarMoveText(false, 'none'), 'No calendar event.');
 });
 
 test('calendar event recovery is only offered for confirmed bookings without an event', () => {

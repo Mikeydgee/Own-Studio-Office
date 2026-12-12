@@ -340,6 +340,224 @@ test('a client booking token can cancel once and request one reschedule', async 
   }
 });
 
+test('staff accept or decline one requested reschedule with a real calendar and mail outcome', async () => {
+  const db = await install();
+  try {
+    type Decision = {
+      outcome: string; starts_at: string | Date | null; calendar_event_id: string | null;
+      mail_queued: boolean; request_id: string | null;
+    };
+    const slots = bookingSlots(new Date());
+    assert.ok(slots.length >= 19, 'enough future booking slots');
+    const token = {
+      a: 'a'.repeat(64), b: 'b'.repeat(64), c: 'c'.repeat(64), d: 'd'.repeat(64),
+      e: 'e'.repeat(64), f: 'f'.repeat(64), g: '1'.repeat(64), h: '2'.repeat(64), i: '3'.repeat(64)
+    };
+    const past = new Date(Date.now() - 86_400_000).toISOString();
+
+    await assume(db, 'service_role');
+    const add = async (
+      name: string, email: string, manage: string, starts: string, status: 'confirmed' | 'cancelled',
+      event: string | null, requested: string | null = null
+    ) => (await db.query<{ id: string; reschedule_request_id: string | null }>(
+      `insert into studio_bookings
+        (name,email,kind,starts_at,status,manage_token,manage_token_expires_at,calendar_event_id,
+         requested_starts_at,reschedule_status,reschedule_request_id)
+       values ($1,$2,'consultation',$3,$4,$5,now()+interval '30 days',$6,$7,$8,
+         case when $8 = 'requested' then gen_random_uuid() else null end)
+       returning id,reschedule_request_id`,
+      [name, email, starts, status, manage, event, requested, requested ? 'requested' : null]
+    )).rows[0];
+
+    const a = await add('Ada Accept', 'ada@example.com', token.a, slots[0].start, 'confirmed', 'evt_a');
+    const b = await add('Ben Decline', 'ben@example.com', token.b, slots[1].start, 'confirmed', 'evt_b');
+    const c = await add('Cara Cancelled', 'cara@example.com', token.c, slots[2].start, 'cancelled', 'evt_c', slots[13].start);
+    const d = await add('Dee Stale', 'dee@example.com', token.d, slots[3].start, 'confirmed', 'evt_d');
+    const e = await add('Eve Conflict', 'eve@example.com', token.e, slots[4].start, 'confirmed', 'evt_e');
+    await add('Finn Taken', 'finn@example.com', token.f, slots[15].start, 'confirmed', 'evt_f');
+    const g = await add('Gus No Mail', 'gus@example.com', token.g, slots[5].start, 'confirmed', null);
+    const h = await add('Hana No Calendar', 'hana@example.com', token.h, slots[6].start, 'confirmed', 'evt_h');
+    const i = await add('Ivan Expired', 'ivan@example.com', token.i, past, 'confirmed', 'evt_i', slots[18].start);
+    assert.ok(a.id && b.id && c.id && d.id && e.id && g.id && h.id && i.id);
+
+    await assume(db, 'anon');
+    const request = async (manage: string, start: string) => (await db.query<{ outcome: string }>(
+      'select studio_booking_request_reschedule($1,$2) as outcome', [manage, start]
+    )).rows[0].outcome;
+    assert.equal(await request(token.a, slots[10].start), 'requested');
+    assert.equal(await request(token.b, slots[11].start), 'requested');
+    assert.equal(await request(token.d, slots[14].start), 'requested');
+    assert.equal(await request(token.e, slots[15].start), 'requested');
+    assert.equal(await request(token.g, slots[16].start), 'requested');
+    assert.equal(await request(token.h, slots[17].start), 'requested');
+    assert.equal(await request(token.c, slots[13].start), 'cancelled');
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const ownerOnly = await db.query<Decision>(
+      'select * from studio_booking_decide_reschedule($1,$2,$3,$4,$5,$6)',
+      [a.id, 'accept', slots[10].start, 'Reschedule accepted', 'Hello Ada', true]
+    );
+    assert.equal(ownerOnly.rows[0].outcome, 'denied');
+    assert.equal(ownerOnly.rows[0].mail_queued, false);
+
+    await assume(db, 'anon');
+    await assert.rejects(db.query(
+      'select * from studio_booking_decide_reschedule($1,$2,$3,$4,$5,$6)',
+      [a.id, 'accept', slots[10].start, 'Reschedule accepted', 'Hello Ada', true]
+    ), /permission denied/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const decide = async (
+      booking: string, decision: string, expected: string, subject = 'Reschedule decision', body = 'Hello', mail = true
+    ) => (await db.query<Decision>(
+      'select * from studio_booking_decide_reschedule($1,$2,$3,$4,$5,$6)',
+      [booking, decision, expected, subject, body, mail]
+    )).rows[0];
+
+    const acceptedA = await decide(a.id, 'accept', slots[10].start, 'Your consultation has moved', 'Hello Ada, your consultation has moved.');
+    assert.equal(acceptedA.outcome, 'accepted');
+    assert.equal(new Date(acceptedA.starts_at ?? '').toISOString(), slots[10].start);
+    assert.equal(acceptedA.calendar_event_id, 'evt_a');
+    assert.equal(acceptedA.mail_queued, true);
+    assert.match(acceptedA.request_id ?? '', /^[0-9a-f-]{36}$/);
+
+    await assume(db, 'service_role');
+    const aRow = await db.query<{
+      status: string; starts_at: string | Date; requested_starts_at: string | null; reschedule_status: string;
+      reschedule_request_id: string; calendar_move_status: string; calendar_event_id: string;
+    }>('select status,starts_at,requested_starts_at,reschedule_status,reschedule_request_id,'
+      + 'calendar_move_status,calendar_event_id from studio_bookings where id=$1', [a.id]);
+    assert.equal(aRow.rows[0].status, 'confirmed');
+    assert.equal(new Date(aRow.rows[0].starts_at).toISOString(), slots[10].start);
+    assert.equal(aRow.rows[0].requested_starts_at, null);
+    assert.equal(aRow.rows[0].reschedule_status, 'accepted');
+    assert.equal(aRow.rows[0].calendar_move_status, 'pending');
+    assert.equal(aRow.rows[0].calendar_event_id, 'evt_a');
+
+    const aMail = await db.query<{
+      source_event: string; subject: string; body: string; status: string; approved_by: string;
+    }>('select t.source_event,o.subject,o.body,o.status,o.approved_by '
+      + 'from studio_outbox o join studio_tasks t on t.id=o.task_id where t.source_event=$1',
+    [`booking-reschedule-accepted:${a.id}:${acceptedA.request_id}`]);
+    assert.equal(aMail.rows.length, 1);
+    assert.equal(aMail.rows[0].subject, 'Your consultation has moved');
+    assert.match(aMail.rows[0].body, /consultation has moved/);
+    assert.equal(aMail.rows[0].status, 'queued');
+    assert.equal(aMail.rows[0].approved_by, ids.owner);
+    assert.equal((await db.query<{ status: string; result: string }>(
+      'select status,result from studio_tasks where source_event=$1', [`booking-reschedule:${a.id}`]
+    )).rows[0].status, 'done');
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const acceptedAgain = await decide(a.id, 'accept', slots[10].start, 'Your consultation has moved', 'Hello Ada');
+    assert.equal(acceptedAgain.outcome, 'already_accepted');
+    assert.equal(acceptedAgain.mail_queued, false);
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_tasks where source_event like $1',
+      [`booking-reschedule-accepted:${a.id}:%`]
+    )).rows[0].count, 1);
+    assert.equal((await decide(a.id, 'decline', slots[10].start)).outcome, 'already_accepted');
+
+    await assume(db, 'service_role');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_booking_record_calendar_move($1,$2,$3) as ok', [a.id, 'updated', 'evt_a']
+    )).rows[0].ok, true);
+    assert.deepEqual((await db.query<{ calendar_move_status: string; calendar_event_id: string }>(
+      'select calendar_move_status,calendar_event_id from studio_bookings where id=$1', [a.id]
+    )).rows, [{ calendar_move_status: 'updated', calendar_event_id: 'evt_a' }]);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    await assert.rejects(db.query(
+      "select studio_booking_record_calendar_move($1,'updated','evt_a')", [a.id]
+    ), /permission denied/);
+
+    const declinedB = await decide(b.id, 'decline', slots[11].start, 'Your booking time could not be changed', 'Hello Ben, we could not move your booking.');
+    assert.equal(declinedB.outcome, 'declined');
+    assert.equal(new Date(declinedB.starts_at ?? '').toISOString(), slots[1].start);
+    assert.equal(declinedB.calendar_event_id, 'evt_b');
+    assert.equal(declinedB.mail_queued, true);
+    await assume(db, 'service_role');
+    const bRow = await db.query<{
+      starts_at: string | Date; requested_starts_at: string | null; reschedule_status: string;
+      calendar_move_status: string; calendar_event_id: string;
+    }>('select starts_at,requested_starts_at,reschedule_status,calendar_move_status,'
+      + 'calendar_event_id from studio_bookings where id=$1', [b.id]);
+    assert.deepEqual({
+      starts_at: new Date(bRow.rows[0].starts_at).toISOString(), requested: bRow.rows[0].requested_starts_at,
+      status: bRow.rows[0].reschedule_status, calendar: bRow.rows[0].calendar_move_status,
+      event: bRow.rows[0].calendar_event_id
+    }, { starts_at: slots[1].start, requested: null, status: 'declined', calendar: 'none', event: 'evt_b' });
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_tasks where source_event=$1',
+      [`booking-reschedule-declined:${b.id}:${declinedB.request_id}`]
+    )).rows[0].count, 1);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await decide(b.id, 'accept', slots[11].start)).outcome, 'already_declined');
+
+    await assume(db, 'anon');
+    const bView = await db.query<{ starts_at: string | Date; reschedule_status: string; requested_starts_at: string | null }>(
+      'select starts_at,reschedule_status,requested_starts_at from studio_booking_manage_view($1)', [token.b]
+    );
+    assert.equal(new Date(bView.rows[0].starts_at).toISOString(), slots[1].start);
+    assert.equal(bView.rows[0].reschedule_status, 'declined');
+    assert.equal(bView.rows[0].requested_starts_at, null);
+    assert.equal(await request(token.b, slots[12].start), 'requested');
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const acceptedB = await decide(b.id, 'accept', slots[12].start, 'Your consultation has moved', 'Hello Ben, your consultation has moved.');
+    assert.equal(acceptedB.outcome, 'accepted');
+    assert.equal(new Date(acceptedB.starts_at ?? '').toISOString(), slots[12].start);
+    assert.equal(acceptedB.mail_queued, true);
+    await assume(db, 'anon');
+    const bMoved = await db.query<{ starts_at: string | Date; reschedule_status: string; requested_starts_at: string | null }>(
+      'select starts_at,reschedule_status,requested_starts_at from studio_booking_manage_view($1)', [token.b]
+    );
+    assert.equal(new Date(bMoved.rows[0].starts_at).toISOString(), slots[12].start);
+    assert.equal(bMoved.rows[0].reschedule_status, 'accepted');
+    assert.equal(bMoved.rows[0].requested_starts_at, null);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await decide(c.id, 'accept', slots[13].start)).outcome, 'cancelled');
+    assert.equal((await decide(d.id, 'accept', slots[3].start)).outcome, 'stale');
+    assert.equal((await decide(d.id, 'decline', slots[14].start)).outcome, 'declined');
+    const conflicting = await decide(e.id, 'accept', slots[15].start);
+    assert.equal(conflicting.outcome, 'conflict');
+    assert.equal(conflicting.mail_queued, false);
+
+    const noMail = await decide(g.id, 'accept', slots[16].start, '', '', false);
+    assert.equal(noMail.outcome, 'accepted');
+    assert.equal(noMail.mail_queued, false);
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_tasks where source_event like $1',
+      [`booking-reschedule-accepted:${g.id}:%`]
+    )).rows[0].count, 0);
+
+    const noCalendar = await decide(h.id, 'accept', slots[17].start, 'Your consultation has moved', 'Hello Hana, your consultation has moved.');
+    assert.equal(noCalendar.outcome, 'accepted');
+    await assume(db, 'service_role');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_booking_record_calendar_move($1,$2,$3) as ok', [h.id, 'not_configured', null]
+    )).rows[0].ok, true);
+    assert.deepEqual((await db.query<{ calendar_move_status: string; calendar_event_id: string }>(
+      'select calendar_move_status,calendar_event_id from studio_bookings where id=$1', [h.id]
+    )).rows, [{ calendar_move_status: 'not_configured', calendar_event_id: 'evt_h' }]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const expired = await decide(i.id, 'accept', slots[18].start);
+    assert.equal(expired.outcome, 'expired');
+    assert.equal(expired.mail_queued, false);
+
+    await assume(db, 'anon');
+    const movedA = await db.query<{ starts_at: string | Date; reschedule_status: string; requested_starts_at: string | null }>(
+      'select starts_at,reschedule_status,requested_starts_at from studio_booking_manage_view($1)', [token.a]
+    );
+    assert.equal(new Date(movedA.rows[0].starts_at).toISOString(), slots[10].start);
+    assert.equal(movedA.rows[0].reschedule_status, 'accepted');
+    assert.equal(movedA.rows[0].requested_starts_at, null);
+  } finally {
+    await db.close();
+  }
+});
+
 test('company documents stay hidden until the owner approves each revision', async () => {
   const db = await install();
   try {

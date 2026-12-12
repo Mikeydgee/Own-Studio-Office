@@ -181,6 +181,98 @@ export function bookingEmailBody(input: {
   return lines.join('\n').slice(0, 8000);
 }
 
+export type BookingRescheduleDecision = 'accepted' | 'declined';
+
+export function bookingRescheduleEmailSubject(kind: BookingKind, decision: BookingRescheduleDecision) {
+  return decision === 'accepted'
+    ? `Your ${BOOKING_KINDS[kind].toLowerCase()} has moved — Own. Interior Design`
+    : 'Your booking time could not be changed — Own. Interior Design';
+}
+
+export function bookingRescheduleEmailBody(input: {
+  name: string; kind: BookingKind; decision: BookingRescheduleDecision;
+  original_starts_at: string; requested_starts_at: string; manage_url: string;
+}) {
+  const first = input.name.trim().split(/\s+/)[0] || 'there';
+  const label = BOOKING_KINDS[input.kind].toLowerCase();
+  const original = formatBookingDate(input.original_starts_at);
+  const requested = formatBookingDate(input.requested_starts_at);
+  const lines = input.decision === 'accepted'
+    ? [
+      `Hello ${first},`,
+      '',
+      `Your ${label} has moved to ${requested} (Europe/London).`,
+      '',
+      'You can change or cancel this booking here:',
+      input.manage_url,
+      '',
+      'Please reply to this email if you need to change the time.',
+      '',
+      'With best wishes,',
+      'John',
+      'Own. Interior Design'
+    ]
+    : [
+      `Hello ${first},`,
+      '',
+      `We could not move your ${label} to ${requested} (Europe/London).`,
+      '',
+      `Your original time, ${original} (Europe/London), is still booked.`,
+      '',
+      'You can ask for another time or cancel this booking here:',
+      input.manage_url,
+      '',
+      'With best wishes,',
+      'John',
+      'Own. Interior Design'
+    ];
+  return lines.join('\n').slice(0, 8000);
+}
+
+export function calendarMoveText(hasEvent: boolean, status?: string | null) {
+  switch (status) {
+    case 'updated': return 'Calendar event moved.';
+    case 'created': return 'Calendar event created for the new time.';
+    case 'failed': return 'Calendar event could not be updated. Check the event in Google Calendar.';
+    case 'not_configured': return 'Calendar not connected. Move the event in Google Calendar.';
+    case 'pending': return 'Calendar update pending.';
+    case 'none': return hasEvent ? 'Original calendar event unchanged.' : 'No calendar event.';
+    default: return hasEvent ? 'Calendar event saved.' : 'No calendar event yet.';
+  }
+}
+
+export function rescheduleDecisionNotice(
+  decision: BookingRescheduleDecision, calendar?: string, email?: string
+) {
+  const emailOk = email === '1';
+  if (decision === 'declined') {
+    return {
+      text: `Reschedule declined. The booking stays at its original time. The calendar event was not changed. ${emailOk
+        ? 'The client email is queued.'
+        : 'The client email was not queued. Check the email setup.'}`,
+      tone: emailOk ? 'status' as const : 'alert' as const
+    };
+  }
+  const calendarText = calendar === 'updated'
+    ? 'The calendar event was moved.'
+    : calendar === 'created'
+      ? 'A calendar event was created for the new time.'
+      : calendar === 'not_configured'
+        ? 'The calendar is not connected. Move the event in Google Calendar.'
+        : calendar === 'failed'
+          ? 'The calendar event could not be moved. Check it in Google Calendar.'
+          : calendar === 'none'
+            ? 'There was no calendar event to move.'
+            : 'The calendar was not changed.';
+  return {
+    text: `Reschedule accepted. The booking moved. ${calendarText} ${emailOk
+      ? 'The update email is queued.'
+      : 'The update email was not queued. Check the email setup.'}`,
+    tone: (calendar === 'updated' || calendar === 'created' || calendar === 'none') && emailOk
+      ? 'status' as const : 'alert' as const
+  };
+}
+
 export function clientCancelNotice(calendar?: string, email?: string) {
   const calendarText = calendar === 'removed'
     ? 'The studio calendar event was removed.'
