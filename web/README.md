@@ -120,6 +120,27 @@ The signature is computed over the timestamp, a dot and the raw request body byt
 
 No new environment variable is required. Each endpoint stores its own absolute receiver URL, so webhook delivery does not use `STUDIO_DESK_URL`. Migration `20261212310000_booking_webhooks.sql` adds the endpoint, delivery and attempt tables and the owner-only security-definer functions. The admin page reports when the migration is missing or no endpoint exists.
 
+## Booking API and access tokens
+
+An MFA-verified owner opens **Integrations → Booking API** to create a named token and choose any of `bookings:read`, `bookings:create` and `bookings:cancel`. The plaintext token (`studio_` followed by 64 hex characters) appears once after creation; copy it then. The Desk stores only its SHA-256 hash, the selected scopes, the hint, the last-used time and an expiry 90 days after creation. **Revoke token** takes effect immediately. The audit list keeps past requests after revocation. Each token belongs to the owner who created it, so another owner cannot list or revoke it. Signed-out users, non-owners and the anonymous SQL role are refused by the security-definer functions.
+
+The versioned API uses the JSON error and no-store style of the existing routes. Send `Authorization: Bearer studio_…` and `Content-Type: application/json` for a create:
+
+| Route | Scope | Result |
+| --- | --- | --- |
+| `GET /api/v1/bookings` | `bookings:read` | Up to 100 upcoming pending and confirmed bookings, earliest first. |
+| `GET /api/v1/bookings/{id}` | `bookings:read` | One booking. |
+| `POST /api/v1/bookings` | `bookings:create` | Creates a confirmed booking. |
+| `POST /api/v1/bookings/{id}/cancel` | `bookings:cancel` | Cancels a pending or confirmed booking. |
+
+A create body has `name` and `email`, optional `phone` and `notes`, `kind` (`consultation` or `site_visit`) and `starts_at`. The time must be an offered weekday 10:00 or 14:00 London slot in the next 14 days. The API reuses the staff confirmation and cancellation path, so the calendar step and the `booking.confirmed` or `booking.cancelled` webhook delivery run exactly as they do from `/bookings`. It deliberately does not queue a client email. Both successful routes return `calendar` and `mail: "not_queued"`.
+
+The response `data` object carries only the calendar-safe fields: `id`, `status`, `service`, `starts_at`, `ends_at`, `timezone`, `location`, `join_details`, `staff_name`, `calendar_event_id`, `cancelled_via` and `updated_at`. Client email, phone, notes and payment data are never returned.
+
+Errors are structured JSON with `version`, `error.code`, `error.message` and, for input errors, `error.field`: `400 invalid_json` or `invalid_input`, `401 missing_token` or `invalid_token` (unknown, revoked or expired), `403 insufficient_scope`, `404 not_found`, `409 slot_taken` or `already_cancelled`, `413 body_too_large`, `429 rate_limited` and `500`/`503` server or database errors. Limits are 120 requests per minute per token and 30 per minute per address for missing or invalid tokens. Every request is recorded with its token, route, method, status and time; the owner sees the newest 20 under **Recent API activity**.
+
+The API reuses the existing `STUDIO_DESK_URL` value for copyable examples. No new environment variable is required. If it is absent, the routes still work on the current host and the admin page reports that the public base URL is not configured. Migration `20261212320000_booking_api_tokens.sql` adds the token and activity tables and the owner-only security-definer functions. The admin page reports when the migration is missing, no token exists or the base URL is absent.
+
 ## own.site website improvements
 
 The owner-only **own.site** page runs public GET checks against the Own. homepage, `robots.txt` and `sitemap.xml`. It checks browser security headers, title, description, canonical URL, viewport, language and missing image alt attributes. The scheduler requests a check daily at 08:00 UTC when `CRON_SECRET` is configured. The page also has a manual check and shows the last successful scan. Held suggestions remain orange and dismissed suggestions stay hidden when the same check recurs.

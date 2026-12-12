@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
@@ -78,7 +78,8 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_opportunities', 'studio_campaigns', 'studio_questions', 'studio_followups',
       'studio_social_posts', 'studio_growth_reviews', 'studio_enquiry_lead_skips',
       'studio_email_suppressions', 'studio_project_updates', 'studio_sourcing_items', 'studio_bookings',
-      'studio_webhook_endpoints', 'studio_webhook_deliveries', 'studio_webhook_attempts']) {
+      'studio_webhook_endpoints', 'studio_webhook_deliveries', 'studio_webhook_attempts',
+      'studio_api_tokens', 'studio_api_activity']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
   } finally {
@@ -2358,6 +2359,152 @@ test('customer questions stay owner-only and publish only approved public answer
 
     await assume(db, 'authenticated', ids.staff, 'aal2');
     assert.deepEqual((await db.query('select * from studio_questions')).rows, []);
+  } finally {
+    await db.close();
+  }
+});
+
+test('owner API tokens stay hashed, scoped, auditable and owner-only', async () => {
+  const db = await install();
+  try {
+    const secondOwner = '20000000-0000-4000-8000-000000000001';
+    await db.query('insert into auth.users values ($1)', [secondOwner]);
+    await db.query("insert into studio_members(user_id,role) values ($1,'owner')", [secondOwner]);
+    type Token = { token_id: string; token: string; expires_at: string };
+    type Listed = {
+      id: string; name: string; scopes: string[]; created_at: string;
+      last_used_at: string | null; expires_at: string; revoked_at: string | null;
+    };
+    type Activity = {
+      id: string; token_id: string | null; token_name: string | null; token_hint: string | null;
+      route: string; method: string; status: number; created_at: string;
+    };
+    const create = async (name: string, scopes: string[]) => (await db.query<Token>(
+      'select * from studio_api_token_create($1,$2::text[])', [name, scopes]
+    )).rows;
+    const list = async () => (await db.query<Listed>('select * from studio_api_token_list()')).rows;
+    const revoke = async (id: string) => (await db.query<{ ok: boolean }>(
+      'select studio_api_token_revoke($1) as ok', [id]
+    )).rows[0].ok;
+    const activity = async (limit = 20) => (await db.query<Activity>(
+      'select * from studio_api_activity_list($1)', [limit]
+    )).rows;
+    const resolve = async (value: string) => (await db.query<{ token_id: string; token_name: string; scopes: string[] }>(
+      'select * from studio_api_token_resolve($1)', [value]
+    )).rows;
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const made = (await create('Automation', ['bookings:read', 'bookings:cancel']))[0];
+    assert.match(made.token, /^studio_[a-f0-9]{64}$/);
+    assert.match(made.token_id, /^[0-9a-f-]{36}$/);
+    const createdList = await list();
+    assert.equal(createdList.length, 1);
+    assert.equal(createdList[0].name, 'Automation');
+    assert.deepEqual(createdList[0].scopes, ['bookings:cancel', 'bookings:read']);
+    assert.equal(createdList[0].last_used_at, null);
+    assert.equal(createdList[0].revoked_at, null);
+    assert.equal('token' in createdList[0], false);
+    assert.equal('token_hash' in createdList[0], false);
+
+    await assume(db, 'service_role');
+    const stored = (await db.query<{ token_hash: string; token_hint: string; scopes: string[] }>(
+      'select token_hash, token_hint, scopes from studio_api_tokens where id=$1', [made.token_id]
+    )).rows[0];
+    assert.equal(stored.token_hash, createHash('sha256').update(made.token).digest('hex'));
+    assert.equal(stored.token_hint, made.token.slice(0, 15));
+    assert.deepEqual(stored.scopes, ['bookings:cancel', 'bookings:read']);
+    assert.equal((await db.query<{ count: number }>(
+      "select count(*)::int as count from information_schema.columns where table_name='studio_api_tokens' and column_name in ('token','plaintext')"
+    )).rows[0].count, 0);
+
+    const valid = await resolve(made.token);
+    assert.equal(valid.length, 1);
+    assert.equal(valid[0].token_id, made.token_id);
+    assert.equal(valid[0].token_name, 'Automation');
+    assert.deepEqual(valid[0].scopes, ['bookings:cancel', 'bookings:read']);
+    assert.ok((await db.query<{ last_used_at: string | null }>(
+      'select last_used_at from studio_api_tokens where id=$1', [made.token_id]
+    )).rows[0].last_used_at);
+    for (const wrong of [`studio_${'f'.repeat(64)}`, `studio_${'0'.repeat(64)}`, 'not-a-token']) {
+      assert.equal((await resolve(wrong)).length, 0);
+    }
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await revoke(made.token_id)), true);
+    assert.equal((await revoke(made.token_id)), false);
+    assert.ok((await list())[0].revoked_at);
+    await assume(db, 'service_role');
+    assert.equal((await resolve(made.token)).length, 0);
+
+    await assume(db, 'service_role');
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_api_record_request($1,$2,'/api/v1/bookings','GET',200,$3) as ok",
+      [made.token_id, made.token.slice(0, 15), `token:${made.token_id}`]
+    )).rows[0].ok, true);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const audit = await activity();
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].token_id, made.token_id);
+    assert.equal(audit[0].token_name, 'Automation');
+    assert.equal(audit[0].route, '/api/v1/bookings');
+    assert.equal(audit[0].status, 200);
+
+    for (const [userId, aal] of [
+      [ids.staff, 'aal2'], [ids.customer, 'aal2'],
+      [undefined, 'aal2'], [ids.owner, 'aal1']
+    ] as const) {
+      await assume(db, 'authenticated', userId ?? undefined, aal);
+      assert.equal((await list()).length, 0);
+      assert.equal((await create('No access', ['bookings:read'])).length, 0);
+      assert.equal(await revoke(made.token_id), false);
+      assert.equal((await activity()).filter((row) => row.token_id === made.token_id).length, 0);
+      await assert.rejects(() => resolve(made.token), /permission denied/);
+    }
+
+    await assume(db, 'authenticated', secondOwner, 'aal2');
+    assert.equal((await list()).length, 0);
+    assert.equal(await revoke(made.token_id), false);
+    assert.equal((await activity()).filter((row) => row.token_id === made.token_id).length, 0);
+    await assert.rejects(() => resolve(made.token), /permission denied/);
+    assert.equal((await create('Second owner token', ['bookings:read'])).length, 1);
+    assert.equal((await list()).length, 1);
+    assert.notEqual((await list())[0].id, made.token_id);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    for (const table of ['studio_api_tokens', 'studio_api_activity']) {
+      await assert.rejects(db.query(`select * from ${table}`), /permission denied/);
+    }
+    await assume(db, 'anon');
+    await assert.rejects(list, /permission denied/);
+    await assert.rejects(() => create('No access', ['bookings:read']), /permission denied/);
+    await assert.rejects(() => revoke(made.token_id), /permission denied/);
+    await assert.rejects(() => activity(), /permission denied/);
+    await assert.rejects(() => resolve(made.token), /permission denied/);
+    await assert.rejects(() => db.query('select studio_api_rate_ok($1,$2)', ['ip:test', 10]), /permission denied/);
+    await assert.rejects(() => db.query(
+      "select studio_api_record_request(null,null,'/api/v1','GET',200,'ip:test')"
+    ), /permission denied/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const expiring = (await create('Expiry test', ['bookings:read']))[0];
+    await assume(db, 'service_role');
+    await db.query("update studio_api_tokens set expires_at=now()-interval '1 second' where id=$1", [expiring.token_id]);
+    assert.equal((await resolve(expiring.token)).length, 0);
+
+    for (let i = 0; i < 3; i += 1) {
+      await db.query(
+        "select studio_api_record_request(null,null,'/api/v1/bookings','GET',401,'ip:rate-test')"
+      );
+    }
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_api_rate_ok($1,$2) as ok', ['ip:rate-test', 3]
+    )).rows[0].ok, false);
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_api_rate_ok($1,$2) as ok', ['ip:rate-test', 4]
+    )).rows[0].ok, true);
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_api_rate_ok($1,$2) as ok', ['ip:other', 3]
+    )).rows[0].ok, true);
   } finally {
     await db.close();
   }

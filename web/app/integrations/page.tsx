@@ -10,8 +10,10 @@ import { clearMailSuppression } from '../mail-actions';
 import { ownerPushConfigured } from '../../lib/owner-push';
 import { PushSettings } from './push-settings';
 import { WebhookSettings } from './webhook-settings';
+import { ApiTokenSettings } from './api-token-settings';
 import { readSettingsStatus } from '../../lib/vercel-integration-settings';
 import type { WebhookAttemptRow, WebhookEndpointRow } from '../../lib/webhook-events';
+import type { ApiActivityRow, ApiTokenRow } from '../../lib/api-tokens';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +23,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
   const { supabase, resend, calendar, mail } = await searchParams;
   const runs = () => db.from('studio_runs').select('started_at,status,last_error')
     .order('started_at', { ascending: false }).order('id', { ascending: false });
-  const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts] = await Promise.all([
+  const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts, apiTokens, apiActivity] = await Promise.all([
     runs().limit(1).maybeSingle<WorkerRun>(),
     runs().neq('status', 'running').limit(1).maybeSingle<WorkerRun>(),
     runs().eq('status', 'failed').limit(1).maybeSingle<WorkerRun>(),
@@ -31,7 +33,9 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
     readSettingsStatus(),
     db.rpc('studio_retryable_mail'),
     db.rpc('studio_webhook_endpoint_list'),
-    db.rpc('studio_webhook_attempt_list', { p_endpoint: null, p_limit: 20 })
+    db.rpc('studio_webhook_attempt_list', { p_endpoint: null, p_limit: 20 }),
+    db.rpc('studio_api_token_list'),
+    db.rpc('studio_api_activity_list', { p_limit: 20 })
   ]);
   const unavailable = Boolean(latest.error || completed.error || failure.error || sent.error);
   const [recent, suppressions] = await Promise.all([
@@ -56,6 +60,10 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
     attempts={(webhookAttempts.data ?? []) as WebhookAttemptRow[]}
     unavailable={Boolean(webhookEndpoints.error || webhookAttempts.error)}
     baseUrlConfigured={Boolean(process.env.STUDIO_DESK_URL)} />
+  <ApiTokenSettings tokens={(apiTokens.data ?? []) as ApiTokenRow[]}
+    activity={(apiActivity.data ?? []) as ApiActivityRow[]}
+    unavailable={Boolean(apiTokens.error || apiActivity.error)}
+    apiBaseUrl={process.env.STUDIO_DESK_URL?.replace(/\/+$/, '') || null} />
   <section className="panel integration"><h2>Recent email delivery</h2>
     <p>Resend reports later delivery events against each sent queue row. A bounce or complaint also suppresses the address.</p>
     {recent.error ? <p role="alert">Delivery events are unavailable. Apply the mail delivery migration.</p>

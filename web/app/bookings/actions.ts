@@ -8,6 +8,7 @@ import {
   bookingRescheduleEmailSubject, isBookingKind, type BookingEmailKind, type BookingRescheduleDecision
 } from '../../lib/booking';
 import { bookingManagePath, newBookingToken } from '../../lib/booking-token';
+import { cancelBooking, confirmBooking } from '../../lib/booking-workflow';
 import { createBookingEvent, deleteBookingEvent, moveBookingEvent, repairBookingEvent } from '../../lib/calendar-booking';
 import { outboundProblem } from '../../lib/config';
 import { googleCalendarConfig } from '../../lib/google-calendar';
@@ -297,51 +298,16 @@ export async function updateBooking(form: FormData) {
   if (booking.status === 'cancelled') redirect('/bookings?notice=invalid');
 
   if (operation === 'cancel') {
-    let calendarOutcome: 'none' | 'removed' | 'failed' | 'not_configured' = 'none';
-    if (booking.calendar_event_id) {
-      const config = googleCalendarConfig();
-      calendarOutcome = !config
-        ? 'not_configured'
-        : await deleteBookingEvent(config, booking.calendar_event_id) ? 'removed' : 'failed';
-    }
-    const { error: saveError } = await db.from('studio_bookings').update({
-      status: 'cancelled',
-      cancelled_via: 'studio',
-      requested_starts_at: null,
-      reschedule_status: null,
-      calendar_cleanup_status: calendarOutcome,
-      ...(calendarOutcome === 'removed' ? { calendar_event_id: null } : {})
-    }).eq('id', id);
-    if (saveError) redirect('/bookings?notice=failed');
-    await db.from('studio_tasks').update({
-      status: 'done', closed_at: new Date().toISOString(), result: 'The studio cancelled the booking.'
-    }).eq('source_event', `booking-reschedule:${id}`).eq('status', 'review');
+    const result = await cancelBooking(booking);
+    if (!result.ok) redirect('/bookings?notice=failed');
     const emailQueued = await queueBookingEmail(sessionDb, { ...booking, status: 'cancelled' }, 'cancelled');
-    redirect(`/bookings?notice=cancelled&calendar=${calendarFlag(calendarOutcome)}&email=${emailQueued ? '1' : '0'}`);
+    redirect(`/bookings?notice=cancelled&calendar=${calendarFlag(result.calendar)}&email=${emailQueued ? '1' : '0'}`);
   }
 
-  let eventId = booking.calendar_event_id;
-  if (!eventId) {
-    const config = googleCalendarConfig();
-    if (config && isBookingKind(booking.kind)) {
-      eventId = await createBookingEvent(config, {
-        id: booking.id,
-        name: booking.name,
-        email: booking.email,
-        phone: booking.phone,
-        kind: booking.kind,
-        starts_at: booking.starts_at,
-        notes: booking.notes
-      });
-    }
-  }
-  const { error: saveError } = await db.from('studio_bookings').update({
-    status: 'confirmed',
-    ...(eventId && eventId !== booking.calendar_event_id ? { calendar_event_id: eventId } : {})
-  }).eq('id', id);
-  if (saveError) redirect('/bookings?notice=failed');
+  const result = await confirmBooking(booking);
+  if (!result.ok) redirect('/bookings?notice=failed');
   const emailQueued = await queueBookingEmail(sessionDb, { ...booking, status: 'confirmed' }, 'confirmed');
-  redirect(`/bookings?notice=confirmed&calendar=${eventId ? '1' : '0'}&email=${emailQueued ? '1' : '0'}`);
+  redirect(`/bookings?notice=confirmed&calendar=${result.event_id ? '1' : '0'}&email=${emailQueued ? '1' : '0'}`);
 }
 
 export async function decideReschedule(form: FormData) {

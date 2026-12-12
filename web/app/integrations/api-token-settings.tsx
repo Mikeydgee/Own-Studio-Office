@@ -1,0 +1,168 @@
+'use client';
+
+import { useActionState } from 'react';
+import { formatBookingDate } from '../../lib/booking';
+import {
+  API_SCOPES, API_SCOPE_NAMES, API_VERSION, apiStatusLabel, apiStatusTone,
+  type ApiActivityRow, type ApiTokenRow, type ApiScope
+} from '../../lib/api-tokens';
+import {
+  createApiToken, revokeApiToken, type ApiTokenFormState
+} from './api-token-actions';
+
+const emptyState: ApiTokenFormState = {};
+
+function TokenSecret({ state }: { state: ApiTokenFormState }) {
+  if (!state.token) return null;
+  return <div className="api-token-secret" role="status">
+    <strong>New API token</strong>
+    <code>{state.token}</code>
+    <p>{state.message}</p>
+  </div>;
+}
+
+export function ApiTokenSettings({ tokens, activity, unavailable, apiBaseUrl }: {
+  tokens: ApiTokenRow[];
+  activity: ApiActivityRow[];
+  unavailable: boolean;
+  apiBaseUrl: string | null;
+}) {
+  const [state, action, creating] = useActionState(createApiToken, emptyState);
+  const base = apiBaseUrl ?? 'https://<desk-domain>';
+  const now = Date.now();
+
+  return <section className="panel integration api-token-panel">
+    <header className="webhook-heading">
+      <div>
+        <p className="eyebrow">Booking API</p>
+        <h2>Let another tool read and change bookings.</h2>
+        <p>Owner-issued bearer tokens call the versioned booking API. Every token has explicit scopes, updates its last-used time and can be revoked immediately.</p>
+      </div>
+      <span className="status" data-status={unavailable ? 'failed' : tokens.length ? 'done' : 'queued'}>
+        {unavailable ? 'Unavailable' : tokens.length ? `${tokens.length} token${tokens.length === 1 ? '' : 's'}` : 'No tokens'}
+      </span>
+    </header>
+
+    {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply migration <code>20261212320000_booking_api_tokens.sql</code> and refresh.</p>}
+    {!apiBaseUrl && <p className="notice" role="status">No public Desk base URL is set. The API still works on the current host. Set <code>STUDIO_DESK_URL</code> to show copyable examples.</p>}
+
+    <details className="integration-settings api-docs">
+      <summary>API version, routes, scopes and errors</summary>
+      <p><strong>{API_VERSION}</strong> is the URL version. Send the token as <code>Authorization: Bearer studio_…</code>. Tokens expire after 90 days and stop working as soon as they are revoked.</p>
+      <h3>Scopes</h3>
+      <div className="api-scope-list">{API_SCOPE_NAMES.map((scope) => <div key={scope}>
+        <code>{scope}</code><span>{API_SCOPES[scope].detail}</span>
+      </div>)}</div>
+      <h3>Routes</h3>
+      <div className="api-route-table">
+        <div><code>GET /api/v1/bookings</code><span>Upcoming pending and confirmed bookings. Scope <code>bookings:read</code>.</span></div>
+        <div><code>GET /api/v1/bookings/&#123;id&#125;</code><span>One booking. Scope <code>bookings:read</code>.</span></div>
+        <div><code>POST /api/v1/bookings</code><span>Create a confirmed booking. Scope <code>bookings:create</code>.</span></div>
+        <div><code>POST /api/v1/bookings/&#123;id&#125;/cancel</code><span>Cancel a booking. Scope <code>bookings:cancel</code>.</span></div>
+      </div>
+      <h3>List and read</h3>
+      <pre className="webhook-example">{`curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\
+  "${base}/api/v1/bookings"`}</pre>
+      <h3>Create</h3>
+      <pre className="webhook-example">{`{
+  "name": "Ada Lovelace",
+  "email": "ada@example.com",
+  "phone": "07000 000000",
+  "kind": "consultation",
+  "starts_at": "2026-12-18T14:00:00.000Z",
+  "notes": "First floor sitting room."
+}`}</pre>
+      <p><code>starts_at</code> must be an offered weekday 10:00 or 14:00 London slot in the next 14 days. The API creates a confirmed booking, runs the same calendar step as the staff action and lets the booking webhook fire. It does not queue a client email.</p>
+      <h3>Response</h3>
+      <pre className="webhook-example">{`{
+  "version": "v1",
+  "data": {
+    "id": "booking-uuid",
+    "status": "confirmed",
+    "service": "Consultation",
+    "starts_at": "2026-12-18T14:00:00.000Z",
+    "ends_at": "2026-12-18T15:00:00.000Z",
+    "timezone": "Europe/London",
+    "location": "Own. Interior Design",
+    "join_details": null,
+    "staff_name": null,
+    "calendar_event_id": null,
+    "cancelled_via": null,
+    "updated_at": "2026-12-12T10:00:00.000Z"
+  },
+  "calendar": "created",
+  "mail": "not_queued"
+}`}</pre>
+      <p>The response carries the same safe booking fields as the calendar export. It never returns client email, phone, notes or payment data.</p>
+      <h3>Errors</h3>
+      <div className="api-route-table">
+        <div><code>400 invalid_input</code><span>Body or field is invalid. The response includes <code>field</code>.</span></div>
+        <div><code>401 missing_token / invalid_token</code><span>No token, or the token is wrong, revoked or expired.</span></div>
+        <div><code>403 insufficient_scope</code><span>The token does not have the scope for this route.</span></div>
+        <div><code>404 not_found</code><span>No booking has that id.</span></div>
+        <div><code>409 slot_taken / already_cancelled</code><span>The requested time is taken, or the booking is already cancelled.</span></div>
+        <div><code>413 body_too_large</code><span>The JSON body is over 16 KiB.</span></div>
+        <div><code>429 rate_limited</code><span>Too many requests. Try again in one minute.</span></div>
+        <div><code>500 / 503</code><span>The API or database could not complete the request.</span></div>
+      </div>
+      <p>Limits are 120 requests per minute per token and 30 per minute per address for invalid or missing tokens. Every request is recorded below with its token, route, status and time.</p>
+    </details>
+
+    {!unavailable && <form action={action} className="stack api-token-create">
+      <label>Token name<input name="name" maxLength={80} required placeholder="Scheduling tool" autoComplete="off" /></label>
+      <fieldset>
+        <legend>Scopes</legend>
+        <div className="webhook-checks">
+          {API_SCOPE_NAMES.map((scope: ApiScope) => <label className="checkbox" key={scope}>
+            <input type="checkbox" name="scopes" value={scope} defaultChecked />
+            <span><strong>{API_SCOPES[scope].label}</strong><small>{API_SCOPES[scope].detail} <code>{scope}</code></small></span>
+          </label>)}
+        </div>
+      </fieldset>
+      <button className="button" disabled={creating}>{creating ? 'Creating token…' : 'Create token'}</button>
+      {state.message && <p role={state.status === 'error' ? 'alert' : 'status'} className={state.status === 'error' ? 'notice' : 'muted'}>
+        {state.message}
+      </p>}
+      <TokenSecret state={state} />
+    </form>}
+
+    {!unavailable && tokens.length === 0 && <p className="empty">No API tokens yet. Create one above. The API sends nothing until you do.</p>}
+    {!unavailable && tokens.length > 0 && <div className="api-token-list">
+      {tokens.map((token) => {
+        const expired = Date.parse(token.expires_at) <= now;
+        const revoked = Boolean(token.revoked_at);
+        return <article className="api-token-row" key={token.id}>
+          <header>
+            <div><strong>{token.name}</strong><small>Created {formatBookingDate(token.created_at)}</small></div>
+            <span className="status" data-status={revoked || expired ? 'failed' : 'done'}>
+              {revoked ? 'Revoked' : expired ? 'Expired' : 'Active'}
+            </span>
+          </header>
+          <p className="api-token-scopes">{token.scopes.map((scope) => <span key={scope}>{API_SCOPES[scope as ApiScope]?.label ?? scope}</span>)}</p>
+          <p className="muted api-token-meta">
+            Last used {token.last_used_at ? formatBookingDate(token.last_used_at) : 'never'} · Expires {formatBookingDate(token.expires_at)}
+            {revoked && token.revoked_at ? ` · Revoked ${formatBookingDate(token.revoked_at)}` : ''}
+          </p>
+          {!revoked && <form action={revokeApiToken}>
+            <input type="hidden" name="token" value={token.id} />
+            <button className="button secondary">Revoke token</button>
+          </form>}
+        </article>;
+      })}
+    </div>}
+
+    {!unavailable && <div className="webhook-attempts-block">
+      <div className="panel-heading"><div><p className="eyebrow">Audit</p><h3>Recent API activity</h3></div><span className="muted">Newest first</span></div>
+      {activity.length ? <ul className="api-activity-list">
+        {activity.map((row) => <li key={row.id}>
+          <div>
+            <strong>{row.method} {row.route}</strong>
+            <small>{row.token_name ?? `Unknown token${row.token_hint ? ` · ${row.token_hint}…` : ''}`}</small>
+          </div>
+          <span className="status" data-status={apiStatusTone(row.status)}>{apiStatusLabel(row.status)}</span>
+          <time dateTime={row.created_at}>{formatBookingDate(row.created_at)}</time>
+        </li>)}
+      </ul> : <p className="muted">No API requests yet.</p>}
+    </div>}
+  </section>;
+}
