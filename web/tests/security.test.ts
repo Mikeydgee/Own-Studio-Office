@@ -133,6 +133,63 @@ test('suppressed addresses stay owner-visible and a customer reply queues one ap
   }
 });
 
+test('a booking status email is queued once and only by the owner', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const confirmed = await db.query<{ id: string }>(
+      "insert into studio_bookings (name,email,kind,starts_at,status) values ('Nadia Hart','nadia@example.com','consultation','2026-12-20T10:00:00Z','confirmed') returning id"
+    );
+    const bookingId = confirmed.rows[0].id;
+    const pending = await db.query<{ id: string }>(
+      "insert into studio_bookings (name,email,kind,starts_at,status) values ('Sam Pending','sam@example.com','site_visit','2026-12-21T10:00:00Z','pending') returning id"
+    );
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await db.query<{ mail: string | null }>(
+      'select studio_queue_booking_email($1,$2,$3,$4) as mail',
+      [bookingId, 'confirmed', 'Your consultation is confirmed', 'Hello Nadia']
+    )).rows[0].mail, null);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const queued = await db.query<{ mail: string }>(
+      'select studio_queue_booking_email($1,$2,$3,$4) as mail',
+      [bookingId, 'confirmed', 'Your consultation is confirmed', 'Hello Nadia']
+    );
+    const mailId = queued.rows[0].mail;
+    assert.match(mailId, /^[0-9a-f-]{36}$/);
+    const row = await db.query<{
+      title: string; status: string; source_email: string; source_event: string;
+      recipient: string; subject: string; body: string;
+    }>('select t.title, t.status, t.source_email, t.source_event, o.recipient, o.subject, o.body '
+      + 'from studio_outbox o join studio_tasks t on t.id = o.task_id where o.id = $1', [mailId]);
+    assert.equal(row.rows[0].status, 'review');
+    assert.equal(row.rows[0].source_email, 'nadia@example.com');
+    assert.equal(row.rows[0].recipient, 'nadia@example.com');
+    assert.equal(row.rows[0].subject, 'Your consultation is confirmed');
+    assert.equal(row.rows[0].body, 'Hello Nadia');
+    assert.equal(row.rows[0].source_event, `booking-mail:${bookingId}:confirmed`);
+    assert.match(row.rows[0].title, /^Booking confirmed/);
+
+    assert.equal((await db.query<{ mail: string | null }>(
+      'select studio_queue_booking_email($1,$2,$3,$4) as mail',
+      [bookingId, 'confirmed', 'Your consultation is confirmed', 'Hello Nadia']
+    )).rows[0].mail, null);
+    assert.equal((await db.query<{ count: number }>('select count(*)::int as count from studio_outbox')).rows[0].count, 1);
+
+    assert.equal((await db.query<{ mail: string | null }>(
+      'select studio_queue_booking_email($1,$2,$3,$4) as mail',
+      [pending.rows[0].id, 'confirmed', 'Too early', 'Hello Sam']
+    )).rows[0].mail, null);
+    assert.equal((await db.query<{ mail: string | null }>(
+      'select studio_queue_booking_email($1,$2,$3,$4) as mail',
+      [bookingId, 'confirmed', 'Bad body', '']
+    )).rows[0].mail, null);
+  } finally {
+    await db.close();
+  }
+});
+
 test('company documents stay hidden until the owner approves each revision', async () => {
   const db = await install();
   try {

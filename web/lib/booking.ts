@@ -127,6 +127,55 @@ export function formatBookingDate(value: string) {
   return Number.isFinite(date.getTime()) ? dateTimeFormat.format(date) : 'the requested time';
 }
 
+export type BookingEmailKind = 'confirmed' | 'cancelled';
+
+export function bookingEmailSubject(input: { kind: BookingKind; status: BookingEmailKind }) {
+  return input.status === 'confirmed'
+    ? `Your ${BOOKING_KINDS[input.kind].toLowerCase()} is confirmed — Own. Interior Design`
+    : 'Booking update — Own. Interior Design';
+}
+
+export function bookingEmailBody(input: {
+  name: string; kind: BookingKind; starts_at: string; status: BookingEmailKind;
+}) {
+  const first = input.name.trim().split(/\s+/)[0] || 'there';
+  const label = BOOKING_KINDS[input.kind].toLowerCase();
+  const when = formatBookingDate(input.starts_at);
+  const lines = input.status === 'cancelled'
+    ? [
+      `Hello ${first},`,
+      '',
+      `Your ${label} on ${when} (Europe/London) has been cancelled.`,
+      '',
+      'Reply to this email if you would like to arrange another time.',
+      '',
+      'With best wishes,',
+      'John',
+      'Own. Interior Design'
+    ]
+    : [
+      `Hello ${first},`,
+      '',
+      `Your ${label} is confirmed for ${when} (Europe/London).`,
+      '',
+      'Please reply to this email if you need to change the time.',
+      '',
+      'With best wishes,',
+      'John',
+      'Own. Interior Design'
+    ];
+  return lines.join('\n').slice(0, 8000);
+}
+
+export type BookingCalendarAction = 'ready' | 'exists' | 'invalid' | 'setup';
+
+/** The owner can create an event only for a confirmed booking without one. */
+export function bookingCalendarAction(status: string, hasEvent: boolean, configured: boolean): BookingCalendarAction {
+  if (status !== 'confirmed') return 'invalid';
+  if (hasEvent) return 'exists';
+  return configured ? 'ready' : 'setup';
+}
+
 function icsValue(value: string) {
   return value.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
 }

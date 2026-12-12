@@ -3,20 +3,60 @@ import { requireMember } from '../../lib/access';
 import { BOOKING_KINDS, formatBookingDate, isBookingKind } from '../../lib/booking';
 import { systemClient } from '../../lib/supabase';
 import { Shell } from '../shell';
-import { updateBooking } from './actions';
+import { createBookingCalendarEvent, updateBooking } from './actions';
 
 export const dynamic = 'force-dynamic';
 
 const notices: Record<string, string> = {
-  confirmed: 'Booking confirmed.',
   'confirmed-no-calendar': 'Booking confirmed. The calendar event was not created. Check the Google Calendar connection.',
-  cancelled: 'Booking cancelled and the calendar event removed.',
   'cancelled-calendar': 'Booking cancelled. The calendar event could not be removed. Remove it in Google Calendar.',
+  'calendar-created': 'Calendar event saved.',
+  'calendar-setup': 'The Google Calendar connection is not configured. Add the connector and calendar ID, then try again.',
+  'calendar-failed': 'The calendar event was not created. Check the Google Calendar scope and connection.',
+  'calendar-exists': 'This booking already has a calendar event.',
   denied: 'Only the studio owner can confirm or cancel bookings.',
   invalid: 'That booking cannot be changed.',
   missing: 'That booking was not found.',
   failed: 'The booking could not be updated. Try again.'
 };
+
+const alertNotices = new Set([
+  'confirmed-no-calendar', 'cancelled-calendar', 'calendar-setup', 'calendar-failed',
+  'denied', 'invalid', 'missing', 'failed'
+]);
+
+function outcomeNotice(notice?: string, calendar?: string, email?: string) {
+  if (notice === 'confirmed') {
+    if (calendar === undefined && email === undefined) return { text: 'Booking confirmed.', tone: 'status' as const };
+    const calendarOk = calendar === '1';
+    const emailOk = email === '1';
+    return {
+      text: `Booking confirmed. ${calendarOk
+        ? 'The calendar event is saved.'
+        : 'The calendar event was not created. Check the Google Calendar connection.'} ${emailOk
+        ? 'The confirmation email is queued.'
+        : 'The confirmation email was not queued. Check the email setup.'}`,
+      tone: calendarOk && emailOk ? 'status' as const : 'alert' as const
+    };
+  }
+  if (notice === 'cancelled') {
+    if (calendar === undefined && email === undefined) return { text: 'Booking cancelled.', tone: 'status' as const };
+    const calendarNone = calendar === 'none';
+    const calendarOk = calendar === '1';
+    const emailOk = email === '1';
+    return {
+      text: `Booking cancelled. ${calendarNone
+        ? 'There was no calendar event to remove.'
+        : calendarOk
+          ? 'The calendar event was removed.'
+          : 'The calendar event could not be removed. Remove it in Google Calendar.'} ${emailOk
+        ? 'The cancellation email is queued.'
+        : 'The cancellation email was not queued. Check the email setup.'}`,
+      tone: (calendarNone || calendarOk) && emailOk ? 'status' as const : 'alert' as const
+    };
+  }
+  return null;
+}
 
 interface BookingRow {
   id: string;
@@ -35,10 +75,11 @@ const statusTone = (status: BookingRow['status']) =>
   status === 'confirmed' ? 'done' : status === 'cancelled' ? 'failed' : 'attention';
 
 export default async function BookingsPage({ searchParams }: {
-  searchParams: Promise<{ notice?: string }>;
+  searchParams: Promise<{ notice?: string; calendar?: string; email?: string }>;
 }) {
   const { owner } = await requireMember();
-  const { notice } = await searchParams;
+  const { notice, calendar, email } = await searchParams;
+  const outcome = outcomeNotice(notice, calendar, email);
   const db = systemClient();
   const { data, error } = await db.from('studio_bookings')
     .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,task_id')
@@ -55,7 +96,10 @@ export default async function BookingsPage({ searchParams }: {
       <Link className="button secondary" href="/book">Open booking page</Link>
     </header>
 
-    {notice && notices[notice] && <p className="notice" role={['confirmed', 'confirmed-no-calendar', 'cancelled'].includes(notice) ? 'status' : 'alert'}>{notices[notice]}</p>}
+    {outcome && <p className="notice" role={outcome.tone}>{outcome.text}</p>}
+    {!outcome && notice && notices[notice] && <p className="notice" role={alertNotices.has(notice) ? 'alert' : 'status'}>
+      {notices[notice]}
+    </p>}
     {error && <p className="notice" role="alert">Bookings could not be loaded. Refresh to try again.</p>}
 
     <section className="panel">
@@ -79,6 +123,10 @@ export default async function BookingsPage({ searchParams }: {
               {row.status === 'pending' && <form action={updateBooking}>
                 <input type="hidden" name="booking" value={row.id} />
                 <button className="button secondary" name="operation" value="confirm">Confirm</button>
+              </form>}
+              {row.status === 'confirmed' && !row.calendar_event_id && <form action={createBookingCalendarEvent}>
+                <input type="hidden" name="booking" value={row.id} />
+                <button className="button secondary">Create calendar event</button>
               </form>}
               <form action={updateBooking}>
                 <input type="hidden" name="booking" value={row.id} />

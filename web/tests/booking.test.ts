@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  availableBookingSlots, bookingIcs, bookingProblem, bookingSlots, formatBookingDate,
-  slotIsAllowed, type BookingInput
+  availableBookingSlots, bookingCalendarAction, bookingEmailBody, bookingEmailSubject, bookingIcs,
+  bookingProblem, bookingSlots, formatBookingDate, slotIsAllowed, type BookingInput
 } from '../lib/booking.ts';
 
 const fridayNoon = new Date('2026-12-11T12:00:00Z');
@@ -46,6 +46,34 @@ test('booking input needs a name, a real email and an offered time', () => {
   assert.match(bookingProblem({ ...input, kind: 'party' }, fridayNoon) ?? '', /consultation|site visit/i);
   assert.match(bookingProblem({ ...input, slot: '2026-12-13T10:00:00.000Z' }, fridayNoon) ?? '', /available/i);
   assert.match(bookingProblem({ ...input, notes: 'x'.repeat(2001) }, fridayNoon) ?? '', /2,000/);
+});
+
+test('booking emails give the client the confirmed time and a clear next step', () => {
+  const confirmed = bookingEmailBody({
+    name: 'Alex Sample', kind: 'consultation', starts_at: '2026-12-15T10:00:00.000Z', status: 'confirmed'
+  });
+  assert.match(confirmed, /Hello Alex/);
+  assert.match(confirmed, /consultation is confirmed for Tue, 15 Dec 2026, 10:00/);
+  assert.match(confirmed, /Europe\/London/);
+  assert.match(confirmed, /change the time/);
+  assert.equal(bookingEmailSubject({ kind: 'site_visit', status: 'confirmed' }),
+    'Your site visit is confirmed — Own. Interior Design');
+
+  const cancelled = bookingEmailBody({
+    name: 'Alex Sample', kind: 'site_visit', starts_at: '2026-12-15T10:00:00.000Z', status: 'cancelled'
+  });
+  assert.match(cancelled, /site visit on Tue, 15 Dec 2026, 10:00 \(Europe\/London\) has been cancelled/);
+  assert.match(cancelled, /arrange another time/);
+  assert.equal(bookingEmailSubject({ kind: 'consultation', status: 'cancelled' }),
+    'Booking update — Own. Interior Design');
+});
+
+test('calendar event recovery is only offered for confirmed bookings without an event', () => {
+  assert.equal(bookingCalendarAction('confirmed', false, true), 'ready');
+  assert.equal(bookingCalendarAction('confirmed', false, false), 'setup');
+  assert.equal(bookingCalendarAction('confirmed', true, true), 'exists');
+  assert.equal(bookingCalendarAction('pending', false, true), 'invalid');
+  assert.equal(bookingCalendarAction('cancelled', false, true), 'invalid');
 });
 
 test('the invite carries the London time, one-hour end and escaped text', () => {

@@ -72,7 +72,7 @@ A `sent` queue row only means Resend accepted the message. Set `RESEND_EVENTS_WE
 
 ## Booking and calendar
 
-The public `/book` page offers a consultation or site visit. It reads Google Calendar free/busy for the configured studio calendar and refuses a slot that overlaps. Staff see requests at `/bookings` and can confirm or cancel them. A confirmation writes a Google Calendar event; a cancellation removes it. The request is kept when the calendar is not connected, and the page says the event was not created. The write path needs the `calendar.events.owned` scope. Without it, requests still arrive but no event is written. Migration `20261212250000_booking.sql` adds the booking table and slot guard.
+The public `/book` page offers a consultation or site visit. It reads Google Calendar free/busy for the configured studio calendar and refuses a slot that overlaps. Staff see requests at `/bookings` and can confirm or cancel them. A confirmation writes a Google Calendar event; a cancellation removes it. The request is kept when the calendar is not connected, and the page says the event was not created. The write path needs the `calendar.events.owned` scope. Without it, requests still arrive but no event is written. Confirming or cancelling also queues one client email through the approved email queue. If email is not configured, the booking still changes and the page says the email was not queued. A confirmed booking without a calendar event shows **Create calendar event**, so the owner can retry after fixing the Google connection. Migrations `20261212250000_booking.sql` and `20261212260000_booking_mail.sql` add the booking table, slot guard, email queue function and recovery path.
 
 ## own.site website improvements
 
