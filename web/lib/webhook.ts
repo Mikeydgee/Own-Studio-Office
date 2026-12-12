@@ -1,6 +1,6 @@
 import 'server-only';
 import { systemClient } from './supabase';
-import { WEBHOOK_MAX_ATTEMPTS, webhookEndpointProblem, webhookHeaders } from './webhook-events';
+import { webhookEndpointProblem, webhookHeaders } from './webhook-events';
 import { webhookSignature } from './webhook-signature';
 
 export interface ClaimedWebhook {
@@ -13,15 +13,14 @@ export interface ClaimedWebhook {
   attempt: number;
   attempt_id: string;
   claim_token: string;
+  /** The timestamp fixed when the delivery was created. Retries reuse it. */
+  signed_at: string;
+  attempt_limit: number;
 }
 
 export interface WebhookDependencies {
   db?: ReturnType<typeof systemClient>;
   fetcher?: typeof fetch;
-}
-
-function retryableStatus(status: number) {
-  return status >= 500 || [408, 409, 429].includes(status);
 }
 
 /** Claim one due delivery, send it once and record the real result. */
@@ -32,7 +31,7 @@ export async function sendWebhook(deps: WebhookDependencies = {}) {
   if (error) throw new Error('Webhook claim failed');
   const delivery = (data as ClaimedWebhook[] | null)?.[0];
   if (!delivery) return false;
-  if (!delivery.secret || delivery.attempt < 1 || delivery.attempt > WEBHOOK_MAX_ATTEMPTS) {
+  if (!delivery.secret || delivery.attempt < 1 || delivery.attempt > delivery.attempt_limit) {
     throw new Error('Webhook claim returned an invalid delivery');
   }
 
@@ -51,7 +50,10 @@ export async function sendWebhook(deps: WebhookDependencies = {}) {
     return true;
   }
 
-  const timestamp = String(Math.floor(Date.now() / 1000));
+  // The signed timestamp is fixed per delivery, so every retry carries the
+  // same body and signature. The receiver can de-duplicate on the event id.
+  const signedAt = new Date(delivery.signed_at).getTime();
+  const timestamp = String(Math.floor((Number.isFinite(signedAt) ? signedAt : Date.now()) / 1000));
   const signature = webhookSignature(delivery.secret, timestamp, delivery.request_body);
   let statusCode: number | null = null;
   let success = false;
@@ -68,7 +70,8 @@ export async function sendWebhook(deps: WebhookDependencies = {}) {
     });
     statusCode = response.status;
     success = response.ok;
-    retryable = !success && retryableStatus(response.status);
+    // Every non-2xx reply is retried within the bounded budget, not only 5xx.
+    retryable = !success;
     if (!success) errorText = `The receiver returned HTTP ${response.status}.`;
   } catch {
     errorText = 'The receiver did not answer.';

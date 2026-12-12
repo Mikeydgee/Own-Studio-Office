@@ -164,6 +164,10 @@ h3{font-size:1.55rem}
 .webhook-deliveries li>div{display:grid;gap:2px;min-width:0}
 .webhook-deliveries small{color:var(--soft);font-size:11px;overflow-wrap:anywhere}
 .webhook-deliveries form{margin:0}
+.webhook-deliveries .webhook-delivery-actions{gap:6px;justify-items:start}
+.webhook-edit{margin-top:10px;border-top:1px solid var(--rule);padding-top:8px}
+.webhook-edit summary{cursor:pointer;color:var(--soft);font-size:12px;font-weight:600}
+.webhook-edit form{margin-top:10px}
 .webhook-docs h3{font-size:1rem;margin:15px 0 7px}
 .webhook-docs p{margin-top:9px}
 .webhook-event-list{display:grid;gap:5px;margin-top:10px}
@@ -213,7 +217,7 @@ h3{font-size:1.55rem}
   .webhook-heading{display:grid}.webhook-heading .status{justify-self:start}
   .webhook-heading{display:grid}.webhook-heading .status{justify-self:start}
   .webhook-attempts li{grid-template-columns:minmax(0,1fr) auto}.webhook-attempts time{grid-column:1/-1}
-  .webhook-deliveries li{grid-template-columns:minmax(0,1fr) auto}.webhook-deliveries form,.webhook-deliveries li>small{grid-column:1/-1}
+  .webhook-deliveries li{grid-template-columns:minmax(0,1fr) auto}.webhook-deliveries form,.webhook-deliveries li>small,.webhook-delivery-actions{grid-column:1/-1}
   .webhook-headers div{grid-template-columns:1fr}
 }
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

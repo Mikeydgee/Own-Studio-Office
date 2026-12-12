@@ -11,6 +11,8 @@ export interface WebhookTestTarget {
   endpoint_url: string;
   secret: string;
   request_body: string;
+  /** The timestamp fixed when the test delivery was created. */
+  signed_at?: string;
 }
 
 /** The owner-scoped RPC surface used by the test fire. */
@@ -77,7 +79,10 @@ export async function sendWebhookTest(input: {
     };
   }
 
-  const timestamp = String(Math.floor((input.now ?? Date.now()) / 1000));
+  // A manual retry of a failed test reuses this same signed timestamp, body
+  // and signature, so the receiver can de-duplicate on the event id.
+  const signedAt = target.signed_at ? new Date(target.signed_at).getTime() : NaN;
+  const timestamp = String(Math.floor((Number.isFinite(signedAt) ? signedAt : (input.now ?? Date.now())) / 1000));
   const signature = webhookSignature(target.secret, timestamp, target.request_body);
   let responseCode: number | null = null;
   let success = false;

@@ -93,11 +93,15 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_api_webhook_delivery_page', 'studio_api_webhook_delivery_read'
     ]);
     assert.deepEqual((await db.query<{ column_name: string }>(
-      "select column_name from information_schema.columns where table_name='studio_webhook_deliveries' and column_name in ('replay_of','replayed_by','replayed_at') order by column_name"
-    )).rows.map((row) => row.column_name), ['replay_of', 'replayed_at', 'replayed_by']);
+      "select column_name from information_schema.columns where table_name='studio_webhook_deliveries' and column_name in ('replay_of','replayed_by','replayed_at','attempt_limit','signed_at') order by column_name"
+    )).rows.map((row) => row.column_name), [
+      'attempt_limit', 'replay_of', 'replayed_at', 'replayed_by', 'signed_at'
+    ]);
     assert.deepEqual((await db.query<{ routine_name: string }>(
-      "select routine_name from information_schema.routines where routine_name in ('studio_webhook_test_create','studio_webhook_test_record') order by routine_name"
-    )).rows.map((row) => row.routine_name), ['studio_webhook_test_create', 'studio_webhook_test_record']);
+      "select routine_name from information_schema.routines where routine_name in ('studio_webhook_test_create','studio_webhook_test_record','studio_webhook_delivery_retry') order by routine_name"
+    )).rows.map((row) => row.routine_name), [
+      'studio_webhook_delivery_retry', 'studio_webhook_test_create', 'studio_webhook_test_record'
+    ]);
   } finally {
     await db.close();
   }
@@ -3201,6 +3205,152 @@ test('an owner test fire stores one signed test delivery and its real outcome', 
     await assert.rejects(() => db.query(
       'select studio_webhook_test_record($1,$2,$3,true,200,null)',
       [second.delivery_id, second.claim_token, second.attempt_id]
+    ), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('webhook retries keep one signed body, use the documented backoff and allow one owner retry at a time', async () => {
+  const db = await install();
+  try {
+    const secondOwner = '20000000-0000-4000-8000-000000000002';
+    await db.query('insert into auth.users values ($1)', [secondOwner]);
+    await db.query("insert into studio_members(user_id,role) values ($1,'owner')", [secondOwner]);
+    type Endpoint = { endpoint_id: string; secret: string };
+    type Claim = {
+      delivery_id: string; endpoint_id: string; event_name: string; request_body: string;
+      attempt: number; attempt_id: string; claim_token: string;
+      signed_at: string; attempt_limit: number;
+    };
+    type DeliveryState = {
+      status: string; attempts: number; attempt_limit: number; next_attempt_at: string | null;
+    };
+    const add = async (starts: string) => (await db.query<{ id: string }>(
+      `insert into studio_bookings (name,email,kind,starts_at,status)
+       values ('Webhook Retry','retry@example.com','consultation',$1,'pending') returning id`,
+      [starts]
+    )).rows[0];
+    const confirm = async (id: string) => { await db.query("update studio_bookings set status='confirmed' where id=$1", [id]); };
+    const claim = async () => (await db.query<Claim>('select * from studio_claim_webhook_delivery()')).rows[0] ?? null;
+    const record = async (item: Claim, code: number) => (await db.query<{ outcome: string }>(
+      'select studio_webhook_record_attempt($1,$2,$3,false,$4,$5,true) as outcome',
+      [item.delivery_id, item.claim_token, item.attempt_id, code, `The receiver returned HTTP ${code}.`]
+    )).rows[0].outcome;
+    const state = async (id: string) => (await db.query<DeliveryState>(
+      'select status,attempts,attempt_limit,next_attempt_at from studio_webhook_deliveries where id=$1', [id]
+    )).rows[0];
+    const retry = async (id: string) => (await db.query<{ outcome: string }>(
+      'select studio_webhook_delivery_retry($1) as outcome', [id]
+    )).rows[0].outcome;
+    const slots = bookingSlots(new Date());
+    assert.ok(slots.length >= 1, 'enough future booking slots');
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const endpoint = (await db.query<Endpoint>(
+      "select * from studio_webhook_endpoint_create('Retry receiver','https://receiver.example/retry',array['booking.confirmed'])"
+    )).rows[0];
+
+    await assume(db, 'service_role');
+    const booking = await add(slots[0].start);
+    await confirm(booking.id);
+
+    const first = await claim();
+    assert.ok(first);
+    assert.equal(first.attempt, 1);
+    assert.equal(first.attempt_limit, 4);
+    const signedAt = first.signed_at;
+    const timestamp = String(Math.floor(new Date(signedAt).getTime() / 1000));
+    const signature = webhookSignature(endpoint.secret, timestamp, first.request_body);
+    assert.equal(webhookSignatureValid(endpoint.secret, timestamp, first.request_body, `sha256=${signature}`), true);
+
+    // Four automatic attempts. Each retry keeps the delivery id, event body,
+    // signed timestamp and signature, and the recorded wait grows 10, 30, 90.
+    const waits = [10, 30, 90];
+    let current = first;
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      assert.equal(current.delivery_id, first.delivery_id);
+      assert.equal(current.attempt, attempt);
+      assert.equal(new Date(current.signed_at).toISOString(), new Date(signedAt).toISOString());
+      assert.equal(current.request_body, first.request_body);
+      assert.equal(webhookSignature(endpoint.secret, timestamp, current.request_body), signature);
+      assert.equal(await record(current, 503), attempt < 4 ? 'retry' : 'failed');
+      const row = await state(first.delivery_id);
+      if (attempt < 4) {
+        assert.equal(row.status, 'queued');
+        assert.equal(row.attempts, attempt);
+        assert.ok(row.next_attempt_at);
+        const wait = (new Date(row.next_attempt_at).getTime() - Date.now()) / 1000;
+        assert.ok(wait > waits[attempt - 1] - 2 && wait < waits[attempt - 1] + 2,
+          `attempt ${attempt} waits ${waits[attempt - 1]} seconds, saw ${wait}`);
+        await db.query("update studio_webhook_deliveries set next_attempt_at=now()-interval '1 second' where id=$1", [first.delivery_id]);
+        const next = await claim();
+        assert.ok(next);
+        current = next;
+      } else {
+        assert.equal(row.status, 'failed');
+        assert.equal(row.attempts, 4);
+        assert.equal(row.attempt_limit, 4);
+        assert.equal(row.next_attempt_at, null);
+      }
+    }
+    assert.equal(await claim(), null);
+
+    // The owner adds one attempt at a time. The attempt number continues and
+    // the signed body never changes. The hard ceiling is eight attempts.
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal(await retry(first.delivery_id), 'queued');
+    assert.equal(await retry(first.delivery_id), 'not_failed');
+    await assume(db, 'service_role');
+    assert.equal((await state(first.delivery_id)).attempt_limit, 5);
+    for (let limit = 5; limit <= 8; limit += 1) {
+      const retried = await claim();
+      assert.ok(retried);
+      assert.equal(retried.attempt, limit);
+      assert.equal(retried.attempt_limit, limit);
+      assert.equal(retried.delivery_id, first.delivery_id);
+      assert.equal(new Date(retried.signed_at).toISOString(), new Date(signedAt).toISOString());
+      assert.equal(retried.request_body, first.request_body);
+      assert.equal(webhookSignature(endpoint.secret, timestamp, retried.request_body), signature);
+      assert.equal(await record(retried, 503), 'failed');
+      if (limit < 8) {
+        await assume(db, 'authenticated', ids.owner, 'aal2');
+        assert.equal(await retry(first.delivery_id), 'queued');
+        await assume(db, 'service_role');
+        assert.equal((await state(first.delivery_id)).attempt_limit, limit + 1);
+      }
+    }
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal(await retry(first.delivery_id), 'limit');
+
+    // Every attempt keeps its number, status, code and time.
+    await assume(db, 'service_role');
+    const attempts = (await db.query<{
+      attempt: number; status: string; response_code: number | null; started_at: string; finished_at: string | null;
+    }>('select attempt,status,response_code,started_at,finished_at from studio_webhook_attempts where delivery_id=$1 order by attempt',
+      [first.delivery_id])).rows;
+    assert.deepEqual(attempts.map((row) => row.attempt), [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert.ok(attempts.every((row) => row.status === 'failed' && row.response_code === 503 && row.finished_at));
+    assert.equal((await state(first.delivery_id)).attempts, 8);
+    assert.equal((await state(first.delivery_id)).status, 'failed');
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const listed = (await db.query<{ status: string; attempts: number; attempt_limit: number }>(
+      'select * from studio_webhook_delivery_list(null,20)'
+    )).rows[0];
+    assert.equal(listed.status, 'failed');
+    assert.equal(listed.attempts, 8);
+    assert.equal(listed.attempt_limit, 8);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal(await retry(first.delivery_id), 'denied');
+    await assume(db, 'authenticated', ids.owner, 'aal1');
+    assert.equal(await retry(first.delivery_id), 'denied');
+    await assume(db, 'authenticated', secondOwner, 'aal2');
+    assert.equal(await retry(first.delivery_id), 'missing');
+    await assume(db, 'anon');
+    await assert.rejects(() => db.query(
+      'select studio_webhook_delivery_retry($1)', [first.delivery_id]
     ), /permission denied/);
   } finally {
     await db.close();

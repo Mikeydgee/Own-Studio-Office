@@ -113,6 +113,20 @@ test('a test delivery is signed and a 2xx result is recorded as success', async 
   assert.equal(recorded(db.calls)?.args?.p_error, null);
 });
 
+test('a retried test reuses the fixed signed timestamp', async () => {
+  const target = testTarget({ signed_at: '2026-12-12T10:00:00.000Z' });
+  const db = testDb(target);
+  let timestamp: string | null = null;
+  const fetcher = (async (_url: string | URL | Request, init?: RequestInit) => {
+    timestamp = new Headers(init?.headers).get(WEBHOOK_TIMESTAMP_HEADER);
+    return new Response('', { status: 200 });
+  }) as typeof fetch;
+  await sendWebhookTest({
+    endpointId: 'endpoint-1', db, fetcher, allowLocal: true, now: 1_800_000_000_000
+  });
+  assert.equal(timestamp, String(Date.parse('2026-12-12T10:00:00.000Z') / 1000));
+});
+
 test('a refused test response is recorded as a failure and does not throw', async () => {
   const db = testDb(testTarget());
   const fetcher = (async () => new Response('', { status: 500 })) as typeof fetch;

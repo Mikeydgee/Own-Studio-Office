@@ -1,6 +1,8 @@
 export const WEBHOOK_PAYLOAD_VERSION = '2026-12-12';
 export const WEBHOOK_MAX_ATTEMPTS = 4;
 export const WEBHOOK_BACKOFF_SECONDS = [10, 30, 90] as const;
+/** Automatic attempts stop at 4. An owner can add one manual attempt at a time, up to this ceiling. */
+export const WEBHOOK_MAX_TOTAL_ATTEMPTS = 8;
 export const WEBHOOK_SIGNATURE_HEADER = 'x-studio-signature';
 export const WEBHOOK_TIMESTAMP_HEADER = 'x-studio-timestamp';
 export const WEBHOOK_EVENT_HEADER = 'x-studio-event';
@@ -95,6 +97,7 @@ export interface WebhookDeliveryRow {
   event_name: string;
   status: string;
   attempts: number;
+  attempt_limit: number;
   last_response_code: number | null;
   last_error: string | null;
   created_at: string;
