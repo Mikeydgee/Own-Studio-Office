@@ -7,6 +7,7 @@ import {
   hasInvalidMergeToken, isEmailUseCase, maxMergeFields, maxMergeValue, mergeFields,
   normaliseMergeTokens
 } from '../../lib/email-template';
+import { protectedField } from '../../lib/template-fields';
 import { isEmail, isEnquiryId } from '../../lib/studio';
 
 const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
@@ -20,6 +21,7 @@ function cleanText(form: FormData) {
   if (!subject || subject.length > 160 || /[\u0000-\u001f\u007f]/.test(subject) ||
       !body || body.length > 10000 || note.length < 3 || note.length > 400 ||
       hasInvalidMergeToken(subject) || hasInvalidMergeToken(body) ||
+      mergeFields(subject, body).some((key) => protectedField.test(key)) ||
       mergeFields(subject, body).length > maxMergeFields) return null;
   return { subject, body, note };
 }
@@ -81,7 +83,7 @@ function mergeValues(raw: string): Record<string, string> | null {
     for (const [key, input] of entries) {
       if (!/^[a-z][a-z0-9_]{0,39}$/.test(key) || typeof input !== 'string') return null;
       const text = input.trim();
-      if (!text || text.length > maxMergeValue || /[\u0000-\u001f\u007f]/.test(text)) return null;
+      if (protectedField.test(key) || text.includes('{{') || !text || text.length > maxMergeValue || /[\u0000-\u001f\u007f]/.test(text)) return null;
       clean[key] = text;
     }
     return clean;

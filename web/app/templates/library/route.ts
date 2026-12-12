@@ -12,6 +12,11 @@ export async function GET(request: Request) {
   if (!entry || !owner) return new Response(null, { status: 404 });
 
   const headers = new Headers({ 'Cache-Control': 'private, no-store' });
+  if (params.get('format') === 'font') {
+    const font = await readFile(join(process.cwd(), 'brand/documents/Desk/R.ttf'));
+    headers.set('Content-Type', 'font/ttf');
+    return new Response(new Uint8Array(font), { headers });
+  }
   if (params.get('format') === 'pdf') {
     if (!('pdf' in entry)) return new Response(null, { status: 404 });
     const bytes = await readFile(join(process.cwd(), 'brand/documents/PDF', entry.pdf));
