@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 The attached brief brings together the needs of your team, your visitors and the building.
 
-Please check the access restrictions, trading hours and who needs to approve the plans. Could you send any changes by {{reply_by}}?
+{{custom_wording}} Could you send any changes by {{reply_by}}?
 
-Attachment · 06-commercial_brief.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

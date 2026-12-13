@@ -5,5 +5,9 @@
   "name": "Alex",
   "project": "Willow House",
   "reference": "CN-024",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "24-credit_note.pdf",
+  "custom_wording": "Please keep the credit note with your original invoice."
 }

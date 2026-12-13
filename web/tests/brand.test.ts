@@ -11,6 +11,15 @@ test('the review library pairs all email examples with their matching masters', 
   for (const entry of Object.values(catalogue)) {
     const example = JSON.parse(readFileSync(`brand/emails/examples/${entry.key}.json`, 'utf8'));
     const source = readFileSync(`brand/emails/templates/${entry.key}.html`, 'utf8');
+    const master = previewEmail(source);
+    const plain = readFileSync(`brand/emails/templates/${entry.key}.txt`, 'utf8');
+    assert.match(master, /<mark[^>]*>{{greeting}}<\/mark>/);
+    assert.doesNotMatch(master, /href=|Alex|Willow House|000000/);
+    for (const field of entry.fields) {
+      const token = '{{' + field + '}}';
+      assert.ok(master.includes(token), entry.key + ' HTML missing ' + field);
+      assert.ok((entry.subject + plain).includes(token), entry.key + ' text missing ' + field);
+    }
     const html = previewEmail(source, example);
     assert.doesNotMatch(html, /href=|{{|undefined|cid:own-logo/);
     assert.match(html, /data:image\/png;base64,/);

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import catalogue from '../../../brand/emails/catalogue.json';
 import { requireMember } from '../../../lib/access';
-import { previewEmail } from '../../../lib/brand-mail';
+import { escapeMail, previewEmail } from '../../../lib/brand-mail';
 
 export async function GET(request: Request) {
   const { owner } = await requireMember();
@@ -25,12 +25,13 @@ export async function GET(request: Request) {
     return new Response(new Uint8Array(bytes), { headers });
   }
 
-  const [html, sample] = await Promise.all([
-    readFile(join(process.cwd(), 'brand/emails/templates', entry.key + '.html'), 'utf8'),
-    readFile(join(process.cwd(), 'brand/emails/examples', entry.key + '.json'), 'utf8')
-  ]);
+  const html = await readFile(join(process.cwd(), 'brand/emails/templates', entry.key + '.html'), 'utf8');
+  const sample = params.get('format') === 'sample'
+    ? JSON.parse(await readFile(join(process.cwd(), 'brand/emails/examples', entry.key + '.json'), 'utf8'))
+    : undefined;
   headers.set('Content-Type', 'text/html; charset=utf-8');
   headers.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'");
-  const banner = '<p style="text-align:center;font:14px Arial;color:#625D56">Sample · Pending approval · Links disabled</p>';
-  return new Response(previewEmail(html, JSON.parse(sample)).replace(/<body[^>]*>/, '$&' + banner), { headers });
+  const label = sample ? 'Sample · Links disabled' : 'Email template · ' + escapeMail(entry.subject);
+  const banner = `<p style="text-align:center;font:14px Arial;color:#625D56">${label}</p>`;
+  return new Response(previewEmail(html, sample).replace(/<body[^>]*>/, '$&' + banner), { headers });
 }

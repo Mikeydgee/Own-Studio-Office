@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 Thank you. We received {{amount}} on {{payment_date}} towards invoice {{invoice_ref}}.
 
-Your receipt is attached. The remaining balance on this invoice is {{balance}}.
+{{custom_wording}} The remaining balance on this invoice is {{balance}}.
 
-Attachment · 25-payment_receipt.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

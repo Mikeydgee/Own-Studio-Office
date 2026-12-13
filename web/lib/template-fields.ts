@@ -30,13 +30,7 @@ export function projectValues(project?: ProjectContext) {
 }
 
 export function editableCopy(source: string) {
-  return source.split('\n\ninfo@own-id.co.uk')[0].trim()
-    .replace('Hi {{name}},', '{{greeting}} {{name}},')
-    .replace('Warm wishes,', '{{sign_off}},')
-    .replace('own. Studio Desk', '{{signature}}')
-    .replace(/Attachment · [^\n]+\n\n/, '')
-    .replaceAll('{{meeting_time}}', '{{date}} at {{time}}')
-    .replaceAll('{{meeting_place}}', '{{location}}');
+  return source.split('\n\ninfo@own-id.co.uk')[0].trim();
 }
 
 export const protectedField = /(^|_)(password|passcode|otp|one_time_code|verification_code|reset_token|access_token|secret|two_factor_code)($|_)/;

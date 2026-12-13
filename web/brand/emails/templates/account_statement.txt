@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 The attached statement shows invoices, credits and payments recorded up to {{statement_date}}.
 
-The closing balance is {{balance}}. Please let me know if anything looks unfamiliar or a payment appears to be missing.
+The closing balance is {{balance}}. {{custom_wording}}
 
-Attachment · 26-account_statement.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

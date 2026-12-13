@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 I’ve attached the delivery record against order {{reference}}, including the quantities received and their condition.
 
-{{next_step}} Please quote the order number in your reply.
+{{next_step}} {{custom_wording}}
 
-Attachment · 19-delivery_check.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

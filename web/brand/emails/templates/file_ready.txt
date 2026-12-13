@@ -1,13 +1,13 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 {{sender}} has shared {{document_title}} for {{project}} in Studio Desk.
 
-Sign in to view the current version. {{next_step}}
+{{custom_wording}} {{next_step}}
 
 View document
 {{action_url}}
 
-own. Studio Desk
+{{signature}}
 
 info@own-id.co.uk   /   own-id.co.uk
 Own Interior Design Limited · Registered in England and Wales · 09488159

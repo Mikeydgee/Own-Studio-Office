@@ -1,4 +1,8 @@
 {
   "name": "Alex",
-  "retry_at": "after 11 am GMT"
+  "retry_at": "after 11 am GMT",
+  "greeting": "Hi",
+  "signature": "own. Studio Desk",
+  "error_message": "We paused sign-in after several unsuccessful attempts.",
+  "subject": "Sign-in temporarily paused · own. Studio Desk"
 }

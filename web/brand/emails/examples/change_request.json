@@ -3,5 +3,9 @@
   "project": "Willow House",
   "reference": "WH-15",
   "reply_by": "16 December",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "15-change_request.pdf",
+  "custom_wording": "We’ll wait for written approval before proceeding with this change."
 }

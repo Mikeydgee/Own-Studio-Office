@@ -1,5 +1,8 @@
 {
-  "code": "000000",
   "expires_at": "at 10.45 am GMT on 12 December",
-  "name": "Alex"
+  "name": "Alex",
+  "greeting": "Hi",
+  "signature": "own. Studio Desk",
+  "otp": "000000",
+  "subject": "Your sign-in code · own. Studio Desk"
 }

@@ -33,7 +33,8 @@ test('each email starts with editable wording and shared context, without proof 
   for (const key of Object.keys(catalogue)) {
     const copy = editableCopy(readFileSync('brand/emails/templates/' + key + '.txt', 'utf8'));
     assert.match(copy, /^{{greeting}} {{name}},/);
-    assert.doesNotMatch(copy, /Attachment ·|info@own-id/);
+    assert.doesNotMatch(copy, /info@own-id/);
+    assert.match(copy, /{{sign_off}}|{{signature}}/);
   }
   const values = projectValues({ id: '1', title: 'Garden Room', client_name: 'Alex Reed', location: 'Bath' });
   assert.equal(fillCopy('{{name}} · {{ project }} · {{location}}', values), 'Alex · Garden Room · Bath');

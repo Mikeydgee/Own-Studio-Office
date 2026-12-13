@@ -1,6 +1,11 @@
 {
-  "meeting_place": "Willow House",
-  "meeting_time": "on Thursday 17 December at 10 am GMT",
   "name": "Alex",
-  "project": "Willow House"
+  "project": "Willow House",
+  "greeting": "Hi",
+  "signature": "own. Studio Desk",
+  "date": "on Thursday 17 December",
+  "time": "10 am GMT",
+  "location": "Willow House",
+  "custom_wording": "Please bring any plans or samples you’d like to discuss. Reply here if your plans have changed.",
+  "subject": "Appointment reminder · own. Studio Desk"
 }

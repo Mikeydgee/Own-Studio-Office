@@ -1,10 +1,10 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
-We’re meeting {{meeting_time}} at {{meeting_place}} to discuss {{project}}.
+We’re meeting {{date}} at {{time}} at {{location}} to discuss {{project}}.
 
-Please bring any plans or samples you’d like to discuss. Reply here if your plans have changed.
+{{custom_wording}}
 
-own. Studio Desk
+{{signature}}
 
 info@own-id.co.uk   /   own-id.co.uk
 Own Interior Design Limited · Registered in England and Wales · 09488159

@@ -1,5 +1,9 @@
 {
   "name": "Alex",
   "project": "Willow House",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "21-project_handover.pdf",
+  "custom_wording": "Please check that you have everything listed and let me know if anything is missing. I’d love to hear how the space works for you once you’ve settled in."
 }

@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 {{progress_note}}
 
-The attached update covers the next stage, including costs and timing. {{next_step}}
+{{custom_wording}} {{next_step}}
 
-Attachment · 14-project_update.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

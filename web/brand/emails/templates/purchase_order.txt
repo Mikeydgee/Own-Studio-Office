@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 Please find our purchase order for {{project}} attached. It includes the agreed items, prices and delivery instructions.
 
-Please confirm the order total and expected delivery date. If anything differs from the order, contact me before proceeding.
+{{custom_wording}}
 
-Attachment · 18-purchase_order.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

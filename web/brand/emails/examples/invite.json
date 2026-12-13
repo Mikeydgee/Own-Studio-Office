@@ -4,5 +4,8 @@
   "inviter": "John Neal",
   "name": "Alex",
   "role": "Project editor",
-  "workspace": "own. Interior Design"
+  "workspace": "own. Interior Design",
+  "greeting": "Hi",
+  "signature": "own. Studio Desk",
+  "subject": "Your invitation to Studio Desk · own. Studio Desk"
 }

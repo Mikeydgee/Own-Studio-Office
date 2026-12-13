@@ -1,10 +1,10 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
-Your appointment with {{sender}} for {{project}} is confirmed for {{meeting_time}}.
+Your appointment with {{sender}} for {{project}} is confirmed for {{date}} at {{time}}.
 
-We’ll meet at {{meeting_place}}. If you need to rearrange, reply to this email.
+We’ll meet at {{location}}. {{custom_wording}}
 
-own. Studio Desk
+{{signature}}
 
 info@own-id.co.uk   /   own-id.co.uk
 Own Interior Design Limited · Registered in England and Wales · 09488159

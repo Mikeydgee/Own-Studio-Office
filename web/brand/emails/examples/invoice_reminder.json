@@ -3,5 +3,9 @@
   "due_date": "26 December 2026",
   "name": "Alex",
   "project": "Willow House",
-  "reference": "INV-023"
+  "reference": "INV-023",
+  "greeting": "Hi",
+  "signature": "own. Studio Desk",
+  "custom_wording": "If you’ve already paid, thank you. Otherwise, please use the details on the original invoice or reply if you’d like to discuss it.",
+  "subject": "Payment reminder · own. Studio Desk"
 }

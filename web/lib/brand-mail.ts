@@ -49,8 +49,16 @@ Registered office · 30 Clumber Court, Nottingham, NG7 1EE</div>
   };
 }
 
-export function previewEmail(html: string, example: Record<string, string>) {
-  return html.replaceAll('cid:own-logo', 'data:image/png;base64,' + logo)
-    .replace(/ href="[^"]*"/g, '')
-    .replace(/{{([a-z_]+)}}/g, (_, field) => escapeMail(example[field]));
+export function previewEmail(html: string, example?: Record<string, string>) {
+  const source = html.replaceAll('cid:own-logo', 'data:image/png;base64,' + logo)
+    .replace(/ href="[^"]*"/g, '');
+  if (example) return source.replace(/{{([a-z_]+)}}/g, (_, field) => escapeMail(example[field]));
+
+  // Keep action links inert and expose the URL field beside the button.
+  const withFields = html.includes('href="{{action_url}}"')
+    ? source.replace('</a>', '</a><div style="background:white;padding:6px">{{action_url}}</div>')
+    : source;
+  const bodyStart = withFields.indexOf('<body');
+  return withFields.slice(0, bodyStart) + withFields.slice(bodyStart).replace(/{{[a-z_]+}}/g,
+    (key) => `<mark style="background:#f1e5dd;color:#794528;overflow-wrap:anywhere">${key}</mark>`);
 }

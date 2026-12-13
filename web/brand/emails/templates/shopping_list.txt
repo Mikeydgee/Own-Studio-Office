@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 Your shopping list is attached, with quantities, supplier references and indicative costs.
 
-Before ordering, check the current price, availability and delivery route. If something has sold out, send me the item reference and I’ll take a look.
+{{custom_wording}}
 
-Attachment · 09-shopping_list.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

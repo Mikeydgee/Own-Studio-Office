@@ -1,4 +1,7 @@
 {
   "event_time": "at 10.30 am GMT on 12 December",
-  "name": "Alex"
+  "name": "Alex",
+  "greeting": "Hi",
+  "signature": "own. Studio Desk",
+  "subject": "Your sign-in email has changed · own. Studio Desk"
 }

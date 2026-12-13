@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 The attached survey will help me understand the shape of your room and what you’d like to keep.
 
-Please return it with a simple sketch, dimensions in millimetres and a photo from each corner. Mark any measurements you’re unsure about.
+{{custom_wording}}
 
-Attachment · 04-edesign_room_survey.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

@@ -1,13 +1,13 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 {{sender}} has assigned you a task for {{project}}.
 
-{{task}} is due {{reply_by}}. Open the task to see the details or flag a delay.
+{{task}} is due {{reply_by}}. {{custom_wording}}
 
 View task
 {{action_url}}
 
-own. Studio Desk
+{{signature}}
 
 info@own-id.co.uk   /   own-id.co.uk
 Own Interior Design Limited · Registered in England and Wales · 09488159

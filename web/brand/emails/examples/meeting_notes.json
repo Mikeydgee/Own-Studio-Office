@@ -2,5 +2,9 @@
   "meeting_date": "10 December",
   "name": "Alex",
   "project": "Willow House",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "11-meeting_notes.pdf",
+  "custom_wording": "Please check the actions against your name and let me know if I’ve missed anything or a date needs to change."
 }

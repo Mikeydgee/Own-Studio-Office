@@ -1,13 +1,13 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
-There’s a new message about {{project}} in Studio Desk.
+There’s a new message from {{sender}} about {{project}} in Studio Desk.
 
-Open the conversation to read it and reply.
+{{custom_wording}}
 
 Read message
 {{action_url}}
 
-own. Studio Desk
+{{signature}}
 
 info@own-id.co.uk   /   own-id.co.uk
 Own Interior Design Limited · Registered in England and Wales · 09488159

@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 The attached programme shows the order of work, key decisions and which dates depend on earlier tasks.
 
 Please check when we’ll need access and let me know by {{reply_by}} if any of those dates are difficult.
 
-Attachment · 13-project_programme.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

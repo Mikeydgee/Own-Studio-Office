@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 Please review {{revision}} for {{project}}. The attachment sets out exactly what this decision covers.
 
-Please reply by {{reply_by}} quoting {{revision}}. Tell me whether you approve it, need changes or would like to pause. Include any conditions with your decision.
+Please reply by {{reply_by}} quoting {{revision}}. {{custom_wording}} Include any conditions with your decision.
 
-Attachment · 10-design_approval.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

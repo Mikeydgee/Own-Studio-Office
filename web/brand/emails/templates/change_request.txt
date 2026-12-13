@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 The attached request compares the proposed change with the original scope, including the effect on price and timing.
 
-Please reply with {{reference}} and your decision by {{reply_by}}. We’ll wait for written approval before proceeding with this change.
+Please reply with {{reference}} and your decision by {{reply_by}}. {{custom_wording}}
 
-Attachment · 15-change_request.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

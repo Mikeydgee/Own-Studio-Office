@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 The attached list records the items to put right, who is responsible and the target dates.
 
-Please confirm the dates for your items. Once each is complete, reply with its reference and a photograph so we can arrange the final check.
+{{custom_wording}}
 
-Attachment · 20-snagging_list.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

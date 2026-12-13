@@ -1,13 +1,13 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
-{{sender}} has asked you to review {{document_title}}, {{revision}}.
+{{sender}} has asked you to review {{document_title}}, {{revision}} for {{project}}.
 
-Please record your decision in Studio Desk by {{reply_by}}. Include any conditions or requested changes.
+Please record your decision in Studio Desk by {{reply_by}}. {{custom_wording}}
 
 Review document
 {{action_url}}
 
-own. Studio Desk
+{{signature}}
 
 info@own-id.co.uk   /   own-id.co.uk
 Own Interior Design Limited · Registered in England and Wales · 09488159

@@ -2,5 +2,9 @@
   "name": "Alex",
   "project": "Willow House",
   "revision": "WH-02, revision B",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "08-finishes_schedule.pdf",
+  "custom_wording": "Please use the item references when you reply. Where a physical sample is listed, check it in the room before confirming the colour."
 }

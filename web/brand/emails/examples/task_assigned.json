@@ -4,5 +4,9 @@
   "project": "Willow House",
   "reply_by": "16 December",
   "sender": "John Neal",
-  "task": "Checking the joinery measurements"
+  "task": "Checking the joinery measurements",
+  "greeting": "Hi",
+  "signature": "own. Studio Desk",
+  "custom_wording": "Open the task to see the details or flag a delay.",
+  "subject": "A task has been assigned to you · own. Studio Desk"
 }

@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 I’ve attached the dimensions and observations recorded at {{project}} on {{meeting_date}}.
 
-Please flag any changes since the visit. The points marked for checking need to be confirmed on site before anything is made.
+{{custom_wording}}
 
-Attachment · 12-site_survey.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

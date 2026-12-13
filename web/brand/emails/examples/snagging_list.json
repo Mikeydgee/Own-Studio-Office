@@ -2,5 +2,9 @@
   "name": "Alex",
   "project": "Willow House",
   "revision": "WH-02, revision B",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "20-snagging_list.pdf",
+  "custom_wording": "Please confirm the dates for your items. Once each is complete, reply with its reference and a photograph so we can arrange the final check."
 }

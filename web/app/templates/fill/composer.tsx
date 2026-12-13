@@ -32,7 +32,7 @@ export function Composer({ templateKey, title, subject, body, today, projects, s
   const [topic, setTopic] = useState(subject);
   const [copy, setCopy] = useState(body);
   const [regions, setRegions] = useState<Record<string, string>>({});
-  const defaults = { today, greeting: 'Hi', sign_off: 'Warm wishes', signature: 'own. Studio Desk' };
+  const defaults = { today };
   const [values, setValues] = useState<Record<string, string>>(defaults);
   const [visual, setVisual] = useState<File>();
   const [busy, setBusy] = useState(false);
@@ -83,7 +83,8 @@ export function Composer({ templateKey, title, subject, body, today, projects, s
       const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }));
       const link = document.createElement('a');
       link.href = url;
-      link.download = layout.file;
+      const filename = values.attachment_name?.trim();
+      link.download = filename && /^[^/\\]+\.pdf$/i.test(filename) ? filename : layout.file;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (error) {
@@ -104,7 +105,8 @@ export function Composer({ templateKey, title, subject, body, today, projects, s
     <div className="composer-grid">
       <div className="stack">
         <section className="panel stack">
-          <h2>Email</h2>
+          <h2>Email template</h2>
+          <a className="text-link" href={`/templates/library?key=${templateKey}`} target="_blank" rel="noreferrer">View branded placeholders</a>
           <label>Subject<input value={topic} maxLength={160} onChange={(e) => setTopic(e.target.value)} /></label>
           <label>Message<textarea value={copy} rows={12} maxLength={10000} onChange={(e) => setCopy(e.target.value)} /></label>
           <details><summary>Suggested fields</summary><p className="prose">{suggestedMergeFields.map((key) => '{{' + key + '}}').join(' ')}</p></details>

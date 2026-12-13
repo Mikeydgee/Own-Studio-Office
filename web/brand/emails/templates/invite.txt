@@ -1,4 +1,4 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 {{inviter}} has invited you to join {{workspace}} on own. Studio Desk as {{role}}.
 
@@ -7,7 +7,7 @@ This invitation expires {{expires_at}}. If you weren’t expecting it, you can i
 Accept invitation
 {{action_url}}
 
-own. Studio Desk
+{{signature}}
 
 info@own-id.co.uk   /   own-id.co.uk
 Own Interior Design Limited · Registered in England and Wales · 09488159
