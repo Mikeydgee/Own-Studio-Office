@@ -69,7 +69,7 @@ export function TemplatesView({ templates, revisions, owner, viewer, notice, una
 
     {owner && <details className="panel brand-library">
       <summary>Own. template library · 48 emails and 27 PDF masters</summary>
-      <p className="muted">Open Email to see placeholders or Fill in to enter values. Samples show example wording.</p>
+      <p className="muted">Approved 13 December 2026. Open Email to see placeholders or Fill in to enter values. Samples show example wording.</p>
       {Object.values(catalogue).map((entry) => <div key={entry.key}>
         <a href={`/templates/fill/${entry.key}`}>{entry.id} · {entry.title} — Fill in</a>
         <a href={`/templates/library?key=${entry.key}`} target="_blank" rel="noreferrer" aria-label={`View ${entry.title} email placeholders`}>Email</a>

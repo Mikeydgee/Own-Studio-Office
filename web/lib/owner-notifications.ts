@@ -56,6 +56,18 @@ export function ownerNotificationConfigured() {
   return outboundConfigured() && isEmail((process.env.STUDIO_OWNER_NOTIFICATION_EMAIL ?? '').trim());
 }
 
+/** Error kinds stay in the Desk and never send an owner email. */
+export const ownerAlertKinds = ['task_failed', 'worker_failed', 'mail_attention', 'usage_near_cap', 'usage_cap'] as const;
+export type OwnerAlertKind = (typeof ownerAlertKinds)[number];
+
+export function isOwnerAlertKind(kind: string): kind is OwnerAlertKind {
+  return (ownerAlertKinds as readonly string[]).includes(kind);
+}
+
+export function ownerAlertCopy(kind: string, payload: OwnerNoticePayload) {
+  return ownerNoticeCopy(kind, payload) ?? ['Studio Desk alert', 'Open Studio Desk to review this alert.'] as const;
+}
+
 function studioLink(kind: string) {
   try {
     const url = new URL(process.env.STUDIO_DESK_URL ?? '');

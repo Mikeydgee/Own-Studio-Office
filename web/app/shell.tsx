@@ -6,6 +6,7 @@ import { londonToday } from '../lib/growth';
 import { signOut } from './auth-actions';
 import { QuickAdd } from './quick-add/view';
 import { RegisterStudioWorker } from './register-studio-worker';
+import { OwnerNoticeBar } from './notifications/notice-bar';
 import { SearchShortcut } from './search-shortcut';
 
 export function Wordmark() {
@@ -63,7 +64,10 @@ export function Shell({ active, owner, preview, children }: {
         </form>}
       </div>
     </aside>
-    <main id="main" className="workspace" tabIndex={-1}>{children}</main>
+    <main id="main" className="workspace" tabIndex={-1}>
+      {owner && !preview && <OwnerNoticeBar />}
+      {children}
+    </main>
   </div>;
 }
 

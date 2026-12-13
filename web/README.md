@@ -80,6 +80,10 @@ The owner-only **Customers** page finds a customer by name or email and shows on
 
 Each project can create a public client link. The linked page shows the current stage, photo updates, decisions waiting for approval, quote and payment status, and a signoff button. The link is a capability URL: treat it like a password and revoke it when work ends. The owner project page creates, copies and revokes the link, and records photo updates, decisions and payments. Migration `20261212230000_client_portal.sql` adds the tables and RPCs.
 
+## Owner alerts
+
+A task failure, a failed worker run, a mail item that needs attention, or a model usage limit is an owner alert. These alerts do not send email. The owner sees them in the alert bar at the top of the workspace, can read the full list, and can clear one alert or all of them. The Desk keeps the cleared time and owner as the audit record. Apply [20261213140000_owner_alert_bar.sql](supabase/migrations/20261213140000_owner_alert_bar.sql). It adds the in-app status, the alert list and clear functions, and stops the email claim from taking an alert. A review, digest, new enquiry, website preview or weekly brief still sends its normal owner email.
+
 ## Email delivery events and suppression
 
 A `sent` queue row only means Resend accepted the message. Set `RESEND_EVENTS_WEBHOOK_SECRET` (the Svix signing secret) and register `https://<desk-domain>/api/mail/events` in Resend. Signed `email.delivered`, `email.delivery_delayed`, `email.bounced` and `email.complained` events update `studio_outbox.delivery_status` and are shown on the task, quote and Integrations rows and in the mail API. A bounce or complaint adds the address to `studio_email_suppressions`; later sends to that address are held in `attention` before any provider request. Owners can review and remove a suppression in **Integrations**. Migration `20261212210000_mail_delivery.sql` adds the columns and list. The endpoint returns 503 until the secret is set.

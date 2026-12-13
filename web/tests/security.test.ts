@@ -2709,7 +2709,8 @@ test('own.site holds and dismissals survive scans, requests are deduplicated, an
     assert.equal((await db.query<{ n: number }>("select count(*)::int as n from studio_notifications where kind='site_preview'")).rows[0].n, 1);
     await db.exec("insert into studio_notifications(event_key,kind,created_at) values ('other-notice','worker_failed', now() - interval '1 minute')");
     assert.deepEqual((await db.query("select kind from studio_claim_notification('owner@example.com','site_preview')")).rows, [{ kind: 'site_preview' }]);
-    assert.deepEqual((await db.query("select kind from studio_claim_notification('owner@example.com')")).rows, [{ kind: 'worker_failed' }]);
+    assert.deepEqual((await db.query("select kind from studio_claim_notification('owner@example.com')")).rows, []);
+    assert.deepEqual((await db.query("select status from studio_notifications where kind='worker_failed'")).rows, [{ status: 'in_app' }]);
     for (const [account, aal] of [[ids.owner, 'aal1'], [ids.staff, 'aal2']]) {
       await assume(db, 'authenticated', account, aal);
       assert.deepEqual((await db.query('select code from studio_site_suggestions')).rows, []);
@@ -2763,6 +2764,40 @@ test('owner notifications deduplicate decisions, retry with a lease and preserve
     await assume(db,'authenticated',ids.owner,'aal2');
     await assert.rejects(db.query(claim,['owner@example.com']),/permission denied/);
     await assert.rejects(db.exec('select * from studio_notifications'),/permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('owner alert bar keeps error notices in the Desk and lets the owner clear them', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    await db.exec(`insert into studio_tasks(title,detail,lane,agent,status,attempts)
+      values ('Failed draft','Brief','Home','pam','failed',3)`);
+    await db.exec("insert into studio_notifications(event_key,kind) values ('mail:test','mail_attention')");
+    assert.deepEqual((await db.query<{ kind: string; status: string }>(
+      'select kind,status from studio_notifications order by kind'
+    )).rows, [
+      { kind: 'mail_attention', status: 'in_app' },
+      { kind: 'task_failed', status: 'in_app' }
+    ]);
+    assert.deepEqual((await db.query("select kind from studio_claim_notification('owner@example.com')")).rows, []);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual((await db.query('select * from studio_owner_alerts()')).rows, []);
+    assert.deepEqual((await db.query('select studio_clear_owner_alerts() as n')).rows, [{ n: 0 }]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const { rows } = await db.query<{ id: string; kind: string }>('select id,kind from studio_owner_alerts() order by kind');
+    assert.deepEqual(rows.map((row) => row.kind), ['mail_attention', 'task_failed']);
+    assert.deepEqual((await db.query('select studio_clear_owner_alert($1) as ok', [rows[0].id])).rows, [{ ok: true }]);
+    assert.deepEqual((await db.query('select kind from studio_owner_alerts()')).rows, [{ kind: 'task_failed' }]);
+    assert.deepEqual((await db.query('select studio_clear_owner_alerts() as n')).rows, [{ n: 1 }]);
+    assert.deepEqual((await db.query('select * from studio_owner_alerts()')).rows, []);
+    await assume(db, 'service_role');
+    assert.deepEqual((await db.query("select cleared_by from studio_notifications where kind='mail_attention'")).rows,
+      [{ cleared_by: ids.owner }]);
   } finally {
     await db.close();
   }

@@ -1,5 +1,5 @@
 # own. Studio Desk emails
-Review 01 • 12 December 2026 • Pending approval
+Review 01 • 13 December 2026 • Approved
 
 ## For John and the studio
 
