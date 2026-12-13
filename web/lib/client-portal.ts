@@ -1,3 +1,5 @@
+import { issuedNumberPattern } from './issued-documents.ts';
+
 export const paymentStatuses = ['not_set', 'deposit_due', 'deposit_paid', 'paid_in_full'] as const;
 export type PaymentStatus = (typeof paymentStatuses)[number];
 
@@ -52,6 +54,15 @@ export interface PortalQuote {
   sent_at: string | null;
 }
 
+export interface PortalDocument {
+  id: string;
+  number: string;
+  title: string;
+  version: number;
+  issued_on: string;
+  sent_at: string | null;
+}
+
 export interface ClientPortalData {
   project: {
     title: string;
@@ -65,6 +76,7 @@ export interface ClientPortalData {
   updates: PortalUpdate[];
   decisions: PortalDecision[];
   quote: PortalQuote | null;
+  documents: PortalDocument[];
 }
 
 const text = (value: unknown, max: number) =>
@@ -123,6 +135,21 @@ export function safePortal(value: unknown): ClientPortalData | null {
     }
   }
 
+  const documents = Array.isArray(raw.documents) ? raw.documents.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const row = item as Record<string, unknown>;
+    const id = isUuid(row.id) ? row.id : null;
+    const number = typeof row.number === 'string' && issuedNumberPattern.test(row.number) ? row.number : null;
+    const documentTitle = text(row.title, 160);
+    const version = whole(row.version, 1, 999);
+    const issued = typeof row.issued_on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.issued_on) ? row.issued_on : null;
+    if (!id || !number || !documentTitle || version === null || !issued) return [];
+    return [{
+      id, number, title: documentTitle, version, issued_on: issued,
+      sent_at: typeof row.sent_at === 'string' ? row.sent_at : null
+    }];
+  }) : [];
+
   return {
     project: {
       title,
@@ -135,7 +162,8 @@ export function safePortal(value: unknown): ClientPortalData | null {
     },
     updates,
     decisions,
-    quote
+    quote,
+    documents
   };
 }
 
@@ -156,6 +184,10 @@ export function isPortalImageUrl(value: unknown): value is string {
 
 export function portalImagePath(token: string, update: string): string {
   return `/client/${token}/photo/${update}`;
+}
+
+export function portalDocumentPath(token: string, document: string): string {
+  return `/client/${token}/document/${document}`;
 }
 
 // The public image route fetches a staff-supplied URL. It must never reach a

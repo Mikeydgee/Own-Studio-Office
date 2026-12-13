@@ -19,6 +19,7 @@ const notices: Record<string, string> = {
   'queue-failed': 'The brief review could not be queued. You can try again from the project.',
   'signoff-requested': 'Sign-off marked as requested.',
   signed: 'Final sign-off recorded.',
+  'document-issued': 'Document filed and queued. The client email carries the stored PDF.',
   'signoff-blocked': 'Confirm that all snags are closed and check the current sign-off status.',
   changed: 'The project changed while you were working. Review the latest details and try again.',
   invalid: 'Check the fields, dates and lengths before continuing.',

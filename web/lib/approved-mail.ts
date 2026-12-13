@@ -3,6 +3,7 @@ import 'server-only';
 import { outboundConfigured, studioFromAddress } from './config.ts';
 import { mailboxById, mailboxConfigFromEnv, senderIdentity } from './mailboxes.ts';
 import { fileBucket } from './intake-files.ts';
+import { mailAttachment } from './mail-attachment.ts';
 import { messageId, threadReferences } from './mail-thread.ts';
 import { resendSendingToken } from './resend-sending.ts';
 import { systemClient } from './supabase.ts';
@@ -21,6 +22,7 @@ export interface ClaimedMail {
   approved_by: string;
   claim_token: string;
   quote_document_id?: string | null;
+  document_id?: string | null;
   mailbox_id?: string | null;
   in_reply_to?: string | null;
   thread_references?: string | null;
@@ -79,20 +81,25 @@ export async function sendApprovedMail(deps: { db?: ReturnType<typeof systemClie
   }
   const sender = mailbox ? senderIdentity(mailbox) : studioFromAddress();
 
-  // A quote email carries its stored PDF. A missing file stops the send, so
-  // the queue keeps the row for a retry instead of sending a broken promise.
-  let attachments: { filename: string; content: string }[] | undefined;
-  if (mail.quote_document_id) {
-    const { data: document, error: documentError } = await db.from('studio_quote_documents')
-      .select('storage_path,version').eq('id', mail.quote_document_id).maybeSingle();
-    if (documentError || !document) throw new Error('Quote document unavailable');
-    const { data: file, error: fileError } = await db.storage.from(fileBucket).download(document.storage_path);
-    if (fileError || !file) throw new Error('Quote document could not be read');
-    attachments = [{
-      filename: `Own-quote-v${document.version}.pdf`,
-      content: Buffer.from(await file.arrayBuffer()).toString('base64')
-    }];
-  }
+  // A document or quote email carries its stored PDF. A missing file stops the
+  // send, so the queue keeps the row for a retry instead of sending a broken
+  // promise.
+  const attachments = await mailAttachment(mail, {
+    async document(id) {
+      const { data, error } = await db.from('studio_issued_documents')
+        .select('storage_path,number').eq('id', id).maybeSingle();
+      return error || !data ? null : data as { storage_path: string; number: string };
+    },
+    async quote(id) {
+      const { data, error } = await db.from('studio_quote_documents')
+        .select('storage_path,version').eq('id', id).maybeSingle();
+      return error || !data ? null : data as { storage_path: string; version: number };
+    },
+    async download(path) {
+      const { data, error } = await db.storage.from(fileBucket).download(path);
+      return error || !data ? null : data.arrayBuffer();
+    }
+  });
 
   let reply: Response;
   const parent = messageId(mail.in_reply_to);

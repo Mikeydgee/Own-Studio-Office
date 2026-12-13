@@ -3,8 +3,8 @@ import { notFound } from 'next/navigation';
 import { stages } from '../../../lib/project';
 import { workerConfigured } from '../../../lib/config';
 import {
-  canClientSign, isPortalToken, paymentLabel, portalImagePath, portalNoticeIsError, portalNotices,
-  safePortal, type ClientPortalData
+  canClientSign, isPortalToken, paymentLabel, portalDocumentPath, portalImagePath,
+  portalNoticeIsError, portalNotices, safePortal, type ClientPortalData
 } from '../../../lib/client-portal';
 import { systemClient } from '../../../lib/supabase';
 import { AuthShell } from '../../shell';
@@ -91,6 +91,22 @@ export default async function ClientStatus({ params, searchParams }: {
             <p className="prose">{update.note}</p>
           </article>)}
         </div> : <p className="muted">No updates have been shared yet.</p>}
+      </section>
+
+      <section className="panel" id="documents" aria-labelledby="documents-title">
+        <div className="panel-heading">
+          <div><p className="eyebrow">Your documents</p><h2 id="documents-title">Issued copies</h2></div>
+        </div>
+        {portal.documents.length > 0 ? <ul className="enquiry-list">
+          {portal.documents.map((document) => <li key={document.id}>
+            <a className="enquiry-row" href={portalDocumentPath(token, document.id)}>
+              <div><small>{document.number} · Version {document.version}</small><strong>{document.title}</strong></div>
+              <div><small>Issued</small><strong>{dateText(document.issued_on)}</strong></div>
+              {document.sent_at && <div><small>Sent</small><strong>{dateText(document.sent_at)}</strong></div>}
+              <span className="text-link">Open PDF</span>
+            </a>
+          </li>)}
+        </ul> : <p className="muted">No document has been issued to you yet.</p>}
       </section>
 
       <section className="panel" id="decisions" aria-labelledby="decisions-title">

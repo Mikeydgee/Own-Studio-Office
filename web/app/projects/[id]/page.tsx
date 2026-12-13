@@ -12,6 +12,7 @@ import { ClientPortalPanel, type PortalDecisionRow, type PortalUpdateRow } from 
 import type { PortalProject } from '../../../lib/client-portal';
 import { DrawingIssues, drawingPageSize } from '../drawing-issues';
 import { DecisionRegister, decisionPageSize } from '../decision-register';
+import { IssuedDocuments, type IssuedDelivery, type IssuedRow } from '../issued-documents';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +29,7 @@ export default async function ProjectDetail({ params, searchParams }: {
   const firstDecision = decisionPage * decisionPageSize;
   const activeDrawings = () => db.from('studio_drawing_issues').select('id,drawing_ref,revision,voided_at')
     .eq('project_id', id).is('voided_at', null);
-  const [project, activity, review, clientLink, drawingIssues, decisionRows, drawingOptions, selectedDrawing, portalUpdates, portalDecisions, enquiries] = await Promise.all([
+  const [project, activity, review, clientLink, drawingIssues, decisionRows, drawingOptions, selectedDrawing, portalUpdates, portalDecisions, enquiries, issuedDocuments] = await Promise.all([
     db.from('studio_projects').select('*').eq('id', id).maybeSingle(),
     db.from('studio_project_activity').select('id,actor,text,created_at')
       .eq('project_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(8),
@@ -50,8 +51,17 @@ export default async function ProjectDetail({ params, searchParams }: {
       .eq('project_id', id).order('created_at', { ascending: false }).limit(20),
     db.from('studio_project_decisions').select('id,title,status,client_visible,needed_by')
       .eq('project_id', id).eq('status', 'open').order('created_at', { ascending: false }).limit(50),
-    getEnquiries().catch(() => [])
+    getEnquiries().catch(() => []),
+    db.from('studio_issued_documents')
+      .select('id,number,template_title,version,status,issued_on,sent_at,client_name,client_email,created_at')
+      .eq('project_id', id).order('created_at', { ascending: false }).limit(100)
   ]);
+  const documentRows = (issuedDocuments.data ?? []) as Omit<IssuedRow, 'delivery'>[];
+  const deliveries = documentRows.length
+    ? await db.from('studio_outbox').select('document_id,status,provider_id,sent_at,failure_reason,recipient')
+      .in('document_id', documentRows.map((row) => row.id)).overrideTypes<
+        ({ document_id: string } & IssuedDelivery)[], { merge: false }>()
+    : { data: [] as ({ document_id: string } & IssuedDelivery)[], error: null };
   if (project.error || activity.error || review.error) {
     return <Shell active="projects" owner={owner}><p className="notice" role="alert">The project could not be loaded. Check the Studio Desk database and refresh.</p></Shell>;
   }
@@ -75,6 +85,10 @@ export default async function ProjectDetail({ params, searchParams }: {
       </div>
       <p className="integration-note">Submit a receipt or review what has been committed, invoiced and paid for this project.</p>
     </section>
+    <IssuedDocuments unavailable={Boolean(issuedDocuments.error)}
+      documents={issuedDocuments.error ? null : documentRows.map((row) => ({
+        ...row, delivery: (deliveries.data ?? []).find((entry) => entry.document_id === row.id) ?? null
+      }))} />
     <DrawingIssues project={id} issues={drawingIssues.error ? null : drawingIssues.data ?? []} owner={owner} notice={drawing} page={drawingPage} />
     <ClientPortalPanel project={project.data as unknown as PortalProject}
       updates={portalUpdates.error ? null : (portalUpdates.data ?? []) as PortalUpdateRow[]}
