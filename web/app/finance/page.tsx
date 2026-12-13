@@ -1,6 +1,7 @@
 import { requireMember } from '../../lib/access';
 import { expenseSummary, filterExpenses, isFinanceDate, possibleDuplicateIds, type Expense } from '../../lib/finance';
 import { londonToday } from '../../lib/growth';
+import { incomeSummary, projectMargin, type Income } from '../../lib/income';
 import { isEnquiryId } from '../../lib/studio';
 import { Shell } from '../shell';
 import { FinanceView } from './view';
@@ -32,7 +33,17 @@ export default async function Finance({ searchParams }: {
       .eq('status', 'approved').order('title').limit(500)
   ]);
 
+  const incomeResult = owner
+    ? await db.from('studio_income')
+      .select('id,project_id,customer,reference,kind,status,amount_pence,paid_pence,issued_on,due_on,paid_on,notes,created_by,created_at,updated_at,version,voided_at,voided_by,void_reason')
+      .order('issued_on', { ascending: false }).order('created_at', { ascending: false }).limit(2000)
+    : { data: [] as Income[], error: null };
+
   const allRows = (expenses.data ?? []) as Expense[];
+  const incomeRows = ((incomeResult.data ?? []) as Income[])
+    .filter((row) => !project || row.project_id === project);
+  const incomeFigures = owner ? incomeSummary(incomeRows, start, end, today) : null;
+  const margins = owner ? projectMargin(incomeRows, allRows) : [];
   const periodRows = allRows.filter((row) => row.document_date >= start && row.document_date <= end
     && (!project || row.project_id === project));
   const rows = filterExpenses(periodRows, { evidence });
@@ -57,9 +68,12 @@ export default async function Finance({ searchParams }: {
       evidence={evidence}
       duplicateIds={duplicateIds}
       summary={summary}
+      income={incomeRows}
+      incomeFigures={incomeFigures}
+      margins={margins}
       add={params.add === '1'}
       notice={params.notice}
-      unavailable={Boolean(expenses.error)}
+      unavailable={Boolean(expenses.error || incomeResult.error)}
     />
   </Shell>;
 }

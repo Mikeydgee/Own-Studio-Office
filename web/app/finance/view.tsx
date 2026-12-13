@@ -3,7 +3,11 @@ import { AlertTriangle, Download, ExternalLink, Plus, ReceiptText } from 'lucide
 import {
   expenseCategories, expenseStatuses, financeDate, formatExpensePounds, type Expense, type ExpenseSummary
 } from '../../lib/finance';
+import {
+  formatIncomePounds, incomeDate, incomeKinds, incomeStatuses, type Income, type IncomeSummary, type ProjectMargin
+} from '../../lib/income';
 import { markExpenseInvoiced, markExpensePaid, submitExpense, voidExpense } from './actions';
+import { recordIncomePayment, submitIncome, voidIncome } from './income-actions';
 import styles from './finance.module.css';
 
 const notices: Record<string, string> = {
@@ -13,10 +17,16 @@ const notices: Record<string, string> = {
   voided: 'The expense is voided. The row stays in the ledger for the audit trail.',
   invalid: 'Check the supplier, reference, date, amount and VAT.',
   denied: 'Only an owner can settle or void an expense.',
-  changed: 'That expense changed. Refresh and try again.'
+  changed: 'That expense changed. Refresh and try again.',
+  'income-saved': 'Income saved. It now appears in the income list.',
+  'income-paid': 'Payment recorded. The row updates to part paid or paid.',
+  'income-voided': 'Income voided. The row stays in the ledger for the audit trail.',
+  'income-invalid': 'Check the customer, dates, amount and reference.',
+  'income-changed': 'That income row changed. Refresh and try again.'
 };
 
-const goodNotice = (notice?: string) => notice === 'saved' || notice === 'invoiced' || notice === 'paid' || notice === 'voided';
+const goodNotice = (notice?: string) => notice === 'saved' || notice === 'invoiced' || notice === 'paid'
+  || notice === 'voided' || notice === 'income-saved' || notice === 'income-paid' || notice === 'income-voided';
 
 interface ProjectOption { id: string; title: string }
 interface SourcingOption { id: string; project_id: string; title: string; status: string }
@@ -192,8 +202,104 @@ function ExpenseForm({ projects, sourcing, decisions, today, project, startOpen 
   </details>;
 }
 
-export function FinanceView({ expenses, projects, sourcing, decisions, owner, today, from, to, project, evidence, duplicateIds, summary, add, notice, unavailable }: {
+function IncomeRow({ row, projects, today }: { row: Income; projects: Map<string, string>; today: string }) {
+  const projectName = row.project_id ? projects.get(row.project_id) : null;
+  const voided = Boolean(row.voided_at) || row.status === 'void';
+  const remaining = row.amount_pence - row.paid_pence;
+  const open = row.status === 'due' || row.status === 'part_paid';
+  const overdue = !voided && open && row.due_on !== null && row.due_on < today;
+  const tone = voided ? 'failed' : row.status === 'paid' ? 'done' : 'review';
+
+  return <li className={styles.row} data-voided={voided}>
+    <div className={styles.rowMain}>
+      <div className={styles.rowTop}>
+        <span className="status" data-status={tone}>{voided ? 'Void' : incomeStatuses[row.status]}</span>
+        <span className={styles.category}>{incomeKinds[row.kind]}</span>
+        {overdue && <span className="status" data-status="attention">Overdue</span>}
+      </div>
+      <div className={styles.headline}>
+        <h3>{row.customer}</h3>
+        <strong>{formatIncomePounds(row.amount_pence)}</strong>
+      </div>
+      <p className={styles.reference}>
+        {row.reference ?? 'No reference'} · issued {incomeDate(row.issued_on)}
+        {row.due_on ? ` · due ${incomeDate(row.due_on)}` : ''}
+      </p>
+      <p className={styles.meta}>
+        {row.project_id ? <Link href={`/projects/${row.project_id}`}>{projectName ?? 'Project'}</Link> : 'No project'}
+        {' · '}Paid {formatIncomePounds(row.paid_pence)}
+        {!voided && remaining > 0 && <> · Outstanding {formatIncomePounds(remaining)}</>}
+        {row.paid_on && <> · Last payment {incomeDate(row.paid_on)}</>}
+      </p>
+      {row.notes && <p className={styles.notes}>{row.notes}</p>}
+      {voided && <p className={styles.links}>Voided {incomeDate(row.voided_at?.slice(0, 10) ?? null)}: {row.void_reason}</p>}
+    </div>
+
+    {!voided && <div className={styles.actions}>
+      {remaining > 0 && <form className={styles.actionForm} action={recordIncomePayment}>
+        <input type="hidden" name="income" value={row.id} />
+        <input type="hidden" name="version" value={row.version} />
+        <input type="hidden" name="project" value={row.project_id ?? ''} />
+        <label>Payment amount<input name="amount" inputMode="decimal" required maxLength={20}
+          defaultValue={(remaining / 100).toFixed(2)} /></label>
+        <label>Paid on<input name="paid_on" type="date" required defaultValue={today}
+          min={row.issued_on} max={today} /></label>
+        <button className="button">Record payment</button>
+      </form>}
+
+      <details className={styles.void}>
+        <summary>Void this row</summary>
+        <form className={styles.actionForm} action={voidIncome}>
+          <input type="hidden" name="income" value={row.id} />
+          <input type="hidden" name="version" value={row.version} />
+          <input type="hidden" name="project" value={row.project_id ?? ''} />
+          <label>Reason<input name="reason" required maxLength={500} placeholder="Raised in error" /></label>
+          <button className="button secondary">Void income</button>
+        </form>
+      </details>
+    </div>}
+  </li>;
+}
+
+function IncomeForm({ projects, today, project }: {
+  projects: ProjectOption[]; today: string; project?: string;
+}) {
+  return <details className={styles.add} id="income-add">
+    <summary className={styles.addSummary}><Plus size={16} aria-hidden /> Add an invoice or receipt</summary>
+    <form className={`stack ${styles.addForm}`} action={submitIncome}>
+      <div className="form-grid">
+        <label>Customer<input name="customer" required maxLength={160} placeholder="Customer or company" /></label>
+        <label>Project<select name="project" defaultValue={project ?? ''}>
+          <option value="">No project</option>
+          {projects.map((option) => <option value={option.id} key={option.id}>{option.title}</option>)}
+        </select></label>
+      </div>
+      <div className="form-grid">
+        <label>Kind<select name="kind" defaultValue="invoice">
+          {Object.entries(incomeKinds).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+        </select></label>
+        <label>Reference<input name="reference" maxLength={40} placeholder="INV-1042" /></label>
+      </div>
+      <div className="form-grid">
+        <label>Amount in pounds<input name="amount" inputMode="decimal" required maxLength={20}
+          placeholder="2400.00" /></label>
+        <label>Issued on<input name="issued_on" type="date" required defaultValue={today} max={today} /></label>
+      </div>
+      <div className="form-grid">
+        <label>Due on<input name="due_on" type="date" /></label>
+        <label>Notes<input name="notes" maxLength={500} placeholder="What the invoice covers" /></label>
+      </div>
+      <p className={styles.hint}>Income is owner-only. A payment can be part of the amount; the row becomes paid when the total arrives.</p>
+      <button className="button"><ReceiptText size={15} aria-hidden /> Save income</button>
+    </form>
+  </details>;
+}
+
+export function FinanceView({ expenses, projects, sourcing, decisions, owner, today, from, to, project, evidence, duplicateIds, summary, income, incomeFigures, margins, add, notice, unavailable }: {
   expenses: Expense[];
+  income: Income[];
+  incomeFigures: IncomeSummary | null;
+  margins: ProjectMargin[];
   projects: ProjectOption[];
   sourcing: SourcingOption[];
   decisions: DecisionOption[];
@@ -303,5 +409,73 @@ export function FinanceView({ expenses, projects, sourcing, decisions, owner, to
             sourcing={purchaseNames} decisions={changeNames} owner={owner} today={today} duplicates={duplicates} />)}
         </ul>}
     </section>
+
+    {owner && incomeFigures && <section className={styles.summary} aria-label="Income totals">
+      <div className={styles.metric}>
+        <span>Invoiced</span>
+        <strong>{formatIncomePounds(incomeFigures.invoicedPence)}</strong>
+        <small>Issued in this period</small>
+      </div>
+      <div className={styles.metric} data-tone="done">
+        <span>Received</span>
+        <strong>{formatIncomePounds(incomeFigures.receivedPence)}</strong>
+        <small>Payments in this period</small>
+      </div>
+      <div className={styles.metric} data-tone="review">
+        <span>Outstanding</span>
+        <strong>{formatIncomePounds(incomeFigures.outstandingPence)}</strong>
+        <small>{incomeFigures.openCount} open {incomeFigures.openCount === 1 ? 'row' : 'rows'}</small>
+      </div>
+      <div className={styles.metric} data-tone={incomeFigures.overdueCount ? 'review' : 'done'}>
+        <span>Overdue</span>
+        <strong>{incomeFigures.overdueCount}</strong>
+        <small>Past the due date</small>
+      </div>
+    </section>}
+
+    {owner && <section className="panel">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Income</p><h2>What customers owe</h2></div>
+        <ReceiptText size={18} aria-hidden />
+      </div>
+      <IncomeForm projects={projects} today={today} project={project} />
+      <p className={styles.summaryNote}>
+        Invoiced and received follow the ledger dates above. Outstanding is every unpaid row, whatever its date.
+      </p>
+    </section>}
+
+    {owner && <section className="panel" id="income">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Income</p><h2>Invoices and receipts</h2></div>
+        <span className="status">{income.length} {income.length === 1 ? 'row' : 'rows'}</span>
+      </div>
+      {income.length === 0
+        ? <div className="empty">
+          <h2>No income in this view.</h2>
+          <p>Add the first invoice above, or clear the project filter.</p>
+        </div>
+        : <ul className={styles.ledger}>
+          {income.map((row) => <IncomeRow key={row.id} row={row} projects={projectNames} today={today} />)}
+        </ul>}
+    </section>}
+
+    {owner && project && margins.length > 0 && <section className="panel" aria-label="Project margin">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Project margin</p><h2>{projectNames.get(project) ?? 'Project'}</h2></div>
+      </div>
+      <ul className={styles.ledger}>
+        {margins.map((row) => <li className={styles.row} key={row.projectId}>
+          <div className={styles.rowMain}>
+            <div className={styles.headline}>
+              <h3>Received minus paid spend</h3>
+              <strong>{formatIncomePounds(row.marginPence)}</strong>
+            </div>
+            <p className={styles.meta}>
+              Received {formatIncomePounds(row.receivedPence)} · Paid spend {formatIncomePounds(row.spentPence)}
+            </p>
+          </div>
+        </li>)}
+      </ul>
+    </section>}
   </>;
 }
