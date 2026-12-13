@@ -1,6 +1,6 @@
 import 'server-only';
 import { monthlyTokenCap } from './config';
-import { buildModelRequest, readModelReply, resolveModelSettings } from './ai-providers';
+import { buildModelRequest, modelErrorReason, readModelReply, resolveModelSettings } from './ai-providers';
 import { systemClient } from './supabase';
 
 export class ModelBudgetReached extends Error {}
@@ -28,7 +28,8 @@ export async function generateText(taskId: string, system: string, content: stri
         body: JSON.stringify(request.body)
       });
       if (!reply.ok) {
-        reason = `status ${reply.status}`;
+        const detail = await reply.json().then(modelErrorReason).catch(() => null);
+        reason = `status ${reply.status}${detail ? ` (${detail})` : ''}`;
       } else {
         parsed = readModelReply(settings, await reply.json());
         if (parsed?.text) break;
@@ -60,14 +61,19 @@ export async function testModelConnection(): Promise<{ ok: boolean; message: str
   if (!settings) return { ok: false, message: 'No AI provider is configured. Save the provider, key and model, then deploy.' };
   const started = Date.now();
   try {
-    const request = buildModelRequest(settings, 'Reply with the single word OK.', 'Connection test.', 16);
+    // Plain text, not JSON: DeepSeek refuses json_object without the word
+    // "json" in the prompt, and the test has no reason to ask for JSON.
+    const request = buildModelRequest(settings, 'Reply with the single word OK.', 'Connection test.', 16, false);
     const reply = await fetch(request.url, {
       method: 'POST',
       headers: request.headers,
       signal: AbortSignal.timeout(10_000),
       body: JSON.stringify(request.body)
     });
-    if (!reply.ok) return { ok: false, message: `${settings.label} returned an error (${reply.status}). Check the key, model and provider balance.` };
+    if (!reply.ok) {
+      const reason = await reply.json().then(modelErrorReason).catch(() => null);
+      return { ok: false, message: `${settings.label} returned error ${reply.status}${reason ? `: ${reason}` : ''}. Check the key, model, provider balance and base URL.` };
+    }
     const parsed = readModelReply(settings, await reply.json());
     if (!parsed?.text) return { ok: false, message: `${settings.label} returned an empty reply. Try again.` };
     return { ok: true, message: `${settings.label} answered with ${settings.model} in ${Date.now() - started} ms.` };

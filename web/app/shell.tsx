@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowUpRight, BookOpen, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, PackageSearch, ReceiptText, Search, Send, TrendingUp, Users } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ChevronDown, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, PackageSearch, ReceiptText, Search, Send, Settings, TrendingUp, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { londonToday } from '../lib/growth';
 import { signOut } from './auth-actions';
@@ -38,6 +38,23 @@ export function Shell({ active, owner, preview, children }: {
     ...(owner && !preview ? [{ key: 'own-site', label: 'own.site', icon: Globe, path: '/own.site' }] : []),
     ...(owner ? [{ key: 'integrations', label: 'Integrations', icon: Plug, path: preview ? '/preview?view=integrations' : '/integrations' }] : [])
   ];
+  const byKey = new Map<string, (typeof items)[number]>(items.map((item) => [item.key, item] as const));
+  const pick = (...keys: string[]) => keys.flatMap((key) => {
+    const item = byKey.get(key);
+    return item ? [item] : [];
+  });
+  // The menu is nested: work stays flat, and the groups hold the rest.
+  const groups = [
+    { key: 'crm', label: 'CRM', icon: Users, items: pick('bookings', 'enquiries', 'questions', 'follow-ups', 'customers') },
+    { key: 'own-ops', label: 'Own-Ops', icon: BriefcaseBusiness, items: pick('finance', 'sourcing', 'growth') },
+    { key: 'settings', label: 'Settings', icon: Settings, items: pick('integrations', 'templates', 'knowledge') }
+  ];
+  const groupedKeys = new Set(groups.flatMap((group) => group.items.map((item) => item.key)));
+  const primary = items.filter((item) => !groupedKeys.has(item.key));
+  const navLink = (item: (typeof items)[number]) =>
+    <Link className="nav-link" aria-current={active === item.key ? 'page' : undefined} key={item.key} href={item.path}>
+      <item.icon aria-hidden size={17} strokeWidth={1.65} /><span>{item.label}</span>
+    </Link>;
   return <div className="shell">
     {!preview && <RegisterStudioWorker />}
     <SearchShortcut preview={preview} />
@@ -51,10 +68,15 @@ export function Shell({ active, owner, preview, children }: {
         <input name="q" type="search" maxLength={80} placeholder="Search the Desk" aria-label="Search the Desk" />
       </form>
       <nav aria-label="Workspace">
-        {items.map(({ key, label, icon: Icon, path }) =>
-          <Link className="nav-link" aria-current={active === key ? 'page' : undefined} key={key} href={path}>
-            <Icon aria-hidden size={17} strokeWidth={1.65} /><span>{label}</span>
-          </Link>)}
+        {primary.map(navLink)}
+        {groups.filter((group) => group.items.length > 0).map((group) =>
+          <details className="nav-group" key={group.key} open={group.items.some((item) => item.key === active)}>
+            <summary>
+              <group.icon aria-hidden size={17} strokeWidth={1.65} /><span>{group.label}</span>
+              <ChevronDown className="nav-chevron" aria-hidden size={14} />
+            </summary>
+            <div className="nav-group-links">{group.items.map(navLink)}</div>
+          </details>)}
       </nav>
       <div className="sidebar-footer">
         <p>Own. Interior Design</p>
