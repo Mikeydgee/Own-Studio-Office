@@ -811,3 +811,49 @@ h3{font-size:1.55rem}
 .notice-bar-actions{display:flex;justify-content:flex-end;padding:10px 15px;border-top:1px solid var(--rule)}
 .notice-bar-actions .button{min-height:36px;padding:8px 13px;font-size:10px}
 @media(max-width:560px){.notice-bar-item{gap:10px}.notice-bar-item p{font-size:12px}}
+
+/* Social studio: campaign plan, copy blocks and the stored archive. */
+.social-studio{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:18px;align-items:start;margin-bottom:20px}
+.social-aside .project-card-body{padding:18px}
+.social-aside h2{font-size:1.6rem;margin-bottom:4px}
+.social-fieldset{border:0;padding:0;margin:0;display:grid;gap:8px}
+.social-fieldset legend{font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--soft);margin-bottom:6px}
+.social-fieldset>.muted{font-size:12px;margin:0}
+.social-channel-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:8px}
+.social-channel-options label{display:flex;gap:8px;align-items:flex-start;padding:10px;border:1px solid var(--rule);background:var(--plaster);font-size:12px;line-height:1.35}
+.social-channel-options input{margin-top:3px;flex-shrink:0}
+.social-channel-options span{display:grid;gap:2px}
+.social-channel-options strong{font-weight:600}
+.social-channel-options small{color:var(--soft);font-size:11px}
+.social-archive td:first-child small{display:block;color:var(--soft);font-size:11px;margin-top:3px;max-width:420px;overflow-wrap:anywhere}
+.social-archive td:first-child{white-space:normal}
+.social-brief-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;margin:0}
+.social-brief-grid dt{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);font-weight:600}
+.social-brief-grid dd{margin:4px 0 0;font-size:14px}
+.social-streams{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+.social-stream{border:1px solid var(--rule);background:var(--plaster);padding:14px}
+.social-stream h3{font-size:1.4rem;margin:0 0 6px}
+.social-stream p{font-size:12px;color:var(--soft);margin:6px 0 0}
+.social-stream .social-stream-reason{color:var(--ink);font-size:13px}
+.social-facts>summary{padding:15px 16px;cursor:pointer;font-weight:600;font-size:15px}
+.social-facts .project-card-body{border-top:1px solid var(--rule);padding-top:14px}
+.social-stream-posts+.social-stream-posts{margin-top:22px;border-top:1px solid var(--rule);padding-top:18px}
+.social-stream-posts>h3{margin:0 0 10px;font-size:1.6rem}
+.social-stream-posts>h3 small{font:400 11px/1 var(--sans);color:var(--soft);letter-spacing:.08em;text-transform:uppercase;margin-left:8px}
+.social-plan-post{border:1px solid var(--rule);background:var(--card);padding:14px;margin-bottom:10px}
+.social-plan-post-top{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:6px}
+.social-plan-post h4{font:600 1.1rem/1.3 var(--sans);margin:0 0 8px;overflow-wrap:anywhere}
+.social-date{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--soft);white-space:nowrap}
+.social-post-detail{border-top:1px solid var(--rule);padding-top:8px}
+.social-post-detail>summary{cursor:pointer;font-size:12px;font-weight:600}
+.social-post-detail>div{margin-top:10px}
+.social-post-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.social-copy{border:1px solid var(--rule);background:var(--plaster);min-width:0}
+.social-copy-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--rule)}
+.social-copy-head span{font-size:10px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--accent)}
+.social-copy-head button{font-size:11px;font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.social-copy pre{margin:0;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;font:400 12px/1.5 var(--sans);color:var(--ink)}
+.social-copy p{margin:0;padding:0 10px 7px;color:var(--soft);font-size:11px}
+.social-steps{margin:0;padding-left:20px;display:grid;gap:8px;font-size:13px;color:var(--soft)}
+.social-steps li{overflow-wrap:anywhere}
+@media(max-width:1000px){.social-studio{grid-template-columns:1fr}.social-post-grid{grid-template-columns:1fr}}

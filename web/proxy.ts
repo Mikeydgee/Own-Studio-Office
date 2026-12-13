@@ -55,4 +55,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ['/', '/sign-in', '/mfa', '/office', '/brief', '/finance', '/growth', '/search', '/knowledge', '/handoffs', '/templates', '/templates/library', '/templates/fill/:path*', '/enquiries', '/questions', '/follow-ups', '/answers', '/projects/:path*', '/sourcing', '/sourcing/:path*', '/book', '/bookings', '/bookings/:path*', '/booking/:path*', '/customers', '/own.site', '/integrations', '/preview', '/client/:path*'] };
+export const config = { matcher: ['/', '/sign-in', '/mfa', '/office', '/brief', '/finance', '/growth', '/growth/:path*', '/search', '/knowledge', '/handoffs', '/templates', '/templates/library', '/templates/fill/:path*', '/enquiries', '/questions', '/follow-ups', '/answers', '/projects/:path*', '/sourcing', '/sourcing/:path*', '/book', '/bookings', '/bookings/:path*', '/booking/:path*', '/customers', '/own.site', '/integrations', '/preview', '/client/:path*'] };

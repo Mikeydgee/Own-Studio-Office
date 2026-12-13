@@ -81,7 +81,7 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_email_suppressions', 'studio_project_updates', 'studio_sourcing_items', 'studio_bookings',
       'studio_webhook_endpoints', 'studio_webhook_deliveries', 'studio_webhook_attempts',
       'studio_api_tokens', 'studio_api_activity', 'studio_api_idempotency', 'studio_inbound_events',
-      'studio_expenses', 'studio_handoffs']) {
+      'studio_expenses', 'studio_handoffs', 'studio_social_plans']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
     assert.deepEqual((await db.query<{ column_name: string }>(
@@ -144,6 +144,9 @@ test('migrations apply in order to a clean Postgres database', async () => {
     )).rows.map((row) => row.routine_name), [
       'studio_expense_mark_invoiced', 'studio_expense_mark_paid', 'studio_expense_void', 'studio_submit_expense'
     ]);
+    assert.deepEqual((await db.query<{ routine_name: string }>(
+      "select routine_name from information_schema.routines where routine_name='studio_save_social_plan'"
+    )).rows.map((row) => row.routine_name), ['studio_save_social_plan']);
     assert.deepEqual((await db.query<{ column_name: string }>(
       "select column_name from information_schema.columns where table_name='studio_sourcing_items' and column_name in ('committed_on','decision_id','delivery_confirmed_on','expected_on','finish','needed_on','quantity','void_reason','voided_at','voided_by') order by column_name"
     )).rows.map((row) => row.column_name), [
@@ -4356,6 +4359,63 @@ test('agents hand work through Michael and a direct hop needs an audited excepti
     assert.equal(followUpRow.hop, 2);
     assert.equal(followUpRow.chain_id, firstHandoff.chain_id);
     assert.equal(followUpRow.parent_id, firstHandoff.id);
+  } finally {
+    await db.close();
+  }
+});
+
+test('a social campaign plan is owner-only and keeps its exact copy', async () => {
+  const db = await install();
+  try {
+    const plan = {
+      title: 'Plan before palette',
+      posts: [{ id: 'w1-instagram' }, { id: 'w2-instagram' }],
+      streams: [{ id: 'instagram', label: 'Instagram' }]
+    };
+    const save = async (
+      channels: string[], starts = '2026-12-15', ends = '2026-12-28', weeks = 2,
+      posts = 2, angle = 'process', goal = 'Book three January consultations', title = 'Plan before palette'
+    ) => (await db.query<{ id: string | null }>(
+      `select studio_save_social_plan($1::text,$2::text,$3::text,$4::text,$5::text[],$6::date,$7::date,$8::smallint,$9::jsonb,$10::jsonb) as id`,
+      [title, goal, null, angle, channels, starts, ends, weeks,
+        JSON.stringify({ ...plan, posts: Array.from({ length: posts }, (_, index) => ({ id: `p${index + 1}` })) }), null]
+    )).rows[0]?.id ?? null;
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal(await save(['instagram']), null);
+    assert.equal((await db.query('select id from studio_social_plans')).rows.length, 0);
+
+    await assume(db, 'anon');
+    await assert.rejects(db.query('select * from studio_social_plans'), /permission denied/);
+    await assert.rejects(db.query(
+      `select studio_save_social_plan('Plan before palette','Book three January consultations',null,'process',$1::text[],'2026-12-15'::date,'2026-12-28'::date,2::smallint,$2::jsonb,null)`,
+      [['instagram'], JSON.stringify(plan)]
+    ), /permission denied/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const id = await save(['instagram']);
+    assert.match(id ?? '', /^[0-9a-f-]{36}$/);
+    const row = (await db.query<{
+      title: string; channels: string[]; weeks: number; post_count: number;
+      starts_on: string | Date; ends_on: string | Date; plan: { posts: { id: string }[] };
+    }>('select title,channels,weeks,post_count,starts_on,ends_on,plan from studio_social_plans where id=$1', [id])).rows[0];
+    assert.equal(row.title, 'Plan before palette');
+    assert.deepEqual(row.channels, ['instagram']);
+    assert.equal(row.weeks, 2);
+    assert.equal(row.post_count, 2);
+    assert.equal(row.plan.posts.length, 2);
+    assert.equal(new Date(row.starts_on).toISOString().slice(0, 10), '2026-12-15');
+    assert.equal(new Date(row.ends_on).toISOString().slice(0, 10), '2026-12-28');
+
+    assert.equal(await save(['instagram', 'instagram']), null);
+    assert.equal(await save(['email']), null);
+    assert.equal(await save(['instagram'], '2026-12-15', '2026-12-29'), null);
+    assert.equal(await save(['instagram'], '2026-12-15', '2026-12-28', 1, 1), null);
+    assert.equal(await save(['instagram'], '2026-12-15', '2026-12-28', 2, 3), null);
+    assert.equal(await save(['instagram'], '2026-12-15', '2026-12-28', 2, 2, 'other'), null);
+    assert.equal(await save(['instagram', 'pinterest', 'facebook', 'linkedin']), null);
+    assert.equal(await save(['instagram'], '2026-12-15', '2026-12-28', 2, 2, 'process', ''), null);
+    assert.equal((await db.query<{ count: number }>('select count(*)::int as count from studio_social_plans')).rows[0].count, 1);
   } finally {
     await db.close();
   }

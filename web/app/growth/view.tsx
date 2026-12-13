@@ -545,6 +545,7 @@ export function GrowthView({ opportunities, campaigns, socialPosts = [], reviewF
       <div><p className="eyebrow">Owner view</p><h1>Growth<span className="period">.</span></h1>
         <p>Leads, campaigns and what the studio has learned. Add a lead when someone shows interest, then record what happened.</p></div>
       {!preview && <div className="project-buttons">
+        <Link className="button secondary" href="/growth/social">Social studio</Link>
         <a className="button secondary" href="#social-plan">Social plan</a>
         <a className="button" href="#add-lead"><Plus size={16} aria-hidden /> Add a lead</a>
       </div>}
