@@ -8,7 +8,7 @@ const notices: Record<string, { text: string; error: boolean }> = {
   saved: { text: 'Mailbox settings saved in Vercel. Deploy saved settings to activate them.', error: false },
   invalid: { text: 'Check each inbox address, receiving agent and at least one sending agent.', error: true },
   unavailable: { text: 'Vercel settings are unavailable. Connect Vercel above or try again.', error: true },
-  'test-sent': { text: 'Test email sent. If the receiving webhook is active, the new task will appear in Today.', error: false },
+  'test-sent': { text: 'Test email sent. It is marked as a test, so it does not create a task or a lead.', error: false },
   'test-failed': { text: 'Resend did not accept the test email. Check the sending key and the verified domain.', error: true },
   'test-unavailable': { text: 'This inbox is not configured and enabled yet.', error: true },
   'webhook-ready': { text: 'Receiving webhook saved. Deploy saved settings to activate the signing secret.', error: false },

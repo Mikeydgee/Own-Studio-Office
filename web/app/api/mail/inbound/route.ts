@@ -4,9 +4,29 @@ import { mailboxConfigFromEnv, matchMailbox } from '../../../../lib/mailboxes';
 import { messageId, threadReferences } from '../../../../lib/mail-thread';
 import { receivedIntake, saveIntake } from '../../../../lib/intake-files';
 import { resendAttachments } from '../../../../lib/resend-attachments';
+import { isMailboxTestMessage } from '../../../../lib/mailbox-test';
 import { isEmail } from '../../../../lib/studio';
+import { systemClient } from '../../../../lib/supabase';
 
 export const maxDuration = 25;
+
+/** An address that matches no mailbox would otherwise drop the email without
+a trace. Keep an alert in the Desk so the owner can recover it in Resend. */
+async function noteUnmatchedRecipient(emailId: string, recipients: string[], subject?: string) {
+  try {
+    const { error } = await systemClient().from('studio_notifications').insert({
+      event_key: `inbound-unmatched:${emailId}`,
+      kind: 'mail_attention',
+      payload: {
+        name: recipients.slice(0, 3).join(', ').slice(0, 200),
+        reference: (subject ?? '').trim().slice(0, 120)
+      }
+    });
+    if (error) console.error('Studio Desk unmatched inbound notice failed', error.message);
+  } catch {
+    console.error('Studio Desk unmatched inbound notice failed');
+  }
+}
 
 function bareAddress(value: string) {
   return (value.match(/<([^<>]+)>\s*$/)?.[1] ?? value).trim().toLowerCase();
@@ -46,6 +66,7 @@ export async function POST(request: Request) {
   const mailbox = matchMailbox(mailboxConfigFromEnv(), recipients);
   const legacy = process.env.STUDIO_INBOUND_ADDRESS?.trim().toLowerCase();
   if (!mailbox && !(legacy && recipients.includes(bareAddress(legacy)))) {
+    await noteUnmatchedRecipient(payload.email_id, recipients, payload.subject);
     return new Response(null, { status: 204 });
   }
 
@@ -63,6 +84,8 @@ export async function POST(request: Request) {
       headers?: Record<string, unknown>; attachments?: unknown[] };
     const sender = bareAddress(email.from ?? payload.from ?? '');
     const headers = Object.fromEntries(Object.entries(email.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
+    // The mailbox test only proves delivery. Never let it fill the Desk.
+    if (isMailboxTestMessage(email.subject ?? payload.subject, headers)) return new Response(null, { status: 204 });
     const parent = messageId(email.message_id) ?? messageId(headers['message-id']);
     const { files, skipped } = email.attachments?.length ? await resendAttachments(payload.email_id) : { files: [], skipped: false };
     const detail = email.text?.trim() || (files.length ? 'The sender supplied files with this email.' :

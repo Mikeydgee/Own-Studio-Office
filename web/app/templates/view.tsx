@@ -5,12 +5,13 @@ import {
   mergeFields, pendingTemplateRevision, suggestedMergeFields, templateRevisions,
   type EmailTemplateRecord, type EmailTemplateRevision
 } from '../../lib/email-template';
-import { createTemplate, reviewTemplate, reviseTemplate } from './actions';
+import { createTemplate, importLibraryTemplates, reviewTemplate, reviseTemplate } from './actions';
 
 const notices: Record<string, string> = {
   created: 'Template saved as needs review. It cannot send until the owner approves it.',
   revised: 'Revision saved as needs review. The approved copy stays available to send.',
   approved: 'Template approved. It is now available when sending from a task.',
+  imported: 'Studio library imported. The new emails are approved and can send from a task.',
   rejected: 'Revision rejected. The previous approved copy stays available to send.',
   invalid: 'Check the required fields, the field names and their lengths.',
   failed: 'The change could not be saved. Refresh and try again.',
@@ -69,7 +70,11 @@ export function TemplatesView({ templates, revisions, owner, viewer, notice, una
 
     {owner && <details className="panel brand-library">
       <summary>Own. template library · 48 emails and 27 PDF masters</summary>
-      <p className="muted">Approved 13 December 2026. Open Email to see placeholders or Fill in to enter values. Samples show example wording.</p>
+      <p className="muted">Approved studio library. Open Email to see placeholders or Fill in to enter values. Samples show example wording. Re-approve a master after you edit it.</p>
+      <form className="stack" action={importLibraryTemplates}>
+        <p className="muted">Import the 27 studio emails so they appear in the approved list and can send from a task. The 21 account, security and Desk notices are system messages; they stay here as reference.</p>
+        <button className="button secondary">Import the 27 studio emails</button>
+      </form>
       {Object.values(catalogue).map((entry) => <div key={entry.key}>
         <a href={`/templates/fill/${entry.key}`}>{entry.id} · {entry.title} — Fill in</a>
         <a href={`/templates/library?key=${entry.key}`} target="_blank" rel="noreferrer" aria-label={`View ${entry.title} email placeholders`}>Email</a>
