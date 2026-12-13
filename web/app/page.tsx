@@ -2,7 +2,8 @@ import { requireMember } from '../lib/access';
 import { modelConfigured, outboundConfigured } from '../lib/config';
 import type { EmailTemplate } from '../lib/email-template';
 import type { BriefingCounts } from '../lib/briefing';
-import { londonToday, shiftDate } from '../lib/growth';
+import { isOpenStage, londonToday, type OpportunityStage } from '../lib/growth';
+import { openPipelineStages, pipelineLimit, weekWindowIso } from '../lib/brief';
 import type { Mail, Task } from '../lib/studio';
 import type { Handoff } from '../lib/handoffs';
 import { mailboxConfigFromEnv } from '../lib/mailboxes';
@@ -52,20 +53,24 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
   const queue = (tasks.data ?? []) as Task[];
   let briefing: BriefingCounts | null = null;
   if (owner) {
-    const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    // The same London week window as the brief, so both screens agree.
+    const { window: week, fromIso } = weekWindowIso();
     const [documentsWaiting, templatesWaiting, sitesWaiting, questionsWaiting, followupsDue, leads, campaignsLive, mailSent, workDone] = await Promise.all([
       db.from('studio_documents').select('id', { count: 'exact', head: true }).eq('status', 'needs_review'),
       db.from('studio_email_templates').select('id', { count: 'exact', head: true }).eq('status', 'needs_review'),
       db.from('studio_site_suggestions').select('code', { count: 'exact', head: true }).in('state', ['new', 'held']),
       db.from('studio_questions').select('id', { count: 'exact', head: true }).eq('status', 'waiting'),
       db.from('studio_followups').select('id', { count: 'exact', head: true }).eq('status', 'open').lte('due_on', londonToday()),
-      db.from('studio_opportunities').select('value_pence,next_on').in('stage', ['new', 'scoping', 'proposal']).limit(200),
+      // The same rows and limit as the brief: newest first, then open only.
+      db.from('studio_opportunities').select('stage,value_pence,next_on')
+        .in('stage', openPipelineStages)
+        .order('updated_at', { ascending: false }).limit(pipelineLimit),
       db.from('studio_campaigns').select('id', { count: 'exact', head: true }).eq('status', 'live'),
-      db.from('studio_outbox').select('id', { count: 'exact', head: true }).eq('status', 'sent').gte('sent_at', weekAgo),
-      db.from('studio_tasks').select('id', { count: 'exact', head: true }).eq('status', 'done').gte('closed_at', weekAgo)
+      db.from('studio_outbox').select('id', { count: 'exact', head: true }).eq('status', 'sent').gte('sent_at', fromIso),
+      db.from('studio_tasks').select('id', { count: 'exact', head: true }).eq('status', 'done').gte('closed_at', fromIso)
     ]);
-    const openLeads = (leads.data ?? []) as { value_pence: number | null; next_on: string | null }[];
-    const today = londonToday();
+    const openLeads = ((leads.data ?? []) as { stage: OpportunityStage; value_pence: number | null; next_on: string | null }[])
+      .filter((lead) => isOpenStage(lead.stage));
     const review = queue.filter((task) => task.status === 'review');
     briefing = {
       reviewTasks: review.length,
@@ -76,7 +81,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
       dueFollowups: followupsDue.count ?? 0,
       openOpportunities: openLeads.length,
       openPipelinePence: openLeads.reduce((sum, lead) => sum + (lead.value_pence ?? 0), 0),
-      dueOpportunities: openLeads.filter((lead) => lead.next_on !== null && lead.next_on <= shiftDate(today, 7)).length,
+      dueOpportunities: openLeads.filter((lead) => lead.next_on !== null && lead.next_on <= week.aheadTo).length,
       liveCampaigns: campaignsLive.count ?? 0,
       siteIdeas: sitesWaiting.count ?? 0,
       sentThisWeek: mailSent.count ?? 0,

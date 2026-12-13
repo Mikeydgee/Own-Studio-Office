@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   formatPounds, isOpenStage, londonToday, shiftDate,
-  type GrowthChannel, type Opportunity
+  type GrowthChannel, type Opportunity, type OpportunityStage
 } from './growth.ts';
 import type { EnquirySummary } from './studio.ts';
 
@@ -110,6 +110,19 @@ export function weekWindow(today = londonToday()): BriefWindow {
 
 export const isLondonMonday = (today = londonToday()) => asDate(today).getUTCDay() === 1;
 
+/** One limit and one stage list for the open pipeline, used by Today and the brief. */
+export const pipelineLimit = 300;
+export const openPipelineStages: OpportunityStage[] = ['new', 'scoping', 'proposal'];
+
+/**
+ * The week bounds both screens filter by. The start is the first second of a
+ * London calendar day, so a clock change cannot move it by an hour.
+ */
+export function weekWindowIso(today = londonToday()) {
+  const window = weekWindow(today);
+  return { window, fromIso: `${window.from}T00:00:00Z` };
+}
+
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 export function briefFocus(counts: {
@@ -163,8 +176,7 @@ const countOf = (value: number | null | undefined) => value ?? 0;
  * incomplete instead of throwing the page away.
  */
 export async function loadWeeklyBrief(db: SupabaseClient, today = londonToday()): Promise<WeeklyBrief> {
-  const window = weekWindow(today);
-  const fromIso = `${window.from}T00:00:00Z`;
+  const { window, fromIso } = weekWindowIso(today);
   const feedConfigured = Boolean(process.env.OWN_SOURCE_DATABASE_URL?.trim());
 
   let feed: EnquirySummary[] = [];
@@ -198,7 +210,8 @@ export async function loadWeeklyBrief(db: SupabaseClient, today = londonToday())
     db.from('studio_enquiries').select('enquiry_id,status').limit(1000),
     db.from('studio_opportunities')
       .select('id,name,channel,stage,value_pence,next_on,next_step,lesson,outcome_on,updated_at')
-      .order('updated_at', { ascending: false }).limit(300),
+      .in('stage', openPipelineStages)
+      .order('updated_at', { ascending: false }).limit(pipelineLimit),
     db.from('studio_campaigns').select('id,status').eq('status', 'live').limit(100),
     db.from('studio_site_suggestions').select('code').in('state', ['new', 'held']).limit(200),
     db.from('studio_tasks').select('id', { count: 'exact', head: true })
