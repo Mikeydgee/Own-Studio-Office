@@ -276,6 +276,14 @@
   .search-result{grid-template-columns:minmax(0,1fr) auto 18px}
   .search-kind{grid-column:1/-1;margin-bottom:-6px}
 }
+@media(min-width:681px) and (max-width:900px){
+  /* On a tablet the rail runs the full page height and the page scrolls. The
+     menu no longer sits in a short box with its own scrollbar. */
+  .sidebar{position:static;height:auto;min-height:0;align-self:stretch;gap:16px;padding-block:18px}
+  .sidebar nav{overflow:visible;flex:0 0 auto;gap:4px}
+  .nav-link{min-height:40px;padding-block:8px}
+  .sidebar-footer{margin-top:6px}
+}
 @media(max-width:760px){
   .brief-figures{grid-template-columns:repeat(2,minmax(0,1fr))}
   .brief-week-grid{grid-template-columns:1fr}

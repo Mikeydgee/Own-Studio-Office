@@ -299,6 +299,19 @@ h3{font-size:1.55rem}
   .review-columns,.form-grid{grid-template-columns:minmax(0,1fr)}.review-columns>div+div{border-top:1px solid var(--rule);border-left:0}.enquiry-row{grid-template-columns:1fr 1fr}.auth-brand>p{display:none}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+/* Print: keep the record, drop the chrome. PDFs remain the designed output. */
+@media print{
+  :root{--paper:#fff;--plaster:#fff;--card:#fff;--rule:#bbb;--night:#fff;--ink:#000}
+  body{background:#fff;color:#000;font-size:11pt}
+  .sidebar,.skip-link,.sidebar-search,.quick-add-trigger,.quick-add-panel,.notice-bar-actions,.sign-out,.nav-group,.search-shortcut{display:none!important}
+  .shell{display:block}
+  .workspace{max-width:none;padding:0}
+  .panel,.notice,.review,.mail,.integration{border-color:#bbb!important;background:#fff!important;color:#000!important;break-inside:avoid}
+  .page-heading{border-color:#bbb;padding-bottom:10px;margin-bottom:14px}
+  h1,h2,h3,.eyebrow,.muted,small{color:#000!important}
+  a{text-decoration:underline}
+  a[href^='http']::after{content:' (' attr(href) ')';font-size:9pt}
+}
 
 .project-return{margin-bottom:16px}
 .project-head h1{font-size:clamp(2.65rem,6vw,5.75rem)}
