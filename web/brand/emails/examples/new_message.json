@@ -2,5 +2,9 @@
   "action_url": "https://example.invalid/preview",
   "name": "Alex",
   "project": "Willow House",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "signature": "own. Studio Desk",
+  "custom_wording": "Open the conversation to read it and reply.",
+  "subject": "You have a new message · own. Studio Desk"
 }

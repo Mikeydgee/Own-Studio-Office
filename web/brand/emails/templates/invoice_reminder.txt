@@ -1,10 +1,10 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 Our records show {{amount}} outstanding on invoice {{reference}} for {{project}}, due {{due_date}}.
 
-If you’ve already paid, thank you. Otherwise, please use the details on the original invoice or reply if you’d like to discuss it.
+{{custom_wording}}
 
-own. Studio Desk
+{{signature}}
 
 info@own-id.co.uk   /   own-id.co.uk
 Own Interior Design Limited · Registered in England and Wales · 09488159

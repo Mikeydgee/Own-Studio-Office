@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 Invoice {{reference}} for {{project}} is attached.
 
-Please pay {{amount}} by {{due_date}} using the details on the invoice and quote {{reference}}. If you have a question about a charge, reply here before the due date.
+Please pay {{amount}} by {{due_date}} {{payment_terms}} and quote {{reference}}. {{custom_wording}}
 
-Attachment · 23-invoice.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

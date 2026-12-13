@@ -22,7 +22,9 @@ export const maxMergeFields = 20;
 export const maxMergeValue = 500;
 
 export const suggestedMergeFields = [
-  'client_name', 'project_name', 'task_title', 'reference', 'sender_name', 'studio_name', 'today'
+  'client_name', 'project_name', 'task_title', 'reference', 'sender_name', 'studio_name', 'today',
+  'greeting', 'sign_off', 'date', 'time', 'location', 'contract', 'details', 'terms', 'custom_wording',
+  'username', 'error_message', 'amount'
 ] as const;
 
 export interface EmailTemplateRecord {
@@ -82,7 +84,7 @@ export function hasInvalidMergeToken(text: string) {
 
 /** Leaves an unfilled field visible, so a preview shows what is missing. */
 export function renderEmail(text: string, values: Record<string, string>) {
-  return text.replace(exactToken, (whole, key: string) => values[key]?.trim() || whole);
+  return text.replace(exactToken, (whole, key: string) => Object.hasOwn(values, key) ? values[key].trim() || whole : whole);
 }
 
 export function mergeFieldLabel(key: string) {

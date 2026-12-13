@@ -5,5 +5,9 @@
   "project": "Willow House",
   "reply_by": "16 December",
   "revision": "WH-02, revision B",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "signature": "own. Studio Desk",
+  "custom_wording": "Include any conditions or requested changes.",
+  "subject": "Your review is requested · own. Studio Desk"
 }

@@ -3,5 +3,8 @@
   "project": "Willow House",
   "reply_by": "16 December",
   "revision": "WH-02, revision B",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "13-project_programme.pdf"
 }

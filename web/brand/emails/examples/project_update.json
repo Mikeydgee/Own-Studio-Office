@@ -3,5 +3,9 @@
   "next_step": "Please let me know whether you prefer drawers or lift-up lids.",
   "progress_note": "We’ve marked out the window seat. The shallower option leaves room for the curtains to hang freely.",
   "project": "Willow House",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "14-project_update.pdf",
+  "custom_wording": "The attached update covers the next stage, including costs and timing."
 }

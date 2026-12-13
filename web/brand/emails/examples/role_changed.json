@@ -2,5 +2,8 @@
   "event_time": "12 December at 10.30 am GMT",
   "name": "Alex",
   "role": "Project editor",
-  "workspace": "own. Interior Design"
+  "workspace": "own. Interior Design",
+  "greeting": "Hi",
+  "signature": "own. Studio Desk",
+  "subject": "Your access has changed · own. Studio Desk"
 }

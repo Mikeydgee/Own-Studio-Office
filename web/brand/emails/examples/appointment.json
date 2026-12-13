@@ -1,7 +1,12 @@
 {
-  "meeting_place": "Willow House",
-  "meeting_time": "on Thursday 17 December at 10 am GMT",
   "name": "Alex",
   "project": "Willow House",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "signature": "own. Studio Desk",
+  "date": "on Thursday 17 December",
+  "time": "10 am GMT",
+  "location": "Willow House",
+  "custom_wording": "If you need to rearrange, reply to this email.",
+  "subject": "Appointment confirmed · own. Studio Desk"
 }

@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
-The attached issue sheet lists the drawings, revisions and intended use for {{project}}.
+The attached issue sheet lists the drawings, revisions for {{project}}, issued for {{issue_purpose}}.
 
-{{file_instructions}} Please confirm receipt and flag any missing drawings or differences in revision numbers.
+{{file_instructions}} {{custom_wording}}
 
-Attachment · 16-drawing_issue.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

@@ -6,5 +6,9 @@
   "payment_date": "12 December 2026",
   "project": "Willow House",
   "reference": "REC-025",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "25-payment_receipt.pdf",
+  "custom_wording": "Your receipt is attached."
 }

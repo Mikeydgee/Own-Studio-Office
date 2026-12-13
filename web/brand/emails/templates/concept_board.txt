@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 I’ve attached the concept board for {{project}}. {{design_note}}
 
-Which detail would you keep, and is there anything you’d change? A few words about how the room feels are enough at this stage.
+{{custom_wording}}
 
-Attachment · 07-concept_board.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

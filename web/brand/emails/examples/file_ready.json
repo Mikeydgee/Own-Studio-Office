@@ -4,5 +4,9 @@
   "name": "Alex",
   "next_step": "Please check the new position of the bookcase.",
   "project": "Willow House",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "signature": "own. Studio Desk",
+  "custom_wording": "Sign in to view the current version.",
+  "subject": "A document is ready · own. Studio Desk"
 }

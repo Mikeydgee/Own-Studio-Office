@@ -4,5 +4,9 @@
   "project": "Willow House",
   "reference": "Q-022",
   "sender": "John Neal",
-  "valid_until": "9 January 2027"
+  "valid_until": "9 January 2027",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "22-quotation.pdf",
+  "contract_terms": "Please check what’s included and what sits outside the price."
 }

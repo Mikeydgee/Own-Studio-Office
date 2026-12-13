@@ -730,5 +730,18 @@ h3{font-size:1.55rem}
 .brand-library { margin-block: 20px; padding: 16px 22px; }
 .brand-library summary { cursor: pointer; font-weight: 600; }
 .brand-library p { margin-block: 12px; }
-.brand-library > div { display: grid; grid-template-columns: minmax(0,1fr) 60px 44px; align-items: center; border-top: 1px solid var(--rule); }
+.brand-library > div { display: grid; grid-template-columns: minmax(0,1fr) 58px 70px 44px; align-items: center; border-top: 1px solid var(--rule); }
 .brand-library a { padding-block: 12px; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+
+.composer-grid { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:20px; align-items:start; }
+.composer-grid .panel { padding:clamp(14px,2vw,26px); overflow-wrap:anywhere; }
+.composer-grid .stack, .composer-grid label { min-width:0; grid-template-columns:minmax(0,1fr); }
+.composer-grid summary { cursor:pointer; color:var(--accent); min-height:44px; }
+.composer-grid textarea { resize:vertical; min-height:46px; }
+.composer-grid .button { white-space:normal; }
+@media(max-width:850px) { .composer-grid { grid-template-columns:minmax(0,1fr); } }
+
+@media (max-width:600px) {
+  .brand-library > div { grid-template-columns:repeat(3,1fr); }
+  .brand-library > div > a:first-child { grid-column:1/-1; padding-bottom:0; }
+}

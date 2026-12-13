@@ -1,5 +1,9 @@
 {
   "name": "Alex",
   "project": "Willow House",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "09-shopping_list.pdf",
+  "custom_wording": "Before ordering, check the current price, availability and delivery route. If something has sold out, send me the item reference and I’ll take a look."
 }

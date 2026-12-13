@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 I’ve attached quotation {{reference}} for {{amount}}, valid until {{valid_until}}.
 
-Please check what’s included and what sits outside the price. If you’d like to go ahead, reply quoting {{reference}} so we can agree the next steps.
+{{contract_terms}} If you’d like to go ahead, reply quoting {{reference}} so we can agree the next steps.
 
-Attachment · 22-quotation.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

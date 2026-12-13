@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 The schedule lists the finish for each location and shows which samples still need a decision.
 
-Please use the item references when you reply. Where a physical sample is listed, check it in the room before confirming the colour.
+{{custom_wording}}
 
-Attachment · 08-finishes_schedule.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

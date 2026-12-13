@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 I’ve attached credit note {{reference}} for {{amount}} against invoice {{invoice_ref}}.
 
-{{credit_action}} Please keep the credit note with your original invoice.
+{{credit_action}} {{custom_wording}}
 
-Attachment · 24-credit_note.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

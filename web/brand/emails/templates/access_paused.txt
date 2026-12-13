@@ -1,10 +1,10 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
-We paused sign-in after several unsuccessful attempts.
+{{error_message}}
 
 You can try again {{retry_at}}. If you weren’t trying to sign in, contact the studio. Never send a password or verification code by email.
 
-own. Studio Desk
+{{signature}}
 
 info@own-id.co.uk   /   own-id.co.uk
 Own Interior Design Limited · Registered in England and Wales · 09488159

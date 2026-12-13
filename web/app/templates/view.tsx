@@ -68,11 +68,12 @@ export function TemplatesView({ templates, revisions, owner, viewer, notice, una
     </section>
 
     {owner && <details className="panel brand-library">
-      <summary>Own. reference library · 48 emails and 27 PDF masters</summary>
-      <p className="muted">Pending approval. Email previews use sample details. Open the matching blank master to check the layout.</p>
+      <summary>Own. template library · 48 emails and 27 PDF masters</summary>
+      <p className="muted">Open Email to see placeholders or Fill in to enter values. Samples show example wording.</p>
       {Object.values(catalogue).map((entry) => <div key={entry.key}>
-        <span>{entry.id} · {entry.title}</span>
-        <a href={`/templates/library?key=${entry.key}`} target="_blank" rel="noreferrer" aria-label={`Preview ${entry.title} email`}>Email</a>
+        <a href={`/templates/fill/${entry.key}`}>{entry.id} · {entry.title} — Fill in</a>
+        <a href={`/templates/library?key=${entry.key}`} target="_blank" rel="noreferrer" aria-label={`View ${entry.title} email placeholders`}>Email</a>
+        <a href={`/templates/library?key=${entry.key}&format=sample`} target="_blank" rel="noreferrer" aria-label={`View ${entry.title} example`}>Sample</a>
         {'pdf' in entry && <a href={`/templates/library?key=${entry.key}&format=pdf`} target="_blank" rel="noreferrer"
           aria-label={`Open ${entry.title} master`}>PDF</a>}
       </div>)}

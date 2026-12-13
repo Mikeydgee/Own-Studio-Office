@@ -3,5 +3,9 @@
   "project": "Willow House",
   "reference": "WH-15",
   "reply_by": "16 December",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "17-price_enquiry.pdf",
+  "custom_wording": "Include lead times, exclusions and how long your prices are valid."
 }

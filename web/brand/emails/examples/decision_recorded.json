@@ -4,5 +4,9 @@
   "name": "Alex",
   "project": "Willow House",
   "reviewer": "Alex Reed",
-  "revision": "WH-02, revision B"
+  "revision": "WH-02, revision B",
+  "greeting": "Hi",
+  "signature": "own. Studio Desk",
+  "custom_wording": "Open the review to read the decision and any conditions before proceeding.",
+  "subject": "A decision has been recorded · own. Studio Desk"
 }

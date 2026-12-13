@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 I’m looking forward to hearing what you’d like to change at {{project}}. Your welcome note is attached.
 
-We’ll meet {{meeting_time}} at {{meeting_place}}. If you have a floor plan or a few pictures you love, bring them along.
+We’ll meet {{date}} at {{time}} at {{location}}. {{custom_wording}}
 
-Attachment · 02-welcome.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

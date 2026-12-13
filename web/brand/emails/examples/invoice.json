@@ -4,5 +4,10 @@
   "name": "Alex",
   "project": "Willow House",
   "reference": "INV-023",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "23-invoice.pdf",
+  "payment_terms": "using the details on the invoice",
+  "custom_wording": "If you have a question about a charge, reply here before the due date."
 }

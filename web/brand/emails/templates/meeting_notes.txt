@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 I’ve attached the notes from {{meeting_date}}, including the decisions we made and who’s following up.
 
-Please check the actions against your name and let me know if I’ve missed anything or a date needs to change.
+{{custom_wording}}
 
-Attachment · 11-meeting_notes.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

@@ -2,5 +2,9 @@
   "name": "Alex",
   "project": "Willow House",
   "reply_by": "16 December",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "03-design_brief.pdf",
+  "custom_wording": "Please check the priorities, budget and timing."
 }

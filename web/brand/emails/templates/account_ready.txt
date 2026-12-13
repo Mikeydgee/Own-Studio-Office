@@ -1,13 +1,13 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 Your account is ready for {{workspace}}.
 
-Sign in with the email address you used to accept your invitation. If you weren’t expecting access, please contact the studio.
+Sign in with {{username}}. If you weren’t expecting access, please contact the studio.
 
 Open Studio Desk
 {{action_url}}
 
-own. Studio Desk
+{{signature}}
 
 info@own-id.co.uk   /   own-id.co.uk
 Own Interior Design Limited · Registered in England and Wales · 09488159

@@ -4,5 +4,8 @@
   "parent_document": "the design brief",
   "project": "Willow House",
   "reference": "WH-03",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "27-continuation_sheet.pdf"
 }

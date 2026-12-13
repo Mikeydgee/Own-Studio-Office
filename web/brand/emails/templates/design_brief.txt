@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 I’ve put together a brief based on our conversation about {{project}}.
 
-Please check the priorities, budget and timing. Reply by {{reply_by}} with any changes, or let me know if the brief feels right.
+{{custom_wording}} Reply by {{reply_by}} with any changes, or let me know if the brief feels right.
 
-Attachment · 03-design_brief.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

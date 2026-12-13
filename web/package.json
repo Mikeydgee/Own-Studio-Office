@@ -14,12 +14,14 @@
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.120.0",
     "@vercel/connect": "2.9.9",
     "htmlparser2": "12.0.0",
     "lucide-react": "1.89.0",
     "next": "16.5.1",
+    "pdf-lib": "^1.17.1",
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

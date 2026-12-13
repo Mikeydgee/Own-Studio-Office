@@ -1,4 +1,4 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 Someone asked to use this email address for Studio Desk.
 
@@ -7,7 +7,7 @@ If this was you, confirm the change by {{expires_at}}. Otherwise, ignore this em
 Confirm new address
 {{action_url}}
 
-own. Studio Desk
+{{signature}}
 
 info@own-id.co.uk   /   own-id.co.uk
 Own Interior Design Limited · Registered in England and Wales · 09488159

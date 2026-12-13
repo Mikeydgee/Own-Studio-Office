@@ -2,5 +2,9 @@
   "design_note": "The window seat gives you a quiet spot to read without losing the view of the garden.",
   "name": "Alex",
   "project": "Willow House",
-  "sender": "John Neal"
+  "sender": "John Neal",
+  "greeting": "Hi",
+  "sign_off": "Warm wishes",
+  "attachment_name": "05-design_proposal.pdf",
+  "custom_wording": "Reply with any questions or a time that suits you to talk it through."
 }

@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 Thank you for trusting us with {{project}}. I’ve attached your handover notes, including care information and any outstanding work.
 
-Please check that you have everything listed and let me know if anything is missing. I’d love to hear how the space works for you once you’ve settled in.
+{{custom_wording}}
 
-Attachment · 21-project_handover.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk

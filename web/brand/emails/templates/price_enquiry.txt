@@ -1,12 +1,12 @@
-Hi {{name}},
+{{greeting}} {{name}},
 
 I’ve attached the specifications and quantities we need for {{project}}.
 
-Please send your quotation by {{reply_by}}, showing delivery, fitting and tax separately. Include lead times, exclusions and how long your prices are valid.
+Please send your quotation by {{reply_by}}, showing delivery, fitting and tax separately. {{custom_wording}}
 
-Attachment · 17-price_enquiry.pdf
+Attachment · {{attachment_name}}
 
-Warm wishes,
+{{sign_off}},
 {{sender}}
 
 info@own-id.co.uk   /   own-id.co.uk
