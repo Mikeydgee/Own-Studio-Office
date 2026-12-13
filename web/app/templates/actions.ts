@@ -1,7 +1,9 @@
 'use server';
 
 import { redirect } from 'next/navigation';
+import { after } from 'next/server';
 import { requireMember } from '../../lib/access';
+import { sendApprovedMail } from '../../lib/approved-mail';
 import { outboundConfigured } from '../../lib/config';
 import {
   hasInvalidMergeToken, isEmailUseCase, maxMergeFields, maxMergeValue, mergeFields,
@@ -9,6 +11,7 @@ import {
 } from '../../lib/email-template';
 import { protectedField } from '../../lib/template-fields';
 import { isEmail, isEnquiryId } from '../../lib/studio';
+import { studioLibraryEmails } from '../../lib/studio-library';
 
 const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
 
@@ -73,6 +76,39 @@ export async function reviewTemplate(form: FormData) {
   redirect(error || !data ? templatesUrl('failed') : templatesUrl(decision === 'approve' ? 'approved' : 'rejected'));
 }
 
+// One source of truth: the 27 approved studio masters become approved rows, so
+// they appear in the send picker and keep a real approval record.
+export async function importLibraryTemplates() {
+  const { db, owner, uid } = await requireMember();
+  if (!owner) redirect(templatesUrl('denied'));
+  const emails = await studioLibraryEmails().catch(() => null);
+  if (!emails) redirect(templatesUrl('failed'));
+  const { data: existing, error } = await db.from('studio_email_templates').select('name');
+  if (error) redirect(templatesUrl('failed'));
+  const have = new Set((existing ?? []).map((row) => String(row.name)));
+  let imported = 0;
+  let failed = 0;
+  for (const email of emails) {
+    if (have.has(email.name)) continue;
+    const { data: id, error: createError } = await db.rpc('studio_create_email_template', {
+      tpl_name: email.name,
+      tpl_use_case: email.useCase,
+      tpl_subject: email.subject,
+      tpl_body: email.body,
+      tpl_note: 'Imported from the approved Own. studio library.'
+    });
+    if (createError || !id) { failed += 1; continue; }
+    const { data: approved, error: reviewError } = await db.rpc('studio_review_email_template', {
+      tpl: id, rev: 1, decision: 'approve', note: 'Approved studio library import.'
+    });
+    if (reviewError || !approved) { failed += 1; continue; }
+    have.add(email.name);
+    imported += 1;
+  }
+  console.info('Studio Desk library imported', { actor: uid, imported, failed });
+  redirect(`/templates?notice=imported&imported=${imported}${failed ? `&failed=${failed}` : ''}`);
+}
+
 function mergeValues(raw: string): Record<string, string> | null {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -106,5 +142,13 @@ export async function queueTemplateEmail(form: FormData) {
   const { data, error } = await db.rpc('studio_queue_template_mail', {
     task, tpl: template, recipient, merge_values: values
   });
+  if (!error && data) {
+    // Send at once instead of waiting for the 12-minute worker. The queue keeps
+    // the row if this attempt fails, so the worker stays the fallback.
+    after(async () => {
+      try { await sendApprovedMail(); }
+      catch (failure) { console.error('Studio Desk immediate email send failed', failure); }
+    });
+  }
   redirect(error || !data ? `/?task=${task}&notice=failed#review` : `/?task=${task}&notice=approved#review`);
 }
