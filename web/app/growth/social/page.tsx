@@ -40,7 +40,7 @@ export default async function SocialStudio({ searchParams }: {
   const presetAngle = angle && isCampaignAngle(angle) ? angle : '';
   const { data, error } = await db.from('studio_social_plans')
     .select('id,title,goal,channels,starts_on,ends_on,weeks,post_count,created_at')
-    .order('created_at', { ascending: false }).limit(60);
+    .order('created_at', { ascending: false }).limit(200);
   const plans = (data ?? []) as PlanRow[];
 
   return <Shell active="growth" owner>
