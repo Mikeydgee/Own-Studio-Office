@@ -204,10 +204,10 @@ export async function queueAngela(form: FormData) {
     'Return a short plan for John: who to reach, the channel, three content ideas, one simple measure and the next action. Do not invent results, reach or spend.'
   ].filter(Boolean).join('\n').slice(0, 8000);
 
-  const { error } = await db.from('studio_tasks').insert({
+  const { data, error } = await db.from('studio_tasks').insert({
     title: (campaign ? `Marketing plan: ${campaign.name}` : 'Plan the next marketing campaign').slice(0, 160),
     detail, lane: 'Studio', agent: 'angela' satisfies Agent, source_ref: 'growth'
-  });
-  if (!error) startAgentWorkNow();
+  }).select('id').single();
+  if (!error && data) startAgentWorkNow(data.id);
   redirect(error ? growthUrl('failed', 'campaigns') : growthUrl('angela', 'campaigns'));
 }

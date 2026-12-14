@@ -21,9 +21,9 @@ export async function quickAdd(_state: QuickAddState, form: FormData): Promise<Q
   if (kind === 'task') {
     const row = quickAddTask({ title: field('title'), detail: field('detail'), dueOn: field('due_on') }, today);
     if (!row) return { error: 'Add a short title for the task.' };
-    const { error } = await db.from('studio_tasks').insert(row);
-    if (error) return { error: 'The task could not be saved. Try again.' };
-    startAgentWorkNow();
+    const { data, error } = await db.from('studio_tasks').insert(row).select('id').single();
+    if (error || !data) return { error: 'The task could not be saved. Try again.' };
+    startAgentWorkNow(data.id);
   }
 
   if (kind === 'note') {

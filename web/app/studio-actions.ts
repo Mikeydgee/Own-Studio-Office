@@ -35,10 +35,10 @@ export async function createTask(form: FormData) {
   }
   const enquiry = isEnquiryId(enquiryId) ? await getEnquiry(enquiryId).catch(() => null) : null;
   if (enquiryId && !enquiry) redirect('/?notice=invalid');
-  const { error } = await db.from('studio_tasks').insert({
+  const { data, error } = await db.from('studio_tasks').insert({
     title, detail, lane, agent, due_at: deadline, source_ref: enquiry?.reference || reference || null, source_enquiry_id: enquiry?.id ?? null
-  });
-  if (!error) startAgentWorkNow();
+  }).select('id').single();
+  if (!error && data) startAgentWorkNow(data.id);
   redirect(error ? '/?notice=failed' : '/?notice=created');
 }
 
@@ -50,7 +50,7 @@ export async function changeTask(form: FormData) {
   }
   const id = taskId(form);
   const { data, error } = await db.rpc('studio_review_task', { task: id, transition });
-  if (!error && data && transition === 'draft') startAgentWorkNow();
+  if (!error && data && transition === 'draft') startAgentWorkNow(id);
   redirect(`/?task=${id}&notice=${error || !data ? 'failed' : 'updated'}#review`);
 }
 
@@ -68,7 +68,7 @@ export async function modifyTask(form: FormData) {
     task: id, operation, changes: { agent: value(form, 'agent'), title: value(form, 'title'),
       detail: value(form, 'detail'), reason: value(form, 'reason'), due: date }
   });
-  if (!error && data && operation === 'assign') startAgentWorkNow();
+  if (!error && data && operation === 'assign') startAgentWorkNow(id);
   redirect(`${destination}&notice=${error || !data ? 'failed' : 'updated'}#review`);
 }
 

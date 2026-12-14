@@ -2447,6 +2447,40 @@ test('the task worker leases work and replaces expired claims', async () => {
   }
 });
 
+test('the Enquiries dot clears after the studio records a step', async () => {
+  const db = await install();
+  try {
+    await db.query("insert into studio_enquiry_feed (id, reference, contact_name, email, status) values ('bbbbbbbb-0000-4000-8000-000000000901', 'ENQ-901', 'Nadia', 'nadia@example.com', 'New')");
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const dot = async () => (await db.query<{ n: number }>(
+      "select (studio_nav_counts()->>'enquiries')::int as n"
+    )).rows[0].n;
+    assert.equal(await dot(), 1);
+    await db.query("insert into studio_enquiries (enquiry_id, status) values ('bbbbbbbb-0000-4000-8000-000000000901', 'quoted')");
+    assert.equal(await dot(), 0);
+  } finally {
+    await db.close();
+  }
+});
+
+test('the immediate worker claims the task it was asked for', async () => {
+  const db = await install();
+  try {
+    await db.exec("insert into studio_tasks(title, detail, lane, agent, status) values ('Older','Wait','Home','pam','queued')");
+    await db.exec("insert into studio_tasks(title, detail, lane, agent, status) values ('Newer','Start now','Home','pam','queued')");
+    const { rows: [newer] } = await db.query<{ id: string }>("select id from studio_tasks where title = 'Newer'");
+    const { rows: [older] } = await db.query<{ id: string }>("select id from studio_tasks where title = 'Older'");
+    await assume(db, 'service_role');
+    const claimed = (await db.query<{ id: string }>('select * from studio_claim_task($1::uuid)', [newer.id])).rows[0];
+    assert.equal(claimed.id, newer.id);
+    assert.deepEqual((await db.query('select status from studio_tasks where id = $1', [older.id])).rows,
+      [{ status: 'queued' }]);
+    assert.deepEqual((await db.query('select * from studio_claim_task($1::uuid)', [newer.id])).rows, []);
+  } finally {
+    await db.close();
+  }
+});
+
 test('enquiry types route to the right work lane', () => {
   assert.equal(enquiryLane('e-design'), 'eDesign');
   assert.equal(enquiryLane('Hospitality fit-out'), 'Commercial');

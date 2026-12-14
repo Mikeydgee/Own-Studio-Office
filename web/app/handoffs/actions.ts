@@ -51,6 +51,6 @@ export async function sendHandoff(_previous: HandoffFormState, form: FormData): 
   if (error || !created) {
     return { error: 'The handoff could not be queued. This task may already have an open handoff, or the chain may have reached its safety limit.' };
   }
-  startAgentWorkNow();
+  startAgentWorkNow(typeof created === 'string' ? created : undefined);
   redirect(`/?task=${created}&notice=handoff-sent#review`);
 }

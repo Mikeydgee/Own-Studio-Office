@@ -61,10 +61,11 @@ async function generateProjectReview(taskId: string, project: Project): Promise<
   return verifiedProposal(JSON.parse(text.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '')), project);
 }
 
-export async function runTask() {
+export async function runTask(taskId?: string) {
   if (!modelConfigured()) return false;
   const db = systemClient();
-  const { data, error } = await db.rpc('studio_claim_task');
+  // A named task starts at once. A null target takes the oldest queued task.
+  const { data, error } = await db.rpc('studio_claim_task', { target: taskId ?? null });
   if (error) throw new Error('Task claim failed');
   const task = data?.[0] as (Task & { claim_token: string; attempts: number }) | undefined;
   if (!task) return false;

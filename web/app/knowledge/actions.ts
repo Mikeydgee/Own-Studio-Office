@@ -64,10 +64,10 @@ export async function askDocumentationWriter(form: FormData) {
   if (!title || title.length > 160 || !detail || detail.length > 8000) {
     redirect(documentUrl('invalid'));
   }
-  const { error } = await db.from('studio_tasks').insert({
+  const { data, error } = await db.from('studio_tasks').insert({
     title, detail, lane: 'Studio', agent: 'iris', source_ref: 'knowledge'
-  });
-  if (!error) startAgentWorkNow();
+  }).select('id').single();
+  if (!error && data) startAgentWorkNow(data.id);
   redirect(error ? documentUrl('failed') : documentUrl('writer-queued'));
 }
 
@@ -76,6 +76,6 @@ export async function forwardDecision(form: FormData) {
   const task = value(form, 'task');
   if (!isEnquiryId(task)) redirect(documentUrl('invalid'));
   const { data, error } = await db.rpc('studio_queue_document_task', { source: task });
-  if (!error && data) startAgentWorkNow();
+  if (!error && data) startAgentWorkNow(typeof data === 'string' ? data : undefined);
   redirect(error || !data ? documentUrl('failed') : documentUrl('writer-queued'));
 }

@@ -51,13 +51,13 @@ export async function createProject(form: FormData) {
 }
 
 async function enqueue(db: Awaited<ReturnType<typeof requireMember>>['db'], id: string, title: string, type: string) {
-  const { error } = await db.from('studio_tasks').insert({
+  const { data, error } = await db.from('studio_tasks').insert({
     title: `Review brief: ${title}`.slice(0, 160), detail: 'Review the supplied project brief and propose evidence-backed facts.',
     lane: type === 'Residential' ? 'Home' : type, agent: 'meredith', project_id: id
-  });
+  }).select('id').single();
   if (error?.code === '23505') return 'already-queued';
-  if (error) return 'queue-failed';
-  startAgentWorkNow();
+  if (error || !data) return 'queue-failed';
+  startAgentWorkNow(data.id);
   return 'queued';
 }
 
