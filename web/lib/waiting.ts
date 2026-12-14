@@ -1,3 +1,5 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+
 export interface WaitingCounts {
   reviewTasks: number;
   documents: number;
@@ -28,3 +30,12 @@ export function parseWaitingCounts(value: unknown): WaitingCounts {
 
 export const waitingTotal = (counts: WaitingCounts) =>
   counts.reviewTasks + counts.documents + counts.templates + counts.questions + counts.followups;
+
+/**
+ * The only reader of the waiting-count function. Today, the weekly brief and
+ * the nav badges all take their numbers from here, so the numbers cannot drift.
+ */
+export async function readWaitingCounts(db: Pick<SupabaseClient, 'rpc'>) {
+  const { data, error } = await db.rpc('studio_waiting_counts');
+  return { counts: parseWaitingCounts(data), error: Boolean(error) };
+}

@@ -11,7 +11,7 @@ import { Dashboard, type DashboardParams } from './dashboard';
 import { RefreshWorkspace } from './refresh-workspace';
 import type { StudioEvent } from './task-history';
 import type { StudioFile } from '../lib/intake-files';
-import { parseWaitingCounts } from '../lib/waiting';
+import { readWaitingCounts } from '../lib/waiting';
 import { Shell } from './shell';
 
 export const dynamic = 'force-dynamic';
@@ -58,7 +58,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     // The same London week window as the brief, so both screens agree.
     const { window: week, fromIso } = weekWindowIso();
     const [waiting, sitesWaiting, leads, campaignsLive, mailSent, workDone] = await Promise.all([
-      db.rpc('studio_waiting_counts'),
+      readWaitingCounts(db),
       db.from('studio_site_suggestions').select('code', { count: 'exact', head: true }).in('state', ['new', 'held']),
       // The same rows and limit as the brief: newest first, then open only.
       db.from('studio_opportunities').select('stage,value_pence,next_on')
@@ -71,15 +71,14 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     const openLeads = ((leads.data ?? []) as { stage: OpportunityStage; value_pence: number | null; next_on: string | null }[])
       .filter((lead) => isOpenStage(lead.stage));
     const review = queue.filter((task) => task.status === 'review');
-    const counts = parseWaitingCounts(waiting.data);
-    briefingUnavailable = Boolean(waiting.error);
+    briefingUnavailable = waiting.error;
     briefing = {
-      reviewTasks: counts.reviewTasks,
+      reviewTasks: waiting.counts.reviewTasks,
       reviewTitle: review[0]?.title ?? null,
-      pendingDocuments: counts.documents,
-      pendingTemplates: counts.templates,
-      waitingQuestions: counts.questions,
-      dueFollowups: counts.followups,
+      pendingDocuments: waiting.counts.documents,
+      pendingTemplates: waiting.counts.templates,
+      waitingQuestions: waiting.counts.questions,
+      dueFollowups: waiting.counts.followups,
       openOpportunities: openLeads.length,
       openPipelinePence: openLeads.reduce((sum, lead) => sum + (lead.value_pence ?? 0), 0),
       dueOpportunities: openLeads.filter((lead) => lead.next_on !== null && lead.next_on <= week.aheadTo).length,

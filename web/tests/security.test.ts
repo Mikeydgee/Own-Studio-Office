@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { startNamedTask } from '../lib/agent-start.ts';
 import { bookingSlots } from '../lib/booking.ts';
+import { parseWaitingCounts } from '../lib/waiting.ts';
 import { londonTime } from '../lib/studio-time.ts';
 import { projectQuestions, verifiedProposal } from '../lib/project.ts';
 import { decisionCostPence } from '../lib/project-decisions.ts';
@@ -2459,6 +2460,75 @@ test('the Enquiries dot clears after the studio records a step', async () => {
     assert.equal(await dot(), 1);
     await db.query("insert into studio_enquiries (enquiry_id, status) values ('bbbbbbbb-0000-4000-8000-000000000901', 'quoted')");
     assert.equal(await dot(), 0);
+  } finally {
+    await db.close();
+  }
+});
+
+test('the waiting counts come from one function and the nav badge agrees', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const source = async () => (await db.query<{ c: Record<string, number> }>(
+      'select studio_waiting_counts() as c')).rows[0].c;
+    const nav = async () => (await db.query<{ c: Record<string, number> }>(
+      'select studio_nav_counts() as c')).rows[0].c;
+
+    assert.deepEqual(await source(), {
+      review_tasks: 0, documents: 0, templates: 0, questions: 0, followups: 0
+    });
+    const zero = await nav();
+    assert.deepEqual(
+      [zero.today, zero.questions, zero['follow-ups'], zero.knowledge, zero.templates],
+      [0, 0, 0, 0, 0]
+    );
+
+    await assume(db, 'service_role');
+    await db.query("insert into studio_tasks(title, detail, lane, agent, status) values ('Check','Wait','Studio','michael','review')");
+    await db.query("insert into studio_documents(title, kind) values ('Policy','policy')");
+    await db.query("insert into studio_email_templates(name, use_case) values ('Quote','quote')");
+    await db.query("insert into studio_questions(question) values ('Can you start in May?')");
+    await db.query("insert into studio_followups(customer_name, reason, detail, due_on) values ('Ada','reply','Waiting','2026-01-01')");
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const counts = await source();
+    assert.deepEqual(counts, {
+      review_tasks: 1, documents: 1, templates: 1, questions: 1, followups: 1
+    });
+    assert.deepEqual(parseWaitingCounts(counts), {
+      reviewTasks: 1, documents: 1, templates: 1, questions: 1, followups: 1
+    });
+    const badge = await nav();
+    assert.equal(badge.today, 5);
+    assert.equal(badge.questions, 1);
+    assert.equal(badge['follow-ups'], 1);
+    assert.equal(badge.knowledge, 1);
+    assert.equal(badge.templates, 1);
+  } finally {
+    await db.close();
+  }
+});
+
+test('the nav badge reads the waiting function instead of recounting rows', async () => {
+  const db = await install();
+  try {
+    await db.exec(`
+      create or replace function public.studio_waiting_counts()
+      returns jsonb language sql stable set search_path = '' as $$
+        select '{"review_tasks":9,"documents":8,"templates":7,"questions":6,"followups":5}'::jsonb
+      $$;
+    `);
+    await assume(db, 'service_role');
+    await db.query("insert into studio_tasks(title, detail, lane, agent, status) values ('Only row','Wait','Studio','michael','review')");
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const badge = (await db.query<{ c: Record<string, number> }>(
+      'select studio_nav_counts() as c')).rows[0].c;
+    assert.equal(badge.today, 35);
+    assert.equal(badge.questions, 6);
+    assert.equal(badge['follow-ups'], 5);
+    assert.equal(badge.knowledge, 8);
+    assert.equal(badge.templates, 7);
   } finally {
     await db.close();
   }

@@ -4,7 +4,7 @@ import {
   type GrowthChannel, type Opportunity, type OpportunityStage
 } from './growth.ts';
 import type { EnquirySummary } from './studio.ts';
-import { parseWaitingCounts } from './waiting.ts';
+import { readWaitingCounts } from './waiting.ts';
 
 export interface BriefWindow {
   from: string;
@@ -197,7 +197,7 @@ export async function loadWeeklyBrief(db: SupabaseClient, today = londonToday())
     pipeline, opportunities, campaigns, siteIdeas,
     completed, emailsSent
   ] = await Promise.all([
-    db.rpc('studio_waiting_counts'),
+    readWaitingCounts(db),
     db.from('studio_questions').select('id', { count: 'exact', head: true })
       .eq('status', 'answered').gte('answered_at', fromIso),
     db.from('studio_questions').select('id', { count: 'exact', head: true })
@@ -262,7 +262,7 @@ export async function loadWeeklyBrief(db: SupabaseClient, today = londonToday())
       next_step: row.next_step, value_pence: row.value_pence
     }));
 
-  const waiting = parseWaitingCounts(waitingCounts.data);
+  const waiting = waitingCounts.counts;
   const enquiries = windowEnquiries.length;
   const questionsWaitingCount = waiting.questions;
   const followupsDueCount = waiting.followups;
