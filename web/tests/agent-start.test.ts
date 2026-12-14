@@ -43,3 +43,35 @@ test('a second trigger with the same task starts nothing new', async () => {
   assert.deepEqual(runs, ['task-1', 'task-1']);
   assert.deepEqual([...claimed], ['task-1']);
 });
+
+test('two simultaneous starts for one task let exactly one caller start it', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let claimed = false;
+  const run = async (id?: string): Promise<TaskStart> => {
+    await gate;
+    if (claimed) return { claimed: null, handoff: null };
+    claimed = true;
+    return { claimed: id ?? null, handoff: null };
+  };
+  const first = startNamedTask(run, 'task-1');
+  const second = startNamedTask(run, 'task-1');
+  release();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal([a[0].claimed, b[0].claimed].filter(Boolean).length, 1);
+  assert.equal([a[0].claimed, b[0].claimed].filter((id) => id === 'task-1').length, 1);
+});
+
+test('two simultaneous starts for different tasks each keep their own task', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const run = async (id?: string): Promise<TaskStart> => {
+    await gate;
+    return { claimed: id ?? null, handoff: null };
+  };
+  const first = startNamedTask(run, 'task-1');
+  const second = startNamedTask(run, 'task-2');
+  release();
+  const [a, b] = await Promise.all([first, second]);
+  assert.deepEqual([a[0].claimed, b[0].claimed].sort(), ['task-1', 'task-2']);
+});
