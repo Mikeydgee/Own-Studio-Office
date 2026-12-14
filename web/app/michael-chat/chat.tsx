@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   chatBodyLimit, chatFileCount, chatFileLimit, isChatMedia, type ChatAttachment, type ChatMessage
 } from '../../lib/chat';
-import { prepareChatUpload, retryChatReply, sendChatMessage } from './actions';
+import { createTaskFromChat, prepareChatUpload, retryChatReply, sendChatMessage } from './actions';
 import './chat.css';
 
 const accepted = 'image/*,video/*,.zip,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.json';
@@ -48,8 +48,9 @@ function FileIcon({ type }: { type: string }) {
   return <FileText size={15} aria-hidden />;
 }
 
-function Bubble({ message, onRetry, retrying }: {
+function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task }: {
   message: ChatMessage; onRetry: (id: string) => void; retrying: boolean;
+  onCreateTask: (id: string) => void; creatingTask: boolean; task?: string;
 }) {
   const mine = message.author === 'owner';
   return <li className="chat-message" data-author={mine ? 'owner' : 'michael'} data-state={message.state}>
@@ -79,7 +80,13 @@ function Bubble({ message, onRetry, retrying }: {
             </a>}
         </li>)}
       </ul>}
-      {message.state !== 'thinking' && <time dateTime={message.created_at}>{timeFormat.format(new Date(message.created_at))}</time>}
+      {message.state !== 'thinking' && <div className="chat-message-foot">
+        <time dateTime={message.created_at}>{timeFormat.format(new Date(message.created_at))}</time>
+        {mine && message.state === 'sent' && (task
+          ? <a className="text-link chat-task" href={`/?task=${task}`}>Open task</a>
+          : <button className="quiet chat-task" type="button" onClick={() => onCreateTask(message.id)}
+            disabled={creatingTask}>{creatingTask ? 'Creating…' : 'Create task'}</button>)}
+      </div>}
     </div>
   </li>;
 }
@@ -94,6 +101,8 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
   const [unread, setUnread] = useState(false);
   const [sending, setSending] = useState(false);
   const [retrying, setRetrying] = useState<string | null>(null);
+  const [creatingTask, setCreatingTask] = useState<string | null>(null);
+  const [taskLinks, setTaskLinks] = useState<Record<string, string>>({});
   const listRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const chatRef = useRef<HTMLElement | null>(null);
@@ -219,6 +228,20 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
     }
   };
 
+  const createTask = async (id: string) => {
+    setCreatingTask(id);
+    setNotice(null);
+    try {
+      const result = await createTaskFromChat(id);
+      if (!result.ok) { setNotice(result.error); return; }
+      setTaskLinks((current) => ({ ...current, [id]: result.task }));
+    } catch {
+      setNotice('The task did not start. Try again.');
+    } finally {
+      setCreatingTask(null);
+    }
+  };
+
   const retry = async (id: string) => {
     setRetrying(id);
     setNotice(null);
@@ -271,12 +294,16 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
           </div>
           : <ol className="michael-chat-list">
             {messages.map((message) => <Bubble key={message.id} message={message}
-              onRetry={retry} retrying={retrying === message.id} />)}
+              onRetry={retry} retrying={retrying === message.id}
+              onCreateTask={createTask} creatingTask={creatingTask === message.id}
+              task={taskLinks[message.id]} />)}
           </ol>}
       </div>
 
       <div className="michael-chat-compose">
         {notice && <p className="michael-chat-notice" role="alert">{notice}</p>}
+        {files.some((file) => file.type.startsWith('image/') || file.type.startsWith('video/')) &&
+          <p className="michael-chat-unreadable">Michael can see the file name, but he cannot see inside a photo or a video. Say what matters in your message.</p>}
         {files.length > 0 && <ul className="michael-chat-picked">
           {files.map((file) => <li key={`${file.name}-${file.size}-${file.lastModified}`}>
             <FileIcon type={file.type} />

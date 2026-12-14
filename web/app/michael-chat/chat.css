@@ -66,14 +66,29 @@
 .chat-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.5; }
 .chat-bubble time {
   display: block;
-  margin-top: 5px;
+  margin-top: 0;
   color: var(--soft);
   font-size: 9.5px;
   letter-spacing: .04em;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.chat-message-foot { display: flex; align-items: center; justify-content: flex-end; gap: 9px; margin-top: 5px; }
+.chat-task {
+  font-size: 9.5px;
+  letter-spacing: .04em;
+  color: var(--soft);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .chat-message[data-author='owner'] time { color: #c9b9a5; }
+.chat-message[data-author='owner'] .chat-task { color: #e2d3bf; }
+.michael-chat-unreadable {
+  margin: 0 0 8px;
+  color: var(--soft);
+  font-size: 10px;
+  line-height: 1.4;
+}
 .chat-typing { display: flex; gap: 4px; align-items: center; min-height: 12px; padding: 3px 1px; }
 .chat-typing span {
   width: 5px;

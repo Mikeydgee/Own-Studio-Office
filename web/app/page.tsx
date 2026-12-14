@@ -2,7 +2,7 @@ import { requireMember } from '../lib/access';
 import { modelConfigured, outboundConfigured } from '../lib/config';
 import type { EmailTemplate } from '../lib/email-template';
 import type { BriefingCounts } from '../lib/briefing';
-import { isOpenStage, londonToday, type OpportunityStage } from '../lib/growth';
+import { isOpenStage, type OpportunityStage } from '../lib/growth';
 import { openPipelineStages, pipelineLimit, weekWindowIso } from '../lib/brief';
 import type { Mail, Task } from '../lib/studio';
 import type { Handoff } from '../lib/handoffs';
@@ -11,6 +11,7 @@ import { Dashboard, type DashboardParams } from './dashboard';
 import { RefreshWorkspace } from './refresh-workspace';
 import type { StudioEvent } from './task-history';
 import type { StudioFile } from '../lib/intake-files';
+import { parseWaitingCounts } from '../lib/waiting';
 import { Shell } from './shell';
 
 export const dynamic = 'force-dynamic';
@@ -52,15 +53,13 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
   const selectedTask = selected?.data as Task | null | undefined;
   const queue = (tasks.data ?? []) as Task[];
   let briefing: BriefingCounts | null = null;
+  let briefingUnavailable = false;
   if (owner) {
     // The same London week window as the brief, so both screens agree.
     const { window: week, fromIso } = weekWindowIso();
-    const [documentsWaiting, templatesWaiting, sitesWaiting, questionsWaiting, followupsDue, leads, campaignsLive, mailSent, workDone] = await Promise.all([
-      db.from('studio_documents').select('id', { count: 'exact', head: true }).eq('status', 'needs_review'),
-      db.from('studio_email_templates').select('id', { count: 'exact', head: true }).eq('status', 'needs_review'),
+    const [waiting, sitesWaiting, leads, campaignsLive, mailSent, workDone] = await Promise.all([
+      db.rpc('studio_waiting_counts'),
       db.from('studio_site_suggestions').select('code', { count: 'exact', head: true }).in('state', ['new', 'held']),
-      db.from('studio_questions').select('id', { count: 'exact', head: true }).eq('status', 'waiting'),
-      db.from('studio_followups').select('id', { count: 'exact', head: true }).eq('status', 'open').lte('due_on', londonToday()),
       // The same rows and limit as the brief: newest first, then open only.
       db.from('studio_opportunities').select('stage,value_pence,next_on')
         .in('stage', openPipelineStages)
@@ -72,13 +71,15 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     const openLeads = ((leads.data ?? []) as { stage: OpportunityStage; value_pence: number | null; next_on: string | null }[])
       .filter((lead) => isOpenStage(lead.stage));
     const review = queue.filter((task) => task.status === 'review');
+    const counts = parseWaitingCounts(waiting.data);
+    briefingUnavailable = Boolean(waiting.error);
     briefing = {
-      reviewTasks: review.length,
+      reviewTasks: counts.reviewTasks,
       reviewTitle: review[0]?.title ?? null,
-      pendingDocuments: documentsWaiting.count ?? 0,
-      pendingTemplates: templatesWaiting.count ?? 0,
-      waitingQuestions: questionsWaiting.count ?? 0,
-      dueFollowups: followupsDue.count ?? 0,
+      pendingDocuments: counts.documents,
+      pendingTemplates: counts.templates,
+      waitingQuestions: counts.questions,
+      dueFollowups: counts.followups,
       openOpportunities: openLeads.length,
       openPipelinePence: openLeads.reduce((sum, lead) => sum + (lead.value_pence ?? 0), 0),
       dueOpportunities: openLeads.filter((lead) => lead.next_on !== null && lead.next_on <= week.aheadTo).length,
@@ -99,6 +100,6 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
       files={(files?.data ?? []) as StudioFile[]} handoffs={(handoffs?.data ?? []) as Handoff[]}
       mailboxes={mailboxes} mail={(mail?.data ?? []) as Mail[]} owner={owner} params={params} templates={emailTemplates} briefing={briefing}
       model={modelConfigured()} outbound={owner && outboundConfigured()}
-      unavailable={Boolean(tasks.error || selected?.error || mail?.error || complete?.error || templates?.error)} />
+      unavailable={Boolean(tasks.error || selected?.error || mail?.error || complete?.error || templates?.error || briefingUnavailable)} />
   </Shell>;
 }

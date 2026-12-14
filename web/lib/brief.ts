@@ -4,6 +4,7 @@ import {
   type GrowthChannel, type Opportunity, type OpportunityStage
 } from './growth.ts';
 import type { EnquirySummary } from './studio.ts';
+import { parseWaitingCounts } from './waiting.ts';
 
 export interface BriefWindow {
   from: string;
@@ -191,18 +192,16 @@ export async function loadWeeklyBrief(db: SupabaseClient, today = londonToday())
   }
 
   const [
-    questionsWaiting, questionsAnswered, questionsEmailed,
-    followupsDue, followupsContacted, followupsAhead,
+    waitingCounts, questionsAnswered, questionsEmailed,
+    followupsContacted, followupsAhead,
     pipeline, opportunities, campaigns, siteIdeas,
     completed, emailsSent
   ] = await Promise.all([
-    db.from('studio_questions').select('id', { count: 'exact', head: true }).eq('status', 'waiting'),
+    db.rpc('studio_waiting_counts'),
     db.from('studio_questions').select('id', { count: 'exact', head: true })
       .eq('status', 'answered').gte('answered_at', fromIso),
     db.from('studio_questions').select('id', { count: 'exact', head: true })
       .eq('reply_status', 'sent').gte('reply_sent_at', fromIso),
-    db.from('studio_followups').select('id', { count: 'exact', head: true })
-      .eq('status', 'open').lte('due_on', today),
     db.from('studio_followups').select('id', { count: 'exact', head: true })
       .eq('status', 'contacted').gte('last_contact_on', window.from),
     db.from('studio_followups').select('id', { count: 'exact', head: true })
@@ -220,7 +219,7 @@ export async function loadWeeklyBrief(db: SupabaseClient, today = londonToday())
       .eq('status', 'sent').gte('sent_at', fromIso)
   ]);
 
-  const unavailable = [questionsWaiting, questionsAnswered, questionsEmailed, followupsDue,
+  const unavailable = [waitingCounts, questionsAnswered, questionsEmailed,
     followupsContacted, followupsAhead, pipeline, opportunities, campaigns, siteIdeas,
     completed, emailsSent].some((result) => Boolean(result.error));
 
@@ -263,9 +262,10 @@ export async function loadWeeklyBrief(db: SupabaseClient, today = londonToday())
       next_step: row.next_step, value_pence: row.value_pence
     }));
 
+  const waiting = parseWaitingCounts(waitingCounts.data);
   const enquiries = windowEnquiries.length;
-  const questionsWaitingCount = countOf(questionsWaiting.count);
-  const followupsDueCount = countOf(followupsDue.count);
+  const questionsWaitingCount = waiting.questions;
+  const followupsDueCount = waiting.followups;
   const focus = briefFocus({
     questionsWaiting: questionsWaitingCount,
     followupsDue: followupsDueCount,

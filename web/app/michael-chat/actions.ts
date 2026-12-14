@@ -3,9 +3,10 @@
 import { randomUUID } from 'node:crypto';
 import { after } from 'next/server';
 import { requireMember } from '../../lib/access';
+import { startAgentWorkNow } from '../../lib/agent-wake';
 import {
   chatBodyLimit, chatFileLimit, cleanChatFileName, chatExtension, isChatMedia, parseChatAttachments,
-  type ChatMessage
+  type ChatAttachment, type ChatMessage
 } from '../../lib/chat';
 import { fileBucket } from '../../lib/intake-files';
 import { replyAsMichael } from '../../lib/michael-chat';
@@ -59,6 +60,39 @@ export async function sendChatMessage(form: FormData): Promise<SendChatResult> {
   const replyId = thinking.id as string;
   after(() => replyAsMichael(replyId));
   return { ok: true, messages: [sent as ChatMessage, thinking as ChatMessage] };
+}
+
+/** Turns one owner message into a normal queued task for Michael to draft. */
+export async function createTaskFromChat(id: string): Promise<{ ok: true; task: string } | { ok: false; error: string }> {
+  const { db, owner } = await requireMember();
+  if (!owner) return { ok: false, error: 'Only the studio owner can create a task from the chat.' };
+  if (!uuid.test(id)) return { ok: false, error: 'That message could not be found.' };
+
+  const { data: message, error } = await db.from('studio_chat_messages')
+    .select('body,attachments').eq('id', id).eq('author', 'owner').maybeSingle();
+  if (error || !message) return { ok: false, error: 'That message could not be found.' };
+  const body = String(message.body ?? '').trim();
+  const files = Array.isArray(message.attachments) ? message.attachments as ChatAttachment[] : [];
+  if (!body && !files.length) return { ok: false, error: 'This message has nothing to turn into a task.' };
+
+  // One message makes one task, even when John presses the button twice.
+  const source = `chat:${id}`;
+  const { data: existing, error: existingError } = await db.from('studio_tasks')
+    .select('id').eq('source_ref', source).limit(1).maybeSingle();
+  if (existingError) return { ok: false, error: 'The task list could not be checked. Try again.' };
+  if (existing) return { ok: true, task: existing.id };
+
+  const first = body.split('\n')[0].trim();
+  const names = files.map((file) => file.name).join(', ');
+  const title = (first || `Files from the chat: ${files[0]?.name ?? 'attachment'}`).slice(0, 160);
+  const detail = [body, names ? `Files added in the chat: ${names}.` : '']
+    .filter(Boolean).join('\n\n').slice(0, 8000);
+  const { data: task, error: insertError } = await db.from('studio_tasks').insert({
+    title, detail, lane: 'Studio', agent: 'michael', source_ref: source
+  }).select('id').single();
+  if (insertError || !task) return { ok: false, error: 'The task could not be created. Try again.' };
+  startAgentWorkNow(task.id);
+  return { ok: true, task: task.id };
 }
 
 export async function retryChatReply(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
