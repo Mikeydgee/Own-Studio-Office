@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 import { requireMember } from '../../lib/access';
+import { recordApproval } from '../../lib/approval-memory';
 import { sendApprovedMail } from '../../lib/approved-mail';
 import { outboundConfigured } from '../../lib/config';
 import {
@@ -11,6 +12,7 @@ import {
 } from '../../lib/email-template';
 import { protectedField } from '../../lib/template-fields';
 import { isEmail, isEnquiryId } from '../../lib/studio';
+import { systemClient } from '../../lib/supabase';
 import { studioLibraryEmails } from '../../lib/studio-library';
 
 const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
@@ -60,7 +62,7 @@ export async function reviseTemplate(form: FormData) {
 }
 
 export async function reviewTemplate(form: FormData) {
-  const { db, owner } = await requireMember();
+  const { db, owner, uid } = await requireMember();
   if (!owner) redirect(templatesUrl('denied'));
   const id = value(form, 'template');
   const revision = Number(value(form, 'revision'));
@@ -73,7 +75,21 @@ export async function reviewTemplate(form: FormData) {
   const { data, error } = await db.rpc('studio_review_email_template', {
     tpl: id, rev: revision, decision, note
   });
-  redirect(error || !data ? templatesUrl('failed') : templatesUrl(decision === 'approve' ? 'approved' : 'rejected'));
+  if (error || !data) redirect(templatesUrl('failed'));
+  if (decision === 'approve') {
+    const { data: tpl } = await systemClient().from('studio_email_templates')
+      .select('name').eq('id', id).maybeSingle();
+    const name = tpl && typeof tpl.name === 'string' ? tpl.name : 'A studio email template';
+    await recordApproval({
+      ownerId: uid,
+      agent: 'angela',
+      area: 'document',
+      subject: name,
+      subjectId: id,
+      body: `The owner approved the email template "${name}" for sending.`
+    });
+  }
+  redirect(templatesUrl(decision === 'approve' ? 'approved' : 'rejected'));
 }
 
 // One source of truth: the 27 approved studio masters become approved rows, so
@@ -104,6 +120,16 @@ export async function importLibraryTemplates() {
     if (reviewError || !approved) { failed += 1; continue; }
     have.add(email.name);
     imported += 1;
+  }
+  if (imported > 0) {
+    await recordApproval({
+      ownerId: uid,
+      agent: 'angela',
+      area: 'document',
+      subject: 'Studio email library',
+      subjectId: null,
+      body: `The owner imported ${imported} approved studio email templates.`
+    });
   }
   console.info('Studio Desk library imported', { actor: uid, imported, failed });
   redirect(`/templates?notice=imported&imported=${imported}${failed ? `&failed=${failed}` : ''}`);

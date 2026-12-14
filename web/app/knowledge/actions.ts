@@ -3,8 +3,10 @@
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
 import { startAgentWorkNow } from '../../lib/agent-wake';
+import { recordApproval } from '../../lib/approval-memory';
 import { isDocumentKind } from '../../lib/knowledge';
 import { isEnquiryId } from '../../lib/studio';
+import { systemClient } from '../../lib/supabase';
 
 const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
 
@@ -41,7 +43,7 @@ export async function reviseDocument(form: FormData) {
 }
 
 export async function reviewDocument(form: FormData) {
-  const { db, owner } = await requireMember();
+  const { db, owner, uid } = await requireMember();
   if (!owner) redirect(documentUrl('denied'));
   const id = value(form, 'document');
   const revision = Number(value(form, 'revision'));
@@ -54,7 +56,21 @@ export async function reviewDocument(form: FormData) {
   const { data, error } = await db.rpc('studio_review_document', {
     doc: id, rev: revision, decision, note
   });
-  redirect(error || !data ? documentUrl('failed') : documentUrl(decision === 'approve' ? 'approved' : 'rejected'));
+  if (error || !data) redirect(documentUrl('failed'));
+  if (decision === 'approve') {
+    const { data: doc } = await systemClient().from('studio_documents')
+      .select('title').eq('id', id).maybeSingle();
+    const title = doc && typeof doc.title === 'string' ? doc.title : 'A studio document';
+    await recordApproval({
+      ownerId: uid,
+      agent: 'iris',
+      area: 'document',
+      subject: title,
+      subjectId: id,
+      body: `The owner approved "${title}" for general use.`
+    });
+  }
+  redirect(documentUrl(decision === 'approve' ? 'approved' : 'rejected'));
 }
 
 export async function askDocumentationWriter(form: FormData) {

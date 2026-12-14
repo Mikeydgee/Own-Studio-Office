@@ -1,10 +1,10 @@
 /**
- * Mem0 memory for Michael's chat.
+ * Mem0 memory for the whole desk.
  *
- * The chat writes one clean fact per reply with `infer: false`. Mem0 stores it
- * verbatim, so no second extraction can add noise. A fact is scoped to the
- * owner, to Michael and to this app. Open questions stay in Supabase because
- * they are errands, not memories.
+ * Every agent writes one clean fact per task or reply with `infer: false`, so
+ * Mem0 stores it verbatim. A fact records the writer, area, subject and
+ * approval state. Search is scoped to the owner and the app, not to one agent,
+ * so every agent can read the shared memory.
  */
 
 export interface Mem0Settings {
@@ -18,12 +18,47 @@ export interface Mem0Request {
   body: Record<string, unknown>;
 }
 
-export const mem0AgentId = 'michael';
+export interface Mem0Context {
+  agent: string;
+  area: string;
+  subject: string | null;
+  subjectId: string | null;
+  approval: string;
+  source: string;
+  sourceId: string | null;
+}
+
+export interface Mem0Memory {
+  text: string;
+  agent: string;
+  area: string;
+  subject: string | null;
+  subjectId: string | null;
+  approval: string;
+  score: number | null;
+}
+
+export const mem0DefaultAgent = 'michael';
 export const mem0AppId = 'own-studio-desk';
-export const mem0FactLimit = 6;
+export const mem0FactLimit = 8;
 export const mem0MinScore = 0.3;
 
 const cleanId = (value: string) => value.trim().slice(0, 100);
+const cleanAgent = (value: string | undefined) =>
+  value && /^[a-z]{2,40}$/.test(value) ? value : mem0DefaultAgent;
+const cleanLabel = (value: string) =>
+  value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+const cleanArea = (value: string | undefined) =>
+  value === 'customer' || value === 'document' || value === 'process' || value === 'automation'
+    ? value : 'general';
+const cleanApproval = (value: string | undefined) =>
+  value === 'pending' || value === 'approved' || value === 'declined' ? value : 'none';
+const cleanSource = (value: string | undefined) =>
+  value === 'chat' || value === 'task' || value === 'handoff' || value === 'document' || value === 'approval'
+    ? value : 'manual';
+const cleanUuid = (value: string | null | undefined) =>
+  typeof value === 'string' &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ? value : null;
 
 /** The key can come from the Vercel Marketplace or the Desk settings. */
 export function mem0Settings(env: Record<string, string | undefined>): Mem0Settings | null {
@@ -42,8 +77,15 @@ export function mem0Settings(env: Record<string, string | undefined>): Mem0Setti
 }
 
 export function mem0AddRequest(
-  settings: Mem0Settings, ownerId: string, fact: string, messageId: string
+  settings: Mem0Settings, ownerId: string, fact: string, reference: string, context?: Mem0Context
 ): Mem0Request {
+  const agent = cleanAgent(context?.agent);
+  const area = cleanArea(context?.area);
+  const approval = cleanApproval(context?.approval);
+  const source = cleanSource(context?.source);
+  const subject = context?.subject ? cleanLabel(context.subject) : null;
+  const subjectId = cleanUuid(context?.subjectId);
+  const sourceId = cleanUuid(context?.sourceId);
   return {
     url: `${settings.baseUrl}/v3/memories/add/`,
     headers: {
@@ -54,10 +96,20 @@ export function mem0AddRequest(
     body: {
       messages: [{ role: 'user', content: fact }],
       user_id: cleanId(ownerId) || 'studio-owner',
-      agent_id: mem0AgentId,
+      agent_id: agent,
       app_id: mem0AppId,
       infer: false,
-      metadata: { kind: 'fact', source: 'chat', message_id: messageId }
+      metadata: {
+        kind: 'fact',
+        source,
+        agent,
+        area,
+        approval,
+        ...(subject ? { subject } : {}),
+        ...(subjectId ? { subject_id: subjectId } : {}),
+        ...(sourceId ? { source_id: sourceId } : {}),
+        message_id: cleanId(reference)
+      }
     }
   };
 }
@@ -77,10 +129,10 @@ export function mem0SearchRequest(
     body: {
       query: text,
       top_k: mem0FactLimit,
+      // No agent filter: every agent can read the shared desk memory.
       filters: {
         AND: [
           { user_id: cleanId(ownerId) || 'studio-owner' },
-          { agent_id: mem0AgentId },
           { app_id: mem0AppId }
         ]
       }
@@ -88,9 +140,17 @@ export function mem0SearchRequest(
   };
 }
 
-interface Mem0Match { id: string | null; text: string; score: number | null; kind: string | null }
-
-const normalFact = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+interface Mem0Match {
+  id: string | null;
+  text: string;
+  score: number | null;
+  kind: string | null;
+  agent: string | null;
+  area: string | null;
+  subject: string | null;
+  subjectId: string | null;
+  approval: string | null;
+}
 
 function readMem0Matches(data: unknown): Mem0Match[] {
   const list = Array.isArray(data) ? data
@@ -103,6 +163,8 @@ function readMem0Matches(data: unknown): Mem0Match[] {
     const row = item as Record<string, unknown>;
     const metadata = row.metadata && typeof row.metadata === 'object'
       ? row.metadata as Record<string, unknown> : null;
+    const pick = (key: string) =>
+      metadata && typeof metadata[key] === 'string' ? metadata[key] as string : null;
     const nested = row.data && typeof row.data === 'object'
       ? (row.data as { memory?: unknown }).memory : undefined;
     const text = typeof row.memory === 'string' ? row.memory : typeof nested === 'string' ? nested : '';
@@ -112,31 +174,47 @@ function readMem0Matches(data: unknown): Mem0Match[] {
       id: typeof row.id === 'string' ? row.id : null,
       text: clean,
       score: typeof row.score === 'number' ? row.score : null,
-      kind: metadata && typeof metadata.kind === 'string' ? metadata.kind : null
+      kind: pick('kind'),
+      agent: pick('agent') ?? (typeof row.agent_id === 'string' ? row.agent_id : null),
+      area: pick('area'),
+      subject: pick('subject'),
+      subjectId: pick('subject_id'),
+      approval: pick('approval')
     });
   }
   return out;
 }
 
-/** Keeps only strong, fact-shaped hits and removes repeats. */
-export function readMem0Facts(data: unknown): string[] {
-  const out: string[] = [];
+/** Strong, fact-shaped hits with their desk context, without repeats. */
+export function readMem0Hits(data: unknown): Mem0Memory[] {
+  const out: Mem0Memory[] = [];
   for (const match of readMem0Matches(data)) {
     if (match.kind && match.kind !== 'fact') continue;
     if (match.score !== null && match.score < mem0MinScore) continue;
-    if (!out.some((fact) => fact.toLowerCase() === match.text.toLowerCase())) out.push(match.text);
+    if (out.some((item) => item.text.toLowerCase() === match.text.toLowerCase())) continue;
+    out.push({
+      text: match.text,
+      agent: match.agent && /^[a-z]{2,40}$/.test(match.agent) ? match.agent : mem0DefaultAgent,
+      area: match.area === 'customer' || match.area === 'document' ||
+        match.area === 'process' || match.area === 'automation' ? match.area : 'general',
+      subject: match.subject,
+      subjectId: match.subjectId,
+      approval: match.approval === 'pending' || match.approval === 'approved' ||
+        match.approval === 'declined' ? match.approval : 'none',
+      score: match.score
+    });
     if (out.length >= mem0FactLimit) break;
   }
   return out;
 }
 
-/** The Mem0 id of this exact fact, if the owner already has it. */
+/** The Mem0 id of this exact fact, if the desk already has it. */
 export function mem0FactId(data: unknown, fact: string): string | null {
-  const wanted = normalFact(fact);
+  const wanted = fact.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   if (!wanted) return null;
   for (const match of readMem0Matches(data)) {
     if (match.kind && match.kind !== 'fact') continue;
-    if (match.id && normalFact(match.text) === wanted) return match.id;
+    if (match.id && match.text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() === wanted) return match.id;
   }
   return null;
 }
@@ -153,10 +231,10 @@ export function readMem0Add(data: unknown): { ok: boolean; id: string | null } {
 
 type Fetcher = (input: string, init: RequestInit) => Promise<Response>;
 
-/** Relevant facts for this message. A failure tells the caller to use the local journal. */
+/** Relevant facts from every agent. A failure tells the caller to use the journal. */
 export async function recallFacts(
   settings: Mem0Settings, ownerId: string, query: string, fetcher: Fetcher = fetch
-): Promise<{ ok: boolean; facts: string[] }> {
+): Promise<{ ok: boolean; facts: Mem0Memory[] }> {
   const request = mem0SearchRequest(settings, ownerId, query);
   if (!request) return { ok: true, facts: [] };
   try {
@@ -167,7 +245,7 @@ export async function recallFacts(
       signal: AbortSignal.timeout(4000)
     });
     if (!response.ok) return { ok: false, facts: [] };
-    return { ok: true, facts: readMem0Facts(await response.json()) };
+    return { ok: true, facts: readMem0Hits(await response.json()) };
   } catch {
     return { ok: false, facts: [] };
   }
@@ -178,7 +256,8 @@ export async function recallFacts(
  * It checks for the same fact first, so a repeat is never added twice.
  */
 export async function saveFact(
-  settings: Mem0Settings, ownerId: string, fact: string, messageId: string, fetcher: Fetcher = fetch
+  settings: Mem0Settings, ownerId: string, fact: string, reference: string,
+  context?: Mem0Context, fetcher: Fetcher = fetch
 ): Promise<{ ok: boolean; id: string | null }> {
   const search = mem0SearchRequest(settings, ownerId, fact);
   if (!search) return { ok: false, id: null };
@@ -196,7 +275,7 @@ export async function saveFact(
   } catch {
     return { ok: false, id: null };
   }
-  const request = mem0AddRequest(settings, ownerId, fact, messageId);
+  const request = mem0AddRequest(settings, ownerId, fact, reference, context);
   try {
     const response = await fetcher(request.url, {
       method: 'POST',

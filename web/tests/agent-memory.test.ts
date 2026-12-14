@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
-  emptyMemory, markMem0Fact, memoryFactLimit, memoryQuestionLimit, parseMemoryReply, readMemory,
-  readPendingFacts, remember, type MemoryState
+  emptyMemory, markMem0Fact, memoryFactLimit, memoryQuestionLimit, parseAgentMemory, parseMemoryReply,
+  readMemory, readPendingFacts, remember, saveMemory, type MemoryState
 } from '../lib/agent-memory.ts';
 
 type MemoryDb = Parameters<typeof readMemory>[0];
@@ -45,8 +45,8 @@ test('a missing memory line never hides the reply', () => {
   assert.equal(parsed.fact, null);
 });
 
-function readDb(facts: { id: string; body: string }[], questions: { id: string; body: string }[], error: unknown = null) {
-  const chain = (rows: { id: string; body: string }[]) => {
+function readDb(facts: Record<string, unknown>[], questions: Record<string, unknown>[], error: unknown = null) {
+  const chain = (rows: Record<string, unknown>[]) => {
     const builder = {
       eq: () => builder,
       is: () => builder,
@@ -69,6 +69,19 @@ test('memory reads the newest facts and only the questions still open', async ()
   assert.equal(memory.questions[0].body, 'Question 0');
 });
 
+test('a fact keeps the agent and the subject it applies to', async () => {
+  const fact = {
+    id: 'fact-1', body: 'The Harts brief is missing the snug width.', agent: 'pam',
+    area: 'customer', subject: 'Harts', approval: 'none', source: 'task'
+  };
+  const memory = await readMemory(readDb([fact], []));
+  assert.deepEqual(memory.facts[0], {
+    id: 'fact-1', body: 'The Harts brief is missing the snug width.', agent: 'pam',
+    area: 'customer', subject: 'Harts', subjectId: null, approval: 'none',
+    source: 'task', sourceId: null
+  });
+});
+
 test('a memory read failure leaves Michael with no memory', async () => {
   assert.deepEqual(await readMemory(readDb([], [], { message: 'down' })), emptyMemory);
 });
@@ -78,13 +91,30 @@ test('a very short note is not worth keeping', () => {
   assert.equal(parseMemoryReply('Noted.\nMemory: ok\nQuestion: hi').question, null);
 });
 
-function memoryDb(options: { factError?: boolean } = {}) {
+test('a worker memory keeps only a short fact and its context', () => {
+  const draft = parseAgentMemory(JSON.stringify({
+    summary: 'Checked the brief.',
+    memory: { text: 'The Harts brief is missing the snug width.', area: 'customer', subject: 'Harts' }
+  }));
+  assert.deepEqual(draft, {
+    body: 'The Harts brief is missing the snug width.', area: 'customer', subject: 'Harts'
+  });
+  assert.equal(parseAgentMemory('{"summary":"Checked the brief."}'), null);
+  assert.equal(parseAgentMemory('{"memory":{"text":"ok"}}'), null);
+  assert.deepEqual(parseAgentMemory('{"memory":{"text":"A useful studio fact here","area":"wrong"}}'), {
+    body: 'A useful studio fact here', area: 'general', subject: null
+  });
+  assert.equal(parseAgentMemory('{"memory":{"text":"A customer fact with no subject.","area":"customer"}}'), null);
+});
+
+function memoryDb(options: { factError?: boolean; duplicate?: boolean } = {}) {
   const calls: { inserted: Record<string, unknown>[]; updated: { values: Record<string, unknown>; id: string }[] } = {
     inserted: [], updated: []
   };
   const builder: Record<string, unknown> = {};
   builder.insert = async (row: Record<string, unknown>) => {
     calls.inserted.push(row);
+    if (options.duplicate && row.kind === 'fact') return { error: { code: '23505', message: 'duplicate' } };
     return { error: options.factError && row.kind === 'fact' ? { message: 'no' } : null };
   };
   builder.update = (values: Record<string, unknown>) => ({
@@ -98,20 +128,31 @@ function memoryDb(options: { factError?: boolean } = {}) {
 }
 
 const state: MemoryState = {
-  facts: [{ id: 'fact-1', body: 'John wants oak' }],
-  questions: [{ id: 'question-1', body: 'Which day suits the fitting?' }]
+  facts: [{
+    id: 'fact-1', body: 'John wants oak', agent: 'michael', area: 'general', subject: null,
+    subjectId: null, approval: 'none', source: 'chat', sourceId: null
+  }],
+  questions: [{
+    id: 'question-1', body: 'Which day suits the fitting?', agent: 'michael', area: 'general',
+    subject: null, subjectId: null, approval: 'none', source: 'chat', sourceId: null
+  }]
 };
 
 test('a new fact and a new question are saved once', async () => {
   const { db, calls } = memoryDb();
-  const result = await remember(db, 'reply-1', state, {
+  const replyId = '20000000-0000-4000-8000-000000000001';
+  const result = await remember(db, replyId, state, {
     reply: 'Noted.', fact: 'The budget is £40,000', question: 'Which room comes first?', answered: null
   });
   assert.deepEqual(result, { error: false });
-  assert.deepEqual(calls.inserted, [
-    { kind: 'fact', body: 'The budget is £40,000', source_message_id: 'reply-1' },
-    { kind: 'question', body: 'Which room comes first?', source_message_id: 'reply-1' }
-  ]);
+  assert.equal(calls.inserted.length, 2);
+  assert.equal(calls.inserted[0].body, 'The budget is £40,000');
+  assert.equal(calls.inserted[0].agent, 'michael');
+  assert.equal(calls.inserted[0].source, 'chat');
+  assert.equal(calls.inserted[0].source_id, replyId);
+  assert.deepEqual(calls.inserted[1], {
+    kind: 'question', body: 'Which room comes first?', source_message_id: replyId
+  });
 });
 
 test('a fact or question Michael already has is not saved again', async () => {
@@ -142,8 +183,30 @@ test('a memory save failure is reported but does not throw', async () => {
   assert.deepEqual(result, { error: true });
 });
 
+test('a duplicate fact is a known fact, not a failure', async () => {
+  const { db } = memoryDb({ duplicate: true });
+  assert.deepEqual(await saveMemory(db, 'A fact the desk already has'), { error: false });
+});
+
+test('a shared fact keeps its agent, area, subject and approval', async () => {
+  const { db, calls } = memoryDb();
+  const result = await saveMemory(db, 'The owner approved the website change.', {
+    agent: 'nick', area: 'automation', subject: 'Set the content type protection header',
+    approval: 'approved', source: 'approval'
+  });
+  assert.deepEqual(result, { error: false });
+  assert.equal(calls.inserted[0].agent, 'nick');
+  assert.equal(calls.inserted[0].area, 'automation');
+  assert.equal(calls.inserted[0].approval, 'approved');
+  assert.equal(calls.inserted[0].source, 'approval');
+  assert.equal(calls.inserted[0].subject, 'Set the content type protection header');
+});
+
 test('a fact Mem0 has not taken is read back and can be marked', async () => {
-  const rows = [{ id: 'fact-1', body: 'John wants oak' }];
+  const rows = [{
+    id: 'fact-1', body: 'John wants oak', agent: 'michael', area: 'general',
+    subject: null, approval: 'none', source: 'chat'
+  }];
   const updates: { values: Record<string, unknown>; id: string }[] = [];
   const builder: Record<string, unknown> = {};
   builder.select = () => builder;
@@ -158,12 +221,15 @@ test('a fact Mem0 has not taken is read back and can be marked', async () => {
     }
   });
   const db = { from: () => builder } as unknown as MemoryDb;
-  assert.deepEqual(await readPendingFacts(db), rows);
+  assert.deepEqual(await readPendingFacts(db), [{
+    id: 'fact-1', body: 'John wants oak', agent: 'michael', area: 'general',
+    subject: null, subjectId: null, approval: 'none', source: 'chat', sourceId: null
+  }]);
   assert.deepEqual(await markMem0Fact(db, 'fact-1', 'mem-1'), { error: false });
   assert.deepEqual(updates, [{ values: { mem0_id: 'mem-1' }, id: 'fact-1' }]);
 });
 
-test('the chat reads memory, asks for plain text and saves the visible reply', async () => {
+test('the chat reads shared memory, asks for plain text and saves the reply', async () => {
   const source = await readFile(new URL('../lib/michael-chat.ts', import.meta.url), 'utf8');
   assert.match(source, /readMemory\(db\)/);
   assert.match(source, /open_questions/);
@@ -173,9 +239,18 @@ test('the chat reads memory, asks for plain text and saves the visible reply', a
   assert.match(source, /remember\(db, replyId, local, parsed\)/);
   assert.match(source, /mem0Settings\(process\.env\)/);
   assert.match(source, /recallFacts\(settings, ownerId, query\)/);
-  assert.match(source, /readPendingFacts\(db\)/);
-  assert.match(source, /saveFact\(settings, ownerId, note\.body, replyId\)/);
-  assert.match(source, /markMem0Fact\(db, note\.id, added\.id\)/);
+  assert.match(source, /flushMemories\(db, settings, ownerId\)/);
+  assert.match(source, /from: agent/);
   assert.match(source, /not already in memory/);
-  assert.doesNotMatch(source, /const body = text\.trim\(\)/);
+  assert.match(source, /already in memory/);
+  assert.doesNotMatch(source, /saveFact\(/);
+});
+
+test('the worker reads shared memory and saves one fact for its agent', async () => {
+  const source = await readFile(new URL('../lib/worker.ts', import.meta.url), 'utf8');
+  assert.match(source, /readMemory\(systemClient\(\)\)/);
+  assert.match(source, /parseAgentMemory\(output\)/);
+  assert.match(source, /saveMemory\(db, agentMemory\.body/);
+  assert.match(source, /agent: task\.agent/);
+  assert.match(source, /flushMemories\(db, settings, owner\)/);
 });

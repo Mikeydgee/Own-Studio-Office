@@ -3,6 +3,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { parseAgentMemory, readMemory, remember, saveMemory } from '../lib/agent-memory.ts';
 import { startNamedTask } from '../lib/agent-start.ts';
 import { bookingSlots } from '../lib/booking.ts';
 import { chatMessageFromTask, chatSearchPattern, chatTaskDraft } from '../lib/chat.ts';
@@ -172,6 +173,11 @@ test('migrations apply in order to a clean Postgres database', async () => {
     assert.deepEqual((await db.query<{ column_name: string }>(
       "select column_name from information_schema.columns where table_name='studio_outbox' and column_name='mailbox_id'"
     )).rows.map((row) => row.column_name), ['mailbox_id']);
+    assert.deepEqual((await db.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name='studio_agent_memory' and column_name in ('agent','area','subject','subject_id','approval','source','source_id') order by column_name"
+    )).rows.map((row) => row.column_name), [
+      'agent', 'approval', 'area', 'source', 'source_id', 'subject', 'subject_id'
+    ]);
   } finally {
     await db.close();
   }
@@ -439,7 +445,11 @@ test('staff accept or decline one requested reschedule with a real calendar and 
       outcome: string; starts_at: string | Date | null; calendar_event_id: string | null;
       mail_queued: boolean; request_id: string | null;
     };
-    const slots = bookingSlots(new Date());
+    // Start tomorrow so today's passed slots never reduce the fixture below 19.
+    const tomorrow = new Date();
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    tomorrow.setUTCHours(0, 0, 0, 0);
+    const slots = bookingSlots(tomorrow);
     assert.ok(slots.length >= 19, 'enough future booking slots');
     const token = {
       a: 'a'.repeat(64), b: 'b'.repeat(64), c: 'c'.repeat(64), d: 'd'.repeat(64),
@@ -2631,7 +2641,7 @@ test('only the owner can read the chat message a task comes from', async () => {
   }
 });
 
-test('Michael keeps one copy of each fact and one copy of each open question', async () => {
+test('The desk keeps one copy of each fact and one copy of each open question', async () => {
   const db = await install();
   try {
     await assume(db, 'service_role');
@@ -2662,6 +2672,16 @@ test('Michael keeps one copy of each fact and one copy of each open question', a
     assert.deepEqual((await db.query('select id from studio_agent_memory')).rows, []);
     await assume(db, 'authenticated', ids.owner, 'aal2');
     assert.equal((await db.query('select id from studio_agent_memory')).rows.length, 3);
+
+    // Another agent writes into the same shared memory, with its context.
+    await assume(db, 'service_role');
+    await db.query(
+      "insert into studio_agent_memory(kind, body, agent, area, subject, approval, source) values ('fact','The Harts brief is missing the snug width.','pam','customer','Harts','none','task')"
+    );
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query(
+      "select agent, area, subject, approval, source from studio_agent_memory where body='The Harts brief is missing the snug width.'"
+    )).rows, [{ agent: 'pam', area: 'customer', subject: 'Harts', approval: 'none', source: 'task' }]);
   } finally {
     await db.close();
   }
@@ -4740,6 +4760,196 @@ test('a social campaign plan is owner-only and keeps its exact copy', async () =
     assert.equal(await save(['instagram', 'pinterest', 'facebook', 'linkedin']), null);
     assert.equal(await save(['instagram'], '2026-12-15', '2026-12-28', 2, 2, 'process', ''), null);
     assert.equal((await db.query<{ count: number }>('select count(*)::int as count from studio_social_plans')).rows[0].count, 1);
+  } finally {
+    await db.close();
+  }
+});
+
+type MemoryDb = Parameters<typeof readMemory>[0];
+type MemoryFilter = { column: string; value: unknown; isNull: boolean };
+
+/** A small PostgREST-shaped adapter so the real memory functions run on PGlite. */
+function memoryClient(db: PGlite): MemoryDb {
+  const select = (table: string, fields: string) => {
+    const filters: MemoryFilter[] = [];
+    let order: { column: string; ascending: boolean } | null = null;
+    let take: number | null = null;
+    const builder: Record<string, unknown> = {};
+    const run = async () => {
+      const params: unknown[] = [];
+      const where = filters.map((filter) => {
+        if (filter.isNull) return `${filter.column} is null`;
+        params.push(filter.value);
+        return `${filter.column} = $${params.length}`;
+      }).join(' and ');
+      const sql = `select ${fields} from ${table}${where ? ` where ${where}` : ''}` +
+        `${order ? ` order by ${order.column} ${order.ascending ? 'asc' : 'desc'}` : ''}` +
+        `${take === null ? '' : ` limit ${take}`}`;
+      try {
+        const result = await db.query(sql, params);
+        return { data: result.rows, error: null };
+      } catch (error) {
+        return { data: null, error };
+      }
+    };
+    builder.then = (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+      run().then(resolve, reject);
+    builder.eq = (column: string, value: unknown) => {
+      filters.push({ column, value, isNull: false });
+      return builder;
+    };
+    builder.is = (column: string, value: unknown) => {
+      if (value !== null) throw new Error('The memory test adapter only supports is(null).');
+      filters.push({ column, value: null, isNull: true });
+      return builder;
+    };
+    builder.order = (column: string, options?: { ascending?: boolean }) => {
+      order = { column, ascending: options?.ascending !== false };
+      return builder;
+    };
+    builder.limit = (count: number) => {
+      take = count;
+      return builder;
+    };
+    return builder;
+  };
+
+  const update = (table: string, values: Record<string, unknown>) => {
+    const filters: MemoryFilter[] = [];
+    const builder: Record<string, unknown> = {};
+    const run = async () => {
+      const keys = Object.keys(values);
+      const params = keys.map((key) => values[key]);
+      const where = filters.map((filter) => {
+        if (filter.isNull) return `${filter.column} is null`;
+        params.push(filter.value);
+        return `${filter.column} = $${params.length}`;
+      }).join(' and ');
+      const sql = `update ${table} set ${keys.map((key, index) => `${key} = $${index + 1}`).join(', ')}` +
+        `${where ? ` where ${where}` : ''}`;
+      try {
+        await db.query(sql, params);
+        return { error: null };
+      } catch (error) {
+        return { error };
+      }
+    };
+    builder.then = (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+      run().then(resolve, reject);
+    builder.eq = (column: string, value: unknown) => {
+      filters.push({ column, value, isNull: false });
+      return builder;
+    };
+    builder.is = (column: string, value: unknown) => {
+      if (value !== null) throw new Error('The memory test adapter only supports is(null).');
+      filters.push({ column, value: null, isNull: true });
+      return builder;
+    };
+    return builder;
+  };
+
+  const insert = async (table: string, row: Record<string, unknown>) => {
+    const keys = Object.keys(row);
+    const sql = `insert into ${table} (${keys.join(', ')}) values (${keys.map((_, index) => `$${index + 1}`).join(', ')})`;
+    try {
+      await db.query(sql, keys.map((key) => row[key]));
+      return { error: null };
+    } catch (error) {
+      return { error };
+    }
+  };
+
+  return {
+    from: (table: string) => ({
+      select: (fields: string) => select(table, fields),
+      insert: (row: Record<string, unknown>) => insert(table, row),
+      update: (values: Record<string, unknown>) => update(table, values)
+    })
+  } as unknown as MemoryDb;
+}
+
+test('shared memory keeps a fact and its context across agents', async () => {
+  const db = await install();
+  try {
+    const memory = memoryClient(db);
+    const documentId = '30000000-0000-4000-8000-000000000001';
+    const projectId = '30000000-0000-4000-8000-000000000002';
+    const taskId = '30000000-0000-4000-8000-000000000003';
+
+    const { rows: [message] } = await db.query<{ id: string }>(
+      "insert into studio_chat_messages(author, body, state, attachments) values ('owner','Please note the oak.','sent','[]') returning id"
+    );
+    const before = await readMemory(memory);
+    assert.deepEqual(await remember(memory, message.id, before, {
+      reply: 'Noted.', fact: 'The snug oak sample is approved for the Harts job.',
+      question: null, answered: null
+    }), { error: false });
+
+    const approvalBody = 'The owner approved the quote process for general use on 2026-12-14.';
+    assert.deepEqual(await saveMemory(memory, approvalBody, {
+      agent: 'iris', area: 'document', subject: 'Quote process', subjectId: documentId,
+      approval: 'approved', source: 'approval', sourceId: documentId
+    }), { error: false });
+
+    const draft = parseAgentMemory(JSON.stringify({
+      summary: 'Checked the Harts brief.',
+      memory: {
+        text: 'Harts wants the snug oak sample.', area: 'customer', subject: 'Harts',
+        approval: 'approved'
+      }
+    }));
+    assert.ok(draft);
+    assert.equal('approval' in draft, false);
+    assert.deepEqual(await saveMemory(memory, draft.body, {
+      agent: 'nick', area: draft.area, subject: draft.subject, subjectId: projectId,
+      source: 'task', sourceId: taskId
+    }), { error: false });
+
+    const shared = await readMemory(memory);
+    const facts = new Map(shared.facts.map((fact) => [fact.body, fact]));
+    const chat = facts.get('The snug oak sample is approved for the Harts job.');
+    assert.equal(chat?.agent, 'michael');
+    assert.equal(chat?.area, 'general');
+    assert.equal(chat?.subject, null);
+    assert.equal(chat?.subjectId, null);
+    assert.equal(chat?.approval, 'none');
+    assert.equal(chat?.source, 'chat');
+    assert.equal(chat?.sourceId, message.id);
+
+    const approval = facts.get(approvalBody);
+    assert.equal(approval?.agent, 'iris');
+    assert.equal(approval?.area, 'document');
+    assert.equal(approval?.subject, 'Quote process');
+    assert.equal(approval?.subjectId, documentId);
+    assert.equal(approval?.approval, 'approved');
+    assert.equal(approval?.source, 'approval');
+    assert.equal(approval?.sourceId, documentId);
+
+    const customer = facts.get('Harts wants the snug oak sample.');
+    assert.equal(customer?.agent, 'nick');
+    assert.equal(customer?.area, 'customer');
+    assert.equal(customer?.subject, 'Harts');
+    assert.equal(customer?.subjectId, projectId);
+    assert.equal(customer?.approval, 'none');
+    assert.equal(customer?.source, 'task');
+    assert.equal(customer?.sourceId, taskId);
+
+    assert.deepEqual(await saveMemory(memory, 'A customer fact with no subject.', {
+      agent: 'pam', area: 'customer'
+    }), { error: true });
+    assert.deepEqual(await saveMemory(memory, 'A document fact with no subject.', {
+      agent: 'iris', area: 'document'
+    }), { error: true });
+    const afterRejected = await readMemory(memory);
+    assert.equal(afterRejected.facts.some((fact) => /no subject/.test(fact.body)), false);
+
+    assert.deepEqual(await saveMemory(memory, 'HARTS wants the snug oak sample.', {
+      agent: 'michael', area: 'general'
+    }), { error: false });
+    const afterDuplicate = await readMemory(memory);
+    assert.equal(afterDuplicate.facts.filter(
+      (fact) => fact.body.toLowerCase() === 'harts wants the snug oak sample.'
+    ).length, 1);
   } finally {
     await db.close();
   }

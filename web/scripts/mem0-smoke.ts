@@ -20,7 +20,7 @@ if (!saved.ok || !saved.id) {
 let found = false;
 for (let attempt = 1; attempt <= 3; attempt += 1) {
   const result = await recallFacts(settings, scope, fact);
-  if (result.ok && result.facts.some((text) => text.includes('oak sample is in the snug'))) {
+  if (result.ok && result.facts.some((fact) => fact.text.includes('oak sample is in the snug'))) {
     found = true;
     break;
   }
