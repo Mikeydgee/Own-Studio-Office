@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { requireMember } from '../lib/access';
+import { startAgentWorkNow } from '../lib/agent-wake';
 import { modelConfigured, outboundConfigured } from '../lib/config';
 import { getEnquiry } from '../lib/enquiries';
 import { mailboxConfigFromEnv, mailboxesForAgent } from '../lib/mailboxes';
@@ -37,6 +38,7 @@ export async function createTask(form: FormData) {
   const { error } = await db.from('studio_tasks').insert({
     title, detail, lane, agent, due_at: deadline, source_ref: enquiry?.reference || reference || null, source_enquiry_id: enquiry?.id ?? null
   });
+  if (!error) startAgentWorkNow();
   redirect(error ? '/?notice=failed' : '/?notice=created');
 }
 
@@ -48,6 +50,7 @@ export async function changeTask(form: FormData) {
   }
   const id = taskId(form);
   const { data, error } = await db.rpc('studio_review_task', { task: id, transition });
+  if (!error && data && transition === 'draft') startAgentWorkNow();
   redirect(`/?task=${id}&notice=${error || !data ? 'failed' : 'updated'}#review`);
 }
 
@@ -65,6 +68,7 @@ export async function modifyTask(form: FormData) {
     task: id, operation, changes: { agent: value(form, 'agent'), title: value(form, 'title'),
       detail: value(form, 'detail'), reason: value(form, 'reason'), due: date }
   });
+  if (!error && data && operation === 'assign') startAgentWorkNow();
   redirect(`${destination}&notice=${error || !data ? 'failed' : 'updated'}#review`);
 }
 

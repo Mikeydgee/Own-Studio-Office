@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
+import { startAgentWorkNow } from '../../lib/agent-wake';
 import { isDocumentKind } from '../../lib/knowledge';
 import { isEnquiryId } from '../../lib/studio';
 
@@ -66,6 +67,7 @@ export async function askDocumentationWriter(form: FormData) {
   const { error } = await db.from('studio_tasks').insert({
     title, detail, lane: 'Studio', agent: 'iris', source_ref: 'knowledge'
   });
+  if (!error) startAgentWorkNow();
   redirect(error ? documentUrl('failed') : documentUrl('writer-queued'));
 }
 
@@ -74,5 +76,6 @@ export async function forwardDecision(form: FormData) {
   const task = value(form, 'task');
   if (!isEnquiryId(task)) redirect(documentUrl('invalid'));
   const { data, error } = await db.rpc('studio_queue_document_task', { source: task });
+  if (!error && data) startAgentWorkNow();
   redirect(error || !data ? documentUrl('failed') : documentUrl('writer-queued'));
 }

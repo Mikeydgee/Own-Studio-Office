@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
+import { startAgentWorkNow } from '../../lib/agent-wake';
 import {
   formatPounds, growthChannels, growthMoneyPence, isCampaignStatus, isGrowthChannel,
   isOpportunityStage, isSocialPostStatus
@@ -207,5 +208,6 @@ export async function queueAngela(form: FormData) {
     title: (campaign ? `Marketing plan: ${campaign.name}` : 'Plan the next marketing campaign').slice(0, 160),
     detail, lane: 'Studio', agent: 'angela' satisfies Agent, source_ref: 'growth'
   });
+  if (!error) startAgentWorkNow();
   redirect(error ? growthUrl('failed', 'campaigns') : growthUrl('angela', 'campaigns'));
 }

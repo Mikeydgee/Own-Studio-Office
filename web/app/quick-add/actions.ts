@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireMember } from '../../lib/access';
+import { startAgentWorkNow } from '../../lib/agent-wake';
 import { londonToday } from '../../lib/growth';
 import { isQuickAddKind, quickAddFollowup, quickAddLead, quickAddNote, quickAddTask } from '../../lib/quick-add';
 
@@ -22,6 +23,7 @@ export async function quickAdd(_state: QuickAddState, form: FormData): Promise<Q
     if (!row) return { error: 'Add a short title for the task.' };
     const { error } = await db.from('studio_tasks').insert(row);
     if (error) return { error: 'The task could not be saved. Try again.' };
+    startAgentWorkNow();
   }
 
   if (kind === 'note') {

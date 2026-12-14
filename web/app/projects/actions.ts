@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
+import { startAgentWorkNow } from '../../lib/agent-wake';
 import { getEnquiry } from '../../lib/enquiries';
 import { modelConfigured } from '../../lib/config';
 import { fields, isField, projectTypes, projectValue, type Field, type Project } from '../../lib/project';
@@ -55,7 +56,9 @@ async function enqueue(db: Awaited<ReturnType<typeof requireMember>>['db'], id: 
     lane: type === 'Residential' ? 'Home' : type, agent: 'meredith', project_id: id
   });
   if (error?.code === '23505') return 'already-queued';
-  return error ? 'queue-failed' : 'queued';
+  if (error) return 'queue-failed';
+  startAgentWorkNow();
+  return 'queued';
 }
 
 export async function queueProjectReview(form: FormData) {

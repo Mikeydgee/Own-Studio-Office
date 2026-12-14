@@ -2191,8 +2191,13 @@ test('task actions enforce MFA and Finance, require a reopen reason, and leave a
     assert.equal(await modify('reschedule', { due: 'invalid' }), false);
     await assume(db, 'authenticated', ids.owner, 'aal2');
     assert.equal(await modify('assign', { agent: 'oscar' }), true);
+    assert.deepEqual((await db.query('select agent,status,result from studio_tasks')).rows,
+      [{ agent: 'oscar', status: 'queued', result: null }]);
     await assume(db, 'authenticated', ids.staff, 'aal2');
     assert.equal(await modify('assign', { agent: 'pam' }), false);
+    // Return the task to review so the close and reopen rules are checked.
+    await assume(db, 'service_role');
+    await db.query("update studio_tasks set status = 'review' where id = $1", [id]);
     await assume(db, 'authenticated', ids.owner, 'aal2');
     await db.query("select studio_review_task($1,'close')", [id]);
     assert.equal(await modify('reopen', { reason: '  ' }), false);

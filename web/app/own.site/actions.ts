@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 import { requireMember } from '../../lib/access';
+import { startAgentWorkNow } from '../../lib/agent-wake';
 import { workerConfigured } from '../../lib/config';
 import { sendOwnerNudge } from '../../lib/owner-notifications';
 import { runOwnSiteScan } from '../../lib/site-scan';
@@ -78,6 +79,7 @@ export async function triageSiteSuggestion(form: FormData) {
     task_detail: `Prepare an implementation brief for ${siteOrigin}. ${check.action} Define how to verify the change on a website preview. Record the evidence from the own.site suggestion and ask for any missing context. Production release requires an owner to test the preview and approve its commit.`
   });
   if (error || !work) back('unavailable');
+  startAgentWorkNow();
   const config = siteReleaseConfig();
   if (!config) back('requested');
   const { data: issue } = await db.from('studio_site_suggestions').select('*').eq('code', code).maybeSingle<SiteSuggestion>();
