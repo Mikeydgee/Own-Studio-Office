@@ -54,7 +54,8 @@ export async function GET(request: Request) {
   }
 
   const [reviews, mail, notices, push, webhooks, files, followups, leads] = await Promise.all([
-    drain(runTask, 'reviews'), drain(sendApprovedMail, 'client_mail'), drain(sendOwnerNudge, 'owner_mail'),
+    drain(() => runTask().then((result) => Boolean(result.claimed)), 'reviews'),
+    drain(sendApprovedMail, 'client_mail'), drain(sendOwnerNudge, 'owner_mail'),
     drain(sendOwnerPush, 'owner_mail'), drain(sendWebhook, 'webhooks'),
     removeExpiredFiles().then((count) => ({ count, failure: undefined })).catch(() => ({ count: 0, failure: 'storage' as const })),
     syncFollowups(systemFollowupRepository()).then((count) => ({ count })).catch(() => ({ count: 0 })),

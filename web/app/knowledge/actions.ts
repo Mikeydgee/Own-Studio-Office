@@ -76,6 +76,6 @@ export async function forwardDecision(form: FormData) {
   const task = value(form, 'task');
   if (!isEnquiryId(task)) redirect(documentUrl('invalid'));
   const { data, error } = await db.rpc('studio_queue_document_task', { source: task });
-  if (!error && data) startAgentWorkNow(typeof data === 'string' ? data : undefined);
+  if (!error && typeof data === 'string') startAgentWorkNow(data);
   redirect(error || !data ? documentUrl('failed') : documentUrl('writer-queued'));
 }

@@ -3,6 +3,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { startNamedTask } from '../lib/agent-start.ts';
 import { bookingSlots } from '../lib/booking.ts';
 import { londonTime } from '../lib/studio-time.ts';
 import { projectQuestions, verifiedProposal } from '../lib/project.ts';
@@ -2463,19 +2464,42 @@ test('the Enquiries dot clears after the studio records a step', async () => {
   }
 });
 
-test('the immediate worker claims the task it was asked for', async () => {
+test('immediate start claims the named task and never an older queued task', async () => {
   const db = await install();
   try {
-    await db.exec("insert into studio_tasks(title, detail, lane, agent, status) values ('Older','Wait','Home','pam','queued')");
-    await db.exec("insert into studio_tasks(title, detail, lane, agent, status) values ('Newer','Start now','Home','pam','queued')");
-    const { rows: [newer] } = await db.query<{ id: string }>("select id from studio_tasks where title = 'Newer'");
-    const { rows: [older] } = await db.query<{ id: string }>("select id from studio_tasks where title = 'Older'");
+    await db.exec("insert into studio_tasks(title, detail, lane, agent, status, created_at) values ('Older unrelated','Wait','Home','pam','queued', now() - interval '1 hour')");
+    await db.exec("insert into studio_tasks(title, detail, lane, agent, status) values ('New task','Start now','Home','pam','queued')");
+    const { rows: [newer] } = await db.query<{ id: string }>("select id from studio_tasks where title = 'New task'");
+    const { rows: [older] } = await db.query<{ id: string }>("select id from studio_tasks where title = 'Older unrelated'");
     await assume(db, 'service_role');
-    const claimed = (await db.query<{ id: string }>('select * from studio_claim_task($1::uuid)', [newer.id])).rows[0];
-    assert.equal(claimed.id, newer.id);
+
+    const run = async (id?: string) => {
+      const { rows } = await db.query<{ id: string }>(
+        'select * from studio_claim_task($1::uuid)', [id ?? null]
+      );
+      return { claimed: rows[0]?.id ?? null, handoff: null };
+    };
+
+    const first = await startNamedTask(run, newer.id);
+    assert.equal(first[0].claimed, newer.id);
     assert.deepEqual((await db.query('select status from studio_tasks where id = $1', [older.id])).rows,
       [{ status: 'queued' }]);
-    assert.deepEqual((await db.query('select * from studio_claim_task($1::uuid)', [newer.id])).rows, []);
+
+    // A second trigger for the same task finds the claim taken and starts nothing.
+    const second = await startNamedTask(run, newer.id);
+    assert.equal(second[0].claimed, null);
+    assert.deepEqual((await db.query('select status from studio_tasks where id = $1', [newer.id])).rows,
+      [{ status: 'running' }]);
+    assert.deepEqual((await db.query('select status from studio_tasks where id = $1', [older.id])).rows,
+      [{ status: 'queued' }]);
+
+    // A deferred named task does not fall back to older queued work either.
+    await db.query("update studio_tasks set status='queued', claim_token=null, not_before=now() + interval '10 minutes' where id=$1",
+      [newer.id]);
+    const deferred = await startNamedTask(run, newer.id);
+    assert.equal(deferred[0].claimed, null);
+    assert.deepEqual((await db.query('select status from studio_tasks where id = $1', [older.id])).rows,
+      [{ status: 'queued' }]);
   } finally {
     await db.close();
   }

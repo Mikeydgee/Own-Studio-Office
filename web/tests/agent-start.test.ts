@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { startNamedTask, type TaskStart } from '../lib/agent-start.ts';
+
+test('a named start never asks for the oldest queued task', async () => {
+  const calls: (string | undefined)[] = [];
+  const run = async (id?: string): Promise<TaskStart> => {
+    calls.push(id);
+    return { claimed: id ?? 'older-queued', handoff: null };
+  };
+  const result = await startNamedTask(run, 'new-task');
+  assert.deepEqual(calls, ['new-task']);
+  assert.equal(result[0].claimed, 'new-task');
+});
+
+test('the next start is the handoff the first run queued, not older work', async () => {
+  const calls: (string | undefined)[] = [];
+  let first = true;
+  const run = async (id?: string): Promise<TaskStart> => {
+    calls.push(id);
+    if (first) {
+      first = false;
+      return { claimed: 'new-task', handoff: 'handoff-task' };
+    }
+    return { claimed: 'handoff-task', handoff: null };
+  };
+  const result = await startNamedTask(run, 'new-task');
+  assert.deepEqual(calls, ['new-task', 'handoff-task']);
+  assert.deepEqual(result.map((row) => row.claimed), ['new-task', 'handoff-task']);
+});
+
+test('a second trigger with the same task starts nothing new', async () => {
+  const claimed = new Set<string>();
+  const runs: string[] = [];
+  const run = async (id?: string): Promise<TaskStart> => {
+    runs.push(id ?? 'none');
+    if (!id || claimed.has(id)) return { claimed: null, handoff: null };
+    claimed.add(id);
+    return { claimed: id, handoff: null };
+  };
+  await startNamedTask(run, 'task-1');
+  await startNamedTask(run, 'task-1');
+  assert.deepEqual(runs, ['task-1', 'task-1']);
+  assert.deepEqual([...claimed], ['task-1']);
+});

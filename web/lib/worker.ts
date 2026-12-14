@@ -1,4 +1,5 @@
 import 'server-only';
+import type { TaskStart } from './agent-start.ts';
 import { modelConfigured } from './config';
 import { systemClient } from './supabase';
 import { fields, hasValue, verifiedProposal, type Field, type Project, type Proposal } from './project';
@@ -61,14 +62,15 @@ async function generateProjectReview(taskId: string, project: Project): Promise<
   return verifiedProposal(JSON.parse(text.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '')), project);
 }
 
-export async function runTask(taskId?: string) {
-  if (!modelConfigured()) return false;
+export async function runTask(taskId?: string): Promise<TaskStart> {
+  if (!modelConfigured()) return { claimed: null, handoff: null };
   const db = systemClient();
-  // A named task starts at once. A null target takes the oldest queued task.
+  // A named task starts at once. A null target takes the oldest queued task;
+  // only the cron asks for that. An immediate start always names its task.
   const { data, error } = await db.rpc('studio_claim_task', { target: taskId ?? null });
   if (error) throw new Error('Task claim failed');
   const task = data?.[0] as (Task & { claim_token: string; attempts: number }) | undefined;
-  if (!task) return false;
+  if (!task) return { claimed: null, handoff: null };
 
   let result: string;
   let sections: StudioDraft | null = null;
@@ -105,7 +107,8 @@ export async function runTask(taskId?: string) {
       })
       .eq('id', task.id).eq('claim_token', task.claim_token);
     if (resetError) throw new Error('Task retry could not be recorded');
-    if (budgetReached) return false;
+    // The claim was real even when the budget deferral put the task back.
+    if (budgetReached) return { claimed: task.id, handoff: null };
     // A retry is persisted before the health monitor marks this run failed.
     throw new Error(providerDown ? 'AI provider unavailable' : 'Draft attempt failed');
   }
@@ -113,17 +116,20 @@ export async function runTask(taskId?: string) {
     .update({ status: 'review', result, draft_sections: sections, ...projectResult }).eq('id', task.id).eq('claim_token', task.claim_token);
   if (saveError) throw new Error('Task result could not be recorded');
   let handoffError: unknown = null;
+  let handoffTask: string | null = null;
   if (handoff) {
-    const { error } = await db.rpc('studio_worker_handoff', {
+    const { data: queued, error } = await db.rpc('studio_worker_handoff', {
       source: task.id, claim: task.claim_token, recipient: handoff.to, subject: handoff.subject,
       message: handoff.message, payload: handoff.data, reason: handoff.reason
     });
     handoffError = error;
+    handoffTask = typeof queued === 'string' ? queued : null;
   }
   const { error: clearError } = await db.from('studio_tasks')
     .update({ claim_token: null }).eq('id', task.id).eq('claim_token', task.claim_token);
   if (clearError) throw new Error('Task result could not be recorded');
   if (handoffError) console.error('Studio Desk handoff could not be queued');
-  return true;
+  // The caller starts exactly this handoff task, never the oldest queued one.
+  return { claimed: task.id, handoff: handoffTask };
 }
 
