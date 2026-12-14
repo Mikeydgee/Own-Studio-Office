@@ -6,7 +6,9 @@ import { systemClient } from './supabase';
 export class ModelBudgetReached extends Error {}
 export class ModelUnavailable extends Error {}
 
-export async function generateText(taskId: string, system: string, content: string, maxTokens: number): Promise<string> {
+export async function generateText(
+  taskId: string, system: string, content: string, maxTokens: number, json = true
+): Promise<string> {
   const settings = resolveModelSettings(process.env);
   if (!settings) throw new Error('AI provider is not configured');
   const db = systemClient();
@@ -16,7 +18,7 @@ export async function generateText(taskId: string, system: string, content: stri
   if (error) throw new Error('Model usage could not be reserved');
   if (!reservation) throw new ModelBudgetReached();
 
-  const request = buildModelRequest(settings, system, content, maxTokens);
+  const request = buildModelRequest(settings, system, content, maxTokens, json);
   let parsed: ReturnType<typeof readModelReply> = null;
   let reason = 'empty reply';
   for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -43,6 +45,9 @@ export async function generateText(taskId: string, system: string, content: stri
     if (attempt === 1) await new Promise((resolve) => setTimeout(resolve, 400));
   }
   if (!parsed?.text) {
+    // A refused call produced no tokens, so its reservation must not count.
+    const { error: releaseError } = await db.rpc('studio_release_usage', { reservation });
+    if (releaseError) console.error('Studio Desk model reservation could not be released');
     console.error('Studio Desk model reply unavailable', { task: taskId, reason });
     throw new ModelUnavailable('AI produced no draft');
   }

@@ -1,17 +1,21 @@
 'use client';
 
-import { ArrowUp, FileArchive, FileText, Image as ImageIcon, Paperclip, RotateCcw, Video, X } from 'lucide-react';
+import { ArrowUp, Check, FileArchive, FileText, Image as ImageIcon, Paperclip, RotateCcw, Search, Video, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
-  chatBodyLimit, chatFileCount, chatFileLimit, isChatMedia, type ChatAttachment, type ChatMessage
+  chatBodyLimit, chatFileCount, chatFileLimit, chatSearchTerm, isChatMedia, type ChatAttachment, type ChatMessage
 } from '../../lib/chat';
 import { team, type Agent } from '../../lib/studio';
-import { createTaskFromChat, prepareChatUpload, retryChatReply, sendChatMessage } from './actions';
+import { createTaskFromChat, loadChatMessage, prepareChatUpload, retryChatReply, searchChatMessages, sendChatMessage } from './actions';
 import './chat.css';
 
 const accepted = 'image/*,video/*,.zip,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.json';
 const timeFormat = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit'
+});
+// A found message can be from an older day, so a search result shows the date.
+const dateFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric'
 });
 
 function bytesLabel(bytes: number) {
@@ -49,9 +53,10 @@ function FileIcon({ type }: { type: string }) {
   return <FileText size={15} aria-hidden />;
 }
 
-function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task }: {
+function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, taskError, dated = false }: {
   message: ChatMessage; onRetry: (id: string) => void; retrying: boolean;
-  onCreateTask: (id: string, agent: Agent) => void; creatingTask: boolean; task?: string;
+  onCreateTask: (id: string, agent: Agent) => void; creatingTask: boolean;
+  task?: { id: string; agent: Agent }; taskError?: string; dated?: boolean;
 }) {
   const mine = message.author === 'owner';
   const [picking, setPicking] = useState(false);
@@ -63,7 +68,7 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task }
         ? <p className="chat-typing" aria-label="Michael is thinking"><span /><span /><span /></p>
         : message.state === 'failed'
           ? <div className="chat-failed">
-            <p>Michael did not reply.</p>
+            <p>I could not get to that just now. Press Try again and I will pick it up.</p>
             <button type="button" className="quiet chat-retry" onClick={() => onRetry(message.id)} disabled={retrying}>
               <RotateCcw size={13} aria-hidden /> {retrying ? 'Trying…' : 'Try again'}
             </button>
@@ -84,9 +89,14 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task }
         </li>)}
       </ul>}
       {message.state !== 'thinking' && <div className="chat-message-foot">
-        <time dateTime={message.created_at}>{timeFormat.format(new Date(message.created_at))}</time>
+        <time dateTime={message.created_at}>{dated
+          ? `${dateFormat.format(new Date(message.created_at))} · ${timeFormat.format(new Date(message.created_at))}`
+          : timeFormat.format(new Date(message.created_at))}</time>
         {mine && message.state === 'sent' && (task
-          ? <a className="text-link chat-task" href={`/?task=${task}`}>Open task</a>
+          ? <span className="chat-task-done">
+            <Check size={12} aria-hidden /> Task for {team[task.agent].name}
+            <a className="text-link chat-task" href={`/?task=${task.id}#review`}>Open</a>
+          </span>
           : picking
             ? <form className="chat-task-form" onSubmit={(event) => {
               event.preventDefault();
@@ -108,6 +118,7 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task }
             : <button className="quiet chat-task" type="button" onClick={() => setPicking(true)}
               disabled={creatingTask}>{creatingTask ? 'Creating…' : 'Create task'}</button>)}
       </div>}
+      {taskError && <p className="chat-task-error" role="alert">{taskError}</p>}
     </div>
   </li>;
 }
@@ -123,7 +134,14 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
   const [sending, setSending] = useState(false);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [creatingTask, setCreatingTask] = useState<string | null>(null);
-  const [taskLinks, setTaskLinks] = useState<Record<string, string>>({});
+  const [taskLinks, setTaskLinks] = useState<Record<string, { id: string; agent: Agent }>>({});
+  const [taskErrors, setTaskErrors] = useState<Record<string, string>>({});
+  const [pinned, setPinned] = useState<ChatMessage | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<ChatMessage[] | null>(null);
+  const [searchState, setSearchState] = useState<'idle' | 'busy' | 'error'>('idle');
+  const [searchError, setSearchError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const chatRef = useRef<HTMLElement | null>(null);
@@ -161,8 +179,66 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
+    // A search or a task link keeps its own place; the normal chat goes to the newest reply.
+    if (searchOpen || pinned) return;
     list.scrollTop = list.scrollHeight;
-  }, [messages.length, phase, open]);
+  }, [messages.length, phase, open, searchOpen, pinned]);
+
+  // A task links back here with the message id. The chat opens on that message,
+  // even when it is older than the 60 messages already on screen.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('chat');
+    if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+    if (!window.matchMedia('(min-width: 1181px)').matches) setOpen(true);
+    const known = messagesRef.current.find((message) => message.id === id);
+    if (known) { setPinned(known); return; }
+    void (async () => {
+      try {
+        const found = await loadChatMessage(id);
+        if (found.ok) setPinned(found.message);
+        else setNotice('That task message could not be found.');
+      } catch {
+        setNotice('That task message could not be found.');
+      }
+    })();
+  }, []);
+
+  // The search reads the whole chat, not only the 60 messages on screen, so an
+  // older message can still be found. Typing waits a moment before it queries.
+  useEffect(() => {
+    const term = chatSearchTerm(query);
+    if (!searchOpen || !term) {
+      setResults(null);
+      setSearchState('idle');
+      setSearchError(null);
+      return;
+    }
+    let alive = true;
+    setSearchState('busy');
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const found = await searchChatMessages(term);
+          if (!alive) return;
+          if (!found.ok) {
+            setResults([]);
+            setSearchState('error');
+            setSearchError(found.error);
+            return;
+          }
+          setResults(found.messages);
+          setSearchState('idle');
+          setSearchError(null);
+        } catch {
+          if (!alive) return;
+          setResults([]);
+          setSearchState('error');
+          setSearchError('The chat could not be searched. Try again.');
+        }
+      })();
+    }, 220);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [query, searchOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -210,6 +286,25 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
     setFiles(next);
   };
 
+  const term = chatSearchTerm(query);
+
+  const clearSearch = () => {
+    setQuery('');
+    setResults(null);
+    setSearchState('idle');
+    setSearchError(null);
+  };
+
+  const toggleSearch = () => {
+    if (searchOpen) {
+      setSearchOpen(false);
+      clearSearch();
+      return;
+    }
+    setPinned(null);
+    setSearchOpen(true);
+  };
+
   const send = async () => {
     if (sending) return;
     const body = text.trim();
@@ -240,6 +335,8 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
       setMessages((current) => [...current, ...result.messages]);
       setText('');
       setFiles([]);
+      setSearchOpen(false);
+      clearSearch();
       if (fileRef.current) fileRef.current.value = '';
     } catch {
       setNotice('The message did not send. Try again.');
@@ -252,12 +349,16 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
   const createTask = async (id: string, agent: Agent) => {
     setCreatingTask(id);
     setNotice(null);
+    setTaskErrors((current) => { const next = { ...current }; delete next[id]; return next; });
     try {
       const result = await createTaskFromChat(id, agent);
-      if (!result.ok) { setNotice(result.error); return; }
-      setTaskLinks((current) => ({ ...current, [id]: result.task }));
+      if (!result.ok) {
+        setTaskErrors((current) => ({ ...current, [id]: result.error }));
+        return;
+      }
+      setTaskLinks((current) => ({ ...current, [id]: { id: result.task, agent } }));
     } catch {
-      setNotice('The task did not start. Try again.');
+      setTaskErrors((current) => ({ ...current, [id]: 'The task did not start. Try again.' }));
     } finally {
       setCreatingTask(null);
     }
@@ -301,24 +402,76 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
           <small>Studio Coordinator</small>
         </div>
         <span className="michael-chat-live" aria-hidden="true" />
+        <button className="quiet michael-search-toggle" type="button" onClick={toggleSearch}
+          aria-label={searchOpen ? 'Close the search' : 'Search the chat'} aria-expanded={searchOpen}
+          aria-controls="michael-chat-search">
+          <Search size={16} aria-hidden="true" />
+        </button>
         <button className="quiet michael-close" type="button" onClick={() => setOpen(false)} aria-label="Close the chat">
           <X size={18} />
         </button>
       </header>
 
-      <div className="michael-chat-log" ref={listRef} role="log" aria-live="polite" aria-label="Messages with Michael">
-        {messages.length === 0
-          ? <div className="michael-chat-empty">
-            <MichaelPortrait size={54} />
-            <h2>Start with Michael<span className="period">.</span></h2>
-            <p>He can see the queue, questions, projects and what the studio is doing. Ask what needs you today.</p>
+      {searchOpen && <div id="michael-chat-search" className="michael-chat-search" role="search">
+        <Search size={14} aria-hidden="true" />
+        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+          placeholder="Find an older message…" aria-label="Find an older message" maxLength={80}
+          autoComplete="off" autoFocus
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              clearSearch();
+            }
+          }} />
+        {query && <button className="quiet michael-chat-clear" type="button" onClick={clearSearch}>
+          Clear
+        </button>}
+      </div>}
+
+      <div className="michael-chat-log" ref={listRef} role="log" aria-live="polite"
+        aria-label={results ? 'Chat search results' : pinned ? 'The message this task came from' : 'Messages with Michael'}>
+        {pinned && !results
+          ? <div className="michael-chat-found">
+            <div className="michael-chat-pinned">
+              <p>The message this task came from.</p>
+              <button className="quiet" type="button" onClick={() => setPinned(null)}>
+                Show the newest messages
+              </button>
+            </div>
+            <ol className="michael-chat-list">
+              <Bubble message={pinned} dated onRetry={retry} retrying={retrying === pinned.id}
+                onCreateTask={createTask} creatingTask={creatingTask === pinned.id}
+                task={taskLinks[pinned.id]} taskError={taskErrors[pinned.id]} />
+            </ol>
           </div>
-          : <ol className="michael-chat-list">
-            {messages.map((message) => <Bubble key={message.id} message={message}
-              onRetry={retry} retrying={retrying === message.id}
-              onCreateTask={createTask} creatingTask={creatingTask === message.id}
-              task={taskLinks[message.id]} />)}
-          </ol>}
+          : results
+          ? <div className="michael-chat-found">
+            {searchState === 'busy' && <p className="michael-chat-search-note" role="status">Searching…</p>}
+            {searchState === 'error' && <p className="michael-chat-search-note" role="alert">{searchError}</p>}
+            {searchState === 'idle' && results.length === 0 &&
+              <div className="michael-chat-noresult" role="status">
+                <p>No messages match “{term}”.</p>
+                <button className="quiet" type="button" onClick={clearSearch}>Clear the search</button>
+              </div>}
+            {results.length > 0 && <ol className="michael-chat-list">
+              {results.map((message) => <Bubble key={message.id} message={message} dated
+                onRetry={retry} retrying={retrying === message.id}
+                onCreateTask={createTask} creatingTask={creatingTask === message.id}
+                task={taskLinks[message.id]} taskError={taskErrors[message.id]} />)}
+            </ol>}
+          </div>
+          : messages.length === 0
+            ? <div className="michael-chat-empty">
+              <MichaelPortrait size={54} />
+              <h2>Start with Michael<span className="period">.</span></h2>
+              <p>He can see the queue, questions, projects and what the studio is doing. Ask what needs you today.</p>
+            </div>
+            : <ol className="michael-chat-list">
+              {messages.map((message) => <Bubble key={message.id} message={message}
+                onRetry={retry} retrying={retrying === message.id}
+                onCreateTask={createTask} creatingTask={creatingTask === message.id}
+                task={taskLinks[message.id]} taskError={taskErrors[message.id]} />)}
+            </ol>}
       </div>
 
       <div className="michael-chat-compose">

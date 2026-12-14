@@ -10,6 +10,7 @@
     "build": "next build",
     "start": "next start",
     "db:check": "node --experimental-strip-types --test --test-name-pattern=^migrations tests/security.test.ts",
+    "mem0:smoke": "node --env-file-if-exists=.env.local --experimental-strip-types scripts/mem0-smoke.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },

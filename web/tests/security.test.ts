@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { startNamedTask } from '../lib/agent-start.ts';
 import { bookingSlots } from '../lib/booking.ts';
-import { chatTaskDraft } from '../lib/chat.ts';
+import { chatMessageFromTask, chatSearchPattern, chatTaskDraft } from '../lib/chat.ts';
 import { parseWaitingCounts } from '../lib/waiting.ts';
 import { londonTime } from '../lib/studio-time.ts';
 import { projectQuestions, verifiedProposal } from '../lib/project.ts';
@@ -2566,13 +2566,15 @@ test('a chat message makes one task in the normal queue for the chosen agent', a
       'select status from studio_tasks where id=$1', [hand.id]
     )).rows[0].status);
 
-    // The same queue query the Today page uses.
-    const queue = (await db.query<{ id: string; title: string; agent: string; status: string }>(
-      "select id,title,agent,status from studio_tasks where status <> 'done' order by created_at desc, id desc limit 100"
+    // The same queue query the Today page uses, with the link back to the message.
+    const queue = (await db.query<{ id: string; title: string; agent: string; status: string; source_ref: string | null }>(
+      "select id,title,agent,status,source_ref from studio_tasks where status <> 'done' order by created_at desc, id desc limit 100"
     )).rows;
     assert.ok(queue.some((row) => row.id === chat.id && row.title === 'Plan the snug'
       && row.agent === 'pam' && row.status === 'queued'));
     assert.ok(queue.some((row) => row.id === hand.id));
+    assert.equal(queue.find((row) => row.id === chat.id)?.source_ref, `chat:${message.id}`);
+    assert.equal(chatMessageFromTask(queue.find((row) => row.id === chat.id)?.source_ref), message.id);
 
     // The same message cannot make a second task.
     await assert.rejects(db.query(
@@ -2597,6 +2599,127 @@ test('a chat message makes one task in the normal queue for the chosen agent', a
     assert.equal(started[0].claimed, chat.id);
     assert.deepEqual((await db.query('select status from studio_tasks where id=$1', [hand.id])).rows,
       [{ status: 'queued' }]);
+  } finally {
+    await db.close();
+  }
+});
+
+test('only the owner can read the chat message a task comes from', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const { rows: [message] } = await db.query<{ id: string }>(
+      "insert into studio_chat_messages(author, body, state, attachments) values ('owner','Plan the snug','sent','[]') returning id"
+    );
+
+    // Staff cannot read the message, so they cannot fire the create action at it.
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual((await db.query('select id from studio_chat_messages where id=$1', [message.id])).rows, []);
+    await assume(db, 'authenticated', ids.customer, 'aal2');
+    assert.deepEqual((await db.query('select id from studio_chat_messages where id=$1', [message.id])).rows, []);
+
+    // The owner reads it, and a failed lookup reads nothing.
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query<{ id: string }>(
+      'select id from studio_chat_messages where id=$1', [message.id]
+    )).rows, [{ id: message.id }]);
+    assert.deepEqual((await db.query(
+      'select id from studio_chat_messages where id=$1', ['00000000-0000-4000-8000-000000000000']
+    )).rows, []);
+  } finally {
+    await db.close();
+  }
+});
+
+test('Michael keeps one copy of each fact and one copy of each open question', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const { rows: [message] } = await db.query<{ id: string }>(
+      "insert into studio_chat_messages(author, body, state, attachments) values ('michael','Noted.','sent','[]') returning id"
+    );
+    await db.query(
+      "insert into studio_agent_memory(kind, body, source_message_id) values ('fact','John wants oak',$1)",
+      [message.id]
+    );
+    await assert.rejects(db.query(
+      "insert into studio_agent_memory(kind, body) values ('fact','john wants OAK')"
+    ), /duplicate key|unique/);
+
+    const { rows: [question] } = await db.query<{ id: string }>(
+      "insert into studio_agent_memory(kind, body) values ('question','Which day suits the fitting?') returning id"
+    );
+    await assert.rejects(db.query(
+      "insert into studio_agent_memory(kind, body) values ('question','Which day suits the fitting?')"
+    ), /duplicate key|unique/);
+
+    // Once John answers, the same question can be asked again later.
+    await db.query('update studio_agent_memory set answered_at=now() where id=$1', [question.id]);
+    await db.query("insert into studio_agent_memory(kind, body) values ('question','Which day suits the fitting?')");
+
+    // Staff cannot read the memory; the owner can.
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual((await db.query('select id from studio_agent_memory')).rows, []);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query('select id from studio_agent_memory')).rows.length, 3);
+  } finally {
+    await db.close();
+  }
+});
+
+test('a refused model call gives its token reservation back', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const { rows: [refused] } = await db.query<{ id: string }>(
+      'select public.studio_reserve_usage($1, 500, 2000000) as id',
+      ['10000000-0000-4000-8000-000000000009']
+    );
+    assert.equal((await db.query<{ released: boolean }>(
+      'select public.studio_release_usage($1) as released', [refused.id]
+    )).rows[0].released, true);
+    assert.deepEqual((await db.query('select id from studio_usage where id=$1', [refused.id])).rows, []);
+
+    const { rows: [used] } = await db.query<{ id: string }>(
+      'select public.studio_reserve_usage($1, 500, 2000000) as id',
+      ['10000000-0000-4000-8000-000000000010']
+    );
+    await db.query('select public.studio_finish_usage($1, 100, 50, 2000000)', [used.id]);
+    assert.equal((await db.query<{ released: boolean }>(
+      'select public.studio_release_usage($1) as released', [used.id]
+    )).rows[0].released, false);
+    assert.equal((await db.query('select id from studio_usage where id=$1', [used.id])).rows.length, 1);
+
+    // Only the server key can release a reservation.
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    await assert.rejects(db.query('select public.studio_release_usage($1)', [used.id]), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('the chat search finds an older message, and an empty or unmatched term finds none', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    await db.exec(`
+      insert into studio_chat_messages(author, body, state, attachments) values
+        ('owner','Plan the oak shelf for the snug','sent','[]'),
+        ('michael','The quote is ready to send','sent','[]'),
+        ('owner','Save 50% on the old fabric','sent','[]');
+    `);
+
+    const find = async (query: string) => (await db.query<{ body: string }>(
+      'select body from studio_chat_messages where body ilike $1 order by created_at desc',
+      [chatSearchPattern(query)]
+    )).rows.map((row) => row.body);
+
+    assert.deepEqual(await find('OAK'), ['Plan the oak shelf for the snug']);
+    assert.deepEqual(await find('quote'), ['The quote is ready to send']);
+    assert.deepEqual(await find('attic'), []);
+    assert.deepEqual(await find('   '), []);
+    // A typed % is a plain character, not "match every message".
+    assert.deepEqual(await find('50%'), ['Save 50% on the old fabric']);
   } finally {
     await db.close();
   }

@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { chatExtension, chatFileLimit, chatTaskDraft, isChatMedia, parseChatAttachments } from '../lib/chat.ts';
+import {
+  chatExtension, chatFileLimit, chatMessageFromTask, chatMessageHref, chatSearchLimit, chatSearchPattern,
+  chatSearchTerm, chatTaskDraft, isChatMedia, parseChatAttachments, type ChatMessage
+} from '../lib/chat.ts';
+import { readChatMessage, readChatSearch } from '../lib/chat-search.ts';
+import { createChatTask } from '../lib/chat-task.ts';
 import { zipTexts } from '../lib/chat-zip.ts';
 
 // A small zip: nested/list.csv, notes.txt and photo.png.
@@ -73,11 +78,171 @@ test('a file-only message still makes a task, and an empty message makes none', 
   assert.equal(chatTaskDraft(' \n  ', [], 'michael', 'chat:three'), null);
 });
 
+const message = (over: Partial<ChatMessage> = {}): ChatMessage => ({
+  id: '33333333-3333-4333-8333-333333333333', author: 'owner',
+  body: 'Plan the oak shelf for the snug', state: 'sent', attachments: [],
+  created_at: '2026-11-02T10:00:00Z', ...over
+});
+
+type SearchDb = Parameters<typeof readChatSearch>[0];
+
+/** A stand-in for the Supabase query chain, so the reader runs without a server. */
+function searchDb(rows: ChatMessage[], error: unknown = null) {
+  const calls: { pattern?: string; limit?: number } = {};
+  const builder = {
+    select: () => builder,
+    ilike: (_column: string, pattern: string) => { calls.pattern = pattern; return builder; },
+    order: () => builder,
+    limit: async (limit: number) => { calls.limit = limit; return { data: rows, error }; }
+  };
+  return { calls, db: { from: () => builder } as unknown as SearchDb };
+}
+
+test('a search term is one trimmed line and its wildcards stay plain', () => {
+  assert.equal(chatSearchTerm('  oak   shelf '), 'oak shelf');
+  assert.equal(chatSearchTerm('   '), '');
+  assert.equal(chatSearchTerm('x'.repeat(200)).length, 80);
+  assert.equal(chatSearchPattern('   '), '');
+  assert.equal(chatSearchPattern('oak'), '%oak%');
+  assert.equal(chatSearchPattern('50%_off'), '%50\\%\\_off%');
+});
+
+test('an empty search reads no message at all', async () => {
+  let asked = false;
+  const db = { from: () => { asked = true; throw new Error('the empty search must not query'); } } as unknown as SearchDb;
+  assert.deepEqual(await readChatSearch(db, '   '), { messages: [], error: false });
+  assert.equal(asked, false);
+});
+
+test('a search with no match returns no rows and keeps the cap', async () => {
+  const { calls, db } = searchDb([]);
+  assert.deepEqual(await readChatSearch(db, 'attic'), { messages: [], error: false });
+  assert.equal(calls.pattern, '%attic%');
+  assert.equal(calls.limit, chatSearchLimit);
+  assert.deepEqual(await readChatSearch(searchDb([], { message: 'down' }).db, 'oak'), {
+    messages: [], error: true
+  });
+});
+
+test('a search returns an older message', async () => {
+  const older = message({ id: '44444444-4444-4444-8444-444444444444', body: 'The oak sample is in the snug' });
+  const { db, calls } = searchDb([older]);
+  const found = await readChatSearch(db, ' OAK ');
+  assert.deepEqual(found, { messages: [older], error: false });
+  assert.equal(calls.pattern, '%OAK%');
+});
+
+test('the chat search has a clear control and a no-result state', async () => {
+  const [chat, actions, css] = await Promise.all([
+    readFile(new URL('../app/michael-chat/chat.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/michael-chat/actions.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../app/michael-chat/chat.css', import.meta.url), 'utf8')
+  ]);
+  assert.match(chat, /searchChatMessages\(term\)/);
+  assert.match(chat, /No messages match/);
+  assert.match(chat, /Clear the search/);
+  assert.match(css, /\.michael-chat-search\b/);
+  assert.match(actions, /readChatSearch\(db, typeof query/);
+  assert.doesNotMatch(actions, /\.ilike\(/);
+});
+
 test('the chat action saves through the one task path and starts the new id', async () => {
-  const actions = await readFile(new URL('../app/michael-chat/actions.ts', import.meta.url), 'utf8');
-  assert.match(actions, /chatTaskDraft\(/);
-  assert.match(actions, /saveTask\(db, draft\)/);
-  assert.match(actions, /startAgentWorkNow\(created\)/);
-  assert.match(actions, /insertError\.code === '23505'/);
+  const [actions, path] = await Promise.all([
+    readFile(new URL('../app/michael-chat/actions.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/chat-task.ts', import.meta.url), 'utf8')
+  ]);
+  assert.match(actions, /createChatTask\(/);
+  assert.match(actions, /startAgentWorkNow\(result\.task\)/);
   assert.doesNotMatch(actions, /studio_tasks'\)\s*\.insert/);
+  assert.match(path, /saveTask\(db, draft\)/);
+  assert.match(path, /error\.code === '23505'/);
+  assert.doesNotMatch(path, /studio_tasks'\)\s*\.insert/);
+});
+
+type TaskDb = Parameters<typeof createChatTask>[0];
+type MessageDb = Parameters<typeof readChatMessage>[0];
+
+/** A stand-in for the task queries, so the one chat task path runs without a server. */
+function taskDb(options: { existing?: string | null; raced?: string | null; insertError?: { code: string } | null } = {}) {
+  let maybe = 0;
+  let inserts = 0;
+  const builder: Record<string, unknown> = {};
+  builder.select = () => builder;
+  builder.eq = () => builder;
+  builder.limit = () => builder;
+  builder.maybeSingle = async () => {
+    maybe += 1;
+    const id = maybe === 1 ? options.existing : options.raced;
+    return { data: id ? { id } : null, error: null };
+  };
+  builder.insert = () => { inserts += 1; return builder; };
+  builder.single = async () => options.insertError
+    ? { data: null, error: options.insertError }
+    : { data: { id: 'new-task' }, error: null };
+  const db = { from: () => builder } as unknown as TaskDb;
+  return { db, inserts: () => inserts, asked: () => maybe };
+}
+
+test('a chat message makes one task and a second press returns the same task', async () => {
+  const first = taskDb();
+  assert.deepEqual(
+    await createChatTask(first.db, { id: message().id, body: '  Plan the snug  ', attachments: [] }, 'pam'),
+    { ok: true, task: 'new-task', created: true }
+  );
+  assert.equal(first.inserts(), 1);
+
+  const again = taskDb({ existing: 'new-task' });
+  assert.deepEqual(
+    await createChatTask(again.db, { id: message().id, body: 'Plan the snug', attachments: [] }, 'pam'),
+    { ok: true, task: 'new-task', created: false }
+  );
+  assert.equal(again.inserts(), 0);
+
+  // A second press that races the first insert gets the first row, not a new one.
+  const raced = taskDb({ insertError: { code: '23505' }, raced: 'new-task' });
+  assert.deepEqual(
+    await createChatTask(raced.db, { id: message().id, body: 'Plan the snug', attachments: [] }, 'pam'),
+    { ok: true, task: 'new-task', created: false }
+  );
+  assert.equal(raced.inserts(), 1);
+
+  // An empty message makes no task and reads no task row.
+  const blank = taskDb();
+  assert.deepEqual(
+    await createChatTask(blank.db, { id: message().id, body: '   ', attachments: [] }, 'pam'),
+    { ok: false, error: 'This message has nothing to turn into a task.' }
+  );
+  assert.equal(blank.asked(), 0);
+});
+
+test('only the signed-in owner can make a task, and only from an owner message', async () => {
+  const actions = await readFile(new URL('../app/michael-chat/actions.ts', import.meta.url), 'utf8');
+  assert.match(actions, /const \{ db, owner \} = await requireMember\(\)/);
+  assert.match(actions, /if \(!owner\) return \{ ok: false, error: 'Only the studio owner can create a task from the chat\.' \}/);
+  assert.match(actions, /\.eq\('author', 'owner'\)/);
+  assert.match(actions, /createChatTask\(/);
+});
+
+test('a chat task links back to its message', () => {
+  const id = '44444444-4444-4444-8444-444444444444';
+  assert.equal(chatMessageFromTask(`chat:${id}`), id);
+  assert.equal(chatMessageFromTask(` chat:${id} `), id);
+  assert.equal(chatMessageFromTask('ENQ-024'), null);
+  assert.equal(chatMessageFromTask('chat:not-a-message'), null);
+  assert.equal(chatMessageFromTask(null), null);
+  assert.equal(chatMessageHref('task-1', id), `/?task=task-1&chat=${id}#review`);
+});
+
+test('a task link reads one message even when it is not in the recent list', async () => {
+  const row = message({ id: '55555555-5555-4555-8555-555555555555' });
+  const found = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }) }) } as unknown as MessageDb;
+  assert.deepEqual(await readChatMessage(found, row.id), { message: row, error: false });
+  const missing = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) } as unknown as MessageDb;
+  assert.deepEqual(await readChatMessage(missing, row.id), { message: null, error: false });
+});
+
+test('the task screen links back to the chat message', async () => {
+  const dashboard = await readFile(new URL('../app/dashboard.tsx', import.meta.url), 'utf8');
+  assert.match(dashboard, /chatMessageFromTask\(task\.source_ref\)/);
+  assert.match(dashboard, /chatMessageHref\(task\.id, chatMessage\)/);
 });

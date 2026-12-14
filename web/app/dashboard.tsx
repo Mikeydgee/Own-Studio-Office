@@ -8,6 +8,7 @@ import { TemplateEmailForm } from './template-email-form';
 import type { EmailTemplate } from '../lib/email-template';
 import { OwnerBriefing } from './owner-briefing';
 import type { BriefingCounts } from '../lib/briefing';
+import { chatMessageFromTask, chatMessageHref } from '../lib/chat';
 import { isEnquiryId, lanes, team, ukDate, type Mail, type Task } from '../lib/studio';
 import type { Mailbox } from '../lib/mailboxes';
 import { TaskHistory, type StudioEvent } from './task-history';
@@ -41,6 +42,7 @@ export interface DashboardParams {
   lane?: string;
   notice?: string;
   mail?: string;
+  chat?: string;
 }
 
 function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates, handoffs, mailboxes }: {
@@ -51,13 +53,18 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
   const sendMailboxes = mailboxes.filter((mailbox) => mailbox.enabled && mailbox.send_agents.includes(task.agent));
   const defaultMailbox = sendMailboxes.find((mailbox) => mailbox.id === task.mailbox_id)?.id ?? '';
   const sentFrom = mail?.mailbox_id ? mailboxes.find((mailbox) => mailbox.id === mail.mailbox_id) : null;
+  const chatMessage = chatMessageFromTask(task.source_ref);
   return <section className="review panel" aria-labelledby="review-title" id="review">
     <div className="panel-heading">
       <div><p className="eyebrow">{task.lane} · {team[task.agent].name}</p><h2 id="review-title">{task.title}</h2></div>
       <span className="status" data-status={task.status}>{statusLabel[task.status]}</span>
     </div>
     <div className="review-columns">
-      <div><h3>Original brief</h3>{task.source_ref && <p className="muted">Reference {task.source_ref}</p>}<p className="prose">{task.detail}</p></div>
+      <div><h3>Original brief</h3>{chatMessage
+        ? <p className="muted">From {owner
+          ? <a className="text-link" href={chatMessageHref(task.id, chatMessage)}>the chat with Michael</a>
+          : 'the chat with Michael'}</p>
+        : task.source_ref && <p className="muted">Reference {task.source_ref}</p>}<p className="prose">{task.detail}</p></div>
       <div><h3>Studio review</h3>{task.draft_sections ? <dl className="proposal-list">
         <div><dt>Missing information</dt><dd>{task.draft_sections.missing.length ? <ul>{task.draft_sections.missing.map((item, index) => <li key={index}>{item}</li>)}</ul> : 'None identified'}</dd></div>
         <div><dt>Summary</dt><dd className="prose">{task.draft_sections.summary}</dd></div>

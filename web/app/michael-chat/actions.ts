@@ -5,16 +5,18 @@ import { after } from 'next/server';
 import { requireMember } from '../../lib/access';
 import { startAgentWorkNow } from '../../lib/agent-wake';
 import {
-  chatBodyLimit, chatFileLimit, chatTaskDraft, cleanChatFileName, chatExtension, isChatMedia, parseChatAttachments,
+  chatBodyLimit, chatFileLimit, cleanChatFileName, chatExtension, isChatMedia, parseChatAttachments,
   type ChatAttachment, type ChatMessage
 } from '../../lib/chat';
+import { createChatTask } from '../../lib/chat-task';
+import { readChatMessage, readChatSearch } from '../../lib/chat-search';
 import { fileBucket } from '../../lib/intake-files';
 import { replyAsMichael } from '../../lib/michael-chat';
 import { team, type Agent } from '../../lib/studio';
 import { systemClient } from '../../lib/supabase';
-import { saveTask } from '../../lib/task-create';
 
 export type SendChatResult = { ok: true; messages: ChatMessage[] } | { ok: false; error: string };
+export type ChatSearchResult = { ok: true; messages: ChatMessage[] } | { ok: false; error: string };
 export type UploadTicket = { path: string; signedUrl: string; name: string } | { error: string };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -60,7 +62,7 @@ export async function sendChatMessage(form: FormData): Promise<SendChatResult> {
   }
 
   const replyId = thinking.id as string;
-  after(() => replyAsMichael(replyId));
+  after(() => replyAsMichael(replyId, uid));
   return { ok: true, messages: [sent as ChatMessage, thinking as ChatMessage] };
 }
 
@@ -75,34 +77,35 @@ export async function createTaskFromChat(id: string, agent = 'michael'): Promise
     .select('body,attachments').eq('id', id).eq('author', 'owner').maybeSingle();
   if (error || !message) return { ok: false, error: 'That message could not be found.' };
   const files = Array.isArray(message.attachments) ? message.attachments as ChatAttachment[] : [];
-  const source = `chat:${id}`;
-  const draft = chatTaskDraft(String(message.body ?? ''), files, agent as Agent, source);
-  if (!draft) return { ok: false, error: 'This message has nothing to turn into a task.' };
+  const result = await createChatTask(
+    db, { id, body: String(message.body ?? ''), attachments: files }, agent as Agent
+  );
+  if (!result.ok) return result;
+  if (result.created) startAgentWorkNow(result.task);
+  return { ok: true, task: result.task };
+}
 
-  // One message makes one task, even when John presses the button twice.
-  const { data: existing, error: existingError } = await db.from('studio_tasks')
-    .select('id').eq('source_ref', source).limit(1).maybeSingle();
-  if (existingError) return { ok: false, error: 'The task list could not be checked. Try again.' };
-  if (existing) return { ok: true, task: existing.id };
+/** Opens one message when a task links back to it. */
+export async function loadChatMessage(id: string): Promise<{ ok: true; message: ChatMessage } | { ok: false; error: string }> {
+  const { db, owner } = await requireMember();
+  if (!owner) return { ok: false, error: 'The chat with Michael is for the studio owner.' };
+  if (!uuid.test(id)) return { ok: false, error: 'That message could not be found.' };
+  const found = await readChatMessage(db, id);
+  if (found.error || !found.message) return { ok: false, error: 'That message could not be found.' };
+  return { ok: true, message: found.message };
+}
 
-  const { id: created, error: insertError } = await saveTask(db, draft);
-  if (insertError) {
-    // A second press can pass the check above at the same time. The unique
-    // index on chat source refs stops the extra row, so return the first one.
-    if (insertError.code === '23505') {
-      const { data: raced } = await db.from('studio_tasks')
-        .select('id').eq('source_ref', source).maybeSingle();
-      if (raced) return { ok: true, task: raced.id };
-    }
-    return { ok: false, error: 'The task could not be created. Try again.' };
-  }
-  if (!created) return { ok: false, error: 'The task could not be created. Try again.' };
-  startAgentWorkNow(created);
-  return { ok: true, task: created };
+/** Finds older messages by text. The chat stays owner-only, like the rest of it. */
+export async function searchChatMessages(query: string): Promise<ChatSearchResult> {
+  const { db, owner } = await requireMember();
+  if (!owner) return { ok: false, error: 'The chat search is for the studio owner.' };
+  const found = await readChatSearch(db, typeof query === 'string' ? query.slice(0, 200) : '');
+  if (found.error) return { ok: false, error: 'The chat could not be searched. Try again.' };
+  return { ok: true, messages: found.messages };
 }
 
 export async function retryChatReply(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { owner } = await requireMember();
+  const { uid, owner } = await requireMember();
   if (!owner) return { ok: false, error: 'The chat with Michael is for the studio owner.' };
   if (!uuid.test(id)) return { ok: false, error: 'That reply could not be found.' };
 
@@ -110,6 +113,6 @@ export async function retryChatReply(id: string): Promise<{ ok: true } | { ok: f
     state: 'thinking', body: '', updated_at: new Date().toISOString()
   }).eq('id', id).eq('author', 'michael').eq('state', 'failed').select('id').maybeSingle();
   if (error || !data) return { ok: false, error: 'That reply could not be retried. Send a new message.' };
-  after(() => replyAsMichael(id));
+  after(() => replyAsMichael(id, uid));
   return { ok: true };
 }

@@ -39,7 +39,7 @@ export function Integrations({ preview, health, settings, supabaseNotice, resend
     { group: 'outbound', label: 'Approved email', status: !preview && outboundConfigured(), icon: Mail, detail: 'Sends approved messages from the verified studio sender.' },
     { group: 'notices', label: 'Owner notifications', status: !preview && ownerNotificationConfigured(), icon: Bell, detail: 'Emails review and delivery decisions, worker alerts and a daily 8 am London summary.' },
     { group: 'push', label: 'Web push delivery', status: !preview && ownerPushConfigured(), icon: Bell, detail: 'Supplies VAPID credentials for notifications on opted-in devices.' },
-    { group: 'mem0', label: 'Mem0 credentials', status: Boolean(memoryKeySaved), icon: Database, detail: 'Stores credentials for agent memory. Mem0 keeps extracted facts and decisions, not documents.' }
+    { group: 'mem0', label: 'Mem0 credentials', status: Boolean(memoryKeySaved), icon: Database, detail: 'Stores the owner facts from the chat for recall on later turns. Mem0 keeps no documents or small talk.' }
   ] as const;
   const scheduled = !preview && (process.env.CRON_SECRET?.length ?? 0) >= 32 && workerConfigured();
   const [workerLabel, workerStatus] = scheduled && health ? healthLabels[health.state] : ['Setup required', 'queued'];

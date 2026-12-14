@@ -63,6 +63,32 @@ export function chatTaskDraft(body: string, files: ChatAttachment[], agent: Agen
   return { title, detail, lane: 'Studio', agent, source_ref: source };
 }
 
+/** The message id inside a chat task reference, or null for any other source. */
+export function chatMessageFromTask(sourceRef: string | null | undefined) {
+  const match = /^chat:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+    .exec((sourceRef ?? '').trim());
+  return match ? match[1] : null;
+}
+
+/** The task screen opens the chat at the message the task came from. */
+export function chatMessageHref(taskId: string, messageId: string) {
+  return `/?task=${encodeURIComponent(taskId)}&chat=${encodeURIComponent(messageId)}#review`;
+}
+
+/** A search term is one line, trimmed, and at most 80 characters. */
+export function chatSearchTerm(query: string) {
+  return query.replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+/** The LIKE pattern for a term. A `%` or `_` that John types is a plain character. */
+export function chatSearchPattern(query: string) {
+  const term = chatSearchTerm(query);
+  return term ? `%${term.replace(/[\\%_]/g, (char) => `\\${char}`)}%` : '';
+}
+
+/** How many older messages one search reads. Newest match comes first. */
+export const chatSearchLimit = 40;
+
 export function cleanChatFileName(name: unknown) {
   if (typeof name !== 'string') return '';
   return name.replace(/[\p{Cc}\p{Cf}/\\]/gu, '_').replace(/\s+/g, ' ').trim().slice(0, 180);
