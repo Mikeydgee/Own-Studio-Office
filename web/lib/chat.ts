@@ -1,0 +1,89 @@
+export const chatBodyLimit = 4000;
+export const chatFileCount = 4;
+export const chatFileLimit = 25 * 1024 * 1024;
+
+export type ChatAuthor = 'owner' | 'michael';
+export type ChatState = 'thinking' | 'sent' | 'failed';
+
+export interface ChatAttachment {
+  name: string;
+  type: string;
+  bytes: number;
+  path: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  author: ChatAuthor;
+  body: string;
+  state: ChatState;
+  attachments: ChatAttachment[];
+  created_at: string;
+}
+
+const media = new Set([
+  'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/heic', 'image/heif',
+  'video/mp4', 'video/quicktime', 'video/webm', 'video/ogg',
+  'application/pdf', 'application/zip', 'application/x-zip-compressed',
+  'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/plain', 'text/csv', 'application/json'
+]);
+
+export const isChatMedia = (type: string) => media.has(type);
+
+/** Keeps the stored extension from the type, never from the client's name. */
+export function chatExtension(type: string) {
+  const ext: Record<string, string> = {
+    'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif',
+    'image/avif': '.avif', 'image/heic': '.heic', 'image/heif': '.heif',
+    'video/mp4': '.mp4', 'video/quicktime': '.mov', 'video/webm': '.webm', 'video/ogg': '.ogv',
+    'application/pdf': '.pdf', 'application/zip': '.zip', 'application/x-zip-compressed': '.zip',
+    'application/msword': '.doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+    'application/vnd.ms-excel': '.xls',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+    'text/plain': '.txt', 'text/csv': '.csv', 'application/json': '.json'
+  };
+  return ext[type] ?? '';
+}
+
+export function cleanChatFileName(name: unknown) {
+  if (typeof name !== 'string') return '';
+  return name.replace(/[\p{Cc}\p{Cf}/\\]/gu, '_').replace(/\s+/g, ' ').trim().slice(0, 180);
+}
+
+export type AttachmentCheck =
+  | { ok: true; value: ChatAttachment[] }
+  | { ok: false; error: string };
+
+/** Validate what the composer sends back. The path must stay in this owner's folder. */
+export function parseChatAttachments(value: unknown, folder: string): AttachmentCheck {
+  if (value === null || value === undefined || value === '') return { ok: true, value: [] };
+  let raw: unknown;
+  try {
+    raw = typeof value === 'string' ? JSON.parse(value) : value;
+  } catch {
+    return { ok: false, error: 'The file list could not be read. Add the files again.' };
+  }
+  if (!Array.isArray(raw)) return { ok: false, error: 'The file list could not be read. Add the files again.' };
+  if (raw.length > chatFileCount) return { ok: false, error: `Add up to ${chatFileCount} files to one message.` };
+  const out: ChatAttachment[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') return { ok: false, error: 'A file is missing its details.' };
+    const item = entry as Record<string, unknown>;
+    const name = cleanChatFileName(item.name);
+    const type = typeof item.type === 'string' ? item.type : '';
+    const bytes = typeof item.bytes === 'number' ? item.bytes : 0;
+    const path = typeof item.path === 'string' ? item.path : '';
+    if (!name || !isChatMedia(type)) return { ok: false, error: 'A file type in the list is not allowed.' };
+    if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > chatFileLimit) {
+      return { ok: false, error: `Each file must be 25 MB or smaller.` };
+    }
+    if (!path.startsWith(`${folder}/`) || path.includes('..') || path.length > 200) {
+      return { ok: false, error: 'A file path in the list is not allowed.' };
+    }
+    out.push({ name, type, bytes, path });
+  }
+  return { ok: true, value: out };
+}

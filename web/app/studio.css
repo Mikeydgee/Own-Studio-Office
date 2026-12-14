@@ -303,7 +303,7 @@ h3{font-size:1.55rem}
 @media print{
   :root{--paper:#fff;--plaster:#fff;--card:#fff;--rule:#bbb;--night:#fff;--ink:#000}
   body{background:#fff;color:#000;font-size:11pt}
-  .sidebar,.skip-link,.sidebar-search,.quick-add-trigger,.quick-add-panel,.notice-bar-actions,.sign-out,.nav-group,.search-shortcut{display:none!important}
+  .sidebar,.skip-link,.sidebar-search,.quick-add-trigger,.quick-add-panel,.notice-bar-actions,.sign-out,.nav-group,.search-shortcut,.nav-badge{display:none!important}
   .shell{display:block}
   .workspace{max-width:none;padding:0}
   .panel,.notice,.review,.mail,.integration{border-color:#bbb!important;background:#fff!important;color:#000!important;break-inside:avoid}
@@ -857,3 +857,45 @@ h3{font-size:1.55rem}
 .social-steps{margin:0;padding-left:20px;display:grid;gap:8px;font-size:13px;color:var(--soft)}
 .social-steps li{overflow-wrap:anywhere}
 @media(max-width:1000px){.social-studio{grid-template-columns:1fr}.social-post-grid{grid-template-columns:1fr}}
+
+/* Michael's rail, and the waiting dots on the menu. */
+.shell.has-chat{grid-template-columns:238px minmax(0,1fr) 352px}
+.shell.has-chat .workspace{max-width:1180px;padding-right:clamp(20px,2.6vw,36px)}
+@media(min-width:1181px) and (max-width:1420px){
+  .shell.has-chat{grid-template-columns:212px minmax(0,1fr) 328px}
+  .shell.has-chat .sidebar{padding-inline:18px}
+  .shell.has-chat .workspace{padding-inline:clamp(22px,3vw,40px)}
+}
+@media(max-width:1180px){.shell.has-chat{grid-template-columns:238px minmax(0,1fr)}}
+@media(min-width:681px) and (max-width:900px){.shell.has-chat{grid-template-columns:205px minmax(0,1fr)}}
+@media(max-width:680px){.shell.has-chat{display:block}}
+.nav-badge{
+  margin-left:auto;
+  display:inline-grid;
+  place-items:center;
+  min-width:20px;
+  height:20px;
+  padding:0 6px;
+  border-radius:999px;
+  background:#c08a5e;
+  color:#1c1a16;
+  font-size:10.5px;
+  font-weight:700;
+  line-height:1;
+  letter-spacing:0;
+  font-variant-numeric:tabular-nums;
+  flex:none;
+}
+.nav-link[aria-current='page'] .nav-badge{background:var(--paper);color:var(--walnut)}
+.nav-group>summary .nav-badge{margin-left:auto}
+.nav-group>summary .nav-chevron{margin-left:6px}
+@media(max-width:680px){
+  .nav-badge{min-width:18px;height:18px;padding:0 5px;font-size:9.5px}
+  .nav-link .nav-badge{margin-left:2px}
+  .nav-group>summary .nav-badge{margin-left:2px}
+}
+/* The chat rail owns the right edge, so Quick add moves inside the page. */
+.shell.has-chat .quick-add-trigger{right:374px}
+@media(min-width:1181px) and (max-width:1420px){.shell.has-chat .quick-add-trigger{right:350px}}
+@media(max-width:1180px){.shell.has-chat .quick-add-trigger{right:22px}}
+@media(max-width:560px){.shell.has-chat .quick-add-trigger{right:12px}}

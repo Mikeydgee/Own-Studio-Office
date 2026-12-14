@@ -10,7 +10,10 @@ function hostOf(value: string | null | undefined) {
 
 export async function proxy(request: NextRequest) {
   const nonce = randomBytes(16).toString('base64');
-  const policy = pagePolicy(nonce, process.env.NODE_ENV === 'development');
+  const { url: storageUrl, publishableKey } = studioSupabaseSettings();
+  let storageOrigin: string | undefined;
+  try { storageOrigin = storageUrl ? new URL(storageUrl).origin : undefined; } catch { storageOrigin = undefined; }
+  const policy = pagePolicy(nonce, process.env.NODE_ENV === 'development', storageOrigin);
   const headers = new Headers(request.headers);
   headers.set('content-security-policy', policy);
   // A forwarder can send the internal host in x-forwarded-host while the
@@ -36,7 +39,8 @@ export async function proxy(request: NextRequest) {
     return response;
   };
   let response = next();
-  const { url, publishableKey: key } = studioSupabaseSettings();
+  const url = storageUrl;
+  const key = publishableKey;
   if (!url || !key || request.nextUrl.pathname.startsWith('/client/')) return response;
   const supabase = createServerClient(url, key, {
     cookies: {

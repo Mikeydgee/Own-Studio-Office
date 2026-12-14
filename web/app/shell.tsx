@@ -3,11 +3,13 @@ import Link from 'next/link';
 import { ArrowUpRight, BookOpen, ChevronDown, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, PackageSearch, ReceiptText, Search, Send, Settings, TrendingUp, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { londonToday } from '../lib/growth';
+import { loadNavBadges, type NavBadges } from '../lib/nav-badges';
 import { signOut } from './auth-actions';
 import { QuickAdd } from './quick-add/view';
 import { RegisterStudioWorker } from './register-studio-worker';
 import { OwnerNoticeBar } from './notifications/notice-bar';
 import { SearchShortcut } from './search-shortcut';
+import { MichaelChatPanel } from './michael-chat/panel';
 
 export function Wordmark() {
   return <div className="brand">
@@ -16,9 +18,10 @@ export function Wordmark() {
   </div>;
 }
 
-export function Shell({ active, owner, preview, children }: {
+export async function Shell({ active, owner, preview, children }: {
   active: 'today' | 'brief' | 'office' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations'; owner: boolean; preview?: boolean; children: ReactNode;
 }) {
+  const badges: NavBadges = preview ? {} : await loadNavBadges();
   const items = [
     { key: 'today', label: 'Today', icon: CalendarDays, path: preview ? '/preview' : '/' },
     ...(owner ? [{ key: 'brief' as const, label: 'Studio brief', icon: FileText, path: preview ? '/preview?view=brief' : '/brief' }] : []),
@@ -51,11 +54,17 @@ export function Shell({ active, owner, preview, children }: {
   ];
   const groupedKeys = new Set(groups.flatMap((group) => group.items.map((item) => item.key)));
   const primary = items.filter((item) => !groupedKeys.has(item.key));
-  const navLink = (item: (typeof items)[number]) =>
-    <Link className="nav-link" aria-current={active === item.key ? 'page' : undefined} key={item.key} href={item.path}>
-      <item.icon aria-hidden size={17} strokeWidth={1.65} /><span>{item.label}</span>
+  const countFor = (key: string) => badges[key] ?? 0;
+  const badge = (count: number) => count > 0 &&
+    <span className="nav-badge" aria-hidden="true">{count > 9 ? '9+' : count}</span>;
+  const navLink = (item: (typeof items)[number]) => {
+    const count = countFor(item.key);
+    return <Link className="nav-link" aria-current={active === item.key ? 'page' : undefined} key={item.key} href={item.path}
+      aria-label={count ? `${item.label}, ${count} waiting` : undefined}>
+      <item.icon aria-hidden size={17} strokeWidth={1.65} /><span>{item.label}</span>{badge(count)}
     </Link>;
-  return <div className="shell">
+  };
+  return <div className={`shell${owner && !preview ? ' has-chat' : ''}`}>
     {!preview && <RegisterStudioWorker />}
     <SearchShortcut preview={preview} />
     {!preview && <QuickAdd owner={owner} today={londonToday()} />}
@@ -69,14 +78,17 @@ export function Shell({ active, owner, preview, children }: {
       </form>
       <nav aria-label="Workspace">
         {primary.map(navLink)}
-        {groups.filter((group) => group.items.length > 0).map((group) =>
-          <details className="nav-group" key={group.key} open={group.items.some((item) => item.key === active)}>
-            <summary>
+        {groups.filter((group) => group.items.length > 0).map((group) => {
+          const count = group.items.reduce((total, item) => total + countFor(item.key), 0);
+          return <details className="nav-group" key={group.key} open={group.items.some((item) => item.key === active)}>
+            <summary aria-label={count ? `${group.label}, ${count} waiting` : undefined}>
               <group.icon aria-hidden size={17} strokeWidth={1.65} /><span>{group.label}</span>
+              {badge(count)}
               <ChevronDown className="nav-chevron" aria-hidden size={14} />
             </summary>
             <div className="nav-group-links">{group.items.map(navLink)}</div>
-          </details>)}
+          </details>;
+        })}
       </nav>
       <div className="sidebar-footer">
         <p>Own. Interior Design</p>
@@ -90,6 +102,7 @@ export function Shell({ active, owner, preview, children }: {
       {owner && !preview && <OwnerNoticeBar />}
       {children}
     </main>
+    {owner && !preview && <MichaelChatPanel />}
   </div>;
 }
 

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowUpRight, BookOpen, ClipboardList, DraftingCompass, Laptop, Megaphone, MessagesSquare, ReceiptText } from 'lucide-react';
 import { draftTiming, reviewOverdue, type OfficeWork } from '../../lib/office';
 import { team, ukDate, type Agent } from '../../lib/studio';
+import { StudioFloor } from './floor';
 import './office.css';
 
 const desks = {
@@ -43,7 +44,9 @@ function Desk({ agent, item, now, preview, unavailable }: {
       <div className="office-desk-icon" aria-hidden="true"><Icon size={26} strokeWidth={1.35} /></div>
     </div>
     <div className="office-assignment">
-      <p className="office-status"><span aria-hidden="true" />{statuses[status].label}</p>
+      <p className="office-status"><span aria-hidden="true" />{statuses[status].label}
+        {item && item.open_tasks > 0 && <span className="office-desk-count">{item.open_tasks} open</span>}
+      </p>
       {task && <Link className="office-task" href={`${preview ? '/preview' : '/'}?task=${task.id}#review`} prefetch={false}>
         <span>{task.title}</span><ArrowUpRight size={16} strokeWidth={1.5} aria-hidden="true" />
       </Link>}
@@ -65,16 +68,30 @@ export function OfficeView({ work, owner, now, preview, unavailable }: {
 }) {
   const people = (Object.keys(team) as Agent[]).filter((agent) => owner || agent !== 'oscar');
   const byAgent = new Map(work.map((item) => [item.agent, item]));
+  const open = work.reduce((total, item) => total + item.open_tasks, 0);
+  const waiting = work.filter((item) => item.task.status === 'review').length;
 
   return <>
     <header className="page-heading office-heading">
       <div><h1>Office<span className="period">.</span></h1><p>See who’s working on what across Own. Interior Design.</p></div>
+      {!unavailable && <p className="office-open" data-waiting={waiting > 0}>
+        <span className="office-open-dot" aria-hidden="true" />
+        {open ? `${open} open ${open === 1 ? 'task' : 'tasks'}` : 'The studio is clear'}
+        {waiting > 0 && <strong>{waiting} ready for you</strong>}
+      </p>}
     </header>
     {unavailable && <p className="notice" role="alert">The Desk couldn’t load current work. Try refreshing the page.</p>}
     <section className="office-floor" aria-labelledby="office-floor-title">
       <header className="office-floor-header">
         <h2 id="office-floor-title">Studio floor</h2>
         {preview ? <small>Sample data</small> : !unavailable && <small>Updated <time dateTime={now.toISOString()}>{studioClock.format(now)}</time> UK time</small>}
+      </header>
+      <StudioFloor work={work} owner={owner} now={now} preview={preview} unavailable={unavailable} />
+    </section>
+    <section className="office-detail" aria-labelledby="office-detail-title">
+      <header className="office-detail-head">
+        <h2 id="office-detail-title">Desk details</h2>
+        <p>Every open task, its owner and the review deadline.</p>
       </header>
       <ul className="office-plan" data-finance={owner}>
         {people.map((agent) => <Desk key={agent} agent={agent} item={byAgent.get(agent)} now={now} preview={preview} unavailable={unavailable} />)}
