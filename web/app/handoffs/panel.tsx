@@ -1,15 +1,9 @@
 import Link from 'next/link';
 import { HandoffForm } from './handoff-form';
 import { HandoffMap } from './map';
-import { defaultHandoffPayload, handoffSummary, type Handoff, type HandoffMapTasks } from '../../lib/handoffs';
-import type { TaskQuestion } from '../../lib/task-questions';
+import { defaultHandoffPayload, handoffStatusLabel, handoffSummary, type Handoff, type HandoffMapTasks } from '../../lib/handoffs';
+import { taskQuestionBlocked, type TaskQuestion } from '../../lib/task-questions';
 import { team, ukDate, type Task } from '../../lib/studio';
-
-const statusLabel = {
-  queued: 'Queued',
-  accepted: 'With the agent',
-  completed: 'Complete'
-} as const;
 
 function factLabel(key: string) {
   return key.replace(/[_-]+/g, ' ').replace(/^\w/, (character) => character.toUpperCase());
@@ -28,7 +22,7 @@ export function HandoffThread({ rows, currentTaskId }: { rows: Handoff[]; curren
       <div className="handoff-meta">
         <span>Hop {row.hop}</span>
         <span>{team[row.from_agent].name} → {team[row.to_agent].name}</span>
-        <span className="handoff-status" data-status={row.status}>{statusLabel[row.status]}</span>
+        <span className="handoff-status" data-status={row.status}>{handoffStatusLabel[row.status]}</span>
         <time dateTime={row.created_at}>{ukDate.format(new Date(row.created_at))}</time>
       </div>
       <strong>{row.subject}</strong>
@@ -61,10 +55,12 @@ export function HandoffThread({ rows, currentTaskId }: { rows: Handoff[]; curren
 }
 
 export function HandoffPanel({ task, handoffs, tasks, questions = [], owner, readOnly = false }: {
-  task: Task; handoffs: Handoff[]; tasks: HandoffMapTasks; questions?: TaskQuestion[]; owner: boolean; readOnly?: boolean;
+  task: Task; handoffs: Handoff[]; tasks: HandoffMapTasks; questions?: TaskQuestion[]; owner: boolean;
+  readOnly?: boolean;
 }) {
   const summary = handoffSummary(handoffs);
-  const waiting = questions.some((question) => question.status === 'waiting');
+  // One pause source: the question rows this panel already holds.
+  const waiting = questions.some((question) => taskQuestionBlocked(question));
   const hasMap = handoffs.length > 0 || questions.length > 0;
   const canSend = task.status !== 'running' && !waiting;
   const payload = JSON.stringify(defaultHandoffPayload(task), null, 2);

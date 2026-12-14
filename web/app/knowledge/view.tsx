@@ -17,6 +17,7 @@ const notices: Record<string, string> = {
   approved: 'Revision approved. Agents now use this version.',
   rejected: 'Revision rejected. The previous approved copy stays in use.',
   'writer-queued': 'The documentation writer has the job.',
+  waiting: 'This task is waiting on Michael. Answer the question before starting documentation.',
   invalid: 'Check the required fields and their lengths.',
   failed: 'The change could not be saved. Refresh and try again.',
   denied: 'Only the studio owner can approve documents.'

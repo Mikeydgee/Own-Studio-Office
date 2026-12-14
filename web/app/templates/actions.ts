@@ -12,6 +12,7 @@ import {
 } from '../../lib/email-template';
 import { protectedField } from '../../lib/template-fields';
 import { isEmail, isEnquiryId } from '../../lib/studio';
+import { waitingForFact } from '../../lib/task-questions';
 import { systemClient } from '../../lib/supabase';
 import { studioLibraryEmails } from '../../lib/studio-library';
 
@@ -159,6 +160,10 @@ export async function queueTemplateEmail(form: FormData) {
   const task = value(form, 'task');
   if (!isEnquiryId(task)) redirect('/?notice=invalid');
   if (!owner || !outboundConfigured()) redirect(`/?task=${task}&notice=denied#review`);
+  // The database refuses this too. The read gives the owner a clear reason.
+  const pause = await waitingForFact(db, task);
+  if (pause.error) redirect(`/?task=${task}&notice=failed#review`);
+  if (pause.waiting) redirect(`/?task=${task}&notice=waiting#review`);
   const template = value(form, 'template');
   const recipient = value(form, 'recipient').toLowerCase();
   const values = mergeValues(value(form, 'values'));

@@ -7,7 +7,7 @@ import { modelConfigured, outboundConfigured } from '../lib/config';
 import { getEnquiry } from '../lib/enquiries';
 import { mailboxConfigFromEnv, mailboxesForAgent } from '../lib/mailboxes';
 import { isEmail, isEnquiryId, lanes, studioDate, team, type Agent, type Lane } from '../lib/studio';
-import { parseTaskAnswer, parseTaskQuestion } from '../lib/task-questions';
+import { parseTaskAnswer, parseTaskQuestion, waitingForFact } from '../lib/task-questions';
 import { saveTask, taskDraft } from '../lib/task-create';
 
 function value(form: FormData, key: string) {
@@ -84,6 +84,9 @@ export async function answerTaskQuestion(form: FormData) {
   const id = taskId(form);
   const question = questionId(form);
   if (!owner) redirect(`/?task=${id}&notice=denied#review`);
+  const { data: source, error: sourceError } = await db.from('studio_task_questions')
+    .select('task_id').eq('id', question).maybeSingle();
+  if (sourceError || !source || source.task_id !== id) redirect(`/?task=${id}&notice=invalid#review`);
   const answer = parseTaskAnswer(value(form, 'answer'));
   if (!answer) redirect(`/?task=${id}&notice=invalid#review`);
   const { data, error } = await db.rpc('studio_answer_task_question', { question, answer });
@@ -130,6 +133,11 @@ export async function approveEmail(form: FormData) {
   const { data: task, error: taskError } = await db.from('studio_tasks')
     .select('agent,mailbox_id').eq('id', id).maybeSingle();
   if (taskError || !task) redirect('/?notice=invalid');
+  // A task waiting on Michael cannot send mail. The database blocks the state
+  // change, so the send path must refuse before it queues an outbox row.
+  const pause = await waitingForFact(db, id);
+  if (pause.error) redirect('/?notice=failed');
+  if (pause.waiting) redirect(`/?task=${id}&notice=waiting#review`);
   const configured = mailboxConfigFromEnv();
   const allowed = mailboxesForAgent(configured, task.agent as Agent);
   const requested = value(form, 'mailbox');

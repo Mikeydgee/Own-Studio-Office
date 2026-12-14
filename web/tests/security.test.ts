@@ -91,6 +91,9 @@ test('migrations apply in order to a clean Postgres database', async () => {
     assert.deepEqual((await db.query<{ routine_name: string }>(
       "select routine_name from information_schema.routines where routine_name in ('studio_raise_task_question','studio_answer_task_question') order by routine_name"
     )).rows.map((row) => row.routine_name), ['studio_answer_task_question', 'studio_raise_task_question']);
+    assert.equal((await db.query<{ count: number }>(
+      "select count(*)::int as count from pg_views where schemaname='public' and viewname='studio_task_questions_latest'"
+    )).rows[0].count, 1);
     assert.deepEqual((await db.query<{ column_name: string }>(
       "select column_name from information_schema.columns where table_name='studio_bookings' and column_name in ('owner_id','updated_at') order by column_name"
     )).rows.map((row) => row.column_name), ['owner_id', 'updated_at']);
@@ -4744,7 +4747,66 @@ test('a task question waits with Michael and returns to the desk with the answer
     assert.equal((await db.query<{ ok: boolean }>(
       "select studio_review_task($1,'close') as ok", [task]
     )).rows[0].ok, false);
+    // A draft would put the task back in the queue, so it must be refused too.
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_review_task($1,'draft') as ok", [task]
+    )).rows[0].ok, false);
+    assert.deepEqual((await db.query<{ agent: string; status: string }>(
+      'select agent,status from studio_tasks where id=$1', [task]
+    )).rows[0], { agent: 'pam', status: 'review' });
+    // Documentation work must not start from a task that is still waiting.
+    assert.equal((await db.query<{ task: string | null }>(
+      'select studio_queue_document_task($1) as task', [task]
+    )).rows[0].task, null);
+    assert.equal((await db.query<{ count: number }>(
+      "select count(*)::int as count from studio_tasks where source_ref='knowledge'"
+    )).rows[0].count, 0);
+    assert.deepEqual((await db.query<{
+      task_title: string; task_agent: string; task_status: string; question: string;
+    }>('select task_title,task_agent,task_status,question from studio_waiting_task_questions()')).rows,
+    [{ task_title: 'Bedroom brief', task_agent: 'pam', task_status: 'review', question }]);
+    const latest = (await db.query<{ question: string }>(
+      'select question from studio_task_questions_latest where task_id=$1', [task]
+    )).rows[0];
+    assert.equal(latest.question, question);
+    assert.equal((await db.query<{ task: string | null }>(
+      "select studio_send_handoff($1,'michael','Blocked handoff','The task cannot move while Michael has the question.','{}'::jsonb,null) as task",
+      [task]
+    )).rows[0].task, null);
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_handoffs where source_task_id=$1', [task]
+    )).rows[0].count, 0);
 
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    // The template send path and a crafted outbox insert must both refuse.
+    const tpl = (await db.query<{ tpl: string }>(
+      'select studio_create_email_template($1,$2,$3,$4,$5) as tpl',
+      ['Reply while waiting', 'enquiry_reply', 'Hello', 'Body', 'A template for the waiting test.']
+    )).rows[0].tpl;
+    await db.query("select studio_review_email_template($1,1,'approve','Checked') as ok", [tpl]);
+    assert.equal((await db.query<{ id: string | null }>(
+      "select studio_queue_template_mail($1,$2,'client@example.com','{}'::jsonb) as id", [task, tpl]
+    )).rows[0].id, null);
+    await assert.rejects(
+      db.query(
+        "insert into studio_outbox(task_id,recipient,subject,body) values ($1,'client@example.com','Check','Body')",
+        [task]
+      ),
+      /row-level security/
+    );
+    // A failed email on the paused task must not be retried either.
+    await assume(db, 'service_role');
+    const mail = (await db.query<{ id: string }>(
+      "insert into studio_outbox(task_id,recipient,subject,body,approved_by,status,failure_reason) values ($1,'client@example.com','Failed','Body',$2,'attention','Provider refused.') returning id",
+      [task, ids.owner]
+    )).rows[0].id;
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query('select * from studio_retryable_mail()')).rows, []);
+    assert.deepEqual((await db.query('select * from studio_retry_mail($1)', [mail])).rows, []);
+    // The worker must not claim the approved mail while the task waits.
+    await assume(db, 'service_role');
+    await db.query("update studio_outbox set status='queued', failure_reason=null, approved_at=now() where id=$1", [mail]);
+    assert.deepEqual((await db.query('select * from studio_claim_mail()')).rows, []);
     await assume(db, 'authenticated', ids.owner, 'aal2');
     const seen = (await db.query<{
       question: string; task_title: string; task_agent: string;
@@ -4761,6 +4823,14 @@ test('a task question waits with Michael and returns to the desk with the answer
     assert.equal(answered.answer, 'Use the measured height of 2.4 metres from the plan.');
     assert.equal(answered.answered_by, ids.owner);
     assert.ok(answered.answered_at);
+    await assume(db, 'service_role');
+    await db.query("update studio_outbox set status='attention' where id=$1", [mail]);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query('select * from studio_retryable_mail()')).rows.length, 1);
+    await assume(db, 'service_role');
+    await db.query("update studio_outbox set status='queued', failure_reason=null, approved_at=now() where id=$1", [mail]);
+    assert.equal((await db.query('select * from studio_claim_mail()')).rows.length, 1);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
     assert.equal((await db.query<{ ok: boolean }>(
       'select studio_answer_task_question($1,$2) as ok', [questionId, 'A second answer.' ]
     )).rows[0].ok, false);
@@ -4777,9 +4847,48 @@ test('a task question waits with Michael and returns to the desk with the answer
     assert.equal((await db.query<{ count: number }>(
       'select count(*)::int as count from studio_handoffs where source_task_id=$1', [task]
     )).rows[0].count, 0);
+    assert.deepEqual((await db.query('select * from studio_waiting_task_questions()')).rows, []);
+    // The claimed test mail must not block the close.
+    await assume(db, 'service_role');
+    await db.query('delete from studio_outbox where task_id=$1', [task]);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
     assert.equal((await db.query<{ ok: boolean }>(
       "select studio_review_task($1,'close') as ok", [task]
     )).rows[0].ok, true);
+  } finally {
+    await db.close();
+  }
+});
+
+test('the latest task question view keeps a waiting question beyond a page cap', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    await db.query(`
+      insert into studio_tasks(title,detail,lane,agent,status)
+      select 'Question task ' || i, 'A task for the question view test.', 'Home', 'pam', 'review'
+      from generate_series(1,205) as i
+    `);
+    await db.query(`
+      insert into studio_task_questions(task_id,asked_by,question,asked_at)
+      select id, 'pam', 'Which fact is missing on this task?',
+        now() - (row_number() over (order by title)) * interval '1 minute'
+      from studio_tasks
+    `);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_task_questions_latest'
+    )).rows[0].count, 205);
+    const oldest = (await db.query<{ task_id: string; question: string }>(
+      'select task_id,question from studio_task_questions_latest order by asked_at limit 1'
+    )).rows[0];
+    assert.equal(oldest.question, 'Which fact is missing on this task?');
+    assert.match(oldest.task_id, /^[0-9a-f-]{36}$/);
+    // The owner list reads every waiting question, not the newest page of tasks.
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_waiting_task_questions()'
+    )).rows[0].count, 205);
   } finally {
     await db.close();
   }

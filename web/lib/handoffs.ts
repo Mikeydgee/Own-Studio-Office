@@ -1,4 +1,5 @@
 import { team, type Agent, type Task } from './studio.ts';
+import { taskQuestionBlocked, type TaskQuestion, type WaitingTaskQuestion } from './task-questions.ts';
 
 export const handoffMaxHops = 8;
 export const handoffPayloadLimit = 10_000;
@@ -6,6 +7,10 @@ export const handoffReasonMin = 8;
 export const handoffReasonMax = 400;
 
 export type HandoffStatus = 'queued' | 'accepted' | 'completed';
+
+export const handoffStatusLabel: Record<HandoffStatus, string> = {
+  queued: 'Queued', accepted: 'With the agent', completed: 'Complete'
+};
 
 export interface Handoff {
   id: string;
@@ -284,6 +289,7 @@ export function handoffMapGroups(rows: Handoff[], tasks: HandoffMapTasks = {}): 
 
 /** Every task in one map group, including the origin and every hop task. */
 export function handoffMapTaskIds(group: HandoffMapGroup) {
+
   const ids = new Set<string>();
   if (group.rootTaskId) ids.add(group.rootTaskId);
   for (const branch of group.branches) {
@@ -293,4 +299,65 @@ export function handoffMapTaskIds(group: HandoffMapGroup) {
     }
   }
   return ids;
+}
+
+export interface HandoffMapSection {
+  group: HandoffMapGroup;
+  questions: TaskQuestion[];
+}
+
+/** A task with only a question still gets a map. */
+export function handoffMapQuestionGroup(task: HandoffMapTask, questions: TaskQuestion[]): HandoffMapGroup {
+  const waiting = questions.some((question) => taskQuestionBlocked(question));
+  return {
+    key: task.id, rootTaskId: task.id, title: task.title, rootTask: task,
+    branches: [], complete: 0, open: 0,
+    state: waiting ? 'open' : 'complete',
+    label: waiting ? 'With Michael for information' : 'Answer returned'
+  };
+}
+
+/**
+ * Merge the handoff task questions with every waiting one. A task with only a
+ * question is not in the handoff list, so it is added with its own task row.
+ */
+export function mergeHandoffQuestions(
+  tasks: HandoffMapTasks, latest: TaskQuestion[], waiting: WaitingTaskQuestion[]
+) {
+  const mergedTasks: HandoffMapTasks = { ...tasks };
+  const questions = new Map<string, TaskQuestion>(latest.map((question) => [question.id, question]));
+  for (const question of waiting) {
+    questions.set(question.id, question);
+    if (!mergedTasks[question.task_id]) {
+      mergedTasks[question.task_id] = {
+        id: question.task_id, title: question.task_title,
+        status: question.task_status, agent: question.task_agent
+      };
+    }
+  }
+  return { tasks: mergedTasks, questions: [...questions.values()] };
+}
+
+/**
+ * Attach separate question legs to the group that owns their task. A task with
+ * only a question has no handoff, so it still gets its own group.
+ */
+export function handoffMapSections(
+  rows: Handoff[], tasks: HandoffMapTasks = {}, questions: TaskQuestion[] = [], task?: HandoffMapTask
+): HandoffMapSection[] {
+  const groups = handoffMapGroups(rows, tasks);
+  const covered = new Set(groups.flatMap((group) => [...handoffMapTaskIds(group)]));
+  for (const question of questions) {
+    if (covered.has(question.task_id)) continue;
+    const mapTask = tasks[question.task_id] ?? (task?.id === question.task_id ? task : undefined);
+    if (!mapTask) continue;
+    covered.add(question.task_id);
+    groups.push(handoffMapQuestionGroup(
+      mapTask, questions.filter((item) => item.task_id === question.task_id)
+    ));
+  }
+  return groups.map((group) => ({
+    group,
+    questions: questions.filter((question) => handoffMapTaskIds(group).has(question.task_id))
+  }));
 }

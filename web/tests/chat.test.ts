@@ -242,7 +242,7 @@ test('a task link reads one message even when it is not in the recent list', asy
 });
 
 test('the task screen links back to the chat message', async () => {
-  const dashboard = await readFile(new URL('../app/dashboard.tsx', import.meta.url), 'utf8');
-  assert.match(dashboard, /chatMessageFromTask\(task\.source_ref\)/);
-  assert.match(dashboard, /chatMessageHref\(task\.id, chatMessage\)/);
+  const taskReview = await readFile(new URL('../app/task-review.tsx', import.meta.url), 'utf8');
+  assert.match(taskReview, /chatMessageFromTask\(task\.source_ref\)/);
+  assert.match(taskReview, /chatMessageHref\(task\.id, chatMessage\)/);
 });

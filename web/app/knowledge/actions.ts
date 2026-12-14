@@ -6,6 +6,7 @@ import { startAgentWorkNow } from '../../lib/agent-wake';
 import { recordApproval } from '../../lib/approval-memory';
 import { isDocumentKind } from '../../lib/knowledge';
 import { isEnquiryId } from '../../lib/studio';
+import { waitingForFact } from '../../lib/task-questions';
 import { systemClient } from '../../lib/supabase';
 
 const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
@@ -91,6 +92,10 @@ export async function forwardDecision(form: FormData) {
   const { db } = await requireMember();
   const task = value(form, 'task');
   if (!isEnquiryId(task)) redirect(documentUrl('invalid'));
+  // The database refuses this too. The read gives the desk a clear reason.
+  const pause = await waitingForFact(db, task);
+  if (pause.error) redirect(documentUrl('failed'));
+  if (pause.waiting) redirect(documentUrl('waiting'));
   const { data, error } = await db.rpc('studio_queue_document_task', { source: task });
   if (!error && typeof data === 'string') startAgentWorkNow(data);
   redirect(error || !data ? documentUrl('failed') : documentUrl('writer-queued'));

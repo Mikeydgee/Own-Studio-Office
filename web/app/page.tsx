@@ -6,7 +6,7 @@ import { isOpenStage, type OpportunityStage } from '../lib/growth';
 import { openPipelineStages, pipelineLimit, weekWindowIso } from '../lib/brief';
 import type { Mail, Task } from '../lib/studio';
 import type { Handoff, HandoffMapTask, HandoffMapTasks } from '../lib/handoffs';
-import { latestTaskQuestions, type TaskQuestion } from '../lib/task-questions';
+import { readLatestTaskQuestions, readWaitingTaskQuestions, type WaitingTaskQuestion } from '../lib/task-questions';
 import { mailboxConfigFromEnv } from '../lib/mailboxes';
 import { Dashboard, type DashboardParams } from './dashboard';
 import { RefreshWorkspace } from './refresh-workspace';
@@ -95,15 +95,12 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     else queue[index] = selectedTask;
   }
   const taskQuestionIds = [...new Set(queue.map((task) => task.id))];
-  let taskQuestions: Record<string, TaskQuestion> = {};
-  let taskQuestionError = false;
-  if (taskQuestionIds.length) {
-    const { data: questionRows, error: questionError } = await db.from('studio_task_questions')
-      .select('id,task_id,asked_by,question,status,answer,asked_at,answered_at')
-      .in('task_id', taskQuestionIds).order('asked_at', { ascending: false }).limit(200);
-    taskQuestionError = Boolean(questionError);
-    taskQuestions = latestTaskQuestions((questionRows ?? []) as TaskQuestion[]);
-  }
+  const { questions: taskQuestions, error: taskQuestionError } = await readLatestTaskQuestions(db, taskQuestionIds);
+  // The queue above is capped at the newest hundred tasks. The owner list reads
+  // every waiting question, so an older one cannot fall out of view.
+  const { questions: waitingTaskQuestions, error: waitingTaskQuestionError }: {
+    questions: WaitingTaskQuestion[]; error: boolean;
+  } = owner ? await readWaitingTaskQuestions(db) : { questions: [], error: false };
   // The map uses the real task titles and statuses. RLS can hide a task, so it
   // falls back to the handoff subject when no row comes back.
   const handoffRows = (handoffs?.data ?? []) as Handoff[];
@@ -121,8 +118,8 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     <Dashboard tasks={queue} complete={(complete?.data ?? []) as Task[]} history={(history?.data ?? []) as StudioEvent[]} viewer={uid}
       files={(files?.data ?? []) as StudioFile[]} handoffs={(handoffs?.data ?? []) as Handoff[]} handoffTasks={handoffTasks}
       mailboxes={mailboxes} mail={(mail?.data ?? []) as Mail[]} owner={owner} params={params} templates={emailTemplates} briefing={briefing}
-      taskQuestions={taskQuestions}
+      taskQuestions={taskQuestions} waitingTaskQuestions={waitingTaskQuestions}
       model={modelConfigured()} outbound={owner && outboundConfigured()}
-      unavailable={Boolean(tasks.error || selected?.error || mail?.error || complete?.error || templates?.error || briefingUnavailable || taskQuestionError)} />
+      unavailable={Boolean(tasks.error || selected?.error || mail?.error || complete?.error || templates?.error || briefingUnavailable || taskQuestionError || waitingTaskQuestionError)} />
   </Shell>;
 }

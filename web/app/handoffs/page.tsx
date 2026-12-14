@@ -1,6 +1,6 @@
 import { requireMember } from '../../lib/access';
-import type { Handoff, HandoffMapTask, HandoffMapTasks } from '../../lib/handoffs';
-import { latestTaskQuestions, type TaskQuestion } from '../../lib/task-questions';
+import { mergeHandoffQuestions, type Handoff, type HandoffMapTask, type HandoffMapTasks } from '../../lib/handoffs';
+import { readLatestTaskQuestions, readWaitingTaskQuestions, type TaskQuestion } from '../../lib/task-questions';
 import { Shell } from '../shell';
 import { HandoffsView } from './view';
 
@@ -15,21 +15,24 @@ export default async function Handoffs() {
   const taskIds = [...new Set(rows.flatMap((row) => [row.source_task_id, row.task_id])
     .filter((value): value is string => Boolean(value)))];
   let tasks: HandoffMapTasks = {};
-  let questions: TaskQuestion[] = [];
+  let latest: TaskQuestion[] = [];
   let questionsUnavailable = false;
   if (taskIds.length) {
     const { data: taskRows } = await db.from('studio_tasks')
       .select('id,title,status,agent').in('id', taskIds);
     tasks = Object.fromEntries(((taskRows ?? []) as HandoffMapTask[])
       .map((task) => [task.id, task]));
-    const { data: questionRows, error: questionError } = await db.from('studio_task_questions')
-      .select('id,task_id,asked_by,question,status,answer,asked_at,answered_at')
-      .in('task_id', taskIds).order('asked_at', { ascending: false }).limit(200);
-    questionsUnavailable = Boolean(questionError);
-    questions = Object.values(latestTaskQuestions((questionRows ?? []) as TaskQuestion[]));
+    const { questions, error: questionError } = await readLatestTaskQuestions(db, taskIds);
+    questionsUnavailable = questionError;
+    latest = Object.values(questions);
   }
+  // A task with only a question has no handoff, so it is not in the list above.
+  const { questions: waiting, error: waitingError } = await readWaitingTaskQuestions(db);
+  questionsUnavailable = questionsUnavailable || waitingError;
+  const merged = mergeHandoffQuestions(tasks, latest, waiting);
 
   return <Shell active="handoffs" owner={owner}>
-    <HandoffsView handoffs={rows} tasks={tasks} questions={questions} unavailable={Boolean(error || questionsUnavailable)} />
+    <HandoffsView handoffs={rows} tasks={merged.tasks} questions={merged.questions}
+      unavailable={Boolean(error || questionsUnavailable)} />
   </Shell>;
 }

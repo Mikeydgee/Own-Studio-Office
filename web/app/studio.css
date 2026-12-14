@@ -708,6 +708,19 @@ h3{font-size:1.55rem}
 @media(max-width:1050px){.handoff-figures{grid-template-columns:repeat(3,minmax(0,1fr))}.handoff-guide{grid-template-columns:1fr}}
 @media(max-width:680px){.handoff-figures{grid-template-columns:repeat(2,minmax(0,1fr))}.handoff-meta time{margin-left:0;width:100%}.handoff-chain>summary{align-items:flex-start}}
 
+/* The owner's Today briefing carries the exact questions, not only a count. */
+.briefing-questions{display:grid;gap:9px;border-top:1px solid #55473a;padding-top:16px;margin-top:16px}
+.briefing-questions .eyebrow{color:#d6a984}
+.briefing-questions h3{font-size:1.5rem;letter-spacing:-.01em}
+.briefing-questions ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.briefing-questions li{display:grid;gap:6px;padding:11px 14px;background:#332821;border:1px solid #55473a}
+.briefing-question-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.briefing-question-head strong{font-size:13px;overflow-wrap:anywhere}
+.briefing-question-head span{color:#c9b9a5;font-size:11px}
+.briefing-questions li p{margin:0;color:#e8ded0;font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.briefing-question-link{display:inline-flex;align-items:center;gap:5px;width:max-content;max-width:100%;color:#d6a984;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+@media(max-width:680px){.briefing-questions li{padding-inline:12px}.briefing-question-head{display:grid}}
+
 /* A question pauses the task at its desk; it is not a handoff. */
 .handoff-map-waiting{display:inline-flex;align-items:center;width:max-content;max-width:100%;padding:2px 6px;border:1px dashed var(--clay);background:var(--blush);color:#794528;font-size:10px;font-weight:600;letter-spacing:.03em;text-transform:uppercase}
 .handoff-map-state[data-state='waiting']{background:var(--blush);color:#794528}

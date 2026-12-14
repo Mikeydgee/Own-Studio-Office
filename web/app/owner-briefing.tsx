@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { ArrowRight, Check } from 'lucide-react';
 import { briefingLine, ownerBriefing, type BriefingCounts } from '../lib/briefing';
+import type { WaitingTaskQuestion } from '../lib/task-questions';
 import { formatPounds } from '../lib/growth';
+import { team, type Task } from '../lib/studio';
 
 const day = new Intl.DateTimeFormat('en-GB', {
   weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London'
@@ -10,11 +12,14 @@ const hour = new Intl.DateTimeFormat('en-GB', {
   hour: 'numeric', hour12: false, timeZone: 'Europe/London'
 });
 
-export function OwnerBriefing({ counts }: { counts: BriefingCounts }) {
+export function OwnerBriefing({ counts, waitingTaskQuestions = [], tasks = [], root = '/' }: {
+  counts: BriefingCounts; waitingTaskQuestions?: WaitingTaskQuestion[]; tasks?: Task[]; root?: string;
+}) {
   const items = ownerBriefing(counts);
   const now = new Date();
   const time = Number(hour.format(now));
   const greeting = time < 12 ? 'Good morning' : time < 18 ? 'Good afternoon' : 'Good evening';
+  const taskById = new Map(tasks.map((task) => [task.id, task]));
   return <section className="briefing" aria-labelledby="briefing-title">
     <div className="briefing-intro">
       <p className="eyebrow">Owner briefing · {day.format(now)}</p>
@@ -25,6 +30,23 @@ export function OwnerBriefing({ counts }: { counts: BriefingCounts }) {
         <div><dt>Emails sent</dt><dd>{counts.sentThisWeek}</dd></div>
         <div><dt>Possible work</dt><dd>{formatPounds(counts.openPipelinePence)}</dd></div>
       </dl>
+      {waitingTaskQuestions.length > 0 && <div className="briefing-questions" aria-labelledby="briefing-questions-title">
+        <p className="eyebrow">Needs you · {waitingTaskQuestions.length}</p>
+        <h3 id="briefing-questions-title">Waiting on Michael</h3>
+        <ul>{waitingTaskQuestions.map((question) => {
+          const task = taskById.get(question.task_id);
+          return <li key={question.id}>
+            <div className="briefing-question-head">
+              <strong>{task?.title ?? question.task_title}</strong>
+              <span>{team[question.asked_by].name} asked</span>
+            </div>
+            <p>{question.question}</p>
+            <Link className="briefing-question-link" href={`${root}?task=${question.task_id}#task-question`}>
+              Answer on the task <ArrowRight size={14} aria-hidden />
+            </Link>
+          </li>;
+        })}</ul>
+      </div>}
     </div>
     <ol className="briefing-actions">
       {items.map((item) => <li key={item.key}>

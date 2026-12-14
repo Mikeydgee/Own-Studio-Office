@@ -26,16 +26,16 @@ export function HandoffsView({ handoffs, tasks, questions = [], unavailable }: {
       <div><p className="eyebrow">Routing rule</p><h2>Michael joins the dots.</h2></div>
       <p>Every agent can send a handoff from a task. The default recipient is Michael, who can pass it on. An agent may send directly to another agent only when the exception reason is recorded. Each hop creates a task for the receiver, carries the message and its data, and continues the same chain.</p>
     </section>
-    {handoffs.length > 0 && <section className="panel handoff-map-panel" aria-labelledby="handoff-map-title">
+    {(handoffs.length > 0 || questions.length > 0) && <section className="panel handoff-map-panel" aria-labelledby="handoff-map-title">
       <div className="panel-heading"><div><p className="eyebrow">Request map</p><h2 id="handoff-map-title">Where each request went</h2></div></div>
       <div className="handoff-map-body">
         <p className="muted">Each origin is one request. A route is one path through the desks. The label at the end says if the work is back, still out, or back in parts. A dashed information request is a question waiting on Michael; it is not a handoff.</p>
         <HandoffMap rows={handoffs} tasks={tasks} questions={questions} />
       </div>
     </section>}
-    {!handoffs.length && !unavailable
-      ? <p className="empty">No handoffs yet. Open a task on Today and send it to the next agent.</p>
-      : <div className="handoff-chains">
+    {!handoffs.length && !questions.length && !unavailable &&
+      <p className="empty">No handoffs yet. Open a task on Today and send it to the next agent.</p>}
+    {chains.length > 0 && <div className="handoff-chains">
         {chains.map((chain, index) => {
           const first = chain.rows[0];
           const last = chain.rows[chain.rows.length - 1];

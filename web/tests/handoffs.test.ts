@@ -1,9 +1,46 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  defaultHandoffPayload, groupHandoffs, handoffMapGroups, handoffMaxHops, handoffNeedsReason, handoffSummary,
-  parseHandoff, validateHandoff, type Handoff, type HandoffMapTasks
+  defaultHandoffPayload, groupHandoffs, handoffMapGroups, handoffMapSections, handoffMaxHops, handoffNeedsReason,
+  handoffSummary, mergeHandoffQuestions, parseHandoff, validateHandoff, type Handoff, type HandoffMapTasks
 } from '../lib/handoffs.ts';
+import type { TaskQuestion, WaitingTaskQuestion } from '../lib/task-questions.ts';
+
+test('the map merge keeps handoff questions and adds one for a waiting task', () => {
+  const tasks: HandoffMapTasks = {
+    root: { id: 'root', title: 'Root request', status: 'review', agent: 'pam' }
+  };
+  const answered: TaskQuestion = {
+    id: 'answered', task_id: 'root', asked_by: 'pam', question: 'Which fact?', status: 'answered',
+    answer: 'The fact.', asked_at: '2026-12-14T10:00:00Z', answered_at: '2026-12-14T11:00:00Z'
+  };
+  const waiting: WaitingTaskQuestion = {
+    id: 'waiting', task_id: 'other', asked_by: 'nick', question: 'Which link?', status: 'waiting',
+    answer: null, asked_at: '2026-12-14T12:00:00Z', answered_at: null,
+    task_title: 'Another request', task_agent: 'nick', task_status: 'review'
+  };
+  const merged = mergeHandoffQuestions(tasks, [answered], [waiting]);
+  assert.deepEqual(merged.questions.map((question) => question.id), ['answered', 'waiting']);
+  assert.equal(merged.tasks.other.title, 'Another request');
+  assert.equal(merged.tasks.root.title, 'Root request');
+});
+
+test('a task with only a question still gets its own map group', () => {
+  const question: TaskQuestion = {
+    id: 'question-1', task_id: 'task-1', asked_by: 'pam',
+    question: 'What is the finished ceiling height?', status: 'waiting',
+    answer: null, asked_at: '2026-12-14T10:00:00Z', answered_at: null
+  };
+  const tasks: HandoffMapTasks = {
+    'task-1': { id: 'task-1', title: 'Bedroom brief', status: 'review', agent: 'pam' }
+  };
+  const sections = handoffMapSections([], tasks, [question]);
+  assert.equal(sections.length, 1);
+  assert.equal(sections[0].group.title, 'Bedroom brief');
+  assert.equal(sections[0].group.state, 'open');
+  assert.deepEqual(sections[0].questions.map((row) => row.id), ['question-1']);
+  assert.deepEqual(handoffMapSections([], {}, [question]), []);
+});
 
 const base = {
   from: 'pam' as const,
@@ -151,4 +188,41 @@ test('a task map groups routes by origin and says what came back', () => {
   ], tasks);
   assert.equal(open[0].label, '1 route still out');
   assert.equal(open[0].branches[0].label, 'Queued for Oscar');
+});
+
+test('a question sits on the map group that owns its task, even without a handoff', () => {
+  const tasks: HandoffMapTasks = {
+    root: { id: 'root', title: 'Root request', status: 'review', agent: 'pam' },
+    hop: { id: 'hop-task', title: 'Hop task', status: 'review', agent: 'michael' },
+    outsider: { id: 'outsider', title: 'Another request', status: 'review', agent: 'nick' }
+  };
+  const story: Handoff = {
+    id: 'hop', chain_id: 'chain', parent_id: null, source_task_id: 'root', task_id: 'hop-task', hop: 1,
+    from_agent: 'pam', to_agent: 'michael', subject: 'Check the plan', message: 'Message', payload: { task_id: 'root' },
+    exception_reason: null, sensitive: false, status: 'queued', created_by: null,
+    created_at: '2026-12-14T10:00:00Z', accepted_at: null, completed_at: null
+  };
+  const question = (id: string, task_id: string, status: TaskQuestion['status'] = 'waiting'): TaskQuestion => ({
+    id, task_id, asked_by: 'pam', question: 'Which exact fact is missing?', status,
+    answer: status === 'answered' ? 'The exact fact.' : null,
+    asked_at: '2026-12-14T10:30:00Z', answered_at: status === 'answered' ? '2026-12-14T11:00:00Z' : null
+  });
+
+  const sections = handoffMapSections([story], tasks, [
+    question('on-hop', 'hop-task'), question('on-outsider', 'outsider')
+  ]);
+  assert.equal(sections.length, 2);
+  assert.deepEqual(sections[0].questions.map((item) => item.id), ['on-hop']);
+  // A task with only a question is not dropped: it gets its own group.
+  assert.equal(sections[1].group.title, 'Another request');
+  assert.deepEqual(sections[1].questions.map((item) => item.id), ['on-outsider']);
+
+  const only = handoffMapSections([], tasks, [question('root-question', 'root')], tasks.root);
+  assert.equal(only.length, 1);
+  assert.equal(only[0].group.title, 'Root request');
+  assert.equal(only[0].group.label, 'With Michael for information');
+  assert.deepEqual(only[0].questions.map((item) => item.id), ['root-question']);
+
+  const answered = handoffMapSections([], tasks, [question('answer', 'root', 'answered')], tasks.root);
+  assert.equal(answered[0].group.label, 'Answer returned');
 });

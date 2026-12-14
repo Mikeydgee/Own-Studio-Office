@@ -105,6 +105,13 @@ const sampleTaskQuestion: TaskQuestion = {
   asked_at: '2026-12-10T12:00:00Z', answered_at: null
 };
 
+const sampleAnsweredQuestion: TaskQuestion = {
+  id: 'sample-answered-question', task_id: 'sample-site', asked_by: 'nick',
+  question: 'Which portal release window should the client see: 17 or 18 December?',
+  status: 'answered', answer: 'Use the 18 December window. The client confirmed it in the release note.',
+  asked_at: '2026-12-10T09:00:00Z', answered_at: '2026-12-10T10:00:00Z'
+};
+
 const officeSampleTime = new Date('2026-12-10T10:00:00Z');
 const officeWork: OfficeWork[] = tasks.flatMap(({ id, title, lane, agent, status, due_at }) => {
   if (status === 'done') return [];
@@ -285,7 +292,8 @@ export default async function Preview({ searchParams }: {
       : active === 'office' ? <OfficeView work={officeWork} owner now={officeSampleTime} preview />
       : <Dashboard tasks={tasks} mail={[]} params={params} owner model={false} outbound={false} preview
         handoffs={selectedHandoffs} handoffTasks={sampleHandoffTasks}
-        taskQuestions={{ 'sample-brief': sampleTaskQuestion }}
+        taskQuestions={{ 'sample-brief': sampleTaskQuestion, 'sample-site': sampleAnsweredQuestion }}
+        waitingTaskQuestions={[{ ...sampleTaskQuestion, task_title: 'Review the bedroom brief', task_agent: 'pam', task_status: 'review' }]}
         briefing={{ reviewTasks: 2, reviewTitle: 'Review the bedroom brief', pendingDocuments: 1,
           pendingTemplates: 1, waitingQuestions, dueFollowups, openOpportunities: 3, openPipelinePence: 6_850_000,
           dueOpportunities: 2, liveCampaigns: 2, siteIdeas: 3, sentThisWeek: 7, completedThisWeek: 5 }} />}

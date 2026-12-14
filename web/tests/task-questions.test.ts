@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
-  latestTaskQuestions,
   parseTaskAnswer,
   parseTaskQuestion,
+  readWaitingTaskQuestions,
+  taskQuestionBlocked,
   taskQuestionLabel,
   taskQuestionRoute,
   taskQuestionState,
@@ -34,20 +36,44 @@ test('a desk question needs a specific fact and Michael’s answer is kept', () 
 test('the queue and map say when the task is with Michael and when it is back', () => {
   const waiting = question();
   const answered = question({ status: 'answered', answer: 'Use 2.4 metres.', answered_at: '2026-12-14T11:00:00Z' });
-  assert.deepEqual(taskQuestionState(waiting), { label: 'With Michael for information', tone: 'waiting' });
-  assert.deepEqual(taskQuestionState(answered), { label: 'Michael answered', tone: 'answered' });
+  assert.equal(taskQuestionState(waiting), 'With Michael for information');
+  assert.equal(taskQuestionState(answered), 'Michael answered');
   assert.equal(taskQuestionLabel(waiting), 'With Michael for information');
   assert.equal(taskQuestionLabel(answered), 'Back with Pam');
   assert.equal(taskQuestionRoute(waiting), 'Pam → Michael');
   assert.equal(taskQuestionRoute(answered), 'Pam → Michael → Pam');
 });
 
-test('the newest question is the one shown for each task', () => {
-  const old = question({ id: 'old', asked_at: '2026-12-14T10:00:00Z' });
-  const newest = question({ id: 'new', asked_at: '2026-12-14T12:00:00Z' });
-  const other = question({ id: 'other', task_id: 'task-2' });
-  const latest = latestTaskQuestions([newest, old, other]);
-  assert.equal(latest['task-1'].id, 'new');
-  assert.equal(latest['task-2'].id, 'other');
-  assert.equal(Object.keys(latest).length, 2);
+test('one rule decides whether a task is blocked on a question', () => {
+  assert.equal(taskQuestionBlocked(question()), true);
+  assert.equal(taskQuestionBlocked(question({ status: 'answered', answer: 'Done.' })), false);
+  assert.equal(taskQuestionBlocked(), false);
+  assert.equal(taskQuestionBlocked(null), false);
+});
+
+test('the owner waiting list reads every waiting question with its task', async () => {
+  const rows = [{
+    ...question(), task_title: 'Bedroom brief', task_agent: 'pam', task_status: 'review'
+  }];
+  const read = (data: unknown, error: unknown = null) => {
+    const db = { rpc: async (name: string) =>
+      ({ data: name === 'studio_waiting_task_questions' ? data : null, error }) };
+    return db as unknown as Parameters<typeof readWaitingTaskQuestions>[0];
+  };
+  assert.deepEqual(await readWaitingTaskQuestions(read(rows)), { questions: rows, error: false });
+  assert.deepEqual(await readWaitingTaskQuestions(read(null, { message: 'down' })), {
+    questions: [], error: true
+  });
+});
+
+test('the mail, template and documentation paths refuse while a question waits', async () => {
+  const [actions, knowledge, templates] = await Promise.all([
+    readFile(new URL('../app/studio-actions.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../app/knowledge/actions.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../app/templates/actions.ts', import.meta.url), 'utf8')
+  ]);
+  for (const source of [actions, knowledge, templates]) {
+    assert.match(source, /waitingForFact\(db,/);
+    assert.doesNotMatch(source, /eq\('status', 'waiting'\)/);
+  }
 });

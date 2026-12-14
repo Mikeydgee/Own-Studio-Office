@@ -13,6 +13,10 @@ export type Agent = keyof typeof team;
 export type Lane = typeof lanes[number];
 export type Status = 'queued' | 'running' | 'review' | 'done' | 'failed';
 
+export const taskStatusLabel: Record<Status, string> = {
+  queued: 'In queue', running: 'In progress', review: 'Needs review', done: 'Complete', failed: 'Check needed'
+};
+
 export interface Task {
   id: string;
   title: string;

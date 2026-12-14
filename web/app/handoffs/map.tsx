@@ -1,43 +1,18 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
-import { handoffMapGroups, handoffMapTaskIds, type Handoff, type HandoffMapGroup, type HandoffMapTask, type HandoffMapTasks } from '../../lib/handoffs';
+import { handoffMapSections, handoffStatusLabel, type Handoff, type HandoffMapTask, type HandoffMapTasks } from '../../lib/handoffs';
 import { taskQuestionLabel, taskQuestionRoute, type TaskQuestion } from '../../lib/task-questions';
-import { team, ukDate } from '../../lib/studio';
-
-const handoffLabel = {
-  queued: 'Queued',
-  accepted: 'With the agent',
-  completed: 'Complete'
-} as const;
-
-const taskLabel = {
-  queued: 'In queue',
-  running: 'In progress',
-  review: 'Needs review',
-  done: 'Complete',
-  failed: 'Check needed'
-} as const;
+import { taskStatusLabel, team, ukDate } from '../../lib/studio';
 
 /** A diagram of one or more requests: origin, route hops, progress and return. */
 export function HandoffMap({ rows, tasks = {}, questions = [], task }: {
   rows: Handoff[]; tasks?: HandoffMapTasks; questions?: TaskQuestion[]; task?: HandoffMapTask;
 }) {
-  const groups = handoffMapGroups(rows, tasks);
-  // A task can ask Michael for facts before it has any handoff. Give that
-  // question its own small map instead of hiding the leg.
-  const questionOnly = groups.length === 0 && task && questions.length > 0;
-  const waiting = questions.some((question) => question.status === 'waiting');
-  const allGroups: HandoffMapGroup[] = groups.length ? groups : questionOnly ? [{
-    key: task!.id, rootTaskId: task!.id, title: task!.title, rootTask: task!, branches: [],
-    complete: 0, open: 0, state: waiting ? 'open' : 'complete',
-    label: waiting ? 'With Michael for information' : 'Answer returned'
-  }] : [];
-  if (!allGroups.length) return null;
+  const sections = handoffMapSections(rows, tasks, questions, task);
+  if (!sections.length) return null;
 
   return <div className="handoff-map">
-    {allGroups.map((group) => {
-      const groupQuestions = questions.filter((question) => handoffMapTaskIds(group).has(question.task_id));
-      return <section className="handoff-map-group" key={group.key}
+    {sections.map(({ group, questions: groupQuestions }) => <section className="handoff-map-group" key={group.key}
       data-state={group.state} aria-label={`Task map for ${group.title}`}>
       <div className="handoff-map-origin">
         <span className="eyebrow">Origin</span>
@@ -46,7 +21,7 @@ export function HandoffMap({ rows, tasks = {}, questions = [], task }: {
           : <strong>{group.title}</strong>}
         <span className="handoff-map-origin-meta">
           {group.rootTask && <>
-            <span className="status" data-status={group.rootTask.status}>{taskLabel[group.rootTask.status]}</span>
+            <span className="status" data-status={group.rootTask.status}>{taskStatusLabel[group.rootTask.status]}</span>
             <span>{team[group.rootTask.agent].name}</span>
           </>}
           {group.branches.length > 0 && <span>{group.branches.length === 1 ? 'One route' : `${group.branches.length} routes`}</span>}
@@ -73,10 +48,10 @@ export function HandoffMap({ rows, tasks = {}, questions = [], task }: {
                   <strong>{row.subject}</strong>
                   {task && <small>
                     <Link className="text-link" href={`/?task=${task.id}#review`}>{sameTitle ? 'Open task' : task.title}</Link>
-                    {' · '}{taskLabel[task.status]}
+                    {' · '}{taskStatusLabel[task.status]}
                   </small>}
                   <span className="handoff-map-foot">
-                    <span className="handoff-status" data-status={row.status}>{handoffLabel[row.status]}</span>
+                    <span className="handoff-status" data-status={row.status}>{handoffStatusLabel[row.status]}</span>
                     <time dateTime={row.created_at}>{ukDate.format(new Date(row.created_at))}</time>
                   </span>
                 </li>;
@@ -103,7 +78,6 @@ export function HandoffMap({ rows, tasks = {}, questions = [], task }: {
           </article>)}
         </div>}
       </div>
-    </section>;
-    })}
+    </section>)}
   </div>;
 }
