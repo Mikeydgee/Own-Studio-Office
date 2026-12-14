@@ -304,6 +304,8 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
         {notice && <p className="michael-chat-notice" role="alert">{notice}</p>}
         {files.some((file) => file.type.startsWith('image/') || file.type.startsWith('video/')) &&
           <p className="michael-chat-unreadable">Michael can see the file name, but he cannot see inside a photo or a video. Say what matters in your message.</p>}
+        {files.some((file) => file.type === 'application/pdf') &&
+          <p className="michael-chat-unreadable">Michael reads the text in a PDF. A scanned page has no text, so he may ask you to type the few lines that matter.</p>}
         {files.length > 0 && <ul className="michael-chat-picked">
           {files.map((file) => <li key={`${file.name}-${file.size}-${file.lastModified}`}>
             <FileIcon type={file.type} />
