@@ -7,6 +7,7 @@ import { modelConfigured, outboundConfigured } from '../lib/config';
 import { getEnquiry } from '../lib/enquiries';
 import { mailboxConfigFromEnv, mailboxesForAgent } from '../lib/mailboxes';
 import { isEmail, isEnquiryId, lanes, studioDate, team, type Agent, type Lane } from '../lib/studio';
+import { saveTask, taskDraft } from '../lib/task-create';
 
 function value(form: FormData, key: string) {
   return String(form.get(key) ?? '').trim();
@@ -35,11 +36,15 @@ export async function createTask(form: FormData) {
   }
   const enquiry = isEnquiryId(enquiryId) ? await getEnquiry(enquiryId).catch(() => null) : null;
   if (enquiryId && !enquiry) redirect('/?notice=invalid');
-  const { data, error } = await db.from('studio_tasks').insert({
-    title, detail, lane, agent, due_at: deadline, source_ref: enquiry?.reference || reference || null, source_enquiry_id: enquiry?.id ?? null
-  }).select('id').single();
-  if (!error && data) startAgentWorkNow(data.id);
-  redirect(error ? '/?notice=failed' : '/?notice=created');
+  const draft = taskDraft({
+    title, detail, lane, agent, due_at: deadline,
+    source_ref: enquiry?.reference || reference || null,
+    source_enquiry_id: enquiry?.id ?? null
+  });
+  if (!draft) redirect('/?notice=invalid');
+  const { id, error } = await saveTask(db, draft);
+  if (!error && id) startAgentWorkNow(id);
+  redirect(error || !id ? '/?notice=failed' : '/?notice=created');
 }
 
 export async function changeTask(form: FormData) {

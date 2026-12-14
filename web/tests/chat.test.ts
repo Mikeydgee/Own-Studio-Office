@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { chatExtension, chatFileLimit, isChatMedia, parseChatAttachments } from '../lib/chat.ts';
+import { chatExtension, chatFileLimit, chatTaskDraft, isChatMedia, parseChatAttachments } from '../lib/chat.ts';
 import { zipTexts } from '../lib/chat-zip.ts';
 
 // A small zip: nested/list.csv, notes.txt and photo.png.
@@ -51,4 +52,32 @@ test('chat media and extensions are a fixed list', () => {
   assert.equal(isChatMedia('text/html'), false);
   assert.equal(chatExtension('video/quicktime'), '.mov');
   assert.equal(chatExtension('text/html'), '');
+});
+
+test('a chat message becomes a task row for the chosen agent', () => {
+  const draft = chatTaskDraft('  Plan the snug\nCheck the oak sample  ', [], 'pam', 'chat:one');
+  assert.deepEqual(draft, {
+    title: 'Plan the snug',
+    detail: 'Plan the snug\nCheck the oak sample',
+    lane: 'Studio',
+    agent: 'pam',
+    source_ref: 'chat:one'
+  });
+});
+
+test('a file-only message still makes a task, and an empty message makes none', () => {
+  const fileOnly = chatTaskDraft('   ', [file()], 'michael', 'chat:two');
+  assert.ok(fileOnly);
+  assert.equal(fileOnly.title, 'Files from the chat: kitchen.jpg');
+  assert.match(fileOnly.detail, /Files added in the chat: kitchen.jpg/);
+  assert.equal(chatTaskDraft(' \n  ', [], 'michael', 'chat:three'), null);
+});
+
+test('the chat action saves through the one task path and starts the new id', async () => {
+  const actions = await readFile(new URL('../app/michael-chat/actions.ts', import.meta.url), 'utf8');
+  assert.match(actions, /chatTaskDraft\(/);
+  assert.match(actions, /saveTask\(db, draft\)/);
+  assert.match(actions, /startAgentWorkNow\(created\)/);
+  assert.match(actions, /insertError\.code === '23505'/);
+  assert.doesNotMatch(actions, /studio_tasks'\)\s*\.insert/);
 });

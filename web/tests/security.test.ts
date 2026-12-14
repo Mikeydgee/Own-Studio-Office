@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { startNamedTask } from '../lib/agent-start.ts';
 import { bookingSlots } from '../lib/booking.ts';
+import { chatTaskDraft } from '../lib/chat.ts';
 import { parseWaitingCounts } from '../lib/waiting.ts';
 import { londonTime } from '../lib/studio-time.ts';
 import { projectQuestions, verifiedProposal } from '../lib/project.ts';
@@ -2529,6 +2530,73 @@ test('the nav badge reads the waiting function instead of recounting rows', asyn
     assert.equal(badge['follow-ups'], 5);
     assert.equal(badge.knowledge, 8);
     assert.equal(badge.templates, 7);
+  } finally {
+    await db.close();
+  }
+});
+
+test('a chat message makes one task in the normal queue for the chosen agent', async () => {
+  const db = await install();
+  try {
+    // An empty message with no queued work makes no task.
+    await assume(db, 'service_role');
+    assert.equal(chatTaskDraft('   \n ', [], 'michael', 'chat:empty'), null);
+    assert.deepEqual((await db.query<{ n: number }>('select count(*)::int as n from studio_tasks')).rows, [{ n: 0 }]);
+
+    const { rows: [message] } = await db.query<{ id: string }>(
+      "insert into studio_chat_messages(author, body, state, attachments) values ('owner','  Plan the snug\nCheck the oak sample  ','sent','[]') returning id"
+    );
+    const draft = chatTaskDraft('  Plan the snug\nCheck the oak sample  ', [], 'pam', `chat:${message.id}`);
+    assert.ok(draft);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const { rows: [hand] } = await db.query<{ id: string }>(
+      "insert into studio_tasks(title, detail, lane, agent) values ('Hand task','By hand','Studio','pam') returning id"
+    );
+    const { rows: [chat] } = await db.query<{ id: string; title: string; detail: string; agent: string; status: string }>(
+      `insert into studio_tasks(title, detail, lane, agent, source_ref)
+       values ($1,$2,$3,$4,$5) returning id, title, detail, agent, status`,
+      [draft.title, draft.detail, draft.lane, draft.agent, draft.source_ref]
+    );
+    assert.deepEqual(
+      { title: chat.title, detail: chat.detail, agent: chat.agent, status: chat.status },
+      { title: 'Plan the snug', detail: 'Plan the snug\nCheck the oak sample', agent: 'pam', status: 'queued' }
+    );
+    assert.equal(chat.status, (await db.query<{ status: string }>(
+      'select status from studio_tasks where id=$1', [hand.id]
+    )).rows[0].status);
+
+    // The same queue query the Today page uses.
+    const queue = (await db.query<{ id: string; title: string; agent: string; status: string }>(
+      "select id,title,agent,status from studio_tasks where status <> 'done' order by created_at desc, id desc limit 100"
+    )).rows;
+    assert.ok(queue.some((row) => row.id === chat.id && row.title === 'Plan the snug'
+      && row.agent === 'pam' && row.status === 'queued'));
+    assert.ok(queue.some((row) => row.id === hand.id));
+
+    // The same message cannot make a second task.
+    await assert.rejects(db.query(
+      `insert into studio_tasks(title, detail, lane, agent, source_ref)
+       values ($1,$2,$3,$4,$5)`,
+      [draft.title, draft.detail, draft.lane, draft.agent, draft.source_ref]
+    ), /duplicate key|unique/);
+    assert.deepEqual((await db.query<{ n: number }>(
+      'select count(*)::int as n from studio_tasks where source_ref=$1', [draft.source_ref]
+    )).rows, [{ n: 1 }]);
+    assert.equal((await db.query<{ body: string }>(
+      'select body from studio_chat_messages where id=$1', [message.id]
+    )).rows[0].body.trim(), 'Plan the snug\nCheck the oak sample');
+
+    // Immediate start gets the chat task id, not the older hand task.
+    await assume(db, 'service_role');
+    const run = async (id?: string) => {
+      const { rows } = await db.query<{ id: string }>('select * from studio_claim_task($1::uuid)', [id ?? null]);
+      return { claimed: rows[0]?.id ?? null, handoff: null };
+    };
+    const started = await startNamedTask(run, chat.id);
+    assert.equal(started[0].claimed, chat.id);
+    assert.deepEqual((await db.query('select status from studio_tasks where id=$1', [hand.id])).rows,
+      [{ status: 'queued' }]);
   } finally {
     await db.close();
   }

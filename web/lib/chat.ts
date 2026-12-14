@@ -1,3 +1,6 @@
+import type { Agent } from './studio.ts';
+import type { TaskDraft } from './task-create.ts';
+
 export const chatBodyLimit = 4000;
 export const chatFileCount = 4;
 export const chatFileLimit = 25 * 1024 * 1024;
@@ -46,6 +49,18 @@ export function chatExtension(type: string) {
     'text/plain': '.txt', 'text/csv': '.csv', 'application/json': '.json'
   };
   return ext[type] ?? '';
+}
+
+/** A chat message becomes the same task row a hand form makes. */
+export function chatTaskDraft(body: string, files: ChatAttachment[], agent: Agent, source: string): TaskDraft | null {
+  const text = body.trim();
+  if (!text && !files.length) return null;
+  const first = text.split('\n')[0].trim();
+  const names = files.map((file) => file.name).join(', ');
+  const title = (first || `Files from the chat: ${files[0]?.name ?? 'attachment'}`).slice(0, 160);
+  const detail = [text, names ? `Files added in the chat: ${names}.` : '']
+    .filter(Boolean).join('\n\n').slice(0, 8000);
+  return { title, detail, lane: 'Studio', agent, source_ref: source };
 }
 
 export function cleanChatFileName(name: unknown) {

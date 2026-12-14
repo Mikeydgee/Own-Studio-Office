@@ -83,6 +83,24 @@
 }
 .chat-message[data-author='owner'] time { color: #c9b9a5; }
 .chat-message[data-author='owner'] .chat-task { color: #e2d3bf; }
+.chat-task-form { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+.chat-task-form select {
+  max-width: 96px;
+  min-height: 24px;
+  padding: 2px 3px;
+  border: 1px solid var(--stone);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 10px;
+}
+.chat-task-form .quiet {
+  color: var(--soft);
+  font-size: 9.5px;
+  letter-spacing: .04em;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.chat-message[data-author='owner'] .chat-task-form .quiet { color: #e2d3bf; }
 .michael-chat-unreadable {
   margin: 0 0 8px;
   color: var(--soft);

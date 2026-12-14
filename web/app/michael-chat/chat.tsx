@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   chatBodyLimit, chatFileCount, chatFileLimit, isChatMedia, type ChatAttachment, type ChatMessage
 } from '../../lib/chat';
+import { team, type Agent } from '../../lib/studio';
 import { createTaskFromChat, prepareChatUpload, retryChatReply, sendChatMessage } from './actions';
 import './chat.css';
 
@@ -50,9 +51,11 @@ function FileIcon({ type }: { type: string }) {
 
 function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task }: {
   message: ChatMessage; onRetry: (id: string) => void; retrying: boolean;
-  onCreateTask: (id: string) => void; creatingTask: boolean; task?: string;
+  onCreateTask: (id: string, agent: Agent) => void; creatingTask: boolean; task?: string;
 }) {
   const mine = message.author === 'owner';
+  const [picking, setPicking] = useState(false);
+  const [agent, setAgent] = useState<Agent>('michael');
   return <li className="chat-message" data-author={mine ? 'owner' : 'michael'} data-state={message.state}>
     {!mine && <MichaelPortrait size={26} />}
     <div className="chat-bubble">
@@ -84,8 +87,26 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task }
         <time dateTime={message.created_at}>{timeFormat.format(new Date(message.created_at))}</time>
         {mine && message.state === 'sent' && (task
           ? <a className="text-link chat-task" href={`/?task=${task}`}>Open task</a>
-          : <button className="quiet chat-task" type="button" onClick={() => onCreateTask(message.id)}
-            disabled={creatingTask}>{creatingTask ? 'Creating…' : 'Create task'}</button>)}
+          : picking
+            ? <form className="chat-task-form" onSubmit={(event) => {
+              event.preventDefault();
+              setPicking(false);
+              onCreateTask(message.id, agent);
+            }}>
+              <select value={agent} onChange={(event) => setAgent(event.target.value as Agent)}
+                aria-label="Assign this task to" disabled={creatingTask}>
+                {Object.entries(team).map(([key, member]) =>
+                  <option key={key} value={key}>{member.name}</option>)}
+              </select>
+              <button className="quiet" type="submit" disabled={creatingTask}>
+                {creatingTask ? 'Creating…' : 'Create'}
+              </button>
+              <button className="quiet" type="button" onClick={() => setPicking(false)} disabled={creatingTask}>
+                Cancel
+              </button>
+            </form>
+            : <button className="quiet chat-task" type="button" onClick={() => setPicking(true)}
+              disabled={creatingTask}>{creatingTask ? 'Creating…' : 'Create task'}</button>)}
       </div>}
     </div>
   </li>;
@@ -228,11 +249,11 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
     }
   };
 
-  const createTask = async (id: string) => {
+  const createTask = async (id: string, agent: Agent) => {
     setCreatingTask(id);
     setNotice(null);
     try {
-      const result = await createTaskFromChat(id);
+      const result = await createTaskFromChat(id, agent);
       if (!result.ok) { setNotice(result.error); return; }
       setTaskLinks((current) => ({ ...current, [id]: result.task }));
     } catch {
