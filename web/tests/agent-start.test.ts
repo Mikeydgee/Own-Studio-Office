@@ -47,8 +47,10 @@ test('a second trigger with the same task starts nothing new', async () => {
 test('two simultaneous starts for one task let exactly one caller start it', async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
+  const calls: (string | undefined)[] = [];
   let claimed = false;
   const run = async (id?: string): Promise<TaskStart> => {
+    calls.push(id);
     await gate;
     if (claimed) return { claimed: null, handoff: null };
     claimed = true;
@@ -60,12 +62,16 @@ test('two simultaneous starts for one task let exactly one caller start it', asy
   const [a, b] = await Promise.all([first, second]);
   assert.equal([a[0].claimed, b[0].claimed].filter(Boolean).length, 1);
   assert.equal([a[0].claimed, b[0].claimed].filter((id) => id === 'task-1').length, 1);
+  // The old helper asked for the oldest queued task here. The bound helper never does.
+  assert.deepEqual(calls.sort(), ['task-1', 'task-1']);
 });
 
 test('two simultaneous starts for different tasks each keep their own task', async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
+  const calls: (string | undefined)[] = [];
   const run = async (id?: string): Promise<TaskStart> => {
+    calls.push(id);
     await gate;
     return { claimed: id ?? null, handoff: null };
   };
@@ -74,4 +80,5 @@ test('two simultaneous starts for different tasks each keep their own task', asy
   release();
   const [a, b] = await Promise.all([first, second]);
   assert.deepEqual([a[0].claimed, b[0].claimed].sort(), ['task-1', 'task-2']);
+  assert.deepEqual(calls.sort(), ['task-1', 'task-2']);
 });
