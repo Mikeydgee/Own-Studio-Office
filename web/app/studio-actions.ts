@@ -7,15 +7,26 @@ import { modelConfigured, outboundConfigured } from '../lib/config';
 import { getEnquiry } from '../lib/enquiries';
 import { mailboxConfigFromEnv, mailboxesForAgent } from '../lib/mailboxes';
 import { isEmail, isEnquiryId, lanes, studioDate, team, type Agent, type Lane } from '../lib/studio';
+import { parseTaskAnswer, parseTaskQuestion } from '../lib/task-questions';
 import { saveTask, taskDraft } from '../lib/task-create';
 
 function value(form: FormData, key: string) {
   return String(form.get(key) ?? '').trim();
 }
 
+function isUuid(id: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+}
+
 function taskId(form: FormData) {
   const id = value(form, 'task');
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) redirect('/?notice=invalid');
+  if (!isUuid(id)) redirect('/?notice=invalid');
+  return id;
+}
+
+function questionId(form: FormData) {
+  const id = value(form, 'question');
+  if (!isUuid(id)) redirect('/?notice=invalid');
   return id;
 }
 
@@ -57,6 +68,26 @@ export async function changeTask(form: FormData) {
   const { data, error } = await db.rpc('studio_review_task', { task: id, transition });
   if (!error && data && transition === 'draft') startAgentWorkNow(id);
   redirect(`/?task=${id}&notice=${error || !data ? 'failed' : 'updated'}#review`);
+}
+
+export async function raiseTaskQuestion(form: FormData) {
+  const { db } = await requireMember();
+  const id = taskId(form);
+  const question = parseTaskQuestion(value(form, 'question'));
+  if (!question) redirect(`/?task=${id}&notice=invalid#review`);
+  const { data, error } = await db.rpc('studio_raise_task_question', { task: id, question });
+  redirect(`/?task=${id}&notice=${error || !data ? 'failed' : 'question-sent'}#review`);
+}
+
+export async function answerTaskQuestion(form: FormData) {
+  const { db, owner } = await requireMember();
+  const id = taskId(form);
+  const question = questionId(form);
+  if (!owner) redirect(`/?task=${id}&notice=denied#review`);
+  const answer = parseTaskAnswer(value(form, 'answer'));
+  if (!answer) redirect(`/?task=${id}&notice=invalid#review`);
+  const { data, error } = await db.rpc('studio_answer_task_question', { question, answer });
+  redirect(`/?task=${id}&notice=${error || !data ? 'failed' : 'question-answered'}#review`);
 }
 
 export async function modifyTask(form: FormData) {

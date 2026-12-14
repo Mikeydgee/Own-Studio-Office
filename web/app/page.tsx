@@ -5,7 +5,8 @@ import type { BriefingCounts } from '../lib/briefing';
 import { isOpenStage, type OpportunityStage } from '../lib/growth';
 import { openPipelineStages, pipelineLimit, weekWindowIso } from '../lib/brief';
 import type { Mail, Task } from '../lib/studio';
-import type { Handoff } from '../lib/handoffs';
+import type { Handoff, HandoffMapTask, HandoffMapTasks } from '../lib/handoffs';
+import { latestTaskQuestions, type TaskQuestion } from '../lib/task-questions';
 import { mailboxConfigFromEnv } from '../lib/mailboxes';
 import { Dashboard, type DashboardParams } from './dashboard';
 import { RefreshWorkspace } from './refresh-workspace';
@@ -93,12 +94,35 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     if (index === -1) queue.push(selectedTask);
     else queue[index] = selectedTask;
   }
+  const taskQuestionIds = [...new Set(queue.map((task) => task.id))];
+  let taskQuestions: Record<string, TaskQuestion> = {};
+  let taskQuestionError = false;
+  if (taskQuestionIds.length) {
+    const { data: questionRows, error: questionError } = await db.from('studio_task_questions')
+      .select('id,task_id,asked_by,question,status,answer,asked_at,answered_at')
+      .in('task_id', taskQuestionIds).order('asked_at', { ascending: false }).limit(200);
+    taskQuestionError = Boolean(questionError);
+    taskQuestions = latestTaskQuestions((questionRows ?? []) as TaskQuestion[]);
+  }
+  // The map uses the real task titles and statuses. RLS can hide a task, so it
+  // falls back to the handoff subject when no row comes back.
+  const handoffRows = (handoffs?.data ?? []) as Handoff[];
+  const handoffTaskIds = [...new Set(handoffRows.flatMap((row) => [row.source_task_id, row.task_id])
+    .filter((value): value is string => Boolean(value)))];
+  let handoffTasks: HandoffMapTasks = {};
+  if (handoffTaskIds.length) {
+    const { data: handoffTaskRows } = await db.from('studio_tasks')
+      .select('id,title,status,agent').in('id', handoffTaskIds);
+    handoffTasks = Object.fromEntries(((handoffTaskRows ?? []) as HandoffMapTask[])
+      .map((task) => [task.id, task]));
+  }
   return <Shell active="today" owner={owner}>
     <RefreshWorkspace />
     <Dashboard tasks={queue} complete={(complete?.data ?? []) as Task[]} history={(history?.data ?? []) as StudioEvent[]} viewer={uid}
-      files={(files?.data ?? []) as StudioFile[]} handoffs={(handoffs?.data ?? []) as Handoff[]}
+      files={(files?.data ?? []) as StudioFile[]} handoffs={(handoffs?.data ?? []) as Handoff[]} handoffTasks={handoffTasks}
       mailboxes={mailboxes} mail={(mail?.data ?? []) as Mail[]} owner={owner} params={params} templates={emailTemplates} briefing={briefing}
+      taskQuestions={taskQuestions}
       model={modelConfigured()} outbound={owner && outboundConfigured()}
-      unavailable={Boolean(tasks.error || selected?.error || mail?.error || complete?.error || templates?.error || briefingUnavailable)} />
+      unavailable={Boolean(tasks.error || selected?.error || mail?.error || complete?.error || templates?.error || briefingUnavailable || taskQuestionError)} />
   </Shell>;
 }

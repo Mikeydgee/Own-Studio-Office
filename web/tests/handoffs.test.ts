@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  defaultHandoffPayload, groupHandoffs, handoffMaxHops, handoffNeedsReason, handoffSummary,
-  parseHandoff, validateHandoff, type Handoff
+  defaultHandoffPayload, groupHandoffs, handoffMapGroups, handoffMaxHops, handoffNeedsReason, handoffSummary,
+  parseHandoff, validateHandoff, type Handoff, type HandoffMapTasks
 } from '../lib/handoffs.ts';
 
 const base = {
@@ -106,4 +106,49 @@ test('handoff chains group in hop order and summarise the route', () => {
     messages: 5, open: 4, throughMichael: 2, direct: 1, longestChain: 3
   });
   assert.equal(handoffMaxHops, 8);
+});
+
+test('a task map groups routes by origin and says what came back', () => {
+  const tasks: HandoffMapTasks = {
+    root: { id: 'root', title: 'Client record and £340 invoice', status: 'review', agent: 'michael' },
+    pam: { id: 'pam-task', title: 'Create Sue Balls as a client', status: 'done', agent: 'pam' },
+    michael: { id: 'michael-return', title: 'Check the client record', status: 'done', agent: 'michael' },
+    oscar: { id: 'oscar-task', title: 'Draft the £340 invoice', status: 'running', agent: 'oscar' },
+    nick: { id: 'nick-task', title: 'Check the portal release', status: 'done', agent: 'nick' }
+  };
+  const row = (id: string, chain: string, hop: number, source: string, task: string,
+    from: Handoff['from_agent'], to: Handoff['to_agent'], status: Handoff['status'],
+    created: string): Handoff => ({
+    id, chain_id: chain, parent_id: null, source_task_id: source, task_id: task, hop,
+    from_agent: from, to_agent: to, subject: id, message: 'Message', payload: { task_id: source },
+    exception_reason: null, sensitive: false, status, created_by: null, created_at: created,
+    accepted_at: null, completed_at: null
+  });
+
+  const rows = [
+    row('pam-hop', 'route-a', 1, 'root', 'pam-task', 'michael', 'pam', 'completed', '2026-12-14T09:00:00Z'),
+    row('michael-hop', 'route-a', 2, 'pam-task', 'michael-return', 'pam', 'michael', 'completed', '2026-12-14T10:00:00Z'),
+    row('oscar-hop', 'route-a', 3, 'michael-return', 'oscar-task', 'michael', 'oscar', 'accepted', '2026-12-14T10:30:00Z'),
+    row('nick-hop', 'route-b', 1, 'root', 'nick-task', 'michael', 'nick', 'completed', '2026-12-14T11:00:00Z')
+  ];
+  const [group] = handoffMapGroups(rows, tasks);
+  assert.equal(group.rootTask?.title, 'Client record and £340 invoice');
+  assert.equal(group.branches.length, 2);
+  assert.equal(group.state, 'segments');
+  assert.equal(group.label, '1 of 2 parts complete');
+  assert.deepEqual(group.branches.map((branch) => branch.label), ['With Oscar', 'Complete at Nick']);
+  assert.equal(group.branches[0].rows[1].task_id, 'michael-return');
+  assert.equal(handoffMapGroups([...rows], {}).length, 1);
+
+  const returned = handoffMapGroups([
+    row('back', 'single', 1, 'root', 'michael-return', 'pam', 'michael', 'completed', '2026-12-14T12:00:00Z')
+  ], tasks);
+  assert.equal(returned[0].label, 'Back in one piece');
+  assert.equal(returned[0].branches[0].label, 'Back with Michael');
+
+  const open = handoffMapGroups([
+    row('waiting', 'waiting', 1, 'root', 'oscar-task', 'michael', 'oscar', 'queued', '2026-12-14T13:00:00Z')
+  ], tasks);
+  assert.equal(open[0].label, '1 route still out');
+  assert.equal(open[0].branches[0].label, 'Queued for Oscar');
 });

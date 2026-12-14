@@ -85,9 +85,12 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_email_suppressions', 'studio_project_updates', 'studio_sourcing_items', 'studio_bookings',
       'studio_webhook_endpoints', 'studio_webhook_deliveries', 'studio_webhook_attempts',
       'studio_api_tokens', 'studio_api_activity', 'studio_api_idempotency', 'studio_inbound_events',
-      'studio_expenses', 'studio_handoffs', 'studio_social_plans']) {
+      'studio_expenses', 'studio_handoffs', 'studio_social_plans', 'studio_task_questions']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
+    assert.deepEqual((await db.query<{ routine_name: string }>(
+      "select routine_name from information_schema.routines where routine_name in ('studio_raise_task_question','studio_answer_task_question') order by routine_name"
+    )).rows.map((row) => row.routine_name), ['studio_answer_task_question', 'studio_raise_task_question']);
     assert.deepEqual((await db.query<{ column_name: string }>(
       "select column_name from information_schema.columns where table_name='studio_bookings' and column_name in ('owner_id','updated_at') order by column_name"
     )).rows.map((row) => row.column_name), ['owner_id', 'updated_at']);
@@ -4703,6 +4706,80 @@ test('agents hand work through Michael and a direct hop needs an audited excepti
     assert.equal(followUpRow.hop, 2);
     assert.equal(followUpRow.chain_id, firstHandoff.chain_id);
     assert.equal(followUpRow.parent_id, firstHandoff.id);
+  } finally {
+    await db.close();
+  }
+});
+
+test('a task question waits with Michael and returns to the desk with the answer', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const task = (await db.query<{ id: string }>(
+      "insert into studio_tasks(title,detail,lane,agent,status,result) values ('Bedroom brief','Confirm the ceiling height before the layout check.','Home','pam','review','Pam checked the plan.') returning id"
+    )).rows[0].id;
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const question = 'What is the finished ceiling height in the main bedroom?';
+    const questionId = (await db.query<{ question: string | null }>(
+      'select studio_raise_task_question($1,$2) as question', [task, question]
+    )).rows[0].question;
+    assert.match(questionId ?? '', /^[0-9a-f-]{36}$/);
+    const waiting = (await db.query<{
+      task_id: string; asked_by: string; question: string; status: string; answer: string | null;
+    }>('select task_id,asked_by,question,status,answer from studio_task_questions where id=$1', [questionId])).rows[0];
+    assert.deepEqual(waiting, { task_id: task, asked_by: 'pam', question, status: 'waiting', answer: null });
+    assert.deepEqual((await db.query<{ agent: string; status: string }>(
+      'select agent,status from studio_tasks where id=$1', [task]
+    )).rows[0], { agent: 'pam', status: 'review' });
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_handoffs where source_task_id=$1', [task]
+    )).rows[0].count, 0);
+    assert.equal((await db.query<{ question: string | null }>(
+      'select studio_raise_task_question($1,$2) as question', [task, 'A second question while the first is open.' ]
+    )).rows[0].question, null);
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_answer_task_question($1,$2) as ok', [questionId, 'A staff member must not answer.' ]
+    )).rows[0].ok, false);
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_review_task($1,'close') as ok", [task]
+    )).rows[0].ok, false);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const seen = (await db.query<{
+      question: string; task_title: string; task_agent: string;
+    }>(`select q.question,t.title as task_title,t.agent as task_agent
+      from studio_task_questions q join studio_tasks t on t.id=q.task_id where q.id=$1`, [questionId])).rows[0];
+    assert.deepEqual(seen, { question, task_title: 'Bedroom brief', task_agent: 'pam' });
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_answer_task_question($1,$2) as ok', [questionId, 'Use the measured height of 2.4 metres from the plan.' ]
+    )).rows[0].ok, true);
+    const answered = (await db.query<{
+      status: string; answer: string; answered_by: string; answered_at: string;
+    }>('select status,answer,answered_by,answered_at from studio_task_questions where id=$1', [questionId])).rows[0];
+    assert.equal(answered.status, 'answered');
+    assert.equal(answered.answer, 'Use the measured height of 2.4 metres from the plan.');
+    assert.equal(answered.answered_by, ids.owner);
+    assert.ok(answered.answered_at);
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_answer_task_question($1,$2) as ok', [questionId, 'A second answer.' ]
+    )).rows[0].ok, false);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const back = (await db.query<{
+      agent: string; status: string; question: string; answer: string;
+    }>(`select t.agent,t.status,q.question,q.answer
+      from studio_tasks t join studio_task_questions q on q.task_id=t.id where q.id=$1`, [questionId])).rows[0];
+    assert.deepEqual(back, {
+      agent: 'pam', status: 'review', question,
+      answer: 'Use the measured height of 2.4 metres from the plan.'
+    });
+    assert.equal((await db.query<{ count: number }>(
+      'select count(*)::int as count from studio_handoffs where source_task_id=$1', [task]
+    )).rows[0].count, 0);
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_review_task($1,'close') as ok", [task]
+    )).rows[0].ok, true);
   } finally {
     await db.close();
   }

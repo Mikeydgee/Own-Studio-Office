@@ -13,7 +13,9 @@ import { isEnquiryId, lanes, team, ukDate, type Mail, type Task } from '../lib/s
 import type { Mailbox } from '../lib/mailboxes';
 import { TaskHistory, type StudioEvent } from './task-history';
 import { HandoffPanel } from './handoffs/panel';
-import type { Handoff } from '../lib/handoffs';
+import type { Handoff, HandoffMapTasks } from '../lib/handoffs';
+import { taskQuestionState, type TaskQuestion } from '../lib/task-questions';
+import { TaskQuestionPanel } from './task-question-panel';
 import type { StudioFile } from '../lib/intake-files';
 
 const notices: Record<string, string> = {
@@ -25,7 +27,9 @@ const notices: Record<string, string> = {
   failed: 'The change could not be saved. Refresh and try again.',
   denied: 'This action requires the studio owner and a configured integration.',
   invalid: 'Check the required fields and their lengths.',
-  'handoff-sent': 'Handoff sent. The next agent’s task is queued.'
+  'handoff-sent': 'Handoff sent. The next agent’s task is queued.',
+  'question-sent': 'Question sent to Michael. The task is waiting for his answer.',
+  'question-answered': 'Answer sent back to the desk.'
 };
 
 const statusLabel = { queued: 'In queue', running: 'In progress', review: 'Needs review', done: 'Complete', failed: 'Check needed' };
@@ -45,15 +49,16 @@ export interface DashboardParams {
   chat?: string;
 }
 
-function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates, handoffs, mailboxes }: {
+function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates, handoffs, handoffTasks, mailboxes, taskQuestion }: {
   task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean; owner: boolean;
   history: StudioEvent[]; viewer?: string; files: StudioFile[]; templates: EmailTemplate[]; handoffs: Handoff[];
-  mailboxes: Mailbox[];
+  handoffTasks: HandoffMapTasks; mailboxes: Mailbox[]; taskQuestion?: TaskQuestion;
 }) {
   const sendMailboxes = mailboxes.filter((mailbox) => mailbox.enabled && mailbox.send_agents.includes(task.agent));
   const defaultMailbox = sendMailboxes.find((mailbox) => mailbox.id === task.mailbox_id)?.id ?? '';
   const sentFrom = mail?.mailbox_id ? mailboxes.find((mailbox) => mailbox.id === mail.mailbox_id) : null;
   const chatMessage = chatMessageFromTask(task.source_ref);
+  const waiting = taskQuestion?.status === 'waiting';
   return <section className="review panel" aria-labelledby="review-title" id="review">
     <div className="panel-heading">
       <div><p className="eyebrow">{task.lane} · {team[task.agent].name}</p><h2 id="review-title">{task.title}</h2></div>
@@ -81,9 +86,10 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
       </details>}
       {task.project_id && <Link className="text-link" href={`/projects/${task.project_id}#supervisor`}>Open project review</Link>}
       {task.reopen_reason && <p className="prose">Reopened · {task.reopen_reason}</p>}
-      {!preview && <HandoffPanel task={task} handoffs={handoffs} owner={owner} />}
+      {!preview && <TaskQuestionPanel task={task} question={taskQuestion} owner={owner} />}
+      {!preview && <HandoffPanel task={task} handoffs={handoffs} tasks={handoffTasks} questions={taskQuestion ? [taskQuestion] : []} owner={owner} />}
       {!task.project_id && task.status !== 'running' && mail?.status !== 'queued' && mail?.status !== 'sending' && <details className="mail">
-        <summary>{task.status === 'done' ? 'Reopen task' : 'Edit, reassign or reschedule'}</summary>
+        <summary>{task.status === 'done' ? 'Reopen task' : waiting ? 'Edit or reschedule' : 'Edit, reassign or reschedule'}</summary>
         {task.status === 'done' ? <form className="stack" action={modifyTask}>
           <input type="hidden" name="task" value={task.id} />
           <label>Reason<input name="reason" required maxLength={400} /></label>
@@ -95,12 +101,12 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
             <label>Brief<textarea name="detail" required maxLength={8000} defaultValue={task.detail} rows={4} /></label>
             <button className="button secondary" name="operation" value="edit">Save task details</button>
           </form>
-          <form className="stack" action={modifyTask}>
+          {!waiting && <form className="stack" action={modifyTask}>
             <input type="hidden" name="task" value={task.id} />
             <label>Assign to<select name="agent" defaultValue={task.agent}>{Object.entries(team).filter(([id]) => owner || id !== 'oscar')
               .map(([id, person]) => <option key={id} value={id}>{person.name} · {person.role}</option>)}</select></label>
             <button className="button secondary" name="operation" value="assign">Reassign task</button>
-          </form>
+          </form>}
           <form className="stack" action={modifyTask}>
             <input type="hidden" name="task" value={task.id} />
             <label>Review by<input name="due" type="date" defaultValue={task.due_at?.slice(0, 10)} /></label>
@@ -108,7 +114,7 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
           </form>
         </div>}
       </details>}
-      {!task.project_id && (['queued', 'failed', 'review'].includes(task.status) && mail?.status !== 'queued' && mail?.status !== 'sending') && <form action={changeTask}>
+      {!waiting && !task.project_id && (['queued', 'failed', 'review'].includes(task.status) && mail?.status !== 'queued' && mail?.status !== 'sending') && <form action={changeTask}>
         <input type="hidden" name="task" value={task.id} />
         <button className="button secondary" name="transition" value={task.status === 'review' ? 'close' : 'manual'}>
           {task.status === 'review' ? 'Mark complete' : 'Review manually'}
@@ -116,7 +122,7 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
         {model && task.status === 'review' && (task.source_email || task.source_ref) && !task.result && !mail &&
           <button className="button secondary" name="transition" value="draft">Ask for a draft</button>}
       </form>}
-      {!preview && task.status === 'review' && task.agent !== 'iris' && <form action={forwardDecision}>
+      {!waiting && !preview && task.status === 'review' && task.agent !== 'iris' && <form action={forwardDecision}>
         <input type="hidden" name="task" value={task.id} />
         <button className="button secondary">Send to documentation writer</button>
       </form>}
@@ -170,6 +176,9 @@ function TaskReview({ task, mail, model, outbound, preview, owner, history, view
         </form>
       </details>}
     </div>}
+    {preview && (handoffs.length > 0 || taskQuestion) && <div className="review-actions">
+      <HandoffPanel task={task} handoffs={handoffs} tasks={handoffTasks} questions={taskQuestion ? [taskQuestion] : []} owner={owner} readOnly />
+    </div>}
   </section>;
 }
 
@@ -196,10 +205,10 @@ function WorkForm({ params, owner }: { params: DashboardParams; owner: boolean }
   </section>;
 }
 
-export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer, files = [], templates = [], handoffs = [], mailboxes = [], briefing }: {
+export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer, files = [], templates = [], handoffs = [], handoffTasks = {}, mailboxes = [], briefing, taskQuestions = {} }: {
   tasks: Task[]; complete?: Task[]; mail: Mail[]; params: DashboardParams; owner: boolean; model: boolean; outbound: boolean; preview?: boolean; unavailable?: boolean;
-  history?: StudioEvent[]; viewer?: string; files?: StudioFile[]; templates?: EmailTemplate[]; handoffs?: Handoff[]; mailboxes?: Mailbox[];
-  briefing?: BriefingCounts | null;
+  history?: StudioEvent[]; viewer?: string; files?: StudioFile[]; templates?: EmailTemplate[]; handoffs?: Handoff[]; handoffTasks?: HandoffMapTasks; mailboxes?: Mailbox[];
+  briefing?: BriefingCounts | null; taskQuestions?: Record<string, TaskQuestion>;
 }) {
   const open = tasks.filter((t) => t.status !== 'done');
   const decisions = open.filter((t) => t.status === 'review' || t.status === 'failed');
@@ -230,7 +239,7 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
     {!preview && params.new === '1' && <WorkForm params={params} owner={owner} />}
     {selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} owner={owner}
       history={history} viewer={viewer} files={files} templates={templates}
-      handoffs={handoffs} mailboxes={mailboxes} />}
+      handoffs={handoffs} handoffTasks={handoffTasks} mailboxes={mailboxes} taskQuestion={taskQuestions[selected.id]} />}
     <div className="metrics">
       {metrics.map(({ id, label, count, icon: Icon, note }) =>
         <Link href={`${root}?filter=${id}#work-queue`} className="metric" key={id} data-tone={id}>
@@ -251,6 +260,7 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
           <li key={t.id}>
             <Link className="task-row" href={`${root}?filter=${filter}&task=${t.id}#review`} prefetch={false}>
               <div className="task-text"><small>{t.lane} · {team[t.agent].name}</small><strong>{t.title}</strong>
+                {taskQuestions[t.id] && <small className="task-question-chip" data-state={taskQuestions[t.id].status}>{taskQuestionState(taskQuestions[t.id]).label}</small>}
                 {t.due_at && <small>Review by {ukDate.format(new Date(t.due_at))}</small>}</div>
               <span className="status" data-status={t.status}>{statusLabel[t.status]}</span><ArrowRight size={15} aria-hidden />
             </Link>

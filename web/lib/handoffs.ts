@@ -1,4 +1,4 @@
-import { team, type Agent } from './studio.ts';
+import { team, type Agent, type Task } from './studio.ts';
 
 export const handoffMaxHops = 8;
 export const handoffPayloadLimit = 10_000;
@@ -165,4 +165,132 @@ export function groupHandoffs(rows: Handoff[]) {
     const latest = (chain: Handoff[]) => chain[chain.length - 1]?.created_at ?? '';
     return latest(b.rows).localeCompare(latest(a.rows));
   });
+}
+
+export type HandoffMapTask = Pick<Task, 'id' | 'title' | 'status' | 'agent'>;
+export type HandoffMapTasks = Record<string, HandoffMapTask>;
+export type HandoffBranchState = 'complete' | 'open';
+export type HandoffGroupState = 'complete' | 'segments' | 'open';
+
+export interface HandoffMapBranch {
+  chainId: string;
+  rows: Handoff[];
+  state: HandoffBranchState;
+  label: string;
+}
+
+export interface HandoffMapGroup {
+  key: string;
+  rootTaskId: string | null;
+  title: string;
+  rootTask: HandoffMapTask | null;
+  branches: HandoffMapBranch[];
+  complete: number;
+  open: number;
+  state: HandoffGroupState;
+  label: string;
+}
+
+function lastHandoff(rows: Handoff[]) {
+  return rows[rows.length - 1];
+}
+
+/** The current end of one route, in words that say whether it came back. */
+export function handoffBranch(rows: Handoff[]): HandoffMapBranch {
+  const ordered = [...rows].sort((a, b) => a.hop - b.hop || a.created_at.localeCompare(b.created_at));
+  const last = lastHandoff(ordered);
+  if (!last) return { chainId: '', rows: ordered, state: 'open', label: 'No route yet' };
+  const to = team[last.to_agent].name;
+  if (last.status === 'completed') {
+    return {
+      chainId: last.chain_id,
+      rows: ordered,
+      state: 'complete',
+      label: last.to_agent === 'michael' ? 'Back with Michael' : `Complete at ${to}`
+    };
+  }
+  return {
+    chainId: last.chain_id,
+    rows: ordered,
+    state: 'open',
+    label: last.status === 'accepted' ? `With ${to}` : `Queued for ${to}`
+  };
+}
+
+/**
+ * Group handoffs by the task that started the request. A request can have more
+ * than one route when work went to different desks. The group label says if it
+ * came back in one piece, is still out, or has come back in parts.
+ */
+export function handoffMapGroups(rows: Handoff[], tasks: HandoffMapTasks = {}): HandoffMapGroup[] {
+  const roots = new Map<string, { rootTaskId: string | null; chains: Handoff[][] }>();
+  for (const chain of groupHandoffs(rows)) {
+    const first = chain.rows[0];
+    const payloadTask = typeof first?.payload?.task_id === 'string' ? first.payload.task_id : null;
+    const sourceTask = first?.source_task_id ?? payloadTask;
+    const key = sourceTask ?? chain.chainId;
+    const entry = roots.get(key) ?? { rootTaskId: sourceTask ?? null, chains: [] };
+    entry.chains.push(chain.rows);
+    roots.set(key, entry);
+  }
+
+  const groups: HandoffMapGroup[] = [];
+  for (const [key, entry] of roots) {
+    const branches = entry.chains
+      .map((chainRows) => handoffBranch(chainRows))
+      .sort((a, b) => (a.rows[0]?.created_at ?? '').localeCompare(b.rows[0]?.created_at ?? ''));
+    if (!branches.length) continue;
+    const rootTaskId = entry.rootTaskId;
+    const rootTask = rootTaskId ? tasks[rootTaskId] ?? null : null;
+    const first = branches[0]?.rows[0];
+    const completeBranches = branches.filter((branch) => branch.state === 'complete');
+    const complete = completeBranches.length;
+    const returnedComplete = completeBranches.filter((branch) =>
+      lastHandoff(branch.rows)?.to_agent === 'michael').length;
+    const open = branches.length - complete;
+    const state: HandoffGroupState = complete === branches.length
+      ? 'complete' : complete > 0 ? 'segments' : 'open';
+    const endsWithMichael = branches.every((branch) => lastHandoff(branch.rows)?.to_agent === 'michael');
+    const singleLast = branches[0] ? lastHandoff(branches[0].rows) : undefined;
+    const singleTo = singleLast ? team[singleLast.to_agent].name : 'the last desk';
+    const label = state === 'complete'
+      ? branches.length > 1
+        ? endsWithMichael ? `All ${branches.length} parts back` : `All ${branches.length} parts complete`
+        : endsWithMichael ? 'Back in one piece' : `Complete at ${singleTo}`
+      : state === 'segments'
+        ? returnedComplete === complete
+          ? `${complete} of ${branches.length} parts back`
+          : `${complete} of ${branches.length} parts complete`
+        : `${branches.length} ${branches.length === 1 ? 'route' : 'routes'} still out`;
+    groups.push({
+      key,
+      rootTaskId,
+      title: rootTask?.title || first?.subject || 'Request',
+      rootTask,
+      branches,
+      complete,
+      open,
+      state,
+      label
+    });
+  }
+
+  return groups.sort((a, b) => {
+    const latest = (group: HandoffMapGroup) => Math.max(...group.branches.map((branch) =>
+      Date.parse(lastHandoff(branch.rows)?.created_at ?? '') || 0));
+    return latest(b) - latest(a);
+  });
+}
+
+/** Every task in one map group, including the origin and every hop task. */
+export function handoffMapTaskIds(group: HandoffMapGroup) {
+  const ids = new Set<string>();
+  if (group.rootTaskId) ids.add(group.rootTaskId);
+  for (const branch of group.branches) {
+    for (const row of branch.rows) {
+      if (row.source_task_id) ids.add(row.source_task_id);
+      if (row.task_id) ids.add(row.task_id);
+    }
+  }
+  return ids;
 }

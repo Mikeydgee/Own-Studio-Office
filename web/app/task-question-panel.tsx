@@ -1,0 +1,67 @@
+import { answerTaskQuestion, raiseTaskQuestion } from './studio-actions';
+import { taskQuestionState, type TaskQuestion } from '../lib/task-questions';
+import { team, ukDate, type Task } from '../lib/studio';
+
+/**
+ * A task can stop at its desk for facts only Michael has. The question is
+ * stored on the task; it is not a handoff and does not move the work.
+ */
+export function TaskQuestionPanel({ task, question, owner }: {
+  task: Task; question?: TaskQuestion; owner: boolean;
+}) {
+  const canAsk = task.agent !== 'michael' && task.status !== 'running' && task.status !== 'done';
+  const askForm = canAsk ? <details className="mail task-question-ask" open={!question}>
+    <summary>{question ? 'Ask another question' : 'Ask Michael for information'}</summary>
+    <form action={raiseTaskQuestion} className="stack">
+      <input type="hidden" name="task" value={task.id} />
+      <label>What do you need from Michael?
+        <textarea name="question" required minLength={8} maxLength={2000} rows={3}
+          placeholder="Name the exact fact, decision or measurement that is missing." />
+        <small className="muted">Only the fact that is missing. The task stays with {team[task.agent].name}.</small>
+      </label>
+      <button className="button secondary">Send question to Michael</button>
+    </form>
+  </details> : null;
+
+  if (!question) {
+    return canAsk ? <section className="task-question-panel" id="task-question">
+      <div className="task-question-head">
+        <div><p className="eyebrow">Blocked work</p><h3>Ask Michael for information</h3></div>
+        <span className="task-question-state" data-state="none">Not asked</span>
+      </div>
+      <p className="muted">A question pauses this task at the desk without sending it anywhere. Michael answers on the task, and the desk can continue.</p>
+      {askForm}
+    </section> : null;
+  }
+
+  const askedBy = team[question.asked_by].name;
+  const state = taskQuestionState(question);
+  return <section className="task-question-panel" data-state={question.status} id="task-question">
+    <div className="task-question-head">
+      <div><p className="eyebrow">Question for Michael</p>
+        <h3>{question.status === 'waiting' ? 'Waiting for facts' : 'Answer received'}</h3></div>
+      <span className="task-question-state" data-state={question.status}>{state.label}</span>
+    </div>
+    <p className="muted">{askedBy} asked · {ukDate.format(new Date(question.asked_at))}</p>
+    <p className="prose task-question-text">{question.question}</p>
+    {question.status === 'waiting'
+      ? owner ? <form action={answerTaskQuestion} className="stack">
+        <input type="hidden" name="task" value={task.id} />
+        <input type="hidden" name="question" value={question.id} />
+        <label>Your answer for {askedBy}
+          <textarea name="answer" required maxLength={4000} rows={4}
+            placeholder="Give the exact fact or decision that unblocks the desk." />
+          <small className="muted">The answer is stored with the task and returns it to {askedBy}.</small>
+        </label>
+        <button className="button">Send answer to {askedBy}</button>
+      </form> : <p className="notice">The task stays with {askedBy} until Michael answers.</p>
+      : <>
+        <div className="task-question-answer">
+          <p className="eyebrow">Michael’s answer</p>
+          <p className="prose">{question.answer ?? ''}</p>
+          <p className="muted">The task is back with {askedBy} and can continue.</p>
+        </div>
+        {askForm}
+      </>}
+  </section>;
+}
