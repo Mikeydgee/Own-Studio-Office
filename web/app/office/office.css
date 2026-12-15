@@ -129,14 +129,14 @@
 .office-live li { min-width: 0; }
 .office-live-row {
   display: grid;
-  grid-template-columns: 6px minmax(0, 1fr) auto;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px;
   min-height: 19px;
   padding: 0 2px;
 }
 a.office-live-row:hover { background: var(--linen); }
-.office-live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--stone); flex: none; }
+.office-live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--stone); flex: none; }
 .office-live-row > div { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
 .office-live-row strong { flex: none; font-size: 10px; font-weight: 600; line-height: 1.15; }
 .office-live-row div span {
@@ -214,7 +214,7 @@ a.office-live-row:hover { background: var(--linen); }
 .office-desk[data-status='running'] .office-desk-icon { background: var(--blush); color: var(--accent); }
 .office-assignment { padding: 14px 0 10px; flex: 1; }
 .office-status { display: flex; align-items: center; gap: 7px; color: var(--soft); font-size: .75rem; font-weight: 600; }
-.office-status > span:first-child { width: 7px; height: 7px; border-radius: 50%; background: var(--stone); flex: none; }
+.office-status > span:first-child { width: 11px; height: 11px; border-radius: 50%; background: var(--stone); flex: none; }
 .office-desk[data-status='running'] .office-status > span:first-child { background: var(--clay); box-shadow: 0 0 0 3px var(--blush); }
 .office-desk[data-status='review'] .office-status > span:first-child { background: var(--walnut); }
 .office-desk:is([data-status='failed'], [data-status='delayed']) .office-status > span:first-child { background: var(--accent); }
@@ -278,12 +278,52 @@ a.office-live-row:hover { background: var(--linen); }
   .office-live { display: none; }
 }
 @media (max-width: 760px) {
-  .office-stage { overflow-x: auto; overscroll-behavior-x: contain; }
-  .floor-svg { width: 760px; max-width: none; }
+  /* A phone gets the floor as a vertical list, so the whole office fits the screen. */
+  .office-stage { overflow: visible; }
+  .floor-svg { display: none; }
+  .office-stage .office-live {
+    position: static;
+    width: auto;
+    height: auto;
+    padding: 10px 14px 12px;
+    gap: 4px;
+    background: var(--paper);
+  }
+  .office-live header { padding-bottom: 7px; }
+  .office-live header span { font-size: 11px; }
+  .office-live header small { font-size: 12px; }
+  .office-live ul { display: grid; gap: 0; }
+  .office-live li + li { border-top: 1px solid var(--rule); }
+  .office-live-row {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 10px;
+    min-height: 58px;
+    padding: 8px 2px;
+  }
+  .office-live-dot { width: 16px; height: 16px; }
+  .office-live-row > div { display: grid; gap: 1px; }
+  .office-live-row strong { font-size: 15px; }
+  .office-live-row div span {
+    font-size: 13px;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .office-live-row small { max-width: 116px; font-size: 12px; white-space: normal; }
   .office-floor-note { padding-inline: 12px; }
+  .office-desk { padding: 13px 14px 11px; }
+  .office-person h3 { font-size: 1.75rem; }
+  .office-desk-icon { width: 54px; height: 48px; }
+  .office-desk-icon svg { width: 30px; height: 30px; }
+  .office-status { font-size: .8rem; }
+  .office-status > span:first-child { width: 13px; height: 13px; }
+  .office-desk-footer { font-size: .8rem; }
+  .office-note { font-size: .85rem; }
 }
 @media (max-width: 570px) {
   .office-plan, .office-plan[data-finance='false'] { grid-template-columns: minmax(0, 1fr); }
   .office-desk[data-desk='michael'] { grid-column: auto; }
   .office-open { width: 100%; white-space: normal; }
+  .office-heading h1 { font-size: 2.5rem; margin-bottom: 4px; }
 }

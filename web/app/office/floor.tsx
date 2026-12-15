@@ -109,7 +109,7 @@ function Station({ agent, item, now, x, y, scale, preview, unavailable }: {
       <path d="M104 -2 0 18v24l104-20Z" className="floor-desk-right" />
       <path d="M-92 20v44M92 20v44" className="floor-desk-leg" />
       <rect x="-52" y="23" width="104" height="18" className="floor-plate" />
-      <circle cx="-38" cy="32" r="3.4" className="floor-status-dot" />
+      <circle cx="-38" cy="32" r="5.5" className="floor-status-dot" />
       <text x="-28" y="32.5" className="floor-plate-name">{name}</text>
 
       <g className="floor-monitor">
@@ -127,8 +127,8 @@ function Station({ agent, item, now, x, y, scale, preview, unavailable }: {
 
       <rect className="floor-paper" x="63" y="-56" width="20" height="26" rx="1" />
       <g className="floor-flag">
-        <circle cx="75" cy="-88" r="7" />
-        <path d="M75 -91v4M75 -84.5v.6" />
+        <circle cx="75" cy="-88" r="10" />
+        <path d="M75 -92.5v6M75 -84v.8" />
       </g>
       {open > 1 && <g className="floor-count" transform="translate(91 -74)">
         <circle r="10" />
@@ -283,7 +283,7 @@ export function StudioFloor({ work, owner, now, preview, unavailable }: {
       </aside>
     </figure>
     <p className="office-floor-note">
-      The floor is live. Screens glow and paper moves while an agent drafts. A coral mark means work is waiting for you. On a small screen, swipe the floor to look around.
+      The floor is live. Screens glow and paper moves while an agent drafts. A coral mark means work is waiting for you.
     </p>
   </>;
 }

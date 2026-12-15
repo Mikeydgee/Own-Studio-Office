@@ -1254,3 +1254,41 @@ a.feed-blocker:hover{background:var(--blush)}
   .session-group-title{color:#000;break-after:avoid}
   .session-row{break-inside:avoid}
 }
+
+/* Phone refinements: compact panels, larger status marks and an iPhone-friendly feed. */
+@media(max-width:680px){
+  .workspace{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))}
+  .mobile-bar{padding-top:calc(6px + env(safe-area-inset-top,0px))}
+  .quick-add-trigger{bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+  .michael-launcher{bottom:calc(72px + env(safe-area-inset-bottom,0px))}
+  .page-heading{padding-bottom:16px;margin-bottom:16px;gap:12px}
+  .page-heading h1{font-size:clamp(2.1rem,10vw,2.8rem);margin-bottom:8px}
+  .page-heading p:not(.eyebrow){font-size:14px}
+  .status{font-size:12px;padding:5px 9px}
+  .webhook-heading,.security-panel .webhook-heading{padding:16px 14px 12px}
+  .webhook-heading h2{font-size:1.55rem;line-height:1.12}
+  .webhook-heading p:not(.eyebrow){font-size:13px}
+  .security-panel>.security-notice,.security-panel>.notice{margin:12px 14px 0}
+  .session-list,.passkey-list,.security-event-list{padding-inline:14px}
+  .access-member-actions{padding:10px 14px}
+  .access-passkeys{padding:12px 14px 4px}
+  .access-confirm summary.button{white-space:normal}
+  .studio-feed-note{font-size:13px;padding-inline:14px}
+  .studio-feed-blockers{gap:8px;padding:12px 14px 14px}
+  .feed-blocker{font-size:13px;min-height:38px;padding:8px 11px}
+  .feed-list{max-height:none;overflow:visible}
+  .feed-item{gap:6px;padding:14px;border-left-width:4px}
+  .feed-item-top{gap:4px 10px}
+  .feed-who{font-size:13px;letter-spacing:.06em}
+  .feed-time{font-size:12px}
+  .feed-pulse{width:14px;height:14px}
+  .feed-item-main{display:grid;gap:6px}
+  .feed-title{font-size:15px;line-height:1.35}
+  .feed-state{width:max-content;font-size:12px;padding:4px 8px}
+  .feed-text{display:block;overflow:visible;font-size:14px;line-height:1.5;-webkit-line-clamp:unset}
+  .feed-link{display:inline-flex;align-items:center;min-height:40px;font-size:13px}
+  .feed-actions{gap:8px;margin-top:4px}
+  .feed-action{min-height:40px;padding:8px 14px;font-size:12px}
+  .feed-notice{padding:10px 14px;font-size:13px}
+  .feed-modal-card textarea{font-size:16px}
+}
