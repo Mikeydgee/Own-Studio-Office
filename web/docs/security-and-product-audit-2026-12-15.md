@@ -258,14 +258,15 @@ All 21 tasks were implemented in the same worktree, then the code was re-audited
 - `npm test`: 432 tests, 432 pass, 0 fail.
 - `npm run db:check`: all migrations apply in order to clean PGlite, including the six new migrations.
 - `npm run build`: pass.
+- Production migrations applied and checked live through the Management API; production deployment created from `3bad7f82`.
 - Browser check through the preview host: `/sign-in` at 390 and 1440 shows passkey button and email form with no horizontal overflow; `/security` redirects a signed-out visitor to `/sign-in`; `/preview` at 390 hides the sidebar and opens the More sheet with no overflow.
 
 ### 7.3 Remaining gaps and operator steps after this pass
 
 | ID | Finding | Needed action |
 | --- | --- | --- |
-| R-01 | Production Supabase does not have the migrations yet. The available `SUPABASE_ACCESS_TOKEN` returns `missing_permissions: projects_read`, so the API refused it. | Apply in one transaction, in order: `20261215220000_auth_sessions.sql`, `20261216100000_security_events.sql`, `20261216110000_auth_throttle.sql`, `20261216120000_owner_access.sql`, `20261216130000_session_meta_retention.sql`, `20261216140000_revoke_other_sessions.sql`, `20261216150000_security_alerts.sql`. Then deploy the new code. Until then `/security`, `/integrations/access`, throttling and the new cron work are unavailable, while old sign-in still works because `authSessionActive` fails open. |
-| R-02 | Passkeys are not confirmed enabled in Supabase and no real ceremony ran. | Enable passkeys, set RP ID and origins, run the staging contract check, then do the two-browser owner test on `/security`. |
+| R-01 | Resolved. All seven migrations were applied to the Desk project through the Management API SQL endpoint and checked live: five new tables exist, the new RPCs exist, and an anonymous `studio_auth_session_list` call returns `42501 not authorized` instead of “function not found”. | Production deployment `dpl_FBcvPXvRC9WGdP9KZzG2tSJv3VX3` was created from commit `3bad7f82` for the production target. |
+| R-02 | Passkeys are not confirmed enabled in Supabase and no real ceremony ran. The `SUPABASE_ACCESS_TOKEN` lacks `auth_config_read` and `auth_config_write`, so the passkey settings could not be read or changed by code. | In the Supabase dashboard open Authentication → Passkeys, enable passkeys, set RP ID `own-studio-desk.vercel.app` and origin `https://own-studio-desk.vercel.app`, run the staging contract check, then do the two-browser owner test on `/security`. |
 | R-03 | Signed-in `/security` and `/integrations/access` pages were not seen in a browser; the preview host had no session and no migration. | Run the signed-in e2e test with `E2E_SECURITY_COOKIE` or check manually after R-01 and R-02. |
 | R-04 | Playwright could not start in this VM (Chromium needs system libraries and root access is not available). | The new `web-browser.yml` workflow installs Chromium with `--with-deps` on GitHub runners. |
 | R-05 | `style-src` still allows inline styles. | Keep until inline style props in booking, client portal and project views are replaced with classes, then tighten and re-test charts and progress bars. |
