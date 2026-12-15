@@ -1,5 +1,7 @@
 import { requireMember } from '../../lib/access';
-import { mergeHandoffQuestions, type Handoff, type HandoffMapTask, type HandoffMapTasks } from '../../lib/handoffs';
+import {
+  mergeHandoffQuestions, type Handoff, type HandoffMapTask, type HandoffMapTasks, type HandoffTask
+} from '../../lib/handoffs';
 import { readLatestTaskQuestions, readWaitingTaskQuestions, type TaskQuestion } from '../../lib/task-questions';
 import { Shell } from '../shell';
 import { HandoffsView } from './view';
@@ -19,12 +21,55 @@ export default async function Handoffs() {
   let questionsUnavailable = false;
   if (taskIds.length) {
     const { data: taskRows } = await db.from('studio_tasks')
-      .select('id,title,status,agent').in('id', taskIds);
+      .select('id,title,status,agent,source_ref,source_email,result,draft_sections')
+      .in('id', taskIds);
     tasks = Object.fromEntries(((taskRows ?? []) as HandoffMapTask[])
       .map((task) => [task.id, task]));
     const { questions, error: questionError } = await readLatestTaskQuestions(db, taskIds);
     questionsUnavailable = questionError;
     latest = Object.values(questions);
+
+    // The outcome needs the email draft, the document and the chat message.
+    const [documents, messages, outbox] = await Promise.all([
+      db.from('studio_documents').select('id,title,source_task').in('source_task', taskIds),
+      db.from('studio_chat_messages').select('id,task_id').in('task_id', taskIds),
+      db.from('studio_outbox').select('task_id,status').in('task_id', taskIds)
+        .order('approved_at', { ascending: false })
+    ]);
+    const docs = (documents.data ?? []) as { id: string; title: string; source_task: string | null }[];
+    const bodies = new Map<string, string>();
+    if (docs.length) {
+      const { data: revisions } = await db.from('studio_document_revisions')
+        .select('document_id,revision,body').in('document_id', docs.map((doc) => doc.id))
+        .order('revision', { ascending: false });
+      for (const revision of (revisions ?? []) as { document_id: string; revision: number; body: string }[]) {
+        if (!bodies.has(revision.document_id)) bodies.set(revision.document_id, revision.body);
+      }
+    }
+    const chatByTask = new Map<string, string>();
+    for (const message of (messages.data ?? []) as { id: string; task_id: string | null }[]) {
+      if (message.task_id && !chatByTask.has(message.task_id)) chatByTask.set(message.task_id, message.id);
+    }
+    const mailByTask = new Map<string, string>();
+    for (const mail of (outbox.data ?? []) as { task_id: string | null; status: string }[]) {
+      if (mail.task_id && !mailByTask.has(mail.task_id)) mailByTask.set(mail.task_id, mail.status);
+    }
+    const docByTask = new Map<string, { id: string; title: string; body: string }>();
+    for (const doc of docs) {
+      if (doc.source_task && !docByTask.has(doc.source_task)) {
+        docByTask.set(doc.source_task, { id: doc.id, title: doc.title, body: bodies.get(doc.id) ?? '' });
+      }
+    }
+    const extra: Record<string, HandoffTask> = {};
+    for (const [id, task] of Object.entries(tasks) as [string, HandoffTask][]) {
+      extra[id] = {
+        ...task,
+        chat_message_id: chatByTask.get(id) ?? null,
+        mail_status: mailByTask.get(id) ?? null,
+        document: docByTask.get(id) ?? null
+      };
+    }
+    tasks = extra;
   }
   // A task with only a question has no handoff, so it is not in the list above.
   const { questions: waiting, error: waitingError } = await readWaitingTaskQuestions(db);
@@ -32,7 +77,7 @@ export default async function Handoffs() {
   const merged = mergeHandoffQuestions(tasks, latest, waiting);
 
   return <Shell active="handoffs" owner={owner}>
-    <HandoffsView handoffs={rows} tasks={merged.tasks} questions={merged.questions}
+    <HandoffsView handoffs={rows} tasks={merged.tasks} questions={merged.questions} owner={owner}
       unavailable={Boolean(error || questionsUnavailable)} />
   </Shell>;
 }

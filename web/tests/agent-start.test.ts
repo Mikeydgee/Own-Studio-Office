@@ -82,3 +82,22 @@ test('two simultaneous starts for different tasks each keep their own task', asy
   assert.deepEqual([a[0].claimed, b[0].claimed].sort(), ['task-1', 'task-2']);
   assert.deepEqual(calls.sort(), ['task-1', 'task-2']);
 });
+
+test('an automatic handoff chain keeps starting until the last step hands nothing on', async () => {
+  const calls: (string | undefined)[] = [];
+  const chain: Record<string, string | null> = { a: 'b', b: 'c', c: null };
+  const run = async (id?: string): Promise<TaskStart> => {
+    calls.push(id);
+    return { claimed: id ?? null, handoff: id ? chain[id] ?? null : null };
+  };
+  const result = await startNamedTask(run, 'a');
+  assert.deepEqual(calls, ['a', 'b', 'c']);
+  assert.deepEqual(result.map((row) => row.claimed), ['a', 'b', 'c']);
+});
+
+test('an automatic handoff chain stops at the hop limit', async () => {
+  let count = 0;
+  const run = async (id?: string): Promise<TaskStart> => ({ claimed: id ?? null, handoff: `task-${++count}` });
+  const result = await startNamedTask(run, 'task-0');
+  assert.equal(result.length, 9);
+});

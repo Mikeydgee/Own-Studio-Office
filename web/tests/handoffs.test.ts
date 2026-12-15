@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  defaultHandoffPayload, groupHandoffs, handoffMapGroups, handoffMapSections, handoffMaxHops, handoffNeedsReason,
-  handoffSummary, mergeHandoffQuestions, parseHandoff, validateHandoff, type Handoff, type HandoffMapTasks
+  defaultHandoffPayload, groupHandoffs, handoffGroupTask, handoffMapGroups, handoffMapSections, handoffMaxHops,
+  handoffNeedsReason, handoffOutcome, handoffSummary, mergeHandoffQuestions, parseHandoff, validateHandoff,
+  type Handoff, type HandoffMapTasks, type HandoffTask
 } from '../lib/handoffs.ts';
 import type { TaskQuestion, WaitingTaskQuestion } from '../lib/task-questions.ts';
 
@@ -225,4 +226,52 @@ test('a question sits on the map group that owns its task, even without a handof
 
   const answered = handoffMapSections([], tasks, [question('answer', 'root', 'answered')], tasks.root);
   assert.equal(answered[0].group.label, 'Answer returned');
+});
+
+test('the handoff outcome shows the email, document, internal note or action still needed', () => {
+  const base: HandoffTask = { id: 'task-1', title: 'Reply to Sue', status: 'review', agent: 'pam' };
+  assert.deepEqual(handoffOutcome(null), { kind: 'none' });
+  assert.deepEqual(handoffOutcome({ ...base, status: 'running' }), { kind: 'working', taskId: 'task-1', agent: 'pam' });
+  assert.equal(handoffOutcome(base, [{ status: 'waiting' }]).kind, 'action');
+  assert.equal(handoffOutcome({ ...base, status: 'failed' }).kind, 'action');
+  assert.deepEqual(handoffOutcome({ ...base, draft_sections: { draft: 'Hello Sue' } }), {
+    kind: 'email', taskId: 'task-1', recipient: '', subject: 'Reply to Sue', body: 'Hello Sue',
+    mailStatus: null, canSend: true
+  });
+  assert.equal(handoffOutcome({ ...base, draft_sections: { draft: 'Hello Sue' }, mail_status: 'sent' } as HandoffTask).kind, 'email');
+  const doneEmail = handoffOutcome({ ...base, draft_sections: { draft: 'Hello Sue', missing: [] }, status: 'done' }, [], false);
+  assert.equal(doneEmail.kind === 'email' && doneEmail.canSend, false);
+  const missingOutcome = handoffOutcome({ ...base, draft_sections: { missing: ['Ceiling height'] } });
+  assert.equal(missingOutcome.kind === 'action' && missingOutcome.label, 'Needs more information');
+  assert.equal(handoffOutcome({ ...base, document: { id: 'd1', title: 'Policy', body: '# Policy\nText' } }).kind, 'document');
+  assert.equal(handoffOutcome({ ...base, agent: 'iris', result: '# Notes' }).kind, 'document');
+  assert.deepEqual(
+    handoffOutcome({ ...base, agent: 'michael', source_ref: 'handoff', chat_message_id: 'm1', draft_sections: { draft: 'Note for John' } }),
+    { kind: 'internal', taskId: 'task-1', body: 'Note for John', chatMessageId: 'm1' }
+  );
+  assert.equal(
+    handoffOutcome({ ...base, agent: 'michael', source_ref: 'handoff', draft_sections: { draft: 'Note for John' } }).kind,
+    'action'
+  );
+  assert.deepEqual(handoffOutcome({ ...base, status: 'done', result: 'Checked the plan.' }), {
+    kind: 'result', taskId: 'task-1', body: 'Checked the plan.'
+  });
+});
+
+test('the group task is the task at the current end of the newest branch', () => {
+  const tasks: HandoffMapTasks = {
+    root: { id: 'root', title: 'Root', status: 'done', agent: 'pam' },
+    'hop-task': { id: 'hop-task', title: 'Hop', status: 'done', agent: 'michael' }
+  };
+  const row = (id: string, chain: string, hop: number, source: string, task: string, created: string): Handoff => ({
+    id, chain_id: chain, parent_id: null, source_task_id: source, task_id: task, hop,
+    from_agent: 'pam', to_agent: 'michael', subject: id, message: 'Message', payload: {},
+    exception_reason: null, sensitive: false, status: 'completed', created_by: null,
+    created_at: created, accepted_at: null, completed_at: null
+  });
+  const [group] = handoffMapGroups([
+    row('older', 'route-a', 1, 'root', 'older-task', '2026-12-14T09:00:00Z'),
+    row('newer', 'route-b', 1, 'root', 'hop-task', '2026-12-14T10:00:00Z')
+  ], tasks);
+  assert.equal(handoffGroupTask(group, tasks)?.id, 'hop-task');
 });

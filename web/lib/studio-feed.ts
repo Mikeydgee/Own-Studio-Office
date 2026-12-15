@@ -5,6 +5,8 @@ import type { TaskQuestionStatus } from './task-questions.ts';
 
 export type FeedTone = 'action' | 'progress' | 'waiting' | 'done' | 'alert';
 export type FeedKind = 'handoff' | 'question' | 'email' | 'task';
+/** The agent light: working, urgent, finished, or finished with more to do. */
+export type FeedPulse = 'working' | 'urgent' | 'done' | 'done-more';
 
 export interface FeedItem {
   id: string;
@@ -18,6 +20,13 @@ export interface FeedItem {
   /** Plain words for what is happening or what the work waits on. */
   state: string;
   href: string | null;
+  /** The task behind the step, so the feed can complete it. */
+  task_id: string | null;
+  task_status: Status | null;
+  /** The agent who holds the step, when the row names one. */
+  agent: Agent | null;
+  /** Null when the step is waiting and no agent is working. */
+  pulse: FeedPulse | null;
 }
 
 /** What is holding work up right now. Zero values are not shown. */
@@ -42,6 +51,7 @@ export interface FeedHandoff {
   message: string;
   status: HandoffStatus;
   created_at: string;
+  source_task_id: string | null;
   task_id: string | null;
 }
 
@@ -93,6 +103,8 @@ export interface FeedSources {
   /** Exact counts from the database, when the page only read a small list. */
   waitingQuestions?: number;
   attentionMail?: number;
+  /** Feed rows the owner has already dismissed. */
+  dismissed?: string[];
 }
 
 export const feedLimit = 40;
@@ -121,12 +133,28 @@ function taskState(status: Status | undefined): { tone: FeedTone; state: string 
 }
 
 /**
+ * A finished step is solid green only when the loop is closed. If the task is
+ * still open, or it passed work on, the green keeps pulsing.
+ */
+function pulseFor(tone: FeedTone, task: FeedTask | undefined, openSources: Set<string>): FeedPulse | null {
+  if (tone === 'alert') return 'urgent';
+  if (tone === 'progress') return 'working';
+  if (tone !== 'done') return null;
+  return task && (task.status !== 'done' || openSources.has(task.id)) ? 'done-more' : 'done';
+}
+
+/**
  * Build one live wire from the handoff, question, email and task rows. The
  * newest item comes first. Each item says what is happening or who holds it up.
  */
 export function buildStudioFeed(sources: FeedSources): StudioFeed {
   const tasks = new Map(sources.tasks.map((task) => [task.id, task]));
   const items: FeedItem[] = [];
+  // A handoff that is still open means the step before it is not the end.
+  const openSources = new Set(sources.handoffs
+    .filter((row) => row.status === 'queued' || row.status === 'accepted')
+    .map((row) => row.source_task_id)
+    .filter((id): id is string => Boolean(id)));
 
   for (const row of sources.handoffs) {
     const task = row.task_id ? tasks.get(row.task_id) : undefined;
@@ -135,7 +163,9 @@ export function buildStudioFeed(sources: FeedSources): StudioFeed {
       id: `handoff:${row.id}`, kind: 'handoff', at: row.created_at, tone: view.tone,
       who: `${team[row.from_agent].name} → ${team[row.to_agent].name}`,
       title: row.subject, text: excerpt(row.message, 220), state: view.label,
-      href: row.task_id ? `/?task=${row.task_id}#review` : null
+      href: row.task_id ? `/?task=${row.task_id}#review` : null,
+      task_id: row.task_id, task_status: task?.status ?? null, agent: row.to_agent,
+      pulse: pulseFor(view.tone, task, openSources)
     });
   }
 
@@ -152,7 +182,9 @@ export function buildStudioFeed(sources: FeedSources): StudioFeed {
         ? excerpt(row.question, 220)
         : `Q: ${excerpt(row.question, 100)} A: ${excerpt(row.answer ?? '', 100)}`,
       state: waiting ? 'Waiting on Michael' : 'Michael answered',
-      href: `/?task=${row.task_id}#task-question`
+      href: `/?task=${row.task_id}#task-question`,
+      task_id: row.task_id, task_status: task?.status ?? null, agent: row.asked_by,
+      pulse: pulseFor(waiting ? 'action' : 'done', task, openSources)
     });
   }
 
@@ -172,7 +204,9 @@ export function buildStudioFeed(sources: FeedSources): StudioFeed {
         ? excerpt(row.failure_reason ?? 'Check the sending provider.', 220)
         : `To ${row.recipient}`,
       state: view.state,
-      href: row.task_id ? `/?task=${row.task_id}#review` : null
+      href: row.task_id ? `/?task=${row.task_id}#review` : null,
+      task_id: row.task_id, task_status: task?.status ?? null, agent: task?.agent ?? null,
+      pulse: pulseFor(view.tone, task, openSources)
     });
   }
 
@@ -204,7 +238,9 @@ export function buildStudioFeed(sources: FeedSources): StudioFeed {
     }
     items.push({
       id: `event:${row.id}`, kind: 'task', at: row.at, tone, who, title: task.title,
-      text, state, href: `/?task=${row.task_id}#review`
+      text, state, href: `/?task=${row.task_id}#review`,
+      task_id: row.task_id, task_status: task.status, agent: task.agent,
+      pulse: pulseFor(tone, task, openSources)
     });
   }
 
@@ -216,17 +252,39 @@ export function buildStudioFeed(sources: FeedSources): StudioFeed {
     questions: sources.waitingQuestions ?? sources.questions.filter((question) => question.status === 'waiting').length,
     mail: sources.attentionMail ?? sources.mail.filter((row) => row.status === 'attention').length
   };
-  return { items: items.slice(0, feedLimit), blockers };
+  const hidden = new Set(sources.dismissed ?? []);
+  // A step that is fully complete leaves the feed. A pulsing green step stays
+  // while later work still waits on it.
+  return { items: items.filter((item) => !hidden.has(item.id) && item.pulse !== 'done').slice(0, feedLimit), blockers };
 }
 
 const taskColumns = 'id,title,agent,status,source_ref,created_at';
+const dismissalChunk = 100;
+
+/**
+ * Read the dismissals for these feed rows only. Splitting the ids into small
+ * groups keeps the lookup exact at any number of saved dismissals.
+ */
+export async function readDismissedIds(db: SupabaseClient, itemIds: string[]): Promise<string[]> {
+  const ids = [...new Set(itemIds)];
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += dismissalChunk) chunks.push(ids.slice(i, i + dismissalChunk));
+  const results = await Promise.all(chunks.map((chunk) =>
+    db.from('studio_feed_dismissals').select('item_id').in('item_id', chunk)
+  ));
+  // A missing dismissals table must not hide the feed.
+  if (results.some((result) => result.error)) return [];
+  return results.flatMap((result) =>
+    ((result.data ?? []) as { item_id: string }[]).map((row) => row.item_id)
+  );
+}
 
 /** Read the rows the feed needs with the signed-in member's own access. */
 export async function readStudioFeed(db: SupabaseClient): Promise<{ feed: StudioFeed; error: boolean }> {
   const [openTasks, handoffs, questions, mail, events, waitingQuestions, attentionMail] = await Promise.all([
     db.from('studio_tasks').select(taskColumns).neq('status', 'done')
       .order('created_at', { ascending: false }).limit(200),
-    db.from('studio_handoffs').select('id,from_agent,to_agent,subject,message,status,created_at,task_id')
+    db.from('studio_handoffs').select('id,from_agent,to_agent,subject,message,status,created_at,source_task_id,task_id')
       .order('created_at', { ascending: false }).limit(40),
     db.from('studio_task_questions').select('id,task_id,asked_by,question,status,answer,asked_at,answered_at')
       .order('asked_at', { ascending: false }).limit(30),
@@ -249,14 +307,25 @@ export async function readStudioFeed(db: SupabaseClient): Promise<{ feed: Studio
     for (const row of (data ?? []) as FeedTask[]) taskMap.set(row.id, row);
   }
 
+  const handoffRows = (handoffs.data ?? []) as FeedHandoff[];
+  const questionRows = (questions.data ?? []) as FeedQuestion[];
+  const mailRows = (mail.data ?? []) as FeedMail[];
+  const eventRows = (events.data ?? []) as FeedEvent[];
+  const dismissed = await readDismissedIds(db, [
+    ...handoffRows.map((row) => `handoff:${row.id}`),
+    ...questionRows.map((row) => `question:${row.id}`),
+    ...mailRows.map((row) => `mail:${row.id}`),
+    ...eventRows.map((row) => `event:${row.id}`)
+  ]);
   const feed = buildStudioFeed({
-    handoffs: (handoffs.data ?? []) as FeedHandoff[],
+    handoffs: handoffRows,
     tasks: [...taskMap.values()],
-    questions: (questions.data ?? []) as FeedQuestion[],
-    mail: (mail.data ?? []) as FeedMail[],
-    events: (events.data ?? []) as FeedEvent[],
+    questions: questionRows,
+    mail: mailRows,
+    events: eventRows,
     ...(typeof waitingQuestions.count === 'number' ? { waitingQuestions: waitingQuestions.count } : {}),
-    ...(typeof attentionMail.count === 'number' ? { attentionMail: attentionMail.count } : {})
+    ...(typeof attentionMail.count === 'number' ? { attentionMail: attentionMail.count } : {}),
+    dismissed
   });
   return {
     feed,

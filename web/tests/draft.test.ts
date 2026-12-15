@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseDraft } from '../lib/draft.ts';
+import { parseDraft, workerFinalStatus } from '../lib/draft.ts';
+
+test('a worker step closes by itself only when nothing is left for the owner', () => {
+  const solved = { summary: 'Done', nextAction: 'Close', missing: [], draft: '' };
+  const base = { project: false, internal: false, internalDelivered: false, handoffRequested: false, handoffQueued: false, handoffFailed: false, sections: solved };
+  assert.equal(workerFinalStatus(base), 'done');
+  assert.equal(workerFinalStatus({ ...base, sections: { ...solved, draft: 'Dear Sue' } }), 'review');
+  assert.equal(workerFinalStatus({ ...base, sections: { ...solved, missing: ['Ceiling height'] } }), 'review');
+  assert.equal(workerFinalStatus({ ...base, sections: null }), 'review');
+  assert.equal(workerFinalStatus({ ...base, project: true }), 'review');
+  assert.equal(workerFinalStatus({ ...base, handoffRequested: true, handoffQueued: true }), 'done');
+  assert.equal(workerFinalStatus({ ...base, handoffRequested: true }), 'review');
+  assert.equal(workerFinalStatus({ ...base, handoffRequested: true, handoffFailed: true }), 'review');
+  assert.equal(workerFinalStatus({ ...base, internal: true, internalDelivered: true, sections: { ...solved, draft: 'Note' } }), 'done');
+  assert.equal(workerFinalStatus({ ...base, internal: true, internalDelivered: false, sections: { ...solved, draft: 'Note' } }), 'review');
+});
 
 test('draft parsing handles fenced output and rejects malformed sections for plain-text review', () => {
   const draft = { summary: 'One room.', nextAction: 'Check the floor plan.', missing: ['Ceiling height'], draft: '' };

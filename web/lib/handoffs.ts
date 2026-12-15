@@ -1,3 +1,4 @@
+import { isInternalTask } from './internal-message.ts';
 import { team, type Agent, type Task } from './studio.ts';
 import { taskQuestionBlocked, type TaskQuestion, type WaitingTaskQuestion } from './task-questions.ts';
 
@@ -355,6 +356,91 @@ export function handoffStepView(
   if (task?.status === 'done' || row.status === 'completed') return { tone: 'done', label: 'Complete' };
   if (row.status === 'accepted') return { tone: 'progress', label: `With ${name}` };
   return { tone: 'waiting', label: `Queued for ${name}` };
+}
+
+/** The task fields the handoff page needs to show an action or an outcome. */
+export interface HandoffTask extends HandoffMapTask {
+  source_ref?: string | null;
+  source_email?: string | null;
+  result?: string | null;
+  draft_sections?: { draft?: string | null; missing?: string[] | null; summary?: string | null } | null;
+  chat_message_id?: string | null;
+  mail_status?: string | null;
+  document?: { id: string; title: string; body: string } | null;
+}
+
+export type HandoffOutcome =
+  | { kind: 'working'; taskId: string; agent: Agent }
+  | { kind: 'action'; taskId: string; label: string; href: string }
+  | { kind: 'internal'; taskId: string; body: string; chatMessageId: string | null }
+  | { kind: 'email'; taskId: string; recipient: string; subject: string; body: string; mailStatus: string | null; canSend: boolean }
+  | { kind: 'document'; taskId: string; title: string; body: string }
+  | { kind: 'result'; taskId: string; body: string }
+  | { kind: 'none' };
+
+/** The task that holds the current end of a request. */
+export function handoffGroupTask(group: HandoffMapGroup, tasks: HandoffMapTasks = {}): HandoffTask | null {
+  const lastOf = (rows: Handoff[]) => rows[rows.length - 1];
+  const newest = [...group.branches]
+    .sort((a, b) => (lastOf(a.rows)?.created_at ?? '').localeCompare(lastOf(b.rows)?.created_at ?? ''))
+    .pop();
+  const id = lastOf(newest?.rows ?? [])?.task_id ?? group.rootTaskId;
+  const task = id ? tasks[id] : undefined;
+  return task ? task as HandoffTask : null;
+}
+
+/**
+ * What the owner sees at the end of a request: the outcome, or the one action
+ * still needed. A step in progress says it is being worked on and nothing more.
+ */
+export function handoffOutcome(
+  task: HandoffTask | null, questions: Pick<TaskQuestion, 'status'>[] = [], owner = true
+): HandoffOutcome {
+  if (!task) return { kind: 'none' };
+  const href = `/?task=${task.id}#review`;
+  if (questions.some((question) => question.status === 'waiting')) {
+    return { kind: 'action', taskId: task.id, label: 'Answer the question', href: `/?task=${task.id}#task-question` };
+  }
+  if (task.status === 'queued' || task.status === 'running') {
+    return { kind: 'working', taskId: task.id, agent: task.agent };
+  }
+  if (task.status === 'failed') {
+    return { kind: 'action', taskId: task.id, label: 'Needs a check', href };
+  }
+  const draft = (task.draft_sections?.draft ?? '').trim();
+  const internal = isInternalTask({
+    agent: task.agent, source_ref: task.source_ref ?? null, source_email: task.source_email ?? null
+  });
+  if (internal) {
+    const body = draft || task.result || '';
+    if (task.chat_message_id) return { kind: 'internal', taskId: task.id, body, chatMessageId: task.chat_message_id };
+    if (task.status === 'review') {
+      return { kind: 'action', taskId: task.id, label: 'Send the internal note to chat', href };
+    }
+    return { kind: 'internal', taskId: task.id, body, chatMessageId: null };
+  }
+  if (task.document) {
+    return { kind: 'document', taskId: task.id, title: task.document.title || task.title, body: task.document.body };
+  }
+  if (task.agent === 'iris' && (draft || task.result)) {
+    return { kind: 'document', taskId: task.id, title: task.title, body: draft || task.result || '' };
+  }
+  if (draft) {
+    const mailStatus = task.mail_status ?? null;
+    return {
+      kind: 'email', taskId: task.id, recipient: task.source_email ?? '', subject: task.title,
+      body: draft, mailStatus, canSend: owner && task.status === 'review' && !mailStatus
+    };
+  }
+  if (task.status === 'review') {
+    const missing = task.draft_sections?.missing ?? [];
+    return {
+      kind: 'action', taskId: task.id,
+      label: missing.length ? 'Needs more information' : 'Waiting for your review', href
+    };
+  }
+  if (task.result) return { kind: 'result', taskId: task.id, body: task.result };
+  return { kind: 'none' };
 }
 
 /** One question leg in plain words for the simplified request list. */

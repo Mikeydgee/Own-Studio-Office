@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { Radio } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { FeedItem, StudioFeed as StudioFeedData } from '../lib/studio-feed';
+import { completeFeedTask, dismissFeedItem, reportFeedIssue, type FeedActionResult } from './feed-actions';
 
 const timeFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
 const dayFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short' });
@@ -26,6 +27,10 @@ function feedKey(items: FeedItem[]) {
 export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; unavailable?: boolean }) {
   const [feed, setFeed] = useState(initial);
   const [fresh, setFresh] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [issueFor, setIssueFor] = useState<FeedItem | null>(null);
+  const [issueText, setIssueText] = useState('');
   const latest = useRef(feedKey(initial.items));
 
   useEffect(() => {
@@ -60,6 +65,56 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
       document.removeEventListener('visibilitychange', wake);
     };
   }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!issueFor) return;
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setIssueFor(null); };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [issueFor]);
+
+  const run = async (item: FeedItem, action: () => Promise<FeedActionResult>) => {
+    setBusy(item.id);
+    setNotice(null);
+    try {
+      const result = await action();
+      if (!result.ok) { setNotice(result.error); return; }
+      setFeed((current) => ({ ...current, items: current.items.filter((row) => row.id !== item.id) }));
+      setNotice(result.message);
+    } catch {
+      setNotice('The action did not finish. Try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const sendIssue = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!issueFor) return;
+    const item = issueFor;
+    setBusy(item.id);
+    setNotice(null);
+    try {
+      const result = await reportFeedIssue({
+        itemId: item.id, title: item.title, state: item.state, text: item.text, issue: issueText
+      });
+      if (!result.ok) { setNotice(result.error); return; }
+      setFeed((current) => ({ ...current, items: current.items.filter((row) => row.id !== item.id) }));
+      setNotice(result.message);
+      setIssueFor(null);
+      setIssueText('');
+    } catch {
+      setNotice('The issue did not send. Try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const chips = [
     feed.blockers.review > 0 && {
@@ -101,11 +156,15 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
     </div>
     {unavailable && <p className="studio-feed-warn muted" role="status">Some activity could not be loaded. The next update will try again.</p>}
     <p className="sr-only" role="status">{fresh ? 'New activity in the agent feed.' : ''}</p>
+    {notice && <p className="feed-notice" role="status">{notice}</p>}
     {feed.items.length
       ? <ol className="feed-list" aria-live="polite">
         {feed.items.map((item) => <li className="feed-item" key={item.id} data-tone={item.tone} data-kind={item.kind}>
           <div className="feed-item-top">
-            <span className="feed-who">{item.who}</span>
+            <span className="feed-who">
+              {item.agent && <span className="feed-pulse" data-pulse={item.pulse ?? 'idle'} aria-hidden="true" />}
+              {item.who}
+            </span>
             <time className="feed-time" dateTime={item.at}>{when(item.at)}</time>
           </div>
           <div className="feed-item-main">
@@ -114,8 +173,36 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
           </div>
           {item.text && <p className="feed-text">{item.text}</p>}
           {item.href && <Link className="feed-link" href={item.href}>Open</Link>}
+          <div className="feed-actions">
+            <button type="button" className="feed-action" disabled={busy === item.id}
+              onClick={() => void run(item, () => dismissFeedItem(item.id))}>Dismiss</button>
+            {item.task_id && item.task_status === 'review' && <button type="button" className="feed-action"
+              disabled={busy === item.id}
+              onClick={() => void run(item, () => completeFeedTask(item.task_id!))}>Complete</button>}
+            <button type="button" className="feed-action" data-kind="issue" disabled={busy === item.id}
+              onClick={() => { setIssueFor(item); setIssueText(''); }}>Issue</button>
+          </div>
         </li>)}
       </ol>
       : <p className="empty">No agent activity yet. Work appears here as the agents start.</p>}
+    {issueFor && <div className="feed-modal" role="presentation"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) setIssueFor(null); }}>
+      <div className="feed-modal-card" role="dialog" aria-modal="true" aria-labelledby="feed-issue-title">
+        <p className="eyebrow">Report an issue</p>
+        <h3 id="feed-issue-title">{issueFor.title}</h3>
+        <p className="feed-modal-state">{issueFor.state}</p>
+        <form className="stack" onSubmit={sendIssue}>
+          <label>What is the issue?
+            <textarea value={issueText} onChange={(event) => setIssueText(event.target.value)}
+              rows={4} maxLength={2000} required autoFocus
+              placeholder="Say what is wrong or what Michael should check." />
+          </label>
+          <div className="feed-modal-actions">
+            <button type="button" className="quiet" onClick={() => setIssueFor(null)}>Cancel</button>
+            <button className="button" disabled={busy === issueFor.id || issueText.trim().length < 8}>Send to Michael</button>
+          </div>
+        </form>
+      </div>
+    </div>}
   </section>;
 }

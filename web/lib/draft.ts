@@ -5,6 +5,29 @@ export interface StudioDraft {
   draft: string;
 }
 
+export interface WorkerFinalInput {
+  project: boolean;
+  internal: boolean;
+  internalDelivered: boolean;
+  handoffRequested: boolean;
+  handoffQueued: boolean;
+  handoffFailed: boolean;
+  sections: StudioDraft | null;
+}
+
+/**
+ * A finished step closes by itself when it handed work on, delivered an
+ * internal note to chat, or solved the task with nothing left for the owner.
+ * Anything that needs the owner's words or a missing fact stays in review.
+ */
+export function workerFinalStatus(input: WorkerFinalInput): 'done' | 'review' {
+  if (input.project) return 'review';
+  if (input.handoffFailed || input.handoffRequested) return input.handoffQueued && !input.handoffFailed ? 'done' : 'review';
+  if (input.internal) return input.internalDelivered ? 'done' : 'review';
+  if (input.sections && !input.sections.draft.trim() && input.sections.missing.length === 0) return 'done';
+  return 'review';
+}
+
 export function parseDraft(text: string): StudioDraft | null {
   try {
     const data = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));

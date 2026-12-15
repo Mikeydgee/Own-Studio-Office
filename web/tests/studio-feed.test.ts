@@ -8,11 +8,12 @@ import {
 } from '../lib/handoffs.ts';
 import { internalChatBody, isInternalTask } from '../lib/internal-message.ts';
 import {
-  buildStudioFeed, type FeedEvent, type FeedHandoff, type FeedMail, type FeedQuestion, type FeedTask
+  buildStudioFeed, readStudioFeed, type FeedEvent, type FeedHandoff, type FeedMail, type FeedQuestion, type FeedTask
 } from '../lib/studio-feed.ts';
 
 test('an internal message is a handoff or a chat task for Michael', () => {
   assert.equal(isInternalTask({ agent: 'michael', source_ref: 'handoff' }), true);
+  assert.equal(isInternalTask({ agent: 'michael', source_ref: 'feed' }), true);
   assert.equal(isInternalTask({ agent: 'michael', source_ref: 'chat:abc' }), true);
   assert.equal(isInternalTask({ agent: 'michael', source_ref: 'handoff', source_email: 'sue@example.com' }), false);
   assert.equal(isInternalTask({ agent: 'pam', source_ref: 'handoff' }), false);
@@ -49,7 +50,7 @@ const task = (over: Partial<FeedTask> = {}): FeedTask => ({
 const handoff = (over: Partial<FeedHandoff> = {}): FeedHandoff => ({
   id: 'h1', from_agent: 'pam', to_agent: 'michael', subject: 'Invoice and client record',
   message: 'Please set up the client and the £340 invoice.', status: 'accepted',
-  created_at: '2026-12-14T10:00:00Z', task_id: 'task-1', ...over
+  created_at: '2026-12-14T10:00:00Z', source_task_id: 'root', task_id: 'task-1', ...over
 });
 
 test('the feed says what each handoff waits on', () => {
@@ -123,6 +124,93 @@ test('a closed request row says the route and what it waits on', () => {
   assert.equal(handoffStepView({ to_agent: 'michael', status: 'accepted' }, { status: 'done' }).tone, 'done');
 });
 
+test('the feed shows a working, urgent or finished agent light', () => {
+  const tasks = [
+    task({ id: 'task-1', status: 'running' }),
+    task({ id: 'task-2', status: 'done' }),
+    task({ id: 'task-3', status: 'done' })
+  ];
+  const handoffs = [
+    handoff({ id: 'a', task_id: 'task-1', status: 'accepted', source_task_id: 'root' }),
+    handoff({ id: 'b', task_id: 'task-2', status: 'completed', source_task_id: 'task-1' }),
+    handoff({ id: 'c', task_id: 'task-3', status: 'completed', source_task_id: 'task-2' }),
+    handoff({ id: 'd', task_id: 'task-4', status: 'queued', source_task_id: 'task-3' })
+  ];
+  const events: FeedEvent[] = [
+    { id: 'e1', task_id: 'task-1', action: 'Draft failed', detail: '', at: '2026-12-14T12:00:00Z' }
+  ];
+  const feed = buildStudioFeed({ handoffs, tasks, questions: [], mail: [], events });
+  const pulse = Object.fromEntries(feed.items.map((item) => [item.id, item.pulse]));
+  assert.equal(pulse['handoff:a'], 'working');
+  assert.equal(pulse['handoff:b'], undefined);
+  assert.equal(pulse['handoff:c'], 'done-more');
+  assert.equal(pulse['event:e1'], 'urgent');
+  assert.equal(feed.items.find((item) => item.id === 'handoff:a')?.agent, 'michael');
+  assert.equal(feed.items.find((item) => item.id === 'handoff:a')?.task_status, 'running');
+});
+
+test('a dismissed feed row stays out of the list', () => {
+  const feed = buildStudioFeed({
+    handoffs: [handoff()], tasks: [task()], questions: [], mail: [], events: [],
+    dismissed: ['handoff:h1']
+  });
+  assert.equal(feed.items.length, 0);
+  assert.deepEqual(feed.blockers, { review: 1, queue: 0, failed: 0, questions: 0, mail: 0 });
+});
+
+test('a feed row is dismissed even past the old 500-row read cap', async () => {
+  const dismissalRows = Array.from({ length: 1200 }, (_, i) => ({ item_id: `event:old${i}` }));
+  dismissalRows[1199] = { item_id: 'handoff:h1' };
+  const calls: { table: string; inIds: string[] }[] = [];
+
+  const query = (table: string, rows: unknown[], counts: Record<string, number> = {}) => {
+    let options: { head?: boolean } = {};
+    let inFilter: { column: string; ids: string[] } | null = null;
+    const node: Record<string, unknown> = {
+      select(_columns?: string, opts?: { head?: boolean }) { options = opts ?? {}; return node; },
+      eq() { return node; },
+      neq() { return node; },
+      order() { return node; },
+      limit() { return node; },
+      in(column: string, ids: string[]) {
+        inFilter = { column, ids };
+        if (table === 'studio_feed_dismissals') calls.push({ table, inIds: ids });
+        return node;
+      },
+      then(resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) {
+        let data = rows;
+        if (inFilter) data = rows.filter((row) => inFilter!.ids.includes((row as Record<string, string>)[inFilter!.column]));
+        const result = options.head
+          ? { data: null, error: null, count: counts[table] ?? rows.length }
+          : { data, error: null };
+        return Promise.resolve(result).then(resolve, reject);
+      }
+    };
+    return node;
+  };
+
+  const db = {
+    from(table: string) {
+      switch (table) {
+        case 'studio_tasks': return query(table, [task()]);
+        case 'studio_handoffs': return query(table, [handoff()]);
+        case 'studio_task_questions': return query(table, []);
+        case 'studio_outbox': return query(table, []);
+        case 'studio_events': return query(table, []);
+        case 'studio_feed_dismissals': return query(table, dismissalRows);
+        default: throw new Error(`Unexpected table: ${table}`);
+      }
+    }
+  };
+
+  const { feed } = await readStudioFeed(db as never);
+  assert.equal(feed.items.length, 0);
+  assert.ok(calls.length > 0);
+  assert.ok(calls.every((call) => call.inIds.length <= 100));
+  const source = await readFile(new URL('../lib/studio-feed.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /studio_feed_dismissals'\)\.select\('item_id'\)\.limit/);
+});
+
 test('the handoff page is a short list and the reply is in prime view', async () => {
   const [handoffs, review, mail, feed] = await Promise.all([
     readFile(new URL('../app/handoffs/view.tsx', import.meta.url), 'utf8'),
@@ -131,14 +219,32 @@ test('the handoff page is a short list and the reply is in prime view', async ()
     readFile(new URL('../app/studio-feed.tsx', import.meta.url), 'utf8')
   ]);
   assert.match(handoffs, /handoff-request/);
-  assert.match(handoffs, /handoff-step/);
-  assert.doesNotMatch(handoffs, /<HandoffMap|<HandoffThread|handoff-guide|handoff-figures/);
+  assert.match(handoffs, /<HandoffMap/);
+  assert.match(handoffs, /<EmailOutcome/);
+  assert.match(handoffs, /<DocumentWindow/);
+  assert.doesNotMatch(handoffs, /handoff-step|handoff-facts|Shared facts|handoff-guide|handoff-figures/);
   assert.match(review, /Suggested email response/);
   assert.match(review, /Internal message · not an email/);
   assert.ok(review.indexOf('Suggested email response') < review.indexOf('review-columns'));
   assert.match(mail, /internal && !mail/);
   assert.match(feed, /\/api\/studio-feed/);
   assert.match(feed, /setInterval\(load, 5000\)/);
+});
+
+test('the feed has quick actions, a pulse and an issue path', async () => {
+  const [feed, actions, migration] = await Promise.all([
+    readFile(new URL('../app/studio-feed.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/feed-actions.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../supabase/migrations/20261215210000_feed_actions.sql', import.meta.url), 'utf8')
+  ]);
+  assert.match(feed, /Dismiss/);
+  assert.match(feed, /Complete/);
+  assert.match(feed, /Issue/);
+  assert.match(feed, /feed-pulse/);
+  assert.match(feed, /reportFeedIssue/);
+  assert.match(actions, /studio_review_task/);
+  assert.match(actions, /source_ref: 'feed'/);
+  assert.match(migration, /studio_feed_dismissals/);
 });
 
 test('the chat carries internal messages and marks the button', async () => {

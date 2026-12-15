@@ -4,7 +4,7 @@ import { modelConfigured } from './config';
 import { systemClient } from './supabase';
 import { fields, hasValue, verifiedProposal, type Field, type Project, type Proposal } from './project';
 import { team, type Task } from './studio';
-import { parseDraft, type StudioDraft } from './draft';
+import { parseDraft, workerFinalStatus, type StudioDraft } from './draft';
 import { parseHandoff, type HandoffRequest } from './handoffs';
 import { taskFileExcerpts } from './intake-files';
 import { generateText, ModelBudgetReached, ModelUnavailable } from './model';
@@ -51,11 +51,12 @@ async function generateReview(
     Write concise UK English for John Neal. Return a JSON object containing summary (short summary), nextAction (one recommended next action),
     missing (array of missing information), and draft (plain-text draft or an empty string).
     ${isInternalTask(task) ? 'This is an internal message for John, not an email to a customer. Write the draft as a short direct message to John; it goes to the chat, never by email.' : ''}
-    You may also include one optional handoff object with to, subject, message, data and reason when another agent must take the next action.
-    Keep the JSON small: summary at most 80 words, nextAction at most 40 words, at most 6 missing items, and draft at most 220 words.
+    Hand work on automatically with the optional handoff object whenever another agent owns the next step, or can answer or fix the problem from the shared facts, memory and approved reference. Do not stop and ask John for a fact that another agent can supply. The next agent starts by itself, so the chain continues until the work is solved or needs a fact or approval only John can give.
+    The handoff object has to, subject, message, data and reason. Keep the JSON small: summary at most 80 words, nextAction at most 40 words, at most 6 missing items, and draft at most 220 words.
     Use one of these agent keys for to: michael, pam, meredith, oscar, nick, iris, angela. By default send the handoff to michael.
     Send directly to another agent only when a specific exception applies, and put that exception in reason. Do not hand off to yourself.
     Do not send an automatic handoff to oscar; send finance questions to michael so the owner can route them.
+    Put in missing only facts or decisions that truly need John. Leave draft empty unless a customer email is the outcome. When there is no handoff, no email draft and no missing item, the work is complete and the system closes the step.
     The memory list holds facts from the whole desk. Each fact has from, area, subject and approval.
     Use a customer fact only for that customer. Use a document or process fact only for the same subject.
     A fact with approval pending or declined does not permit the action. A fact with no subject is general studio context.
@@ -159,16 +160,20 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
   const { error: saveError } = await db.from('studio_tasks')
     .update({ status: 'review', result, draft_sections: sections, ...projectResult }).eq('id', task.id).eq('claim_token', task.claim_token);
   if (saveError) throw new Error('Task result could not be recorded');
+  let internalDelivered = false;
   if (internalMessage) {
     const sent = await deliverInternalMessage(internalMessage.taskId, internalMessage.body)
       .catch(() => ({ id: null, error: true }));
     if (sent.error) console.error('Studio Desk internal message could not reach the chat');
-    else if (sections) {
-      // The words are in the chat now. Keeping the draft on the task would offer
-      // an email for a message that is internal, so it is cleared after delivery.
-      const { error: clearDraftError } = await db.from('studio_tasks')
-        .update({ draft_sections: { ...sections, draft: '' } }).eq('id', task.id);
-      if (clearDraftError) console.error('Studio Desk internal message draft could not be cleared');
+    else {
+      internalDelivered = true;
+      if (sections) {
+        // The words are in the chat now. Keeping the draft on the task would offer
+        // an email for a message that is internal, so it is cleared after delivery.
+        const { error: clearDraftError } = await db.from('studio_tasks')
+          .update({ draft_sections: { ...sections, draft: '' } }).eq('id', task.id);
+        if (clearDraftError) console.error('Studio Desk internal message draft could not be cleared');
+      }
     }
   }
   let handoffError: unknown = null;
@@ -181,8 +186,22 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
     handoffError = error;
     handoffTask = typeof queued === 'string' ? queued : null;
   }
+  const finalStatus = workerFinalStatus({
+    project: Boolean(task.project_id),
+    internal: Boolean(internalMessage),
+    internalDelivered,
+    handoffRequested: Boolean(handoff),
+    handoffQueued: Boolean(handoffTask),
+    handoffFailed: Boolean(handoffError),
+    sections
+  });
+  // A closed step leaves the review queue and clears its notification. The
+  // database trigger then marks its incoming handoff step complete.
   const { error: clearError } = await db.from('studio_tasks')
-    .update({ claim_token: null }).eq('id', task.id).eq('claim_token', task.claim_token);
+    .update({
+      claim_token: null,
+      ...(finalStatus === 'done' ? { status: 'done', closed_at: new Date().toISOString() } : {})
+    }).eq('id', task.id).eq('claim_token', task.claim_token);
   if (clearError) throw new Error('Task result could not be recorded');
   if (handoffError) console.error('Studio Desk handoff could not be queued');
   // A memory is a bonus. It must never turn a finished task into a failure.
