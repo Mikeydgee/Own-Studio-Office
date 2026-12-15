@@ -13,6 +13,7 @@ import { RefreshWorkspace } from './refresh-workspace';
 import type { StudioEvent } from './task-history';
 import type { StudioFile } from '../lib/intake-files';
 import { readWaitingCounts } from '../lib/waiting';
+import { readStudioFeed } from '../lib/studio-feed';
 import { Shell } from './shell';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +22,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
   const { db, owner, uid } = await requireMember();
   const params = await searchParams;
   const mailboxes = mailboxConfigFromEnv();
-  const [tasks, selected, mail, complete, history, files, templates, handoffs] = await Promise.all([
+  const [tasks, selected, mail, complete, history, files, templates, handoffs, chatLink, feed] = await Promise.all([
     db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,mailbox_id,created_at,project_id')
       .neq('status', 'done').order('created_at', { ascending: false }).limit(100),
     params.task && /^[\da-f-]{36}$/i.test(params.task)
@@ -40,7 +41,10 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
       .select('id,name,use_case,version,studio_email_template_revisions(revision,subject,body,status)')
       .eq('status', 'approved').order('name').limit(50) : null,
     params.task && /^[\da-f-]{36}$/i.test(params.task)
-      ? db.rpc('studio_task_handoffs', { target: params.task }) : null
+      ? db.rpc('studio_task_handoffs', { target: params.task }) : null,
+    owner && params.task && /^[\da-f-]{36}$/i.test(params.task)
+      ? db.from('studio_chat_messages').select('id').eq('task_id', params.task).maybeSingle() : null,
+    owner ? readStudioFeed(db) : null
   ]);
   const emailTemplates: EmailTemplate[] = ((templates?.data ?? []) as {
     id: string; name: string; use_case: EmailTemplate['use_case']; version: number;
@@ -113,6 +117,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     handoffTasks = Object.fromEntries(((handoffTaskRows ?? []) as HandoffMapTask[])
       .map((task) => [task.id, task]));
   }
+  const chatMessageId = typeof chatLink?.data?.id === 'string' ? chatLink.data.id : null;
   return <Shell active="today" owner={owner}>
     <RefreshWorkspace />
     <Dashboard tasks={queue} complete={(complete?.data ?? []) as Task[]} history={(history?.data ?? []) as StudioEvent[]} viewer={uid}
@@ -120,6 +125,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
       mailboxes={mailboxes} mail={(mail?.data ?? []) as Mail[]} owner={owner} params={params} templates={emailTemplates} briefing={briefing}
       taskQuestions={taskQuestions} waitingTaskQuestions={waitingTaskQuestions}
       model={modelConfigured()} outbound={owner && outboundConfigured()}
-      unavailable={Boolean(tasks.error || selected?.error || mail?.error || complete?.error || templates?.error || briefingUnavailable || taskQuestionError || waitingTaskQuestionError)} />
+      feed={feed?.feed ?? null} feedUnavailable={feed?.error} chatMessageId={chatMessageId}
+      unavailable={Boolean(tasks.error || selected?.error || mail?.error || complete?.error || templates?.error || briefingUnavailable || taskQuestionError || waitingTaskQuestionError || feed?.error)} />
   </Shell>;
 }

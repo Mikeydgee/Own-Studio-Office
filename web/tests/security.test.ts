@@ -91,6 +91,9 @@ test('migrations apply in order to a clean Postgres database', async () => {
     assert.deepEqual((await db.query<{ routine_name: string }>(
       "select routine_name from information_schema.routines where routine_name in ('studio_raise_task_question','studio_answer_task_question') order by routine_name"
     )).rows.map((row) => row.routine_name), ['studio_answer_task_question', 'studio_raise_task_question']);
+    assert.deepEqual((await db.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name='studio_chat_messages' and column_name in ('task_id','needs_input','owner_read_at') order by column_name"
+    )).rows.map((row) => row.column_name), ['needs_input', 'owner_read_at', 'task_id']);
     assert.equal((await db.query<{ count: number }>(
       "select count(*)::int as count from pg_views where schemaname='public' and viewname='studio_task_questions_latest'"
     )).rows[0].count, 1);

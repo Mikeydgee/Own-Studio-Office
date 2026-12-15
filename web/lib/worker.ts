@@ -10,6 +10,8 @@ import { taskFileExcerpts } from './intake-files';
 import { generateText, ModelBudgetReached, ModelUnavailable } from './model';
 import { approvedKnowledge } from './knowledge-context';
 import { flushMemories, parseAgentMemory, readMemory, saveMemory } from './agent-memory.ts';
+import { internalChatBody, isInternalTask } from './internal-message.ts';
+import { deliverInternalMessage } from './michael-chat.ts';
 import { mem0Settings, recallFacts, type Mem0Settings } from './mem0.ts';
 
 async function ownerUserId(): Promise<string | null> {
@@ -48,6 +50,7 @@ async function generateReview(
     `You are ${team[task.agent].name}, ${team[task.agent].role} at Own. Interior Design, Nottingham. ${team[task.agent].instruction}
     Write concise UK English for John Neal. Return a JSON object containing summary (short summary), nextAction (one recommended next action),
     missing (array of missing information), and draft (plain-text draft or an empty string).
+    ${isInternalTask(task) ? 'This is an internal message for John, not an email to a customer. Write the draft as a short direct message to John; it goes to the chat, never by email.' : ''}
     You may also include one optional handoff object with to, subject, message, data and reason when another agent must take the next action.
     Keep the JSON small: summary at most 80 words, nextAction at most 40 words, at most 6 missing items, and draft at most 220 words.
     Use one of these agent keys for to: michael, pam, meredith, oscar, nick, iris, angela. By default send the handoff to michael.
@@ -107,6 +110,7 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
   let result: string;
   let agentMemory: ReturnType<typeof parseAgentMemory> = null;
   let sections: StudioDraft | null = null;
+  let internalMessage: { taskId: string; body: string } | null = null;
   let handoff: HandoffRequest | null = null;
   let projectResult: { project_proposal: Proposal; project_version: number } | undefined;
   try {
@@ -122,6 +126,12 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
     } else {
       const output = await generateReview(task, owner, settings);
       sections = parseDraft(output);
+      // An internal message is for John, so it is sent to the chat and never
+      // kept as an email draft on the task.
+      if (sections && isInternalTask(task)) {
+        const body = internalChatBody(sections);
+        if (body) internalMessage = { taskId: task.id, body };
+      }
       agentMemory = parseAgentMemory(output);
       handoff = sections && task.agent !== 'oscar' ? parseHandoff(output, task.agent, task.title) : null;
       result = sections?.summary ?? output;
@@ -149,6 +159,18 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
   const { error: saveError } = await db.from('studio_tasks')
     .update({ status: 'review', result, draft_sections: sections, ...projectResult }).eq('id', task.id).eq('claim_token', task.claim_token);
   if (saveError) throw new Error('Task result could not be recorded');
+  if (internalMessage) {
+    const sent = await deliverInternalMessage(internalMessage.taskId, internalMessage.body)
+      .catch(() => ({ id: null, error: true }));
+    if (sent.error) console.error('Studio Desk internal message could not reach the chat');
+    else if (sections) {
+      // The words are in the chat now. Keeping the draft on the task would offer
+      // an email for a message that is internal, so it is cleared after delivery.
+      const { error: clearDraftError } = await db.from('studio_tasks')
+        .update({ draft_sections: { ...sections, draft: '' } }).eq('id', task.id);
+      if (clearDraftError) console.error('Studio Desk internal message draft could not be cleared');
+    }
+  }
   let handoffError: unknown = null;
   let handoffTask: string | null = null;
   if (handoff) {

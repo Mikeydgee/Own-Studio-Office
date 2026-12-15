@@ -338,6 +338,87 @@ export function mergeHandoffQuestions(
   return { tasks: mergedTasks, questions: [...questions.values()] };
 }
 
+export type HandoffTone = 'action' | 'progress' | 'waiting' | 'done' | 'alert';
+
+/**
+ * One handoff step in plain words. The receiving task decides the state, so a
+ * step whose desk has drafted a reply says it is waiting for the owner.
+ */
+export function handoffStepView(
+  row: Pick<Handoff, 'to_agent' | 'status'>, task?: Pick<Task, 'status'> | null
+): { tone: HandoffTone; label: string } {
+  const name = team[row.to_agent].name;
+  if (task?.status === 'review') return { tone: 'action', label: 'Waiting for your review' };
+  if (task?.status === 'failed') return { tone: 'alert', label: 'Needs a check' };
+  if (task?.status === 'running') return { tone: 'progress', label: `${name} is working on it` };
+  if (task?.status === 'queued') return { tone: 'waiting', label: `Queued for ${name}` };
+  if (task?.status === 'done' || row.status === 'completed') return { tone: 'done', label: 'Complete' };
+  if (row.status === 'accepted') return { tone: 'progress', label: `With ${name}` };
+  return { tone: 'waiting', label: `Queued for ${name}` };
+}
+
+/** One question leg in plain words for the simplified request list. */
+export function handoffQuestionView(question: Pick<TaskQuestion, 'status'>): { tone: HandoffTone; label: string } {
+  return question.status === 'waiting'
+    ? { tone: 'action', label: 'Waiting on Michael' }
+    : { tone: 'done', label: 'Michael answered' };
+}
+
+/** The people on one route, in order: ["Pam", "Michael", "Oscar"]. */
+export function handoffRouteNames(rows: Pick<Handoff, 'from_agent' | 'to_agent'>[]): string[] {
+  if (!rows.length) return [];
+  const names = [team[rows[0].from_agent].name];
+  for (const row of rows) names.push(team[row.to_agent].name);
+  return names;
+}
+
+export interface HandoffRequestSummary {
+  tone: HandoffTone;
+  label: string;
+  route: string;
+  steps: number;
+  /** The newest step, short enough to scan when the row is closed. */
+  title: string;
+  /** The task the request started from, shown only when the row is open. */
+  origin: string;
+}
+
+/**
+ * A short summary for a closed request row: the route, how many steps it has
+ * and what it waits on. This is the one line a collapsed request shows.
+ */
+export function handoffRequestSummary(
+  group: HandoffMapGroup, questions: TaskQuestion[], tasks: HandoffMapTasks = {}
+): HandoffRequestSummary {
+  const steps = group.branches.reduce((total, branch) => total + branch.rows.length, 0);
+  const first = group.branches[0];
+  const names = first ? handoffRouteNames(first.rows) : [];
+  const route = group.branches.length > 1
+    ? `${names[0]} → ${names[names.length - 1]} · ${group.branches.length} routes`
+    : names.join(' → ');
+  const lastStep = group.branches.flatMap((branch) => branch.rows)
+    .reduce<Handoff | null>((latest, row) => !latest || row.created_at > latest.created_at ? row : latest, null);
+  const title = (lastStep?.subject ?? group.title).replace(/^handoff:\s*/i, '').trim() || group.title;
+  const origin = group.rootTask?.title?.trim() || group.title;
+  if (questions.some((question) => question.status === 'waiting')) {
+    return { tone: 'action', label: 'Waiting on Michael', route, steps, title, origin };
+  }
+  const views = group.branches.flatMap((branch) => {
+    const last = branch.rows[branch.rows.length - 1];
+    const task = last?.task_id ? tasks[last.task_id] : undefined;
+    return last ? [handoffStepView(last, task)] : [];
+  });
+  if (!views.length) {
+    return questions.some((question) => question.status === 'answered')
+      ? { tone: 'done', label: 'Answered', route, steps, title, origin }
+      : { tone: 'waiting', label: 'Waiting', route, steps, title, origin };
+  }
+  const order: HandoffTone[] = ['action', 'alert', 'progress', 'waiting', 'done'];
+  const tone = order.find((candidate) => views.some((view) => view.tone === candidate)) ?? 'done';
+  const label = tone === 'done' ? 'Complete' : views.find((view) => view.tone === tone)!.label;
+  return { tone, label, route, steps, title, origin };
+}
+
 /**
  * Attach separate question legs to the group that owns their task. A task with
  * only a question has no handoff, so it still gets its own group.

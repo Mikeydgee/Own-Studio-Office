@@ -12,21 +12,57 @@ import { TaskPlanningActions } from './task-planning-actions';
 import { TaskStateActions } from './task-state-actions';
 import { TaskMail } from './task-mail';
 import type { StudioFile } from '../lib/intake-files';
+import { isInternalTask } from '../lib/internal-message';
+import { sendInternalMessageToChat } from './michael-chat/actions';
+import { CopyText } from './copy-text';
 
 
-export function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates, handoffs, handoffTasks, mailboxes, taskQuestion }: {
+export function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates, handoffs, handoffTasks, mailboxes, taskQuestion, chatMessageId }: {
   task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean; owner: boolean;
   history: StudioEvent[]; viewer?: string; files: StudioFile[]; templates: EmailTemplate[]; handoffs: Handoff[];
-  handoffTasks: HandoffMapTasks; mailboxes: Mailbox[]; taskQuestion?: TaskQuestion;
+  handoffTasks: HandoffMapTasks; mailboxes: Mailbox[]; taskQuestion?: TaskQuestion; chatMessageId?: string | null;
 }) {
   const chatMessage = chatMessageFromTask(task.source_ref);
   const waiting = taskQuestionBlocked(taskQuestion);
+  const internal = isInternalTask(task);
+  const draft = task.draft_sections?.draft?.trim() ?? '';
   const showActions = !preview || handoffs.length > 0 || !!taskQuestion;
   return <section className="review panel" aria-labelledby="review-title" id="review">
     <div className="panel-heading">
       <div><p className="eyebrow">{task.lane} · {team[task.agent].name}</p><h2 id="review-title">{task.title}</h2></div>
       <span className="status" data-status={task.status}>{taskStatusLabel[task.status]}</span>
     </div>
+    {internal
+      ? (chatMessageId || draft)
+        ? <section className="review-message" aria-label="Internal message">
+          <div className="review-message-head">
+            <p className="eyebrow">Internal message · not an email</p>
+            {chatMessageId && <Link className="text-link" href={`/?chat=${chatMessageId}`}>Open in chat</Link>}
+          </div>
+          {draft && <p className="review-message-text">{draft}</p>}
+          {!chatMessageId && <>
+            <p className="muted">Michael wrote this for you, not for a customer. Send it to the chat as a direct message.</p>
+            {draft && !preview && owner && <form action={sendInternalMessageToChat}>
+              <input type="hidden" name="task" value={task.id} />
+              <button className="button">Send to chat</button>
+            </form>}
+          </>}
+        </section>
+        : null
+      : draft
+        ? <section className="suggested-reply" aria-label="Suggested email response">
+          <div className="suggested-reply-head">
+            <div>
+              <p className="eyebrow">Suggested email response</p>
+              <p className="muted">{task.source_email ? `To ${task.source_email}` : 'Check the words, then add the recipient'}</p>
+            </div>
+            <CopyText value={draft} label="Copy reply" />
+          </div>
+          <p className="suggested-reply-text">{draft}</p>
+          {!preview && !mail && outbound && task.status === 'review' && !waiting &&
+            <a className="button" href="#prepare-email">Use this reply</a>}
+        </section>
+        : null}
     <div className="review-columns">
       <div><h3>Original brief</h3>{chatMessage
         ? <p className="muted">From {owner
@@ -37,7 +73,6 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
         <div><dt>Missing information</dt><dd>{task.draft_sections.missing.length ? <ul>{task.draft_sections.missing.map((item, index) => <li key={index}>{item}</li>)}</ul> : 'None identified'}</dd></div>
         <div><dt>Summary</dt><dd className="prose">{task.draft_sections.summary}</dd></div>
         <div><dt>Recommended next action</dt><dd className="prose">{task.draft_sections.nextAction}</dd></div>
-        {task.draft_sections.draft && <div><dt>Draft</dt><dd className="prose">{task.draft_sections.draft}</dd></div>}
       </dl> : task.result ? <p className="prose">{task.result}</p> :
         <p className="muted">{task.status === 'failed' ? 'Automatic drafting failed. Open the task for manual review.' : 'The draft will appear here when it is ready.'}</p>}</div>
     </div>
@@ -57,7 +92,8 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
         <HandoffPanel task={task} handoffs={handoffs} tasks={handoffTasks} questions={taskQuestion ? [taskQuestion] : []} owner={owner} />
         <TaskPlanningActions task={task} owner={owner} mail={mail} waiting={waiting} />
         <TaskStateActions task={task} owner={owner} model={model} mail={mail} waiting={waiting} />
-        <TaskMail task={task} mail={mail} outbound={outbound} templates={templates} mailboxes={mailboxes} waiting={waiting} />
+        <TaskMail task={task} mail={mail} outbound={outbound} templates={templates} mailboxes={mailboxes}
+          waiting={waiting} internal={internal} />
         <details className="mail"><summary>History</summary><TaskHistory events={history} viewer={viewer} /></details>
       </>}
     </div>}

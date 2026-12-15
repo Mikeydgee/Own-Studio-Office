@@ -1,17 +1,20 @@
 'use server';
 
 import { randomUUID } from 'node:crypto';
+import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 import { requireMember } from '../../lib/access';
 import { startAgentWorkNow } from '../../lib/agent-wake';
 import {
-  chatBodyLimit, chatFileLimit, cleanChatFileName, chatExtension, isChatMedia, parseChatAttachments,
-  type ChatAttachment, type ChatMessage
+  chatBodyLimit, chatColumns, chatFileLimit, chatMessage, cleanChatFileName, chatExtension,
+  isChatMedia, parseChatAttachments, type ChatAttachment, type ChatMessage, type ChatMessageRow
 } from '../../lib/chat';
+import type { StudioDraft } from '../../lib/draft';
+import { internalChatBody, isInternalTask } from '../../lib/internal-message';
 import { createChatTask } from '../../lib/chat-task';
 import { readChatMessage, readChatSearch } from '../../lib/chat-search';
 import { fileBucket } from '../../lib/intake-files';
-import { replyAsMichael } from '../../lib/michael-chat';
+import { deliverInternalMessage, replyAsMichael } from '../../lib/michael-chat';
 import { team, type Agent } from '../../lib/studio';
 import { systemClient } from '../../lib/supabase';
 
@@ -50,12 +53,12 @@ export async function sendChatMessage(form: FormData): Promise<SendChatResult> {
   const db = systemClient();
   const { data: sent, error } = await db.from('studio_chat_messages').insert({
     author: 'owner', body, state: 'sent', attachments: files.value
-  }).select('id,author,body,state,attachments,created_at').single();
+  }).select(chatColumns).single();
   if (error || !sent) return { ok: false, error: 'The message could not be saved. Try again.' };
 
   const { data: thinking, error: replyError } = await db.from('studio_chat_messages').insert({
     author: 'michael', body: '', state: 'thinking', attachments: []
-  }).select('id,author,body,state,attachments,created_at').single();
+  }).select(chatColumns).single();
   if (replyError || !thinking) {
     await db.from('studio_chat_messages').delete().eq('id', sent.id);
     return { ok: false, error: 'Michael could not start a reply. Try again.' };
@@ -63,7 +66,53 @@ export async function sendChatMessage(form: FormData): Promise<SendChatResult> {
 
   const replyId = thinking.id as string;
   after(() => replyAsMichael(replyId, uid));
-  return { ok: true, messages: [sent as ChatMessage, thinking as ChatMessage] };
+  return { ok: true, messages: [chatMessage(sent as ChatMessageRow), chatMessage(thinking as ChatMessageRow)] };
+}
+
+/** Clears the wait on important messages when the owner can see the chat. */
+export async function markChatRead(): Promise<{ ok: boolean }> {
+  const { owner } = await requireMember();
+  if (!owner) return { ok: false };
+  const { error } = await systemClient().from('studio_chat_messages')
+    .update({ owner_read_at: new Date().toISOString() })
+    .eq('author', 'michael').eq('needs_input', true).is('owner_read_at', null);
+  return { ok: !error };
+}
+
+/**
+ * Sends an internal task message to the chat instead of drafting an email.
+ * One chat message is kept per task, so a second press cannot send it twice.
+ */
+export async function sendTaskDraftToChat(taskId: string): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  const { db, owner } = await requireMember();
+  if (!owner) return { ok: false, error: 'Only the studio owner can send an internal message to the chat.' };
+  if (!uuid.test(taskId)) return { ok: false, error: 'That task could not be found.' };
+  const { data: task, error } = await db.from('studio_tasks')
+    .select('id,agent,source_ref,source_email,draft_sections,result').eq('id', taskId).maybeSingle();
+  if (error || !task) return { ok: false, error: 'That task could not be found.' };
+  if (!isInternalTask(task)) return { ok: false, error: 'Only an internal message goes to the chat.' };
+  const sections = task.draft_sections && typeof task.draft_sections === 'object'
+    ? task.draft_sections as StudioDraft : null;
+  const body = internalChatBody(sections) || String(task.result ?? '').trim().slice(0, chatBodyLimit);
+  if (!body) return { ok: false, error: 'This task has no message to send.' };
+  const sent = await deliverInternalMessage(taskId, body);
+  if (sent.error) return { ok: false, error: 'The message could not reach the chat. Try again.' };
+  if (sections?.draft) {
+    const { error: updateError } = await systemClient().from('studio_tasks')
+      .update({ draft_sections: { ...sections, draft: '' } }).eq('id', taskId);
+    if (updateError) console.error('Studio Desk internal message draft could not be cleared');
+  }
+  return { ok: true, message: sent.id ?? '' };
+}
+
+/** The task form calls this and returns to the task with a plain notice. */
+export async function sendInternalMessageToChat(form: FormData): Promise<void> {
+  const { owner } = await requireMember();
+  const id = String(form.get('task') ?? '').trim();
+  if (!owner) redirect('/?notice=denied');
+  if (!uuid.test(id)) redirect('/?notice=invalid');
+  const sent = await sendTaskDraftToChat(id);
+  redirect(`/?task=${id}&notice=${sent.ok ? 'internal-sent' : 'failed'}#review`);
 }
 
 /** Turns one owner message into a normal task for the chosen agent. */

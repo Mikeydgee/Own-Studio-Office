@@ -1,12 +1,14 @@
 'use client';
 
-import { ArrowUp, Check, FileArchive, FileText, Image as ImageIcon, Paperclip, RotateCcw, Search, Video, X } from 'lucide-react';
+import { ArrowUp, Bell, Check, FileArchive, FileText, Image as ImageIcon, Paperclip, RotateCcw, Search, Video, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   chatBodyLimit, chatFileCount, chatFileLimit, chatSearchTerm, isChatMedia, type ChatAttachment, type ChatMessage
 } from '../../lib/chat';
 import { team, type Agent } from '../../lib/studio';
-import { createTaskFromChat, loadChatMessage, prepareChatUpload, retryChatReply, searchChatMessages, sendChatMessage } from './actions';
+import {
+  createTaskFromChat, loadChatMessage, markChatRead, prepareChatUpload, retryChatReply, searchChatMessages, sendChatMessage
+} from './actions';
 import './chat.css';
 
 const accepted = 'image/*,video/*,.zip,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.json';
@@ -64,6 +66,8 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, 
   return <li className="chat-message" data-author={mine ? 'owner' : 'michael'} data-state={message.state}>
     {!mine && <MichaelPortrait size={26} />}
     <div className="chat-bubble">
+      {message.needs_input && message.state === 'sent' &&
+        <span className="chat-needs-input"><Bell size={11} aria-hidden /> Needs your input</span>}
       {message.state === 'thinking'
         ? <p className="chat-typing" aria-label="Michael is thinking"><span /><span /><span /></p>
         : message.state === 'failed'
@@ -89,6 +93,8 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, 
         </li>)}
       </ul>}
       {message.state !== 'thinking' && <div className="chat-message-foot">
+        {!mine && message.task_id && message.state === 'sent' &&
+          <a className="chat-task" href={`/?task=${message.task_id}#review`}>Open task</a>}
         <time dateTime={message.created_at}>{dated
           ? `${dateFormat.format(new Date(message.created_at))} · ${timeFormat.format(new Date(message.created_at))}`
           : timeFormat.format(new Date(message.created_at))}</time>
@@ -123,7 +129,7 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, 
   </li>;
 }
 
-export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
+export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatMessage[]; initialNeedsInput?: number }) {
   const [messages, setMessages] = useState<ChatMessage[]>(initial);
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -131,6 +137,7 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
   const [phase, setPhase] = useState('');
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(false);
+  const [needsInput, setNeedsInput] = useState(initialNeedsInput);
   const [sending, setSending] = useState(false);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [creatingTask, setCreatingTask] = useState<string | null>(null);
@@ -158,7 +165,7 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
       try {
         const response = await fetch('/api/michael-chat', { cache: 'no-store' });
         if (!response.ok) return;
-        const data = await response.json() as { messages?: ChatMessage[] };
+        const data = await response.json() as { messages?: ChatMessage[]; needsInput?: number };
         if (!alive || !Array.isArray(data.messages)) return;
         const last = data.messages.filter((message) => message.author === 'michael').at(-1);
         const before = messagesRef.current.filter((message) => message.author === 'michael').at(-1);
@@ -166,6 +173,7 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
           setUnread(true);
         }
         setMessages(data.messages);
+        setNeedsInput(typeof data.needsInput === 'number' ? data.needsInput : 0);
       } catch {
         // Keep the messages already on screen. The next poll tries again.
       }
@@ -175,6 +183,15 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
     return () => { alive = false; window.clearInterval(timer); };
     // `pendingReply` and `open` decide the poll speed and the unread dot.
   }, [pendingReply, open]);
+
+  // An important message clears its wait when the owner can see the chat. The
+  // desktop rail is always visible, so it clears there too.
+  useEffect(() => {
+    if (needsInput <= 0) return;
+    if (!open && !window.matchMedia('(min-width: 1181px)').matches) return;
+    setNeedsInput(0);
+    void markChatRead().catch(() => {});
+  }, [needsInput, open]);
 
   useEffect(() => {
     const list = listRef.current;
@@ -386,10 +403,18 @@ export function MichaelChat({ initial }: { initial: ChatMessage[] }) {
 
   return <>
     <button ref={launcherRef} className="michael-launcher" type="button" onClick={openChat}
-      data-open={open} tabIndex={open ? -1 : 0} aria-hidden={open ? true : undefined}
-      aria-label="Chat with Michael" aria-expanded={open} aria-controls="michael-chat">
+      data-open={open} data-attention={needsInput > 0 ? 'true' : undefined} tabIndex={open ? -1 : 0}
+      aria-hidden={open ? true : undefined}
+      aria-label={needsInput > 0
+        ? `Chat with Michael. ${needsInput} important ${needsInput === 1 ? 'message is' : 'messages are'} waiting for your input.`
+        : 'Chat with Michael'}
+      aria-expanded={open} aria-controls="michael-chat">
       <MichaelPortrait size={46} />
-      {unread && !open && <span className="michael-launcher-dot" aria-label="New reply from Michael" />}
+      {needsInput > 0 && !open
+        ? <span className="michael-launcher-alert" aria-hidden="true">
+          <Bell size={12} />{needsInput > 1 ? <b>{needsInput}</b> : null}
+        </span>
+        : unread && !open && <span className="michael-launcher-dot" aria-label="New reply from Michael" />}
     </button>
     {open && <button className="michael-scrim" type="button" onClick={() => setOpen(false)} aria-label="Close the chat" />}
     <section ref={chatRef} id="michael-chat" className="michael-chat" data-open={open}

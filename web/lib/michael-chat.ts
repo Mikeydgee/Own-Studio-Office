@@ -2,7 +2,10 @@ import 'server-only';
 import { flushMemories, parseMemoryReply, readMemory, readPendingFacts, remember } from './agent-memory.ts';
 import { mem0Settings, recallFacts } from './mem0.ts';
 import { wordDocument } from './attachment-input.ts';
-import { chatBodyLimit, type ChatAttachment, type ChatMessage } from './chat.ts';
+import {
+  chatBodyLimit, chatColumns, chatMessage, chatNeedsInput,
+  type ChatAttachment, type ChatMessage, type ChatMessageRow
+} from './chat.ts';
 import { zipTexts } from './chat-zip.ts';
 import { modelConfigured } from './config.ts';
 import { documentExcerpt } from './document-text.ts';
@@ -16,14 +19,39 @@ const recentLimit = 60;
 
 /** The last messages, oldest first. Polling returns the same shape. */
 export async function loadChat(): Promise<ChatMessage[]> {
+  return (await loadChatState()).messages;
+}
+
+/** The last messages and how many important ones still need the owner's input. */
+export async function loadChatState(): Promise<{ messages: ChatMessage[]; needsInput: number }> {
   const db = await sessionClient();
   const { data, error } = await db.from('studio_chat_messages')
-    .select('id,author,body,state,attachments,created_at')
+    .select(chatColumns)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(recentLimit);
   if (error) throw new Error('Chat unavailable');
-  return [...((data ?? []) as ChatMessage[])].reverse();
+  const messages = [...((data ?? []) as ChatMessageRow[])].reverse().map(chatMessage);
+  return { messages, needsInput: chatNeedsInput(messages) };
+}
+
+/**
+ * An internal message for John goes to the chat with Michael, not to an email
+ * draft. The task link allows one message per task, even when the worker retries.
+ */
+export async function deliverInternalMessage(taskId: string, body: string): Promise<{ id: string | null; error: boolean }> {
+  const clean = body.trim().slice(0, chatBodyLimit);
+  if (!clean) return { id: null, error: false };
+  const db = systemClient();
+  const { data, error } = await db.from('studio_chat_messages').insert({
+    author: 'michael', body: clean, state: 'sent', attachments: [], needs_input: true, task_id: taskId
+  }).select('id').single();
+  if (error?.code === '23505') {
+    const { data: existing } = await db.from('studio_chat_messages').select('id').eq('task_id', taskId).maybeSingle();
+    return { id: typeof existing?.id === 'string' ? existing.id : null, error: false };
+  }
+  if (error || !data) return { id: null, error: true };
+  return { id: data.id as string, error: false };
 }
 
 /** Text from the newest message's PDF, Word, text, CSV and zip files. Images and video stay unread. */

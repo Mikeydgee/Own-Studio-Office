@@ -7,9 +7,12 @@ import type { EmailTemplate } from '../lib/email-template';
 import type { Mailbox } from '../lib/mailboxes';
 
 /** The task's mail history and the owner's approved send path. */
-export function TaskMail({ task, mail, outbound, templates, mailboxes, waiting }: {
-  task: Task; mail?: Mail; outbound: boolean; templates: EmailTemplate[]; mailboxes: Mailbox[]; waiting: boolean;
+export function TaskMail({ task, mail, outbound, templates, mailboxes, waiting, internal }: {
+  task: Task; mail?: Mail; outbound: boolean; templates: EmailTemplate[]; mailboxes: Mailbox[];
+  waiting: boolean; internal: boolean;
 }) {
+  // An internal message goes to the chat, never to a customer by email.
+  if (internal && !mail) return null;
   const sendMailboxes = mailboxes.filter((mailbox) => mailbox.enabled && mailbox.send_agents.includes(task.agent));
   const defaultMailbox = sendMailboxes.find((mailbox) => mailbox.id === task.mailbox_id)?.id ?? '';
   const sentFrom = mail?.mailbox_id ? mailboxes.find((mailbox) => mailbox.id === mail.mailbox_id) : null;
@@ -33,9 +36,9 @@ export function TaskMail({ task, mail, outbound, templates, mailboxes, waiting }
     </>}
   </details>;
 
-  if (!outbound || task.status !== 'review' || waiting) return null;
+  if (internal || !outbound || task.status !== 'review' || waiting) return null;
   return <>
-    <details className="mail">
+    <details className="mail" id="prepare-email" open={Boolean(task.draft_sections?.draft)}>
       <summary>Prepare an email</summary>
       <form action={approveEmail} className="stack">
         <input type="hidden" name="task" value={task.id} />

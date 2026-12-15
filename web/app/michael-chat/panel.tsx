@@ -1,5 +1,5 @@
 import { requireMember } from '../../lib/access';
-import { loadChat } from '../../lib/michael-chat';
+import { loadChatState } from '../../lib/michael-chat';
 import type { ChatMessage } from '../../lib/chat';
 import { MichaelChat } from './chat';
 
@@ -8,10 +8,13 @@ export async function MichaelChatPanel() {
   const { owner } = await requireMember();
   if (!owner) return null;
   let messages: ChatMessage[] = [];
+  let needsInput = 0;
   try {
-    messages = await loadChat();
+    const state = await loadChatState();
+    messages = state.messages;
+    needsInput = state.needsInput;
   } catch {
     // The chat still opens; the next poll fills it.
   }
-  return <MichaelChat initial={messages} />;
+  return <MichaelChat initial={messages} initialNeedsInput={needsInput} />;
 }

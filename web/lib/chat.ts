@@ -22,7 +22,41 @@ export interface ChatMessage {
   state: ChatState;
   attachments: ChatAttachment[];
   created_at: string;
+  /** An important message that still needs the owner's input. */
+  needs_input?: boolean;
+  /** The task this message came from, when an agent sent it. */
+  task_id?: string | null;
 }
+
+/** The chat row as stored. The read time clears the wait for the owner's input. */
+export interface ChatMessageRow {
+  id: string;
+  author: ChatAuthor;
+  body: string;
+  state: ChatState;
+  attachments: ChatAttachment[];
+  created_at: string;
+  needs_input?: boolean | null;
+  owner_read_at?: string | null;
+  task_id?: string | null;
+}
+
+export const chatColumns = 'id,author,body,state,attachments,created_at,needs_input,owner_read_at,task_id';
+
+/** One message in the shape the chat uses. Only an unread Michael message needs input. */
+export function chatMessage(row: ChatMessageRow): ChatMessage {
+  return {
+    id: row.id, author: row.author, body: row.body, state: row.state,
+    attachments: Array.isArray(row.attachments) ? row.attachments : [],
+    created_at: row.created_at,
+    needs_input: row.author === 'michael' && Boolean(row.needs_input) && !row.owner_read_at,
+    task_id: row.task_id ?? null
+  };
+}
+
+/** How many important messages are still waiting for the owner to see them. */
+export const chatNeedsInput = (messages: Pick<ChatMessage, 'author' | 'needs_input'>[]) =>
+  messages.filter((message) => message.author === 'michael' && message.needs_input).length;
 
 const media = new Set([
   'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/heic', 'image/heif',

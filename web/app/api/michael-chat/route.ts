@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
+import { chatColumns, chatMessage, chatNeedsInput, type ChatMessageRow } from '../../../lib/chat';
 import { sessionClient } from '../../../lib/supabase';
-import type { ChatMessage } from '../../../lib/chat';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,11 +16,11 @@ export async function GET() {
   if (member?.role !== 'owner') return NextResponse.json({ error: 'Only the owner reads this chat.' }, { status: 403 });
 
   const { data: rows, error } = await db.from('studio_chat_messages')
-    .select('id,author,body,state,attachments,created_at')
+    .select(chatColumns)
     .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(60);
   if (error) return NextResponse.json({ error: 'The chat is unavailable.' }, { status: 503 });
 
-  return NextResponse.json({
-    messages: [...((rows ?? []) as ChatMessage[])].reverse()
-  }, { headers: { 'Cache-Control': 'private, no-store' } });
+  const messages = [...((rows ?? []) as ChatMessageRow[])].reverse().map(chatMessage);
+  return NextResponse.json({ messages, needsInput: chatNeedsInput(messages) },
+    { headers: { 'Cache-Control': 'private, no-store' } });
 }
