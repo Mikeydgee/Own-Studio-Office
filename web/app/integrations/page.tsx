@@ -57,7 +57,8 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
   const deliveryStamp = new Intl.DateTimeFormat('en-GB', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London'
   });
-  return <Shell active="integrations" owner><MailboxSettings mailboxes={mailboxes} settings={settings} notice={mailboxNotice}
+  return <Shell active="integrations" owner><p className="project-buttons access-review-link"><a className="button secondary" href="/integrations/access">Access review</a></p>
+  <MailboxSettings mailboxes={mailboxes} settings={settings} notice={mailboxNotice}
     sendingReady={outboundConfigured()} webhookReady={inboundConfigured()} deskUrl={process.env.STUDIO_DESK_URL} />
   <Integrations settings={settings} supabaseNotice={supabase} resendNotice={resend} calendarNotice={calendar} ownerUid={uid} ownerEmail={email}
     outboundIssue={outboundProblem() ?? undefined} retryable={(retryable?.data ?? []) as RetryableMail[]} mailNotice={mail} health={{

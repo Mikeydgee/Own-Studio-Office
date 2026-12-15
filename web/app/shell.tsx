@@ -1,15 +1,17 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowUpRight, BookOpen, ChevronDown, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, PackageSearch, ReceiptText, Search, Send, Settings, TrendingUp, Users } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ChevronDown, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, PackageSearch, ReceiptText, Search, Send, Settings, ShieldCheck, TrendingUp, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { londonToday } from '../lib/growth';
 import { loadNavBadges, type NavBadges } from '../lib/nav-badges';
+import { sessionClient } from '../lib/supabase';
 import { signOut } from './auth-actions';
 import { QuickAdd } from './quick-add/view';
 import { RegisterStudioWorker } from './register-studio-worker';
 import { OwnerNoticeBar } from './notifications/notice-bar';
 import { SearchShortcut } from './search-shortcut';
 import { MichaelChatPanel } from './michael-chat/panel';
+import { MobileNav, type MobileNavItem } from './mobile-nav';
 
 export function Wordmark() {
   return <div className="brand">
@@ -18,10 +20,21 @@ export function Wordmark() {
   </div>;
 }
 
-export async function Shell({ active, owner, preview, children }: {
-  active: 'today' | 'brief' | 'office' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations'; owner: boolean; preview?: boolean; children: ReactNode;
+async function signedInEmail() {
+  try {
+    const db = await sessionClient();
+    const { data } = await db.auth.getClaims();
+    return typeof data?.claims?.email === 'string' ? data.claims.email : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function Shell({ active, owner, preview, email, children }: {
+  active: 'today' | 'brief' | 'office' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security'; owner: boolean; preview?: boolean; email?: string; children: ReactNode;
 }) {
   const badges: NavBadges = preview ? {} : await loadNavBadges();
+  const accountEmail = email ?? (preview ? undefined : await signedInEmail());
   const items = [
     { key: 'today', label: 'Today', icon: CalendarDays, path: preview ? '/preview' : '/' },
     ...(owner ? [{ key: 'brief' as const, label: 'Studio brief', icon: FileText, path: preview ? '/preview?view=brief' : '/brief' }] : []),
@@ -39,7 +52,8 @@ export async function Shell({ active, owner, preview, children }: {
     ...(!preview ? [{ key: 'knowledge' as const, label: 'Knowledge', icon: BookOpen, path: '/knowledge' }] : []),
     ...(!preview ? [{ key: 'templates' as const, label: 'Templates', icon: Mail, path: '/templates' }] : []),
     ...(owner && !preview ? [{ key: 'own-site', label: 'own.site', icon: Globe, path: '/own.site' }] : []),
-    ...(owner ? [{ key: 'integrations', label: 'Integrations', icon: Plug, path: preview ? '/preview?view=integrations' : '/integrations' }] : [])
+    ...(owner ? [{ key: 'integrations', label: 'Integrations', icon: Plug, path: preview ? '/preview?view=integrations' : '/integrations' }] : []),
+    ...(!preview ? [{ key: 'security' as const, label: 'Security', icon: ShieldCheck, path: '/security' }] : [])
   ];
   const byKey = new Map<string, (typeof items)[number]>(items.map((item) => [item.key, item] as const));
   const pick = (...keys: string[]) => keys.flatMap((key) => {
@@ -50,13 +64,17 @@ export async function Shell({ active, owner, preview, children }: {
   const groups = [
     { key: 'crm', label: 'CRM', icon: Users, items: pick('bookings', 'enquiries', 'questions', 'follow-ups', 'customers') },
     { key: 'own-ops', label: 'Own-Ops', icon: BriefcaseBusiness, items: pick('finance', 'sourcing', 'growth') },
-    { key: 'settings', label: 'Settings', icon: Settings, items: pick('integrations', 'templates', 'knowledge') }
+    { key: 'settings', label: 'Settings', icon: Settings, items: pick('integrations', 'security', 'templates', 'knowledge') }
   ];
   const groupedKeys = new Set(groups.flatMap((group) => group.items.map((item) => item.key)));
   const primary = items.filter((item) => !groupedKeys.has(item.key));
   const countFor = (key: string) => badges[key] ?? 0;
   const badge = (count: number) => count > 0 &&
     <span className="nav-badge" aria-hidden="true">{count > 9 ? '9+' : count}</span>;
+  const groupLabelFor = (key: string) => groups.find((group) => group.items.some((item) => item.key === key))?.label;
+  const mobileItems: MobileNavItem[] = items.map((item) => ({
+    key: item.key, label: item.label, path: item.path, badge: countFor(item.key), group: groupLabelFor(item.key)
+  }));
   const navLink = (item: (typeof items)[number]) => {
     const count = countFor(item.key);
     return <Link className="nav-link" aria-current={active === item.key ? 'page' : undefined} key={item.key} href={item.path}
@@ -69,6 +87,7 @@ export async function Shell({ active, owner, preview, children }: {
     <SearchShortcut preview={preview} />
     {!preview && <QuickAdd owner={owner} today={londonToday()} />}
     <a className="skip-link" href="#main">Skip to workspace</a>
+    <MobileNav items={mobileItems} active={active} email={accountEmail} preview={preview} />
     <aside className="sidebar">
       <Link className="brand-link" href={preview ? '/preview' : '/'} aria-label="Own. Studio Desk home"><Wordmark /></Link>
       <form className="sidebar-search" action={preview ? '/preview' : '/search'} method="get" role="search">
@@ -93,9 +112,15 @@ export async function Shell({ active, owner, preview, children }: {
       <div className="sidebar-footer">
         <p>Own. Interior Design</p>
         <a href="https://www.own-id.co.uk/" target="_blank" rel="noreferrer">Studio website <ArrowUpRight size={13} aria-hidden /></a>
-        {preview ? <span className="preview-label">Sample workspace</span> : <form action={signOut}>
-          <button className="quiet sign-out"><LogOut size={15} aria-hidden /> Sign out</button>
-        </form>}
+        {preview ? <span className="preview-label">Sample workspace</span> : <>
+          <div className="sidebar-account">
+            {accountEmail && <p className="sidebar-account-email">{accountEmail}</p>}
+            <Link className="sidebar-account-link" href="/security"><ShieldCheck size={14} aria-hidden /> Security</Link>
+          </div>
+          <form action={signOut}>
+            <button className="quiet sign-out"><LogOut size={15} aria-hidden /> Sign out</button>
+          </form>
+        </>}
       </div>
     </aside>
     <main id="main" className="workspace" tabIndex={-1}>

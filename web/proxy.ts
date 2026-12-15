@@ -13,7 +13,8 @@ export async function proxy(request: NextRequest) {
   const { url: storageUrl, publishableKey } = studioSupabaseSettings();
   let storageOrigin: string | undefined;
   try { storageOrigin = storageUrl ? new URL(storageUrl).origin : undefined; } catch { storageOrigin = undefined; }
-  const policy = pagePolicy(nonce, process.env.NODE_ENV === 'development', storageOrigin);
+  const turnstile = Boolean(process.env.TURNSTILE_SECRET_KEY || process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+  const policy = pagePolicy(nonce, process.env.NODE_ENV === 'development', storageOrigin, turnstile);
   const headers = new Headers(request.headers);
   headers.set('content-security-policy', policy);
   // A forwarder can send the internal host in x-forwarded-host while the
@@ -59,4 +60,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ['/', '/sign-in', '/mfa', '/office', '/brief', '/finance', '/growth', '/growth/:path*', '/search', '/knowledge', '/handoffs', '/templates', '/templates/library', '/templates/fill/:path*', '/enquiries', '/questions', '/follow-ups', '/answers', '/projects/:path*', '/sourcing', '/sourcing/:path*', '/book', '/bookings', '/bookings/:path*', '/booking/:path*', '/customers', '/own.site', '/integrations', '/preview', '/client/:path*'] };
+export const config = { matcher: ['/', '/sign-in', '/mfa', '/security', '/office', '/brief', '/finance', '/growth', '/growth/:path*', '/search', '/knowledge', '/handoffs', '/templates', '/templates/library', '/templates/fill/:path*', '/enquiries', '/questions', '/follow-ups', '/answers', '/projects/:path*', '/sourcing', '/sourcing/:path*', '/book', '/bookings', '/bookings/:path*', '/booking/:path*', '/customers', '/own.site', '/integrations', '/preview', '/client/:path*'] };

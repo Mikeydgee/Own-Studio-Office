@@ -1,3 +1,5 @@
+import { authSessionActive } from '../../../lib/access';
+import { recordSessionTouch } from '../../../lib/session-touch';
 import { sessionClient, systemClient } from '../../../lib/supabase';
 import { cleanChatFileName } from '../../../lib/chat';
 import { fileBucket } from '../../../lib/intake-files';
@@ -13,6 +15,8 @@ export async function GET(request: Request) {
   const { data } = await db.auth.getClaims();
   const userId = data?.claims?.sub;
   if (!userId) return new Response(null, { status: 401 });
+  if (!(await authSessionActive(db, data?.claims?.session_id))) return new Response(null, { status: 401 });
+  await recordSessionTouch(db);
   const { data: member } = await db.from('studio_members').select('role')
     .eq('user_id', userId).eq('enabled', true).maybeSingle();
   if (member?.role !== 'owner') return new Response(null, { status: 403 });

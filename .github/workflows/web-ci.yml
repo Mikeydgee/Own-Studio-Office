@@ -38,3 +38,14 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
+      - name: Dependency advisory report (non-blocking)
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high --json > npm-audit.json
+      - name: Upload advisory report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-audit
+          path: web/npm-audit.json
+          if-no-files-found: ignore
+          retention-days: 14

@@ -51,6 +51,11 @@ async function install() {
     create schema storage;
     create table storage.buckets (id text primary key, name text not null, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     create table auth.users (id uuid primary key);
+    create table auth.sessions (
+      id uuid primary key, user_id uuid not null references auth.users(id) on delete cascade,
+      created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+      factor_id uuid, aal text, refreshed_at timestamptz, user_agent text, ip inet
+    );
     create function auth.jwt() returns jsonb language sql stable as $$
       select current_setting('request.jwt.claims', true)::jsonb
     $$;
@@ -58,6 +63,7 @@ async function install() {
       select (auth.jwt()->>'sub')::uuid
     $$;
     grant usage on schema auth to anon, authenticated, service_role;
+    grant select on auth.sessions to service_role;
     insert into auth.users values ('${ids.owner}'), ('${ids.staff}'), ('${ids.customer}');
   `);
   const directory = new URL('../supabase/migrations/', import.meta.url);
@@ -86,7 +92,8 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_webhook_endpoints', 'studio_webhook_deliveries', 'studio_webhook_attempts',
       'studio_api_tokens', 'studio_api_activity', 'studio_api_idempotency', 'studio_inbound_events',
       'studio_expenses', 'studio_handoffs', 'studio_social_plans', 'studio_task_questions',
-      'studio_feed_dismissals']) {
+      'studio_feed_dismissals', 'studio_auth_session_meta', 'studio_security_events',
+      'studio_auth_throttle', 'studio_security_notify_log', 'studio_security_failures']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
     assert.deepEqual((await db.query<{ routine_name: string }>(
@@ -196,9 +203,9 @@ test('migrations apply in order to a clean Postgres database', async () => {
   }
 });
 
-async function assume(db: PGlite, role: 'authenticated' | 'anon' | 'service_role', sub?: string, aal?: string) {
+async function assume(db: PGlite, role: 'authenticated' | 'anon' | 'service_role', sub?: string, aal?: string, sessionId?: string) {
   await db.exec(`set role ${role}`);
-  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal })]);
+  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal, session_id: sessionId })]);
 }
 
 test('suppressed addresses stay owner-visible and a customer reply queues one approved email', async () => {
@@ -2342,6 +2349,57 @@ test('studio data requires current membership and MFA, and finance and sending r
     await assume(db, 'service_role');
     assert.deepEqual((await db.query('select * from studio_claim_mail()')).rows, []);
     assert.deepEqual((await db.query('select status from studio_outbox')).rows, [{ status: 'attention' }]);
+  } finally {
+    await db.close();
+  }
+});
+
+test('a member reviews and ends only their own Auth sessions, never the current window', async () => {
+  const db = await install();
+  try {
+    const current = '40000000-0000-4000-8000-000000000001';
+    const other = '40000000-0000-4000-8000-000000000002';
+    const staffSession = '40000000-0000-4000-8000-000000000003';
+    await db.query(`insert into auth.sessions(id,user_id,created_at,updated_at,refreshed_at,aal,user_agent,ip) values
+      ($1,$4,'2026-12-15T09:00:00Z','2026-12-15T10:00:00Z','2026-12-15T10:00:00Z','aal2','Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36','203.0.113.5'),
+      ($2,$4,'2026-12-14T08:00:00Z','2026-12-14T08:00:00Z','2026-12-14T08:00:00Z','aal2','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1','198.51.100.9'),
+      ($3,$5,'2026-12-15T11:00:00Z','2026-12-15T11:00:00Z',null,'aal2','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36','192.0.2.4')`,
+      [current, other, staffSession, ids.owner, ids.staff]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal1', current);
+    await assert.rejects(db.query('select * from studio_auth_session_list()'), /not authorized/);
+    await assert.rejects(db.query('select studio_auth_session_revoke($1)', [other]), /not authorized/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2', current);
+    await db.query("select studio_auth_session_touch($1,$2,$3,$4,$5)", [
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36',
+      '203.0.113.5', 'London', 'England', 'GB'
+    ]);
+    const listed = await db.query<{ session_id: string; city: string | null; country: string | null; is_current: boolean }>(
+      'select session_id, city, country, is_current from studio_auth_session_list() order by session_id'
+    );
+    assert.deepEqual(listed.rows, [
+      { session_id: current, city: 'London', country: 'GB', is_current: true },
+      { session_id: other, city: null, country: null, is_current: false }
+    ]);
+    assert.equal((await db.query<{ active: boolean }>('select studio_auth_session_active() as active')).rows[0].active, true);
+    assert.equal((await db.query<{ outcome: string }>('select studio_auth_session_revoke($1) as outcome', [current])).rows[0].outcome, 'current');
+
+    await assume(db, 'authenticated', ids.staff, 'aal2', staffSession);
+    assert.equal((await db.query<{ outcome: string }>('select studio_auth_session_revoke($1) as outcome', [other])).rows[0].outcome, 'missing');
+    assert.deepEqual((await db.query('select session_id from studio_auth_session_list()')).rows, [{ session_id: staffSession }]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2', current);
+    assert.equal((await db.query<{ outcome: string }>('select studio_auth_session_revoke($1) as outcome', [other])).rows[0].outcome, 'revoked');
+    assert.deepEqual((await db.query('select session_id from studio_auth_session_list()')).rows, [{ session_id: current }]);
+    await assume(db, 'service_role');
+    const { rows: [remaining] } = await db.query<{ owner_sessions: number }>('select count(*)::int as owner_sessions from auth.sessions where user_id=$1', [ids.owner]);
+    assert.equal(remaining.owner_sessions, 1);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2', other);
+    assert.equal((await db.query<{ active: boolean }>('select studio_auth_session_active() as active')).rows[0].active, false);
+    await assume(db, 'authenticated', ids.owner, 'aal2', current);
+    assert.equal((await db.query<{ active: boolean }>('select studio_auth_session_active() as active')).rows[0].active, true);
   } finally {
     await db.close();
   }
@@ -5143,6 +5201,158 @@ test('shared memory keeps a fact and its context across agents', async () => {
     assert.equal(afterDuplicate.facts.filter(
       (fact) => fact.body.toLowerCase() === 'harts wants the snug oak sample.'
     ).length, 1);
+  } finally {
+    await db.close();
+  }
+});
+
+test('security events are recorded and read only for the signed-in member', async () => {
+  const db = await install();
+  try {
+    const ownerSession = '50000000-0000-4000-8000-000000000001';
+    await db.query("insert into auth.sessions(id,user_id,aal) values ($1,$2,'aal2')", [ownerSession, ids.owner]);
+    await assume(db, 'authenticated', ids.owner, 'aal2', ownerSession);
+    const { rows: [recorded] } = await db.query<{ id: string }>(
+      "select studio_security_event_record('passkey_added', '{\"passkey_id\":\"abc123\",\"token\":\"secret\"}'::jsonb) as id"
+    );
+    assert.ok(recorded.id);
+    assert.deepEqual((await db.query<{ event: string }>('select event from studio_security_event_list(20)')).rows, [{ event: 'passkey_added' }]);
+    await assume(db, 'authenticated', ids.staff, 'aal2', ownerSession);
+    assert.deepEqual((await db.query('select * from studio_security_event_list(20)')).rows, []);
+    await assume(db, 'anon');
+    await assert.rejects(db.query('select * from studio_security_event_list(20)'));
+  } finally {
+    await db.close();
+  }
+});
+
+test('an owner reviews members, ends their sessions and cannot disable themselves', async () => {
+  const db = await install();
+  try {
+    const current = '51000000-0000-4000-8000-000000000001';
+    const staffSession = '51000000-0000-4000-8000-000000000002';
+    await db.query("insert into auth.sessions(id,user_id,aal) values ($1,$3,'aal2'),($2,$4,'aal2')",
+      [current, staffSession, ids.owner, ids.staff]);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2', staffSession);
+    await assert.rejects(db.query('select * from studio_owner_member_list()'), /not authorized/);
+    await assert.rejects(db.query('select * from studio_owner_member_sessions($1)', [ids.owner]), /not authorized/);
+    await assert.rejects(db.query('select studio_owner_revoke_member_sessions($1,null)', [ids.owner]), /not authorized/);
+    await assert.rejects(db.query('select studio_owner_set_member_enabled($1,false)', [ids.owner]), /not authorized/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal1', current);
+    await assert.rejects(db.query('select * from studio_owner_member_list()'), /not authorized/);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2', current);
+    const listed = await db.query<{ user_id: string; session_count: number }>(
+      'select user_id, session_count from studio_owner_member_list() order by user_id'
+    );
+    assert.deepEqual(listed.rows, [
+      { user_id: ids.owner, session_count: 1 },
+      { user_id: ids.staff, session_count: 1 }
+    ]);
+    assert.equal((await db.query('select * from studio_owner_member_sessions($1)', [ids.staff])).rows.length, 1);
+    assert.equal((await db.query<{ count: number }>('select studio_owner_revoke_member_sessions($1,null) as count', [ids.staff])).rows[0].count, 1);
+    await assume(db, 'service_role');
+    assert.equal((await db.query('select * from auth.sessions where user_id=$1', [ids.staff])).rows.length, 0);
+    assert.equal((await db.query('select * from auth.sessions where user_id=$1', [ids.owner])).rows.length, 1);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2', current);
+    assert.equal((await db.query<{ ok: boolean }>('select studio_owner_set_member_enabled($1,false) as ok', [ids.owner])).rows[0].ok, false);
+    assert.equal((await db.query<{ ok: boolean }>('select studio_owner_set_member_enabled($1,false) as ok', [ids.staff])).rows[0].ok, true);
+    await assume(db, 'service_role');
+    assert.equal((await db.query<{ enabled: boolean }>('select enabled from studio_members where user_id=$1', [ids.staff])).rows[0].enabled, false);
+    await assume(db, 'authenticated', ids.owner, 'aal2', current);
+    assert.equal((await db.query<{ ok: boolean }>('select studio_owner_set_member_enabled($1,true) as ok', [ids.staff])).rows[0].ok, true);
+  } finally {
+    await db.close();
+  }
+});
+
+test('sign-in throttle limits attempts per bucket, resets its window and stores no raw address', async () => {
+  const db = await install();
+  try {
+    const bucket = 'b'.repeat(40);
+    await assume(db, 'anon');
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const { rows } = await db.query<{ allowed: boolean }>('select studio_auth_throttle_take($1,3,600) as allowed', [bucket]);
+      assert.equal(rows[0].allowed, true, `attempt ${attempt}`);
+    }
+    assert.equal((await db.query<{ allowed: boolean }>('select studio_auth_throttle_take($1,3,600) as allowed', [bucket])).rows[0].allowed, false);
+    await assume(db, 'service_role');
+    const stored = await db.query<{ bucket: string }>('select bucket from studio_auth_throttle');
+    assert.deepEqual(stored.rows, [{ bucket }]);
+    assert.equal(stored.rows.some((row) => row.bucket.includes('203.0.113')), false);
+    await db.exec("update studio_auth_throttle set window_started_at = now() - interval '20 minutes'");
+    await assume(db, 'anon');
+    assert.equal((await db.query<{ allowed: boolean }>('select studio_auth_throttle_take($1,3,600) as allowed', [bucket])).rows[0].allowed, true);
+  } finally {
+    await db.close();
+  }
+});
+
+test('session metadata prune removes stale orphan rows and keeps live session metadata', async () => {
+  const db = await install();
+  try {
+    const live = '52000000-0000-4000-8000-000000000001';
+    const orphan = '52000000-0000-4000-8000-000000000002';
+    await db.query("insert into auth.sessions(id,user_id,aal) values ($1,$2,'aal2')", [live, ids.owner]);
+    await db.query(`insert into studio_auth_session_meta(session_id,user_id,city,first_seen_at,last_seen_at)
+      values ($1,$2,'London', now() - interval '200 days', now() - interval '200 days')`, [live, ids.owner]);
+    await db.exec('alter table public.studio_auth_session_meta disable trigger all');
+    await db.query(`insert into studio_auth_session_meta(session_id,user_id,city,first_seen_at,last_seen_at)
+      values ($1,$2,'Paris', now() - interval '200 days', now() - interval '200 days')`, [orphan, ids.owner]);
+    await db.exec('alter table public.studio_auth_session_meta enable trigger all');
+
+    await assume(db, 'authenticated', ids.owner, 'aal2', live);
+    await assert.rejects(db.query('select studio_prune_auth_session_meta(90)'));
+    await assume(db, 'service_role');
+    assert.equal((await db.query<{ count: number }>('select studio_prune_auth_session_meta(90) as count')).rows[0].count, 1);
+    assert.deepEqual((await db.query<{ session_id: string }>('select session_id from studio_auth_session_meta')).rows, [{ session_id: live }]);
+  } finally {
+    await db.close();
+  }
+});
+
+test('a member signs out all other sessions and keeps the current window', async () => {
+  const db = await install();
+  try {
+    const current = '53000000-0000-4000-8000-000000000001';
+    const second = '53000000-0000-4000-8000-000000000002';
+    const third = '53000000-0000-4000-8000-000000000003';
+    const staffSession = '53000000-0000-4000-8000-000000000004';
+    await db.query("insert into auth.sessions(id,user_id,aal) values ($1,$5,'aal2'),($2,$5,'aal2'),($3,$5,'aal2'),($4,$6,'aal2')",
+      [current, second, third, staffSession, ids.owner, ids.staff]);
+    await assume(db, 'authenticated', ids.owner, 'aal1', current);
+    await assert.rejects(db.query('select studio_auth_session_revoke_others()'), /not authorized/);
+    await assume(db, 'authenticated', ids.owner, 'aal2', current);
+    assert.equal((await db.query<{ count: number }>('select studio_auth_session_revoke_others() as count')).rows[0].count, 2);
+    await assume(db, 'service_role');
+    assert.deepEqual((await db.query<{ id: string }>('select id from auth.sessions order by id')).rows,
+      [{ id: current }, { id: staffSession }]);
+  } finally {
+    await db.close();
+  }
+});
+
+test('security failure counter alerts once at the threshold and notice claims dedupe', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    await assert.rejects(db.query("select studio_security_failure_record('failure-bucket-0001',5,600)"));
+    await assume(db, 'service_role');
+    const bucket = 'failure-bucket-0001';
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      assert.equal((await db.query<{ alert: boolean }>('select studio_security_failure_record($1,5,600) as alert', [bucket])).rows[0].alert, false);
+    }
+    assert.equal((await db.query<{ alert: boolean }>('select studio_security_failure_record($1,5,600) as alert', [bucket])).rows[0].alert, true);
+    assert.equal((await db.query<{ alert: boolean }>('select studio_security_failure_record($1,5,600) as alert', [bucket])).rows[0].alert, false);
+    await db.exec("update studio_security_failures set window_started_at = now() - interval '20 minutes', last_alert_at = now() - interval '20 minutes'");
+    assert.equal((await db.query<{ alert: boolean }>('select studio_security_failure_record($1,5,600) as alert', [bucket])).rows[0].alert, false);
+
+    assert.equal((await db.query<{ ok: boolean }>("select studio_security_notify_claim($1,'passkey_added','bucket-1') as ok", [ids.owner])).rows[0].ok, true);
+    assert.equal((await db.query<{ ok: boolean }>("select studio_security_notify_claim($1,'passkey_added','bucket-1') as ok", [ids.owner])).rows[0].ok, false);
+    assert.equal((await db.query<{ ok: boolean }>("select studio_security_notify_claim($1,'passkey_added','bucket-2') as ok", [ids.owner])).rows[0].ok, true);
   } finally {
     await db.close();
   }

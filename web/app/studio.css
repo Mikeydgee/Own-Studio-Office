@@ -1127,3 +1127,130 @@ a.feed-blocker:hover{background:var(--blush)}
 .handoff-document-block h4{margin:0 0 6px;font:600 15px/1.35 var(--sans)}
 .handoff-document-block p{margin:0 0 8px;font-size:13.5px;line-height:1.6;overflow-wrap:anywhere}
 @media(max-width:680px){.handoff-request-head{padding-inline:14px;align-items:flex-start}.handoff-document-body{padding:14px 16px}}
+/* Security page: active sessions and passkeys. */
+.security-panel{margin-bottom:16px}
+.security-notice{padding:12px 15px;border-left:3px solid #7c9a72;background:#eef2e8;color:#3a4e36;margin-bottom:16px;overflow-wrap:anywhere}
+.security-panel .webhook-heading{align-items:flex-start}
+.security-panel .webhook-heading p{max-width:70ch}
+.session-list,.passkey-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.session-row,.passkey-row{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:15px 0;border-bottom:1px solid var(--rule)}
+.session-main,.passkey-main{display:grid;gap:4px;min-width:0}
+.session-title{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.session-title strong,.passkey-main strong{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.session-main p{margin:0;font-size:13px;overflow-wrap:anywhere}
+.session-main small,.passkey-main small{color:var(--soft);font-size:11.5px;overflow-wrap:anywhere}
+.session-current,.session-badge{padding:2px 6px;background:#e5eadf;color:#3a4e36;font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
+.session-badge{background:var(--linen);color:var(--walnut)}
+.session-agent{margin-top:3px;max-width:70ch}
+.session-agent summary{font-size:11px;color:var(--accent);cursor:pointer;min-height:28px;display:flex;align-items:center}
+.session-agent code{display:block;padding:8px 10px;background:var(--plaster);border:1px solid var(--rule);font-size:11px;line-height:1.45;overflow-wrap:anywhere;user-select:all}
+.session-action,.passkey-actions{flex:none;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.session-action form,.passkey-row form{margin:0}
+.passkey-panel>.button{margin-top:16px}
+.passkey-row{align-items:center}
+.passkey-rename{display:grid;gap:8px}
+.passkey-rename label{display:grid;gap:4px;font-size:11px;font-weight:600}
+.passkey-rename input{min-width:min(300px,70vw);border:1px solid #978a78;background:var(--card);padding:8px 10px}
+.passkey-panel>p[role]{margin:14px 0 0}
+.security-foot{display:flex;align-items:flex-start;gap:7px;margin:14px 0 0;color:var(--soft);font-size:11.5px;line-height:1.45}
+.security-foot svg{flex:none;margin-top:1px;color:#5f7d55}
+.passkey-signin{display:grid;gap:8px;justify-items:start}
+.passkey-signin p{margin:0;font-size:12px;line-height:1.45;max-width:60ch}
+.passkey-signin .notice{margin:0}
+.auth-divider{display:flex;align-items:center;gap:10px;margin:6px 0;color:var(--soft);font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.auth-divider::before,.auth-divider::after{content:'';height:1px;flex:1;background:var(--rule)}
+@media(max-width:680px){
+  .session-row,.passkey-row{display:grid;gap:10px}
+  .session-action,.passkey-actions{justify-items:start}
+  .passkey-rename input{min-width:0;width:100%}
+}
+
+/* Security review: recency groups, activity log, inline confirms, owner access. */
+.session-group+.session-group{border-top:1px solid var(--rule)}
+.session-group-title{font:600 12px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--soft);padding:12px 0 2px}
+.session-group .session-list{border-top:0}
+.session-bulk{margin-top:14px;display:flex;flex-wrap:wrap;gap:10px}
+.security-event-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.security-event-row{display:flex;gap:10px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--rule)}
+.security-event-row svg{color:var(--accent);flex:none;margin-top:2px}
+.security-event-row strong{display:block;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.security-event-row small{display:block;font-size:12px;color:var(--soft);overflow-wrap:anywhere}
+.inline-confirm{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--rule);background:var(--plaster);margin-top:8px}
+.inline-confirm p{margin:0;font-size:12.5px;color:var(--soft);max-width:62ch}
+.inline-confirm-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.inline-confirm-actions>span{font-size:12.5px;color:var(--soft);flex:1 1 200px}
+.passkey-panel form.inline-confirm{margin-top:0}
+.access-confirm{margin-top:8px;padding:0;border:0;background:transparent}
+.access-confirm>summary{list-style:none;display:inline-flex;align-items:center;min-height:40px;cursor:pointer}
+.access-confirm>summary::-webkit-details-marker{display:none}
+.access-confirm[open]{padding:10px 12px;border:1px solid var(--rule);background:var(--plaster)}
+.access-confirm[open]>summary{min-height:0;margin-bottom:6px}
+.access-member-actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px 22px;border-bottom:1px solid var(--rule)}
+.access-passkeys{padding:14px 0 4px}
+.access-passkeys h3{font-size:1.35rem;margin-bottom:8px}
+.access-review-link{margin-bottom:18px}
+.access-member p:not(.eyebrow){color:var(--soft);font-size:13px}
+.passkey-panel .notice .button{margin-top:8px}
+.security-panel>.security-notice,.security-panel>.notice{margin:16px 22px 0}
+
+/* Readable metadata and state text: 12px minimum for meaningful labels. */
+.feed-state,.handoff-state,.session-current,.session-badge,.handoff-status,.handoff-map-state,.task-question-state{font-size:12px;letter-spacing:.03em}
+.session-main small,.passkey-main small,.security-foot,.feed-who,.feed-time,.feed-link,.handoff-request-main small,.handoff-step-route,.handoff-step>summary time,.verify-note{font-size:12px}
+.handoff-meta,.handoff-data summary,.session-agent summary,.passkey-rename label,.question-waiting,.question-contact,.handoff-map-origin-meta{font-size:12px}
+.session-agent code{font-size:12px}
+
+/* State colour tokens. Contrast pairs are recorded in docs/design/status-tokens.md. */
+:root{
+  --state-done-bg:#e5eadf;--state-done-fg:#3a4e36;
+  --state-action-bg:#f1e5dd;--state-action-fg:#794528;
+  --state-alert-bg:#f1d6c3;--state-alert-fg:#7b3d22;
+  --state-progress-bg:#e9e4d7;--state-progress-fg:#514833;
+  --state-neutral-bg:#e4ddd1;--state-neutral-fg:#382b25;
+}
+.status[data-status='done'],.session-current,.feed-state[data-tone='done'],.handoff-state[data-tone='done'],.handoff-status[data-status='completed'],.feed-blocker[data-tone='done']{background:var(--state-done-bg);color:var(--state-done-fg)}
+.status[data-status='review'],.status[data-status='attention'],.session-badge,.feed-state[data-tone='action'],.handoff-state[data-tone='action'],.handoff-status[data-status='accepted'],.feed-blocker[data-tone='action']{background:var(--state-action-bg);color:var(--state-action-fg)}
+.feed-state[data-tone='alert'],.handoff-state[data-tone='alert'],.feed-blocker[data-tone='alert']{background:var(--state-alert-bg);color:var(--state-alert-fg)}
+.feed-state[data-tone='progress'],.handoff-state[data-tone='progress']{background:var(--state-progress-bg);color:var(--state-progress-fg)}
+.feed-state[data-tone='waiting'],.handoff-state[data-tone='waiting'],.status,.handoff-status{background:var(--state-neutral-bg);color:var(--state-neutral-fg)}
+.status[data-status='failed']{background:var(--state-action-bg);color:var(--state-action-fg)}
+
+/* Account controls beside Sign out on desktop. */
+.sidebar-account{display:grid;gap:2px;padding:8px 0 4px}
+.sidebar-account-email{font-size:12px;font-weight:400;color:#ded4c6;overflow-wrap:anywhere}
+.sidebar-account-link{display:inline-flex;align-items:center;gap:6px;min-height:36px;color:#d6a984;font-size:12px;text-decoration:underline;text-underline-offset:3px}
+
+/* Phone header and More sheet (max-width 680px). */
+.mobile-header{display:none}
+@media(max-width:680px){
+  .mobile-header{display:block;position:sticky;top:0;z-index:40;background:var(--night);color:var(--paper)}
+  .mobile-bar{display:flex;align-items:center;gap:6px;min-height:56px;padding:6px 10px}
+  .mobile-brand{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-right:auto;font-size:13px;font-weight:500;white-space:nowrap}
+  .mobile-brand img{object-fit:contain}
+  .mobile-brand span{display:none}
+  .mobile-quick{display:flex;gap:2px}
+  .mobile-quick a{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 9px;color:#ded4c6;font-size:13px;white-space:nowrap}
+  .mobile-quick a[aria-current='page']{background:#3a2c25;color:var(--paper)}
+  .mobile-more{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 11px;border:1px solid #6b5646;background:transparent;color:var(--paper);font-size:13px}
+  .sidebar{display:none}
+  .mobile-backdrop{position:fixed;inset:0;z-index:100;background:rgba(20,17,14,.45)}
+  .mobile-sheet{position:fixed;inset:0 0 0 auto;z-index:110;width:min(370px,92vw);height:100dvh;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);box-shadow:-18px 0 42px rgba(0,0,0,.25);overflow:hidden}
+  .mobile-sheet-head{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-bottom:1px solid var(--rule)}
+  .mobile-sheet-close{min-height:44px;min-width:44px;display:grid;place-items:center}
+  .mobile-search{display:flex;align-items:center;gap:8px;margin:12px 16px 6px;padding:6px 10px;border:1px solid var(--rule);background:var(--card)}
+  .mobile-search input{border:0;background:transparent;flex:1;min-width:0;min-height:38px}
+  .mobile-sheet-body{flex:1;overflow-y:auto;padding:10px 16px 16px}
+  .mobile-sheet-body section{margin-bottom:14px}
+  .mobile-nav-list{display:grid;gap:0}
+  .mobile-nav-link{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 4px;border:0;border-bottom:1px solid var(--rule);background:none;font-size:13px;text-align:left}
+  .mobile-nav-link[aria-current='page']{color:var(--accent);font-weight:600}
+  .mobile-nav-link .nav-badge{margin-left:auto}
+  .mobile-account{display:grid;gap:0;padding:8px 16px 14px;border-top:1px solid var(--rule);background:var(--card)}
+  .mobile-account-email{padding:4px 4px 8px;font-size:12px;color:var(--soft);overflow-wrap:anywhere}
+  .mobile-signout{border-bottom:0}
+}
+@media(prefers-reduced-motion:reduce){.mobile-sheet,.mobile-backdrop{animation:none!important}}
+@media print{
+  .mobile-header,.access-member-actions,.inline-confirm,.session-bulk,.session-action,.security-foot,.passkey-panel,.security-event-list,.security-panel .button,.security-panel button,.security-panel details{display:none!important}
+  .session-group-title{color:#000;break-after:avoid}
+  .session-row{break-inside:avoid}
+}

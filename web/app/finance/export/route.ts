@@ -1,3 +1,5 @@
+import { authSessionActive } from '../../../lib/access';
+import { recordSessionTouch } from '../../../lib/session-touch';
 import { asCsv } from '../../../lib/export';
 import { financeCsvHeader, financeCsvRows, isFinanceDate, type Expense } from '../../../lib/finance';
 import { londonToday } from '../../../lib/growth';
@@ -13,6 +15,10 @@ export async function GET(request: Request) {
   if (!claims?.sub) {
     return new Response('Sign in first.', { status: 401, headers: { 'Cache-Control': 'no-store' } });
   }
+  if (!(await authSessionActive(db, claims.session_id))) {
+    return new Response('This session has ended. Sign in again.', { status: 401, headers: { 'Cache-Control': 'no-store' } });
+  }
+  await recordSessionTouch(db);
   if (claims.aal !== 'aal2') {
     return new Response('Verify your sign-in first.', { status: 403, headers: { 'Cache-Control': 'no-store' } });
   }

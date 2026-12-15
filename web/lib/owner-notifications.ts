@@ -15,10 +15,14 @@ const notes = {
   mail_attention: ['An approved email needs attention', 'Check the email status in Studio Desk and verify delivery in Resend before sending again.'],
   site_preview: ['An own.site preview is ready', 'Open own.site in Studio Desk to view and test the website change before approving it.'],
   new_enquiry: ['New website enquiry', 'A new enquiry has arrived. Reply today to keep the lead warm.'],
-  weekly_brief: ['Your studio brief for this week', 'Open the brief for the week ahead.']
+  weekly_brief: ['Your studio brief for this week', 'Open the brief for the week ahead.'],
+  security_alert: ['Studio Desk security alert', 'Several session or passkey checks failed. Open Integrations to review access.']
 } as const;
 
 export interface OwnerNoticePayload {
+  source?: string;
+  action?: string;
+  error?: string;
   decisions?: number;
   due?: number;
   name?: string;
@@ -65,6 +69,10 @@ export function isOwnerAlertKind(kind: string): kind is OwnerAlertKind {
 }
 
 export function ownerAlertCopy(kind: string, payload: OwnerNoticePayload) {
+  if (kind === 'security_alert') {
+    const action = typeof payload.action === 'string' ? payload.action.replace(/[^a-z_]/gi, '').slice(0, 40) : 'security';
+    return ['Studio Desk security alert', `Repeated ${action} failures were recorded. Open Integrations to review access. No tokens or addresses are stored in this alert.`] as const;
+  }
   return ownerNoticeCopy(kind, payload) ?? ['Studio Desk alert', 'Open Studio Desk to review this alert.'] as const;
 }
 
