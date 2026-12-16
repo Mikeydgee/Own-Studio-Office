@@ -17,6 +17,7 @@ import { fileBucket } from '../../lib/intake-files';
 import { deliverInternalMessage, replyAsMichael } from '../../lib/michael-chat';
 import { team, type Agent } from '../../lib/studio';
 import { systemClient } from '../../lib/supabase';
+import { readRobinIntake, robinIntakeApplyResult, robinIntakeFlag, type RobinIntakeAction, type RobinIntakeResult } from '../../lib/robin-intake';
 import { studioProjectContextPilot } from '../../lib/studio-project-context';
 import { chooseWorkContext, parseStoredWorkContext } from '../../lib/studio-work-context';
 import { canUseWorkContext, readOwnerWorkContext } from '../../lib/studio-work-context-server';
@@ -154,6 +155,24 @@ export async function createTaskFromChat(id: string, agent = 'michael'): Promise
   return { ok: true, task: result.task };
 }
 
+/** A deliberate click applies a single stored intake proposal; no payload comes from the browser. */
+export async function applyRobinIntake(replyId: string, action: RobinIntakeAction): Promise<RobinIntakeResult> {
+  if (!robinIntakeFlag(process.env.STUDIO_ROBIN_INTAKE_ENABLED)) {
+    return { ok: false, error: 'Saving intake from Robin’s chat is not available.' };
+  }
+  const { db, owner } = await requireMember();
+  if (!owner) return { ok: false, error: 'Only the studio owner can save this draft.' };
+  if (typeof replyId !== 'string' || !uuid.test(replyId) || (action !== 'client' && action !== 'project')) {
+    return { ok: false, error: 'This intake draft could not be found.' };
+  }
+  try {
+    const { data, error } = await db.rpc('studio_apply_robin_intake', { p_reply: replyId, p_action: action }).maybeSingle();
+    return robinIntakeApplyResult(action, data, error ? error.code || 'unavailable' : undefined);
+  } catch {
+    return robinIntakeApplyResult(action);
+  }
+}
+
 /** Opens one message when a task links back to it. */
 export async function loadChatMessage(id: string): Promise<{ ok: true; message: ChatMessage } | { ok: false; error: string }> {
   const { db, owner } = await requireMember();
@@ -161,7 +180,9 @@ export async function loadChatMessage(id: string): Promise<{ ok: true; message: 
   if (!uuid.test(id)) return { ok: false, error: 'That message could not be found.' };
   const found = await readChatMessage(db, id);
   if (found.error || !found.message) return { ok: false, error: 'That message could not be found.' };
-  return { ok: true, message: found.message };
+  const [message] = robinIntakeFlag(process.env.STUDIO_ROBIN_INTAKE_ENABLED)
+    ? await readRobinIntake(db, [found.message]) : [found.message];
+  return { ok: true, message };
 }
 
 /** Finds older messages by text. The chat stays owner-only, like the rest of it. */
@@ -170,7 +191,9 @@ export async function searchChatMessages(query: string): Promise<ChatSearchResul
   if (!owner) return { ok: false, error: 'The chat search is for the studio owner.' };
   const found = await readChatSearch(db, typeof query === 'string' ? query.slice(0, 200) : '');
   if (found.error) return { ok: false, error: 'The chat could not be searched. Try again.' };
-  return { ok: true, messages: found.messages };
+  const messages = robinIntakeFlag(process.env.STUDIO_ROBIN_INTAKE_ENABLED)
+    ? await readRobinIntake(db, found.messages) : found.messages;
+  return { ok: true, messages };
 }
 
 export async function retryChatReply(id: string): Promise<{ ok: true } | { ok: false; error: string }> {

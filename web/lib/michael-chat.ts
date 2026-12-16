@@ -13,6 +13,7 @@ import { fileBucket } from './intake-files.ts';
 import { generateText } from './model.ts';
 import { sessionClient, systemClient } from './supabase.ts';
 import { team } from './studio.ts';
+import { isRobinIntakeRequest, prepareRobinIntake, readRobinIntake, robinIntakeFlag, robinIntakeSystem, splitRobinIntakeRequest } from './robin-intake.ts';
 import { londonTime } from './studio-time.ts';
 import { readWorkEvidence } from './studio-work-evidence-server.ts';
 import {
@@ -35,7 +36,8 @@ export async function loadChatState(): Promise<{ messages: ChatMessage[]; needsI
     .order('id', { ascending: false })
     .limit(recentLimit);
   if (error) throw new Error('Chat unavailable');
-  const messages = [...((data ?? []) as ChatMessageRow[])].reverse().map(chatMessage);
+  const recent = [...((data ?? []) as ChatMessageRow[])].reverse().map(chatMessage);
+  const messages = robinIntakeFlag(process.env.STUDIO_ROBIN_INTAKE_ENABLED) ? await readRobinIntake(db, recent) : recent;
   return { messages, needsInput: chatNeedsInput(messages) };
 }
 
@@ -154,7 +156,7 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
   const failed = async (reason: string) => {
     await db.from('studio_chat_messages').update({
       state: 'failed', body: '', updated_at: new Date().toISOString()
-    }).eq('id', replyId).eq('author', 'michael');
+    }).eq('id', replyId).eq('author', 'michael').eq('state', 'thinking');
     console.error('Studio Desk Robin Banks reply failed', reason);
   };
 
@@ -173,7 +175,7 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
     const roomId = typeof target.context_room_id === 'string' ? target.context_room_id : null;
     const taggedOwner = typeof target.owner_user_id === 'string' ? target.owner_user_id : null;
     if (taggedOwner && taggedOwner !== ownerId) throw new Error('chat request belongs to another owner');
-    const base = () => db.from('studio_chat_messages').select('author,body,attachments,created_at');
+    const base = () => db.from('studio_chat_messages').select('author,body,attachments,created_at,task_id');
     let initiating = ownerMessage ? base().eq('id', ownerMessage).eq('author', 'owner') : null;
     if (initiating && taggedOwner) initiating = initiating.eq('owner_user_id', taggedOwner);
     if (initiating) {
@@ -189,6 +191,40 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
     if ((ownerMessage && (!request?.data || request.error)) || (!ownerMessage && (projectId || taggedOwner)) ||
         (projectId && (project?.error || !project?.data)) || (roomId && (room?.error || !room?.data))) {
       throw new Error('chat project, room, or initiating message unavailable');
+    }
+    const ownerText = typeof request?.data?.body === 'string' ? request.data.body : '';
+    if (taggedOwner && robinIntakeFlag(process.env.STUDIO_ROBIN_INTAKE_ENABLED) && isRobinIntakeRequest(ownerText)) {
+      const prepared = projectId || roomId || request?.data?.task_id
+        ? { kind: 'existing-context' as const }
+        : await prepareRobinIntake(ownerText, {
+          extract: () => generateText(replyId, robinIntakeSystem, JSON.stringify(splitRobinIntakeRequest(ownerText)), 950, true),
+          existing: async (title) => {
+            const { data, error } = await db.rpc('studio_robin_intake_existing_project', { p_title: title }).maybeSingle();
+            const match = data as { matched?: unknown } | null;
+            return !error && typeof match?.matched === 'boolean' ? match.matched : null;
+          },
+          save: async (draft) => {
+            // The first valid draft for this reply wins. A delayed duplicate generation
+            // cannot replace what the owner already reviewed or change its saved IDs.
+            const { error } = await db.from('studio_robin_intake_drafts').upsert({
+              reply_id: replyId, owner_id: taggedOwner, payload: draft
+            }, { onConflict: 'reply_id', ignoreDuplicates: true });
+            return !error;
+          }
+        });
+      const bodies = {
+        draft: 'Review the details below. Use the buttons to save each record separately.',
+        missing: 'Give me the client’s exact name. For a project, also give its title and type. No records were created.',
+        existing: 'A project with that title already exists. Nothing new was created.',
+        'existing-context': 'This request relates to an existing project or task. No new client or project was created.',
+        unavailable: 'I couldn’t prepare a save card. No client or project was created. Try again or use Clients and Projects.'
+      };
+      const { error: saveError } = await db.from('studio_chat_messages').update({
+        body: bodies[prepared.kind], state: 'sent', updated_at: new Date().toISOString()
+      }).eq('id', replyId).eq('author', 'michael').eq('owner_user_id', taggedOwner).eq('state', 'thinking');
+      if (saveError) throw new Error('intake reply could not be saved');
+      // No task, mail, portal invitation, memory ingestion, or project work before an explicit button.
+      return;
     }
     let prior = base();
     prior = projectId ? prior.eq('studio_project_id', projectId) : prior.is('studio_project_id', null);

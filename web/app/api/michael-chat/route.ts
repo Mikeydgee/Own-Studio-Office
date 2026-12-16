@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { chatColumns, chatMessage, chatNeedsInput, type ChatMessageRow } from '../../../lib/chat';
 import { authSessionActive } from '../../../lib/access';
+import { readRobinIntake, robinIntakeFlag } from '../../../lib/robin-intake';
 import { recordSessionTouch } from '../../../lib/session-touch';
 import { sessionClient } from '../../../lib/supabase';
 
@@ -24,7 +25,8 @@ export async function GET() {
     .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(60);
   if (error) return NextResponse.json({ error: 'The chat is unavailable.' }, { status: 503 });
 
-  const messages = [...((rows ?? []) as ChatMessageRow[])].reverse().map(chatMessage);
+  const recent = [...((rows ?? []) as ChatMessageRow[])].reverse().map(chatMessage);
+  const messages = robinIntakeFlag(process.env.STUDIO_ROBIN_INTAKE_ENABLED) ? await readRobinIntake(db, recent) : recent;
   return NextResponse.json({ messages, needsInput: chatNeedsInput(messages) },
     { headers: { 'Cache-Control': 'private, no-store' } });
 }

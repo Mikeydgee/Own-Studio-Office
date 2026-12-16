@@ -12,6 +12,15 @@ const taskTitles = new Map([
   [staleTaskId, 'Recheck the Foundry schedule email']
 ]);
 const factor = '50000000-0000-4000-8000-000000000001';
+const intake = {
+  replyId: '90000000-0000-4000-8000-000000000001',
+  clientId: '90000000-0000-4000-8000-000000000002',
+  projectId: '90000000-0000-4000-8000-000000000003',
+  draft: { clientName: 'Morgan Fixture', clientEmail: 'morgan@example.test', clientCompany: 'Fixture Workshop',
+    projectTitle: 'Fixture reception', projectType: 'Commercial',
+    brief: 'Review the reception lighting and finishes. Keep existing joinery and check the measurements before ordering.' }
+};
+
 const directoryEntries = [
   { project_id: projectId, client_name: 'Jordan Sample', client_company: 'Airlark', project_title: 'Blue room' },
   { project_id: data.otherProjectId, client_name: 'Jordan Sample', client_company: 'Bramble Atelier', project_title: 'Red room' },
@@ -43,6 +52,10 @@ export async function startProvider() {
   const activeSessions = new Map();
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
   let shared = true;
+  let intakeMode = 'off';
+  const newIntakeCounts = () => ({ clientAttempts: 0, projectAttempts: 0, clientsCreated: 0, projectsCreated: 0,
+    outboxWrites: 0, inviteAttempts: 0, publishAttempts: 0 });
+  let intakeCounts = newIntakeCounts();
   function user(actor) {
     return { id: actor.id, email: actor.email, email_confirmed_at: time, aud: 'authenticated',
       role: 'authenticated', app_metadata: { provider: 'email' }, user_metadata: {}, created_at: time,
@@ -87,6 +100,16 @@ export async function startProvider() {
         else return fail(400,'Unknown fixture state');
         return put({ shared });
       }
+      if (path === '/__fixture/robin-intake' && ['GET', 'POST'].includes(req.method)) {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        if (req.method === 'POST') {
+          const mode = url.searchParams.get('state');
+          if (!['active', 'retry', 'off', 'prose', 'client-only'].includes(mode)) return fail(400, 'Unknown intake fixture state');
+          intakeMode = mode;
+          intakeCounts = newIntakeCounts();
+        }
+        return put(intakeCounts);
+      }
       if (![publishableKey, secretKey].includes(req.headers.apikey)) return fail(401, 'Not a fixture API key');
       if (path === '/auth/v1/.well-known/jwks.json') return put({ keys: [jwk] });
       const claim = claims(req);
@@ -99,6 +122,20 @@ export async function startProvider() {
         let raw = '';
         for await (const chunk of req) raw += chunk;
         input = raw ? JSON.parse(raw) : {};
+      }
+      if (intakeMode !== 'off' && !['GET', 'HEAD'].includes(req.method)) {
+        if (path === '/rest/v1/studio_outbox') {
+          intakeCounts.outboxWrites++;
+          return fail(400, 'Intake must not write outgoing mail');
+        }
+        if (/^\/auth\/v1\/(?:invite|admin\/users)$/.test(path)) {
+          intakeCounts.inviteAttempts++;
+          return fail(400, 'Intake must not invite a client');
+        }
+        if (/^\/rest\/v1\/rpc\/studio_client_viewer_(?:publish|grant)$/.test(path)) {
+          intakeCounts.publishAttempts++;
+          return fail(400, 'Intake must not publish or grant client access');
+        }
       }
       if (path === '/auth/v1/otp' && req.method === 'POST') {
         if (emails.includes(input.email) && input.create_user === false) pendingEmail.add(input.email);
@@ -128,6 +165,22 @@ export async function startProvider() {
           case 'studio_auth_session_active': return put(active);
           case 'studio_auth_session_touch': return put(null);
           case 'studio_nav_counts': return put(studio && actor.studioRole === 'owner' ? { questions: 1, today: 14, handoffs: 12 } : {});
+          case 'studio_apply_robin_intake': {
+            if (!studio || actor.studioRole !== 'owner' || input.p_reply !== intake.replyId
+              || !['active', 'retry', 'client-only'].includes(intakeMode)) return fail(403, 'Owner fixture access only');
+            if (input.p_action === 'client') {
+              intakeCounts.clientAttempts++;
+              if (intakeMode === 'retry' && intakeCounts.clientAttempts === 1)
+                return fail(409, 'The fixture could not save the client. Try again.');
+              intakeCounts.clientsCreated = 1;
+            } else if (input.p_action === 'project') {
+              intakeCounts.projectAttempts++;
+              if (!intakeCounts.clientsCreated || intakeMode === 'client-only') return fail(409, 'Project is not ready');
+              intakeCounts.projectsCreated = 1;
+            } else return fail(400, 'Unknown fixture action');
+            const saved = { client_id: intake.clientId, project_id: intakeCounts.projectsCreated ? intake.projectId : null };
+            return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? saved : [saved]);
+          }
           case 'studio_owner_client_directory': {
             if (!studio || actor.studioRole !== 'owner') return fail(403, 'Owner fixture access only');
             const term = (input.p_term ?? '').toLowerCase();
@@ -171,6 +224,19 @@ export async function startProvider() {
       let rows = [];
       if (table === 'studio_members' && actor?.studioRole && filters.get('user_id') === `eq.${actor.id}`
         && filters.get('enabled') === 'eq.true') rows = [{ role: actor.studioRole }];
+      if (studio && actor.studioRole === 'owner' && table === 'studio_chat_messages' && intakeMode !== 'off'
+        && (!filters.get('id') || filters.get('id') === `eq.${intake.replyId}`) && !filters.has('task_id')) rows = [{
+        id: intake.replyId, author: 'michael', body: intakeMode === 'prose'
+          ? 'Create client and project for Morgan Fixture now.' : 'I have the client and project details ready to check.',
+        state: 'sent', attachments: [], created_at: time, needs_input: false, owner_user_id: actor.id
+      }];
+      if (studio && actor.studioRole === 'owner' && table === 'studio_robin_intake_drafts'
+        && ['active', 'retry', 'client-only'].includes(intakeMode) && filters.get('reply_id')?.includes(intake.replyId)) rows = [{
+        reply_id: intake.replyId,
+        payload: intakeMode === 'client-only' ? { ...intake.draft, projectTitle: null, projectType: null, brief: null } : intake.draft,
+        client_id: intakeCounts.clientsCreated ? intake.clientId : null,
+        project_id: intakeCounts.projectsCreated ? intake.projectId : null
+      }];
       const matches = (word) => filters.get('or')?.toLowerCase().includes(word.toLowerCase());
       const taskId = filters.get('id')?.slice(3);
       const mailTask = filters.get('task_id') === `eq.${mailTaskId}` || filters.get('task_id') === `eq.${staleTaskId}`;
@@ -195,11 +261,23 @@ export async function startProvider() {
         id: '80000000-0000-4000-8000-000000000001', name: 'Client update template', use_case: 'general', version: 1,
         studio_email_template_revisions: [{ revision: 1, subject: 'Update', body: 'A fixture template.', status: 'approved' }]
       }];
+      if (studio && actor.studioRole === 'owner' && table === 'studio_clients' && intakeMode !== 'off'
+        && intakeCounts.clientsCreated && filters.get('id') === `eq.${intake.clientId}`) rows = [{
+        id: intake.clientId, display_name: intake.draft.clientName, email: intake.draft.clientEmail,
+        company: intake.draft.clientCompany, created_at: time
+      }];
       if (studio && table === 'studio_projects') {
         const entry = directoryEntries.find(row => filters.get('id') === `eq.${row.project_id}`);
         if (entry) rows = [{ id: entry.project_id, title: entry.project_title, client_name: entry.client_name,
           client_company: entry.client_company, project_type: 'Residential', status: 'active', current_stage: 0,
           rooms: [], team: [], progress: 0, version: 1, updated_at: time, created_at: time }];
+        if (actor.studioRole === 'owner' && intakeMode !== 'off' && intakeCounts.projectsCreated
+          && (filters.get('id') === `eq.${intake.projectId}` || filters.get('intake_client_id') === `eq.${intake.clientId}`)) rows = [{
+          id: intake.projectId, title: intake.draft.projectTitle, project_type: intake.draft.projectType,
+          intake_client_id: intake.clientId, source_brief: intake.draft.brief, client_name: intake.draft.clientName,
+          client_company: intake.draft.clientCompany, status: 'active', current_stage: 0, rooms: [], team: [],
+          progress: 0, version: 1, updated_at: time, created_at: time
+        }];
       }
       if (studio && table === 'studio_documents' && filters.get('id') === `eq.${documentId}`)
         rows = [{ id: documentId, title: 'Foundry materials specification', version: 2 }];

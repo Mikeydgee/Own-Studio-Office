@@ -7,6 +7,7 @@ import { londonToday, type Opportunity } from '../../lib/growth';
 import type { StudioQuestion } from '../../lib/questions';
 import { Shell } from '../shell';
 import { CustomerDirectory } from './directory';
+import { SavedClients } from './saved-clients';
 import { readClientDirectory } from './directory-data';
 import { CustomerView, LookupForm } from './view';
 
@@ -23,13 +24,19 @@ export default async function CustomerPage({ searchParams }: {
   const today = londonToday();
 
   if (!name && !email) {
-    const directory = await readClientDirectory(db);
+    const [directory, savedClients] = await Promise.all([
+      readClientDirectory(db),
+      db.from('studio_clients').select('id,display_name,company')
+        .order('created_at', { ascending: false }).order('id', { ascending: true }).limit(25)
+    ]);
     return <Shell active="customers" owner>
       <header className="page-heading customer-head">
         <div><p className="eyebrow">Studio records</p><h1>Clients<span className="period">.</span></h1>
           <p>Browse clients recorded on projects, or look up a specific contact.</p>
         </div>
       </header>
+      {savedClients.data ? <SavedClients rows={savedClients.data} />
+        : process.env.STUDIO_ROBIN_INTAKE_ENABLED === 'true' && <p role="alert" className="notice">Saved clients could not be checked.</p>}
       <CustomerDirectory initial={directory} />
       <section className="panel customer-lookup">
         <div className="project-card-body">

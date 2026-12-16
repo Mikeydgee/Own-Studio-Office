@@ -1,3 +1,5 @@
+import type { RobinIntakeSnapshot } from './robin-intake.ts';
+export type { RobinIntakeSnapshot } from './robin-intake.ts';
 import type { Agent } from './studio.ts';
 import type { TaskDraft } from './task-create.ts';
 
@@ -24,6 +26,7 @@ export interface ChatMessage {
   created_at: string;
   /** An important message that still needs the owner's input. */
   needs_input?: boolean;
+  intake?: RobinIntakeSnapshot;
   projectId?: string;
   roomId?: string;
   /** The task this message came from, when an agent sent it. */
