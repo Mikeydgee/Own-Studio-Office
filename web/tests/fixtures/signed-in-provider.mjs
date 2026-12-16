@@ -52,6 +52,7 @@ export async function startProvider() {
   const activeSessions = new Map();
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
   let shared = true;
+  let pendingBooking;
   let intakeMode = 'off';
   const newIntakeCounts = () => ({ clientAttempts: 0, projectAttempts: 0, clientsCreated: 0, projectsCreated: 0,
     outboxWrites: 0, inviteAttempts: 0, publishAttempts: 0 });
@@ -218,6 +219,24 @@ export async function startProvider() {
           default: return fail(404, 'RPC not in fixture');
         }
       }
+      // Public booking is a service-side write. Return the actual requested
+      // slot so a second page read can verify the pending hold remains.
+      if (req.headers.apikey === secretKey && path === '/rest/v1/studio_bookings') {
+        if (req.method === 'POST') {
+          if (pendingBooking && input.starts_at === pendingBooking.starts_at) return put({ code: '23505' }, 409);
+          pendingBooking = { ...input, id: '20000000-0000-4000-8000-000000000099', status: 'pending' };
+          return put(pendingBooking, 201);
+        }
+        if (req.method === 'PATCH') return put(null);
+        if (req.method === 'GET') {
+          const exactStart = url.searchParams.get('starts_at');
+          const rows = pendingBooking && (!exactStart?.startsWith('eq.') || exactStart === `eq.${pendingBooking.starts_at}`)
+            ? [pendingBooking] : [];
+          return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (rows[0] ?? null) : rows);
+        }
+      }
+      if (req.headers.apikey === secretKey && path === '/rest/v1/studio_tasks' && req.method === 'POST'
+        && input.source_event === `booking:${pendingBooking?.id}`) return put({ id: '20000000-0000-4000-8000-000000000098' }, 201);
       if (!path.startsWith('/rest/v1/') || !['GET', 'HEAD'].includes(req.method)) return fail(404, 'Endpoint not in fixture');
       const filters = url.searchParams;
       const table = path.split('/').at(-1);

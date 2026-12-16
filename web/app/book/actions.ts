@@ -4,7 +4,7 @@ import { workerConfigured } from '../../lib/config';
 import { googleCalendarConfig } from '../../lib/google-calendar';
 import { createBookingEvent } from '../../lib/calendar-booking';
 import {
-  BOOKING_KINDS, bookingIcs, bookingProblem, formatBookingDate, isBookingKind, type BookingState
+  BOOKING_KINDS, bookingProblem, formatBookingDate, isBookingKind, type BookingState
 } from '../../lib/booking';
 import { systemClient } from '../../lib/supabase';
 
@@ -87,11 +87,7 @@ export async function createBooking(_: BookingState, form: FormData): Promise<Bo
 
   return {
     ok: true,
-    message: `Thank you, ${input.name}. Your ${label.toLowerCase()} request is in. The studio will confirm by email.`,
-    when,
-    ics: bookingIcs({
-      id: booking.id, starts_at: booking.starts_at, kind: input.kind,
-      name: booking.name, email: booking.email, notes: booking.notes
-    })
+    message: `Thank you, ${input.name}. Your ${label.toLowerCase()} request is in. Your appointment is not confirmed yet.`,
+    when
   };
 }
