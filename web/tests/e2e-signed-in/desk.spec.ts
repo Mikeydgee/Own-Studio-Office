@@ -63,7 +63,7 @@ for (const [role, email] of [['owner', fixture.ownerEmail], ['staff', fixture.st
 
 test('client uses the email form, sees exact shared records, and loses access without signing out', async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const access = (state: 'active' | 'revoked') => request.post(
+  const access = (state: 'active' | 'revoked' | 'ended') => request.post(
     `${fixture.providerOrigin}/__fixture/client-access?state=${state}`,
     { headers: { 'x-fixture-key': 'synthetic-loopback-publishable-key' } }
   );
@@ -88,12 +88,33 @@ test('client uses the email form, sees exact shared records, and loses access wi
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 
+  const pack = (revision: number) => page.request.get(`${fixture.appOrigin}${clientProject}/handover/${revision}`, { maxRedirects: 0 });
+  const download = await pack(2);
+  expect(download.status()).toBe(200);
+  expect(download.headers()['content-type']).toContain('application/pdf');
+  expect(download.headers()['cache-control']).toContain('no-store');
+  expect((await download.body()).subarray(0,5).toString()).toBe('%PDF-');
+  const deniedPack = async (revision: number) => {
+    const response = await pack(revision);
+    expect(response.status()).toBe(404);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(await response.body()).toHaveLength(0);
+  };
+  await deniedPack(1);
+
   await page.goto(`/client/projects/${fixture.otherProjectId}`);
   await expect(page.getByRole('heading', { name: 'This page is not here.' })).toBeVisible();
   expect((await access('revoked')).ok()).toBeTruthy();
+  await deniedPack(2);
   await page.goto(clientProject);
   await expect(page.getByRole('heading', { name: 'This page is not here.' })).toBeVisible();
   await expect(page.getByText('Shared design summary.')).toHaveCount(0);
   await page.goto('/client/projects');
   await expect(page.getByText('No projects are shared with this account.', { exact: false })).toBeVisible();
+  expect((await access('active')).ok()).toBeTruthy();
+  expect((await access('ended')).ok()).toBeTruthy(); // Membership is still active; only Auth ended.
+  await deniedPack(2);
+  await page.goto(clientProject);
+  await expect(page).toHaveURL(/\/client\/sign-in\?next=/);
+  await expect(page.getByRole('button', { name: 'Email me a code' })).toBeVisible();
 });

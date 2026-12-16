@@ -27,6 +27,7 @@ export async function startProvider() {
   const jwk = { ...publicKey.export({ format: 'jwk' }), use: 'sig', kid: randomUUID(), alg: 'RS256' };
   const pendingEmail = new Set();
   const challenges = new Map();
+  const activeSessions = new Map();
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
   let shared = true;
   function user(actor) {
@@ -35,6 +36,7 @@ export async function startProvider() {
       factors: actor.studioRole ? [{ id: factor, factor_type: 'totp', status: 'verified', created_at: time, updated_at: time }] : [] };
   }
   function session(actor, aal, sessionId = randomUUID()) {
+    activeSessions.set(sessionId, actor.id);
     const now = Math.floor(Date.now() / 1000);
     const claims = { iss: `${providerOrigin}/auth/v1`, sub: actor.id, email: actor.email, role: 'authenticated',
       aud: 'authenticated', aal, session_id: sessionId, iat: now, exp: now + 3600 };
@@ -64,15 +66,21 @@ export async function startProvider() {
       if (path === '/__fixture/client-access' && req.method === 'POST') {
         // Used by the test runner only, bound to loopback, exercising re-read with the same browser session.
         if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
-        shared = url.searchParams.get('state') === 'active';
+        const state = url.searchParams.get('state');
+        if (state === 'ended') {
+          const clientId = actors.find((actor) => actor.email === clientEmail).id;
+          for (const [sid, uid] of activeSessions) if (uid === clientId) activeSessions.delete(sid);
+        } else if (state === 'active' || state === 'revoked') shared = state === 'active';
+        else return fail(400,'Unknown fixture state');
         return put({ shared });
       }
       if (![publishableKey, secretKey].includes(req.headers.apikey)) return fail(401, 'Not a fixture API key');
       if (path === '/auth/v1/.well-known/jwks.json') return put({ keys: [jwk] });
       const claim = claims(req);
       const actor = actors.find((person) => person.id === claim?.sub);
-      const studio = actor?.studioRole && claim.aal === 'aal2';
-      const client = actor?.email === clientEmail && shared;
+      const active = Boolean(actor && activeSessions.get(claim.session_id) === actor.id);
+      const studio = active && actor?.studioRole && claim.aal === 'aal2';
+      const client = active && actor?.email === clientEmail && shared;
       let input = {};
       if (req.method === 'POST') {
         let raw = '';
@@ -89,22 +97,22 @@ export async function startProvider() {
           return fail(400, 'Fixture email code not recognised');
         return put(session(verified, 'aal1'));
       }
-      if (path === '/auth/v1/user') return actor ? put(user(actor)) : fail(401, 'No fixture session');
-      if (path === `/auth/v1/factors/${factor}/challenge` && actor?.studioRole && claim.aal === 'aal1') {
+      if (path === '/auth/v1/user') return active ? put(user(actor)) : fail(401, 'No fixture session');
+      if (path === `/auth/v1/factors/${factor}/challenge` && active && actor?.studioRole && claim.aal === 'aal1') {
         const id = randomUUID();
         challenges.set(id, claim.session_id);
         return put({ id, expires_at: Math.floor(Date.now() / 1000) + 60, type: 'totp' });
       }
-      if (path === `/auth/v1/factors/${factor}/verify` && actor?.studioRole && claim.aal === 'aal1') {
+      if (path === `/auth/v1/factors/${factor}/verify` && active && actor?.studioRole && claim.aal === 'aal1') {
         if (input.code !== mfaCode || challenges.get(input.challenge_id) !== claim.session_id) return fail(400, 'Fixture MFA code not recognised');
         challenges.delete(input.challenge_id);
         return put(session(actor, 'aal2', claim.session_id));
       }
-      if (path === '/auth/v1/logout') return put({});
+      if (path === '/auth/v1/logout') { if (active) activeSessions.delete(claim.session_id); return put({}); }
       if (path.startsWith('/rest/v1/rpc/')) {
         switch (path.split('/').at(-1)) {
           case 'studio_auth_throttle_take': return put(true);
-          case 'studio_auth_session_active': return put(Boolean(actor?.studioRole));
+          case 'studio_auth_session_active': return put(active);
           case 'studio_auth_session_touch': return put(null);
           case 'studio_nav_counts': return put(studio && actor.studioRole === 'owner' ? { questions: 1 } : {});
           case 'studio_client_access_request_allowed': return put(req.headers.apikey === secretKey && input.p_email === clientEmail && shared);
@@ -125,7 +133,11 @@ export async function startProvider() {
           case 'studio_client_review_bundle': return put(client && input.p_project === projectId && input.p_owner === false ? {
             reviews: [makeReview()], variations: [], receipts: [{ ...makeReview(), client_name: 'Example client', responded_at: time }]
           } : null);
-          case 'studio_client_handover_bundle': return put(null);
+          case 'studio_client_handover_bundle': return put(client && input.p_project === projectId && input.p_owner === false ? {
+            snags: [], aftercare: [], handover: { revision: 2, issued_at: time, final_schedule: 'Drawing DETAIL-02',
+              care: 'Clean only with a dry cloth.', guarantees: 'Contact the studio for support.',
+              snag_snapshot: [], can_accept: false, signed_at: time, completed_on: '2028-01-16', client_name: 'Example client' }
+          } : null);
           default: return fail(404, 'RPC not in fixture');
         }
       }
