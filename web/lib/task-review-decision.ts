@@ -1,7 +1,7 @@
 import type { Mail, Task } from './studio.ts';
 
 export function taskReviewDecision(
-  task: Pick<Task, 'status' | 'draft_sections'>,
+  task: Pick<Task, 'status' | 'draft_sections' | 'context_criteria_needs_redraft'>,
   mail: Pick<Mail, 'status' | 'delivery_status'> | undefined,
   waiting: boolean,
   internal: boolean
@@ -11,12 +11,17 @@ export function taskReviewDecision(
   if (mail) {
     const needsCheck = mail.status === 'attention' || ['bounced', 'delayed', 'complained'].includes(mail.delivery_status ?? '');
     return { kind: needsCheck ? 'delivery-attention' : 'delivery', title: needsCheck ? 'Check the email outcome' : 'Client email',
-      detail: needsCheck ? 'Check the provider result before attempting another send.'
+      detail: needsCheck ? task.context_criteria_needs_redraft
+      ? 'The prior approval stays in history, but the old email cannot be retried.'
+      : 'Check the provider result before attempting another send.'
         : mail.delivery_status === 'delivered' ? 'The provider reported delivery.'
           : mail.status === 'sent' ? 'Accepted by the provider; delivery not confirmed.'
             : 'Approved and queued; not confirmed as sent.',
       href: '#task-mail-history', action: 'View email status', canApprove: false };
   }
+  if (task.context_criteria_needs_redraft) return { kind: 'criteria', title: 'Re-draft after changing the task criteria',
+    detail: 'The current draft was written before the goal or done criteria changed. It cannot be approved.',
+    href: '#task-evidence', action: 'Review the updated criteria', canApprove: false };
   if (task.status === 'failed') return { kind: 'failed', title: 'The draft did not finish',
     detail: 'Review the task result before restarting it or finishing the work manually.', canApprove: false };
   if (task.status !== 'review') return { kind: 'idle', title: '', detail: '', canApprove: false };

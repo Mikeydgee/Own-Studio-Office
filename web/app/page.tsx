@@ -53,7 +53,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     db.from('studio_tasks').select('id,title,lane,agent,status,due_at')
       .neq('status', 'done').order('created_at', { ascending: false }).limit(100),
     params.task && /^[\da-f-]{36}$/i.test(params.task)
-      ? db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,mailbox_id,reopen_reason,created_at,project_id,approval_revision').eq('id', params.task).maybeSingle()
+      ? db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,mailbox_id,reopen_reason,created_at,project_id,approval_revision,context_criteria_needs_redraft').eq('id', params.task).maybeSingle()
       : null,
     owner && params.task && /^[\da-f-]{36}$/i.test(params.task)
       ? db.from('studio_outbox').select('id,task_id,recipient,subject,body,status,mailbox_id,template_version,failure_reason,delivery_status,delivery_event_at').eq('task_id', params.task)

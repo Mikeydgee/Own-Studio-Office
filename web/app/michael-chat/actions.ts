@@ -106,9 +106,10 @@ export async function sendTaskDraftToChat(taskId: string): Promise<{ ok: true; m
   if (!owner) return { ok: false, error: 'Only the studio owner can send an internal message to the chat.' };
   if (!uuid.test(taskId)) return { ok: false, error: 'That task could not be found.' };
   const { data: task, error } = await db.from('studio_tasks')
-    .select('id,agent,source_ref,source_email,draft_sections,result').eq('id', taskId).maybeSingle();
+    .select('id,agent,source_ref,source_email,draft_sections,result,context_criteria_needs_redraft').eq('id', taskId).maybeSingle();
   if (error || !task) return { ok: false, error: 'That task could not be found.' };
   if (!isInternalTask(task)) return { ok: false, error: 'Only an internal message goes to the chat.' };
+  if (task.context_criteria_needs_redraft) return { ok: false, error: 'Re-draft after changing the task criteria.' };
   const sections = task.draft_sections && typeof task.draft_sections === 'object'
     ? task.draft_sections as StudioDraft : null;
   const body = internalChatBody(sections) || String(task.result ?? '').trim().slice(0, chatBodyLimit);

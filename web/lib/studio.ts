@@ -39,6 +39,7 @@ export interface Task {
   approval_revision?: string;
   work_goal?: string | null;
   done_when?: string | null;
+  context_criteria_needs_redraft?: boolean;
   created_at: string;
 }
 
