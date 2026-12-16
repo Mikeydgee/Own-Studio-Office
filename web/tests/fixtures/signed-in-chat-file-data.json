@@ -1,0 +1,12 @@
+{
+  "current": {
+    "path": "chat/10000000-0000-4000-8000-000000000001/70000000-0000-4000-8000-000000000041.pdf",
+    "name": "Studio sample.pdf",
+    "type": "application/pdf"
+  },
+  "archive": {
+    "path": "chat/10000000-0000-4000-8000-000000000009/70000000-0000-4000-8000-000000000042.png",
+    "name": "Archived studio sample.png",
+    "type": "image/png"
+  }
+}
