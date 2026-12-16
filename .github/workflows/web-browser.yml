@@ -43,12 +43,20 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run browser tests
         run: npm run test:e2e
+      - name: Run signed-in loopback tests without hosted credentials
+        run: npm run test:e2e:signed-in
+      - name: Keep the tracked Next.js configuration clean
+        if: always()
+        run: git diff --exit-code -- tsconfig.json
       - name: Keep failure screenshots
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-report
-          path: web/playwright-report
+          path: |
+            web/playwright-report
+            web/playwright-report-signed-in
+          if-no-files-found: ignore
           retention-days: 7
 
   signed-in-staging:

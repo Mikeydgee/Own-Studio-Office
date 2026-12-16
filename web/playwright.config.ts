@@ -11,39 +11,25 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:3100',
     screenshot: 'only-on-failure',
-    trace: 'retain-on-failure'
+    trace: 'retain-on-failure',
+    ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+      ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } } : {})
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
-      command: 'npm run dev -- -p 3100',
+      command: 'node tests/fixtures/start-preview-desk.mjs auth',
       url: 'http://127.0.0.1:3100/sign-in',
       timeout: 180_000,
-      reuseExistingServer: !process.env.CI,
-      env: {
-        NEXT_DIST_DIR: '.next/e2e-auth',
-        STUDIO_SUPABASE_URL: 'http://127.0.0.1:9',
-        STUDIO_SUPABASE_PUBLISHABLE_KEY: 'test-publishable-key',
-        STUDIO_DEMO_ENABLED: 'false',
-        STUDIO_AI_API_KEY: '',
-        RESEND_API_KEY: '',
-        TURNSTILE_SECRET_KEY: ''
-      }
+      reuseExistingServer: false,
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }
     },
     {
-      command: 'npm run dev -- -p 3101',
+      command: 'node tests/fixtures/start-preview-desk.mjs demo',
       url: 'http://127.0.0.1:3101/sign-in',
       timeout: 180_000,
-      reuseExistingServer: !process.env.CI,
-      env: {
-        NEXT_DIST_DIR: '.next/e2e-demo',
-        STUDIO_SUPABASE_URL: '',
-        SUPABASE_URL: '',
-        STUDIO_SUPABASE_PUBLISHABLE_KEY: '',
-        SUPABASE_PUBLISHABLE_KEY: '',
-        NEXT_PUBLIC_SUPABASE_URL: '',
-        STUDIO_DEMO_ENABLED: 'true'
-      }
+      reuseExistingServer: false,
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }
     }
   ]
 });

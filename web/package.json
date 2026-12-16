@@ -13,7 +13,9 @@
     "mem0:smoke": "node --env-file-if-exists=.env.local --experimental-strip-types scripts/mem0-smoke.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:integration:context": "node --experimental-strip-types --test tests/integration/studio-context.integration.ts",
     "test:e2e": "playwright test",
+    "test:e2e:signed-in": "playwright test --config playwright.signed-in.config.ts",
     "auth:contract": "node --env-file-if-exists=.env.local scripts/check-auth-contract.mjs"
   },
   "dependencies": {

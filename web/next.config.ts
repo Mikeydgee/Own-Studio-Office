@@ -1,9 +1,18 @@
 import type { NextConfig } from 'next';
 
+const fixtureTsConfig = process.env.STUDIO_TEST_NEXT_TSCONFIG ?? '';
+const fixtureDist = process.env.NEXT_DIST_DIR ?? '';
+
 const config: NextConfig = {
   poweredByHeader: false,
   // Browser tests run two dev servers side by side, each with its own output folder.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
+  // A loopback browser fixture may have its own generated types. Next writes
+  // those includes to the fixture config, never to the tracked app config.
+  ...(process.env.NODE_ENV === 'development'
+    && /^\.next\/(?:e2e-auth|e2e-demo|signed-in-fixture)$/.test(fixtureDist)
+    && /^\.e2e-tsconfig-[a-f0-9-]{36}\.json$/.test(fixtureTsConfig)
+    ? { typescript: { tsconfigPath: fixtureTsConfig } } : {}),
   // Next's dev client only hydrates on an allowed origin. The preview host and
   // the loopback host are both used to open this app during development.
   allowedDevOrigins: ['127.0.0.1', '*.freebuff.site', '*.agent37.app'],

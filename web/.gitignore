@@ -4,8 +4,10 @@
 .vercel/
 next-env.d.ts
 *.tsbuildinfo
+.e2e-tsconfig-*.json
 supabase/.temp/
 supabase/.branches/
 
 test-results/
 playwright-report/
+playwright-report-signed-in/

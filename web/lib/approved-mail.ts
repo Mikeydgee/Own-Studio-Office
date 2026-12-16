@@ -157,11 +157,20 @@ export async function sendApprovedMailStep(deps: MailDependencies = {}): Promise
     }
   }
 
-  let reply: Response;
+  const bearer = await resendSendingToken();
+  if (!bearer) throw new Error('Resend bearer unavailable');
   const parent = messageId(mail.in_reply_to);
+  const payload = JSON.stringify({
+    from: sender, to: [mail.recipient], ...brandedMail(mail.subject, mail.body, attachments),
+    ...(parent ? { headers: { 'In-Reply-To': parent, References: threadReferences(mail.thread_references, parent) } } : {})
+  });
+  const lease = { p_mail: mail.id, p_lease: mail.claim_token };
+  const started = await db.rpc('studio_start_mail_dispatch', lease);
+  if (started.error) throw new Error('Dispatch reservation could not be verified');
+  if (started.data !== true) return 'deferred';
+
+  let reply: Response;
   try {
-    const bearer = await resendSendingToken();
-    if (!bearer) throw new Error('Resend bearer unavailable');
     reply = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -170,27 +179,29 @@ export async function sendApprovedMailStep(deps: MailDependencies = {}): Promise
         'idempotency-key': `studio-mail/${mail.id}`
       },
       signal: AbortSignal.timeout(18_000),
-      body: JSON.stringify({
-        from: sender, to: [mail.recipient], ...brandedMail(mail.subject, mail.body, attachments),
-        ...(parent ? { headers: { 'In-Reply-To': parent, References: threadReferences(mail.thread_references, parent) } } : {})
-      })
+      body: payload
     });
   } catch {
-    // Keep the lease on ambiguous failures. A retry will use the same key.
-    throw new Error('Client email delivery failed');
+    // The durable dispatch marker remains. No worker or retry is allowed
+    // another provider call without reconciling this attempted send.
+    throw new Error('Client email provider outcome unknown');
   }
   const permanent = reply.status >= 400 && reply.status < 500 && ![408, 409, 429].includes(reply.status);
-  if (!reply.ok && !permanent) throw new Error('Client email delivery deferred');
+  if (!reply.ok && !permanent) throw new Error('Client email provider outcome unknown');
 
-  const failure = reply.ok ? null : await resendFailure(reply);
-  const provider = reply.ok ? await reply.json() as { id?: string } : null;
-  if (reply.ok && !provider?.id) throw new Error('Client email response incomplete');
-  const updated = provider
-    ? { status: 'sent', provider_id: provider.id, sent_at: new Date().toISOString(), claim_token: null, failure_reason: null }
-    : { status: 'attention', claim_token: null, failure_reason: failure };
-  const { error: saveError } = await db.from('studio_outbox').update(updated)
-    .eq('id', mail.id).eq('claim_token', mail.claim_token);
-  if (saveError) throw new Error('Email result could not be recorded');
-  if (!provider) throw new Error('Client email delivery needs attention');
+  if (!reply.ok) {
+    const failure = await resendFailure(reply);
+    const { data, error } = await db.from('studio_outbox').update({
+      status: 'attention', claim_token: null, failure_reason: failure, dispatch_started_at: null
+    }).eq('id', mail.id).eq('claim_token', mail.claim_token).eq('status', 'sending').select('id').maybeSingle();
+    if (error || !data) throw new Error('Email refusal could not be recorded');
+    throw new Error('Client email delivery needs attention');
+  }
+
+  const provider = await reply.json().catch(() => null) as { id?: unknown } | null;
+  const providerId = typeof provider?.id === 'string' ? provider.id.trim().toLowerCase() : '';
+  if (!providerId || providerId.length > 200) throw new Error('Client email provider outcome unknown');
+  const saved = await db.rpc('studio_ack_mail_dispatch', { ...lease, p_provider: providerId });
+  if (saved.error || saved.data !== true) throw new Error('Email acceptance could not be verified');
   return 'done';
 }
