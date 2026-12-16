@@ -19,6 +19,7 @@ import { readStudioFeed } from '../lib/studio-feed';
 import { StudioFeed } from './studio-feed';
 import { Shell } from './shell';
 import { showRobinHome, showWorkQueue } from '../lib/robin-home';
+import { workActivityNavigation } from '../lib/work-activity-navigation';
 import { heldClientMail } from '../lib/promise-inbox';
 import { RobinHome } from './robin-home';
 import { MichaelChatPanel } from './michael-chat/panel';
@@ -40,11 +41,14 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     </Shell>;
   }
   if (params.view === 'activity' && showRobinHome(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, {})) {
+    const { workHref, returnContext } = workActivityNavigation(params);
     const { feed, error } = await readStudioFeed(db);
     return <Shell active="work-queue" owner={owner} email={email} viewer={uid} focusedQueue>
       <header className="page-heading">
-        <div><h1>Studio activity</h1><p>Recent team activity and things that need a closer look.</p></div>
-        <Link className="button secondary" href="/?view=queue">Back to Work queue</Link>
+        <div><h1>Studio activity</h1><p>Activity across the studio. Work filters only apply when you go back.</p>
+          {returnContext && <p className="muted">Returning to Work: {returnContext}.</p>}
+        </div>
+        <Link className="button secondary" href={workHref}>Back to Work queue</Link>
       </header>
       {feed ? <StudioFeed initial={feed} unavailable={error} />
         : <p role="alert" className="notice">Studio activity could not be loaded. Refresh to try again.</p>}
