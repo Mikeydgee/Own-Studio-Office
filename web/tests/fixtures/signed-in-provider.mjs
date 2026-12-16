@@ -4,6 +4,8 @@ import { generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto';
 import { createServer } from 'node:http';
 import data from './signed-in-data.json' with { type: 'json' };
 
+import chatFiles from './signed-in-chat-file-data.json' with { type: 'json' };
+
 const { providerOrigin, ownerEmail, staffEmail, clientEmail, emailCode, mfaCode, projectId,
   documentId, questionId, draftTaskId, mailTaskId, staleTaskId, archivedPhrase, question } = data;
 const time = '2028-01-16T09:30:00Z';
@@ -51,6 +53,9 @@ export async function startProvider() {
   const challenges = new Map();
   const activeSessions = new Map();
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  let chatFileMode = 'active';
+  const chatFileCounters = () => ({ listCalls: 0, signedCalls: 0, expiresIn: [] });
+  let chatFileCounts = chatFileCounters();
   let shared = true;
   let intakeMode = 'off';
   const newIntakeCounts = () => ({ clientAttempts: 0, projectAttempts: 0, clientsCreated: 0, projectsCreated: 0,
@@ -89,6 +94,20 @@ export async function startProvider() {
     const fail = (status, message) => put({ message }, status);
     try {
       if (path === '/__fixture/ready' && req.method === 'GET') return put({ ready: true });
+      if (path === '/__fixture/chat-file' && ['GET', 'POST'].includes(req.method)) {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        if (req.method === 'POST') {
+          const mode = url.searchParams.get('state');
+          if (!['active', 'unavailable', 'unproven', 'disabled', 'ended'].includes(mode)) return fail(400, 'Unknown fixture state');
+          chatFileMode = mode;
+          chatFileCounts = chatFileCounters();
+          if (mode === 'ended') {
+            const owner = actors.find(person => person.email === ownerEmail);
+            for (const [sessionId, uid] of activeSessions) if (uid === owner.id) activeSessions.delete(sessionId);
+          }
+        }
+        return put(chatFileCounts);
+      }
       if (path === '/__fixture/client-access' && req.method === 'POST') {
         // Used by the test runner only, bound to loopback, exercising re-read with the same browser session.
         if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
@@ -159,10 +178,25 @@ export async function startProvider() {
         return put(session(actor, 'aal2', claim.session_id));
       }
       if (path === '/auth/v1/logout') { if (active) activeSessions.delete(claim.session_id); return put({}); }
+      if (path === '/storage/v1/object/list/studio-files' && req.method === 'POST' && req.headers.apikey === secretKey) {
+        chatFileCounts.listCalls++;
+        return put(Object.values(chatFiles).filter(file => file.path === input.prefix + '/' + input.search)
+          .map(file => ({ name: input.search, metadata: { mimetype: file.type } })));
+      }
+      const signPrefix = '/storage/v1/object/sign/studio-files/';
+      if (path.startsWith(signPrefix) && req.method === 'POST' && req.headers.apikey === secretKey) {
+        chatFileCounts.signedCalls++;
+        chatFileCounts.expiresIn.push(input.expiresIn);
+        const file = Object.values(chatFiles).find(file => file.path === path.slice(signPrefix.length));
+        return file ? put({ signedURL: '/object/sign/studio-files/' + file.path + '?token=fixture' }) : fail(404, 'Fixture file not found');
+      }
       if (path.startsWith('/rest/v1/rpc/')) {
         switch (path.split('/').at(-1)) {
           case 'studio_auth_throttle_take': return put(true);
-          case 'studio_auth_session_active': return put(active);
+          case 'studio_auth_session_active':
+            if (actor?.email === ownerEmail && chatFileMode === 'unavailable') return fail(503, 'Synthetic session lookup outage');
+            if (actor?.email === ownerEmail && chatFileMode === 'unproven') return put(null);
+            return put(active);
           case 'studio_auth_session_touch': return put(null);
           case 'studio_nav_counts': return put(studio && actor.studioRole === 'owner' ? { questions: 1, today: 14, handoffs: 12 } : {});
           case 'studio_apply_robin_intake': {
@@ -223,7 +257,8 @@ export async function startProvider() {
       const table = path.split('/').at(-1);
       let rows = [];
       if (table === 'studio_members' && actor?.studioRole && filters.get('user_id') === `eq.${actor.id}`
-        && filters.get('enabled') === 'eq.true') rows = [{ role: actor.studioRole }];
+        && filters.get('enabled') === 'eq.true' && !(actor.email === ownerEmail && chatFileMode === 'disabled'))
+        rows = [{ role: actor.studioRole }];
       if (studio && actor.studioRole === 'owner' && table === 'studio_chat_messages' && intakeMode !== 'off'
         && (!filters.get('id') || filters.get('id') === `eq.${intake.replyId}`) && !filters.has('task_id')) rows = [{
         id: intake.replyId, author: 'michael', body: intakeMode === 'prose'
