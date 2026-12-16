@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { parseDraft } from '../../lib/draft.ts';
+import { usedMeasurementDependencies } from '../../lib/studio-measurement-claims.ts';
 
 const owner = '20d94460-c032-4ab3-99a3-3a5b2df37c4e';
 
@@ -250,6 +252,40 @@ try {
     assert.equal(await approve(refreshedWhileHeld), 'stale');
     assert.ok(await templateMail(edited.id));
     await fixture.exec('reset role');
+  });
+  await test('correcting an unused supplied measurement does not stale a cited review', async () => {
+    await fixture.exec('reset role');
+    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2' })]);
+    const { rows: [project] } = await fixture.query<{id: string}>(
+      "insert into studio_projects(title,project_type,rooms) values ('Cited dependencies','Residential','{Kitchen}') returning id");
+    const { rows: [room] } = await fixture.query<{id: string}>('select id from studio_project_rooms where project_id=$1', [project.id]);
+    const { rows: [drawing] } = await fixture.query<{id: string}>(
+      "insert into studio_drawing_issues(project_id,drawing_ref,revision,issued_on) values ($1,'Citations survey','A','2026-12-15') returning id", [project.id]);
+    const record = async (id: string | null, revision: number, metric: string, mm: number) =>
+      (await fixture.query<{id: string}>(
+        "select studio_record_project_measurement($1,$2,$3,$4,$5,$6,$7,'Verified fixture survey') as id",
+        [project.id,room.id,id,revision,metric,mm,drawing.id])).rows[0].id;
+    const height = await record(null, 0, 'ceiling-height', 2400);
+    const width = await record(null, 0, 'clear-width', 2880);
+    const measurements = [
+      { id: height, roomId: room.id, revision: 1, metric: 'ceiling-height', valueMm: 2400 },
+      { id: width, roomId: room.id, revision: 1, metric: 'clear-width', valueMm: 2880 }
+    ];
+    const draft = 'The measured ceiling height is 2400 mm.';
+    const result = parseDraft(JSON.stringify({ summary: 'Fixture review', nextAction: 'Review the reply', missing: [], draft,
+      measurementReferences: [{ ...measurements[0], section: 'draft', quote: draft }] }), { measurementEvidence: measurements });
+    assert.equal(result?.draft, draft);
+    const dependencies = usedMeasurementDependencies(result?.measurementReferences);
+    assert.deepEqual(dependencies, [{ id: height, revision: 1 }]);
+    const { rows: [task] } = await fixture.query<{id: string}>(
+      "insert into studio_tasks(title,detail,lane,agent,status,created_by,context_project_id,context_room_id,context_draft_dependencies) values ('Cited dependency','Fixture','Home','meredith','review',$1,$2,$3,$4::jsonb) returning id",
+      [owner, project.id, room.id, JSON.stringify(dependencies)]);
+    const isStale = async () => (await fixture.query<{stale: boolean}>(
+      'select studio_task_evidence_stale($1) as stale', [task.id])).rows[0].stale;
+    assert.equal(await record(width, 1, 'clear-width', 2890), width);
+    assert.equal(await isStale(), false);
+    assert.equal(await record(height, 1, 'ceiling-height', 2410), height);
+    assert.equal(await isStale(), true);
   });
 } finally {
   await fixture.close();

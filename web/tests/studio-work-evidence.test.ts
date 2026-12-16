@@ -25,3 +25,31 @@ test('a pictured or missing measurement is not inferred from a similar room', as
     rooms:[{id:other,name:'Kitchen',active:true}], selectedRoom:other, task:'Review all measurements'
   }), []);
 });
+
+test('room and metric restrictions are applied before the bounded database read', async () => {
+  const { constrainMeasurementCandidates } = await import('../lib/studio-work-evidence.ts');
+  const exact = now('older kitchen ceiling', room, 'ceiling-height');
+  const newer = Array.from({ length: 80 }, (_, index) =>
+    ({ ...now(`other-${index}`, other, 'ceiling-height'), project_id: 'selected-project' }));
+  const rows = [...newer, { ...now('other metric', room, 'clear-width'), project_id: 'selected-project' },
+    { ...exact, project_id: 'selected-project' }];
+  type Record = typeof rows[number];
+  class Query {
+    rows = rows;
+    eq<K extends keyof Record>(key: K, value: Record[K]) { this.rows = this.rows.filter((row) => row[key] === value); return this; }
+    in<K extends keyof Record>(key: K, values: ReadonlyArray<Record[K]>) { this.rows = this.rows.filter((row) => values.includes(row[key])); return this; }
+    limit(count: number) { return this.rows.slice(0, count); }
+  }
+  const result = constrainMeasurementCandidates(new Query(), { projectId: 'selected-project', roomId: room }, 'pendant ceiling height').limit(80);
+  assert.deepEqual(result.map((row) => row.id), [exact.id]);
+});
+
+test('scoped review skips the whole-studio retrieval callback; general work keeps it', async () => {
+  const { loadUnscopedDraftBackground } = await import('../lib/studio-work-evidence.ts');
+  let queries = 0;
+  const read = async () => { queries += 1; return 'legacy background'; };
+  assert.equal(await loadUnscopedDraftBackground(true, read), null);
+  assert.equal(queries, 0);
+  assert.equal(await loadUnscopedDraftBackground(false, read), 'legacy background');
+  assert.equal(queries, 1);
+});
