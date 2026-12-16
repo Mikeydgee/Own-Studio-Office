@@ -17,7 +17,7 @@ for (const width of [320, 390, 768, 1440]) {
       await expect(page.getByRole('navigation', { name: 'Studio records' }).getByRole('link', { name: label })).toBeVisible();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
-    await expect(page.getByText('4 open', { exact: true })).toBeVisible();
+    await expect(page.getByText('Needs attention', { exact: true })).toBeVisible();
     const axe = await new AxeBuilder({ page }).include('.robin-desk').analyze();
     expect(axe.violations.filter((item) => item.impact === 'serious' || item.impact === 'critical').map((item) => item.id)).toEqual([]);
   });
@@ -32,7 +32,7 @@ test('questions link to their source and going back keeps the draft', async ({ p
   await composer.press('Enter');
   await composer.pressSequentially('Before lunch');
   await expect(composer).toHaveValue('What needs my decision today?\nBefore lunch');
-  await page.getByText('Needs you', { exact: false }).filter({ hasText: '4 open' }).first().click();
+  await page.getByText('Needs you', { exact: false }).filter({ hasText: 'Needs attention' }).first().click();
   await page.getByRole('link', { name: /Customer questions/ }).click();
   await expect(page).toHaveURL(/view=questions/);
   await page.goBack();
