@@ -18,7 +18,7 @@ export interface BriefingCounts {
 }
 
 export interface BriefingItem {
-  key: 'review' | 'approvals' | 'questions' | 'followups' | 'growth' | 'website' | 'clear';
+  key: 'review' | 'approvals' | 'templates' | 'questions' | 'followups' | 'growth' | 'website' | 'clear';
   count: number;
   label: string;
   detail: string;
@@ -42,7 +42,6 @@ export function briefingReadsFailed(
 export function ownerBriefing(counts: BriefingCounts, taskQuestions = 0): BriefingItem[] {
   if (counts.unavailable) return [];
   const items: BriefingItem[] = [];
-  const approvals = counts.pendingDocuments + counts.pendingTemplates;
 
   if (counts.reviewTasks > 0) {
     items.push({
@@ -54,16 +53,19 @@ export function ownerBriefing(counts: BriefingCounts, taskQuestions = 0): Briefi
     });
   }
 
-  if (approvals > 0) {
-    const parts = [
-      counts.pendingDocuments ? plural(counts.pendingDocuments, 'document', 'documents') : '',
-      counts.pendingTemplates ? plural(counts.pendingTemplates, 'email template', 'email templates') : ''
-    ].filter(Boolean);
+  if (counts.pendingDocuments > 0) {
     items.push({
-      key: 'approvals', count: approvals, label: 'Words to approve',
-      detail: `${parts.join(' and ')} ${approvals === 1 ? 'needs' : 'need'} your sign-off before the team can use ${approvals === 1 ? 'it' : 'them'}.`,
-      action: counts.pendingDocuments ? 'Review documents' : 'Review templates',
-      href: counts.pendingDocuments ? '/knowledge' : '/templates', tone: 'now'
+      key: 'approvals', count: counts.pendingDocuments, label: 'Documents to approve',
+      detail: `${plural(counts.pendingDocuments, 'document needs', 'documents need')} your sign-off before use in replies.`,
+      action: 'Review documents', href: '/knowledge', tone: 'now'
+    });
+  }
+
+  if (counts.pendingTemplates > 0) {
+    items.push({
+      key: 'templates', count: counts.pendingTemplates, label: 'Email templates to approve',
+      detail: `${plural(counts.pendingTemplates, 'email template needs', 'email templates need')} your sign-off before use.`,
+      action: 'Review templates', href: '/templates', tone: 'now'
     });
   }
 
@@ -79,7 +81,7 @@ export function ownerBriefing(counts: BriefingCounts, taskQuestions = 0): Briefi
     items.push({
       key: 'followups', count: counts.dueFollowups, label: 'Customers to follow up',
       detail: `${plural(counts.dueFollowups, 'customer is', 'customers are')} waiting on a word from you today. A short message keeps them close.`,
-      action: 'Open Follow-ups', href: '/follow-ups', tone: 'now'
+      action: 'Open Follow-ups', href: '/follow-ups#due', tone: 'now'
     });
   }
 

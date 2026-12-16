@@ -298,3 +298,11 @@ test('the source tag says in plain words why the entry exists', () => {
   assert.equal(followupSourceTag('enquiry'), 'From a new enquiry');
   assert.equal(followupSourceTag('manual'), null);
 });
+
+test('a new reply takes priority over overdue project reminders within the daily limit', () => {
+  const projects = Array.from({ length: 6 }, (_, i) => ({ ...project(String(i)), completed_on: '2026-10-01' }));
+  const plan = planAutomaticFollowups(sources({ projects, enquiries: [enquiry('fresh')] }), [], today);
+  assert.equal(plan[0].reason, 'reply');
+  assert.equal(plan[0].due_on, today);
+  assert.equal(plan.filter(item => item.due_on <= today).length, automaticFollowupLimit);
+});

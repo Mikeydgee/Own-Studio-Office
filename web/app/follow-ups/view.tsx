@@ -1,3 +1,6 @@
+import { isEmail } from '../../lib/studio';
+import { Composer } from './composer';
+import { modelConfigured } from '../../lib/config';
 import Link from 'next/link';
 import { ArrowRight, Check, Clock3, Mail, MailCheck, Moon, Sparkles } from 'lucide-react';
 import {
@@ -6,7 +9,7 @@ import {
   followupWhen, type Followup
 } from '../../lib/followups';
 import { customerHref } from '../../lib/customer';
-import { closeFollowup, markContacted, queueFollowupMessage, snoozeFollowup } from './actions';
+import { closeFollowup, markContacted, snoozeFollowup } from './actions';
 
 const notices: Record<string, string> = {
   contacted: 'Marked as contacted. They have left the due list and moved to Recently contacted.',
@@ -61,7 +64,7 @@ function FollowupCard({ item, today, state, preview }: {
       <p className="followup-why"><Sparkles size={13} aria-hidden /> {why}</p>
       <div className="followup-meta">
         <span>Added {addedText}</span>
-        {item.customer_email && <a href={`mailto:${item.customer_email}`}><Mail size={12} aria-hidden /> {item.customer_email}</a>}
+        {item.customer_email && isEmail(item.customer_email) && <a href={`mailto:${encodeURIComponent(item.customer_email).replace('%40', '@')}`}><Mail size={12} aria-hidden /> {item.customer_email}</a>}
       </div>
       {message && <p className="followup-message-state" data-state={item.message_status ?? 'none'}>
         <Mail size={13} aria-hidden /> {message}
@@ -69,18 +72,7 @@ function FollowupCard({ item, today, state, preview }: {
       {canCompose && <details className="followup-compose">
         <summary><Mail size={14} aria-hidden /> Write a message</summary>
         <p className="followup-compose-note">A suggested draft is ready. Change any words you need. The customer gets exactly what you approve.</p>
-        <form action={queueFollowupMessage} className="stack followup-compose-form">
-          <input type="hidden" name="followup" value={item.id} />
-          <div className="form-grid">
-            <label>To<input name="recipient" type="email" required maxLength={254}
-              defaultValue={item.customer_email ?? ''} placeholder="name@example.com" /></label>
-            <label>Subject<input name="subject" required maxLength={160} defaultValue={draft.subject} /></label>
-          </div>
-          <label>Message<textarea name="body" required maxLength={10000} rows={7} defaultValue={draft.body} /></label>
-          <label className="checkbox"><input name="confirmed" type="checkbox" value="yes" required /> I approve this exact message and recipient.</label>
-          <button className="button"><MailCheck size={15} aria-hidden /> Add to the approved email queue</button>
-          <small>Nothing sends until you approve this exact message. The message leaves the list and moves to Recently contacted.</small>
-        </form>
+        <Composer id={item.id} email={item.customer_email} draft={draft} ai={!preview && modelConfigured()} />
       </details>}
     </div>
     {state === 'contacted' ? <div className="followup-actions">
@@ -117,6 +109,7 @@ export function FollowupsView({ rows, today, notice, unavailable, sample }: {
   const buckets = followupBuckets(rows, today);
   const figures = followupFigures(rows, today);
   const groups = dueGroups(buckets.due);
+  const overdue = buckets.due.filter(item => item.due_on < today).length;
   const recent = buckets.contacted.slice(0, 6);
 
   return <>
@@ -124,7 +117,7 @@ export function FollowupsView({ rows, today, notice, unavailable, sample }: {
       <div>
         <p className="eyebrow">Customer care</p>
         <h1>Follow-ups<span className="period">.</span></h1>
-        <p>Everyone who needs a word from you, in one calm list. Some appear by themselves when a job finishes or a new enquiry arrives. Write a short message from the card, or mark the person as contacted if you called them. Snooze if the time is not right. Close when the thread is finished.</p>
+        <p>Start with customers waiting for a reply. Write a message, mark a call as made or snooze until a better day.</p>
       </div>
       <div className="project-buttons">
         <Link className="button secondary" href="/questions">
@@ -136,29 +129,30 @@ export function FollowupsView({ rows, today, notice, unavailable, sample }: {
     <Notice notice={notice} sample={sample} />
     {unavailable && <p role="alert" className="notice">Follow-ups could not be loaded. Refresh to try again.</p>}
 
+    {!unavailable && <>
     <dl className="growth-figures followup-figures">
       <div className="growth-figure" data-tone={figures.due ? 'lost' : undefined}>
-        <dt>Waiting on you</dt>
+        <dt>{figures.due ? <a href="#due">Waiting on you</a> : 'Waiting on you'}</dt>
         <dd>{figures.due}</dd>
-        <small>{figures.due ? 'A short message today keeps them close' : 'Nobody is waiting on you'}</small>
+        <small>{figures.due ? `${overdue} overdue · ${figures.due - overdue} due today` : 'Nobody is waiting on you'}</small>
       </div>
       <div className="growth-figure">
-        <dt>Waiting on a reply</dt>
+        <dt>{figures.reply ? <a href="#reply">Waiting on a reply</a> : 'Waiting on a reply'}</dt>
         <dd>{figures.reply}</dd>
         <small>Customers with an open question</small>
       </div>
       <div className="growth-figure">
-        <dt>Check-ins due</dt>
+        <dt>{figures.checkIn ? <a href="#check_in">Check-ins due</a> : 'Check-ins due'}</dt>
         <dd>{figures.checkIn}</dd>
         <small>Past work that deserves a friendly call</small>
       </div>
       <div className="growth-figure">
-        <dt>Review asks</dt>
+        <dt>{figures.referral ? <a href="#referral">Review asks</a> : 'Review asks'}</dt>
         <dd>{figures.referral}</dd>
         <small>Past clients who may leave a review</small>
       </div>
       <div className="growth-figure">
-        <dt>Went quiet</dt>
+        <dt>{figures.quiet ? <a href="#quiet">Went quiet</a> : 'Went quiet'}</dt>
         <dd>{figures.quiet}</dd>
         <small>Asked once, then stopped replying</small>
       </div>
@@ -172,7 +166,7 @@ export function FollowupsView({ rows, today, notice, unavailable, sample }: {
       <div className="followup-panel-body">
         {buckets.due.length
           ? <div className="followup-groups">{groups.map((group) => group.items.length ? (
-            <section className="followup-group" key={group.reason}>
+            <section className="followup-group" id={group.reason} key={group.reason}>
               <header>
                 <div><h3>{group.label}</h3><p>{group.why}</p></div>
                 <span>{group.items.length}</span>
@@ -181,7 +175,7 @@ export function FollowupsView({ rows, today, notice, unavailable, sample }: {
                 <FollowupCard key={item.id} item={item} today={today} state="due" preview={sample} />)}</div>
             </section>
           ) : null)}</div>
-          : <Empty title="Nothing is due today.">Every customer has been contacted. New follow-ups will appear here when they need you.</Empty>}
+          : <Empty title="Nothing is due today.">No open follow-ups are due. New follow-ups will appear here when they need you.</Empty>}
       </div>
     </section>
 
@@ -234,5 +228,6 @@ export function FollowupsView({ rows, today, notice, unavailable, sample }: {
     </details>}
 
     <p className="question-footnote"><Mail size={14} aria-hidden /> Customer emails and these notes stay private to the studio. Nothing on this page is public.</p>
+    </>}
   </>;
 }

@@ -52,7 +52,8 @@ export function OwnerBriefing({ counts, waitingTaskQuestions = [], tasks = [], r
     </div>
     {items.length > 0 && <ol className="briefing-actions">
       {items.map((item) => <li key={item.key}>
-        <Link className="briefing-action" href={item.href} data-tone={item.tone}>
+        <Link className="briefing-action" href={root === '/preview' && ['questions', 'growth', 'followups'].includes(item.key)
+          ? `/preview?view=${item.href.slice(1)}` : item.href} data-tone={item.tone}>
           <span className="briefing-count" aria-hidden>{item.key === 'clear' ? <Check size={17} /> : item.count}</span>
           <span className="briefing-copy"><strong>{item.label}</strong><span>{item.detail}</span></span>
           <span className="briefing-go">{item.action}<ArrowRight size={14} aria-hidden /></span>

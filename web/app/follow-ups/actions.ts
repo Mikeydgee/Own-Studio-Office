@@ -1,8 +1,11 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { getFollowupRepository } from '../../lib/followup-data';
-import { isFollowupId, isFollowupSnoozeDays } from '../../lib/followups';
+import { generateText } from '../../lib/model';
+import { modelConfigured } from '../../lib/config';
+import { suggestedBody, writingContext, writingInstructions } from '../../lib/followup-writing';
+import { demoFollowupsEnabled, getFollowupRepository } from '../../lib/followup-data';
+import { followupDraft, isFollowupId, isFollowupSnoozeDays } from '../../lib/followups';
 import { isEmail } from '../../lib/studio';
 
 const idOf = (form: FormData) => {
@@ -48,4 +51,19 @@ export async function closeFollowup(form: FormData) {
   const id = idOf(form);
   if (!id) redirect(back(repo.path, 'invalid'));
   redirect(back(repo.path, await repo.close(id) ? 'closed' : 'failed'));
+}
+
+export async function suggestFollowup(id: string) {
+  if (typeof id !== 'string' || !isFollowupId(id) || demoFollowupsEnabled()) return null;
+  const repo = await getFollowupRepository();
+  if (!modelConfigured()) return null;
+  try {
+    const board = await repo.load();
+    const row = board.rows.find(item => item.id === id);
+    if (board.unavailable || !row || !['open', 'snoozed'].includes(row.status)) return null;
+    const text = await generateText(row.id, writingInstructions, writingContext(row), 300, false);
+    return suggestedBody(followupDraft(row).body, text);
+  } catch {
+    return null;
+  }
 }
