@@ -3,9 +3,11 @@ import { chatMessageFromTask, chatMessageHref } from '../lib/chat';
 import { taskStatusLabel, team, type Mail, type Task } from '../lib/studio';
 import type { EmailTemplate } from '../lib/email-template';
 import type { Mailbox } from '../lib/mailboxes';
-import { TaskHistory, type StudioEvent } from './task-history';
+import type { StudioEvent } from './task-history';
+import { TaskDecisionHistory, type TaskAuditPage } from './task-decision-history';
+import { projectForTaskHistory, taskHandoffPresentation } from '../lib/task-decision-history';
 import { HandoffPanel } from './handoffs/panel';
-import type { Handoff, HandoffMapTasks } from '../lib/handoffs';
+import { isAgent, type Handoff, type HandoffMapTasks } from '../lib/handoffs';
 import { taskQuestionBlocked, type TaskQuestion } from '../lib/task-questions';
 import { TaskQuestionPanel } from './task-question-panel';
 import { TaskPlanningActions } from './task-planning-actions';
@@ -19,23 +21,29 @@ import { CopyText } from './copy-text';
 import { TaskWorkContext } from './task-work-context';
 
 
-export function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates, handoffs, handoffTasks, mailboxes, taskQuestion, chatMessageId }: {
+export function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates, handoffs, handoffTasks, mailboxes, taskQuestion, chatMessageId, audit, taskHref }: {
   task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean; owner: boolean;
   history: StudioEvent[]; viewer?: string; files: StudioFile[]; templates: EmailTemplate[]; handoffs: Handoff[];
-  handoffTasks: HandoffMapTasks; mailboxes: Mailbox[]; taskQuestion?: TaskQuestion; chatMessageId?: string | null;
+  handoffTasks: HandoffMapTasks; mailboxes: Mailbox[]; taskQuestion?: TaskQuestion; chatMessageId?: string | null; audit?: TaskAuditPage; taskHref?: string;
 }) {
+  const linkedProject = projectForTaskHistory(task);
   const chatMessage = chatMessageFromTask(task.source_ref);
   const waiting = taskQuestionBlocked(taskQuestion);
   const internal = isInternalTask(task);
   const draft = task.draft_sections?.draft?.trim() ?? '';
   const visibleMail = owner ? mail : undefined;
   const decision = taskReviewDecision(task, visibleMail, waiting, internal);
+  const liveHandoffs = handoffs.filter((row) => taskHandoffPresentation(row).live);
+  const liveHandoffTasks = Object.fromEntries(Object.entries(handoffTasks).filter(([, row]) => isAgent(row.agent)));
   const showActions = !preview || handoffs.length > 0 || !!taskQuestion;
   return <section className="review panel" aria-labelledby="review-title" id="review">
     <div className="panel-heading">
       <div><p className="eyebrow">{task.lane} · {team[task.agent].name}</p><h2 id="review-title">{task.title}</h2></div>
       <span className="status" data-status={task.status}>{taskStatusLabel[task.status]}</span>
     </div>
+    {!preview && linkedProject && <p className="muted">
+      <Link className="text-link" href={`/projects/${linkedProject}#decisions`}>Project decisions</Link>
+    </p>}
     {!owner && !preview && !internal && <p className="muted">
       {draft && decision.canApprove && 'Read-only email draft. '}Only the studio owner can prepare, approve or send a client email.
     </p>}
@@ -101,9 +109,11 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
         <p className="muted">{task.status === 'failed' ? 'Automatic drafting failed. Open the task for manual review.' : 'The draft will appear here when it is ready.'}</p>}</div>
     </div>
     {showActions && <div className="review-actions">
+      {owner && liveHandoffs.length < handoffs.length &&
+        <p className="muted">Some older handoffs are shown only in <a href="#decision-history">Decision history</a>.</p>}
       {preview ? <>
         {taskQuestion && <TaskQuestionPanel task={task} question={taskQuestion} owner={owner} preview />}
-        <HandoffPanel task={task} handoffs={handoffs} tasks={handoffTasks} questions={taskQuestion ? [taskQuestion] : []} owner={owner} readOnly />
+        <HandoffPanel task={task} handoffs={liveHandoffs} tasks={liveHandoffTasks} questions={taskQuestion ? [taskQuestion] : []} owner={owner} readOnly />
       </> : <>
         {files.length > 0 && <details className="mail" open>
           <summary>Attachments</summary>
@@ -113,17 +123,16 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
         {task.project_id && <Link className="text-link" href={`/projects/${task.project_id}#supervisor`}>Open project review</Link>}
         {task.reopen_reason && <p className="prose">Reopened · {task.reopen_reason}</p>}
         <TaskQuestionPanel task={task} question={taskQuestion} owner={owner} />
-        <HandoffPanel task={task} handoffs={handoffs} tasks={handoffTasks} questions={taskQuestion ? [taskQuestion] : []} owner={owner} />
+        <HandoffPanel task={task} handoffs={liveHandoffs} tasks={liveHandoffTasks} questions={taskQuestion ? [taskQuestion] : []} owner={owner} />
         <TaskWorkContext taskId={task.id} model={model} hasMail={Boolean(mail)} activeMail={mail?.status === 'queued' || mail?.status === 'sending'} waiting={waiting} />
         <TaskPlanningActions task={task} owner={owner} mail={mail} waiting={waiting} />
         <TaskStateActions task={task} owner={owner} model={model} mail={mail} waiting={waiting} />
         <TaskMail task={task} mail={visibleMail} outbound={outbound} owner={owner} templates={templates} mailboxes={mailboxes}
           waiting={waiting} internal={internal} />
-        <details className="mail"><summary>History</summary>
-          {!owner && !internal && <p className="muted">Only the studio owner can see delivery details or retry an email.</p>}
-          <TaskHistory events={history} viewer={viewer} />
-        </details>
+
       </>}
+      <TaskDecisionHistory taskId={task.id} events={history} viewer={viewer} owner={owner} handoffs={handoffs}
+        tasks={handoffTasks} audit={audit} taskHref={taskHref} />
     </div>}
   </section>;
 }

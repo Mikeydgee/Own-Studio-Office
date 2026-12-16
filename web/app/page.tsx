@@ -12,6 +12,7 @@ import { mailboxConfigFromEnv } from '../lib/mailboxes';
 import { Dashboard, type DashboardParams } from './dashboard';
 import { RefreshWorkspace } from './refresh-workspace';
 import type { StudioEvent } from './task-history';
+import { taskAuditPage, taskAuditPageSize } from '../lib/task-decision-history';
 import type { StudioFile } from '../lib/intake-files';
 import { readWaitingCounts } from '../lib/waiting';
 import { readStudioFeed } from '../lib/studio-feed';
@@ -52,6 +53,8 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
   const focusedQueue = showWorkQueue(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, params);
   const exactTask = typeof params.task === 'string' && /^[\da-f-]{36}$/i.test(params.task) ? params.task : null;
   const reviewOnly = focusedQueue && typeof params.task === 'string';
+  const auditPage = taskAuditPage(params.history);
+  const auditOffset = (auditPage - 1) * taskAuditPageSize;
   const mailboxes = mailboxConfigFromEnv();
   const agent = typeof params.agent === 'string' && Object.hasOwn(team, params.agent) && (owner || params.agent !== 'oscar') ? params.agent : undefined;
   const filter = typeof params.filter === 'string' ? params.filter : 'all';
@@ -69,7 +72,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     !focusedQueue ? db.from('studio_tasks').select('id,title,lane,agent,status,due_at')
       .neq('status', 'done').order('created_at', { ascending: false }).limit(100) : null,
     exactTask
-      ? db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,mailbox_id,reopen_reason,created_at,project_id,approval_revision,context_criteria_needs_redraft').eq('id', exactTask).maybeSingle()
+      ? db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,mailbox_id,reopen_reason,created_at,project_id,context_project_id,approval_revision,context_criteria_needs_redraft').eq('id', exactTask).maybeSingle()
       : null,
     owner && exactTask
       ? db.from('studio_outbox').select('id,task_id,recipient,subject,body,status,mailbox_id,template_version,failure_reason,delivery_status,delivery_event_at').eq('task_id', exactTask)
@@ -77,7 +80,8 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     !reviewOnly ? scoped.order(filter === 'done' ? 'closed_at' : filter === 'due' ? 'due_at' : 'created_at',
       { ascending: filter === 'due', nullsFirst: false }).order('id').range(offset, offset + pageSize - 1) : null,
     exactTask ? db.from('studio_events').select('id,task_id,actor,action,at,detail')
-      .eq('task_id', exactTask).order('at', { ascending: false }).limit(30) : null,
+      .eq('task_id', exactTask).order('at', { ascending: false }).order('id', { ascending: false })
+      .range(auditOffset, auditOffset + taskAuditPageSize) : null,
     exactTask ? db.from('studio_files').select('id,name,media_type,bytes')
       .eq('task_id', exactTask).limit(5) : null,
     owner && exactTask && outboundConfigured() ? db.from('studio_email_templates')
@@ -158,9 +162,11 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
   const handoffTaskIds = [...new Set(handoffRows.flatMap((row) => [row.source_task_id, row.task_id])
     .filter((value): value is string => Boolean(value)))];
   let handoffTasks: HandoffMapTasks = {};
+  let handoffTasksUnavailable = false;
   if (handoffTaskIds.length) {
-    const { data: handoffTaskRows } = await db.from('studio_tasks')
+    const { data: handoffTaskRows, error: handoffTaskError } = await db.from('studio_tasks')
       .select('id,title,status,agent').in('id', handoffTaskIds);
+    handoffTasksUnavailable = Boolean(handoffTaskError);
     handoffTasks = Object.fromEntries(((handoffTaskRows ?? []) as HandoffMapTask[])
       .map((task) => [task.id, task]));
   }
@@ -169,7 +175,9 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     focusedQueue={focusedQueue && !(exactTask && typeof params.chat === 'string')}>
     <RefreshWorkspace />
     <Dashboard focusedQueue={focusedQueue} tasks={queue} scopedQueue={scopedQueue} scopedTotal={scopedTasks?.count} queuePage={page} pageSize={pageSize} selectedTask={selectedTask}
-      metricCounts={{ review: reviewMetric?.count ?? null, due: dueMetric?.count ?? null, queue: queueMetric?.count ?? null }} history={(history?.data ?? []) as StudioEvent[]} viewer={uid}
+      metricCounts={{ review: reviewMetric?.count ?? null, due: dueMetric?.count ?? null, queue: queueMetric?.count ?? null }} history={(history?.data ?? []).slice(0, taskAuditPageSize) as StudioEvent[]} viewer={uid}
+      audit={{ page: auditPage, open: typeof params.history === 'string', hasMore: (history?.data?.length ?? 0) > taskAuditPageSize,
+        unavailable: Boolean(history?.error), handoffsUnavailable: Boolean(handoffs?.error) || handoffTasksUnavailable }}
       files={(files?.data ?? []) as StudioFile[]} handoffs={(handoffs?.data ?? []) as Handoff[]} handoffTasks={handoffTasks}
       mailboxes={mailboxes} mail={(mail?.data ?? []) as Mail[]} owner={owner} params={params} templates={emailTemplates} briefing={briefing}
       taskQuestions={taskQuestions} waitingTaskQuestions={waitingTaskQuestions}

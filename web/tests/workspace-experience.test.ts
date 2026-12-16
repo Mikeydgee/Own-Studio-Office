@@ -34,6 +34,9 @@ test('workspace restoration is tab-scoped, canonical and has no customer query d
   assert.equal(workspacePath('/', 'view=queue', '', false), null);
   assert.equal(workspacePath('/', `view=queue&filter=review&agent=pam&page=2&task=${id}&notice=sent`, '#review', true),
     `/?view=queue&task=${id}&filter=review&page=2&agent=pam#review`);
+  assert.equal(workspacePath('/', `view=queue&task=${id}&history=3&filter=review&agent=pam&page=2`, '#decision-history', true),
+    `/?view=queue&task=${id}&history=3&filter=review&page=2&agent=pam#decision-history`);
+  assert.equal(workspacePath('/', 'history=3', '', true), null);
   assert.equal(workspacePath('/', '', '', true), null);
   assert.equal(workspacePath('/security', '', '', true), null);
   assert.equal(workspacePath('//example.org', '', '', true), null);

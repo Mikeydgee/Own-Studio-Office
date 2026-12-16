@@ -10,6 +10,7 @@ import { taskQuestionState, type TaskQuestion, type WaitingTaskQuestion } from '
 import type { StudioFile } from '../lib/intake-files';
 import type { EmailTemplate } from '../lib/email-template';
 import type { StudioEvent } from './task-history';
+import type { TaskAuditPage } from './task-decision-history';
 import { TaskReview } from './task-review';
 import { WorkForm } from './work-form';
 import { StudioFeed } from './studio-feed';
@@ -51,11 +52,12 @@ export interface DashboardParams {
   notice?: string;
   mail?: string;
   chat?: string;
+  history?: string;
 }
 
-export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer, files = [], templates = [], handoffs = [], handoffTasks = {}, mailboxes = [], briefing, taskQuestions = {}, waitingTaskQuestions = [], feed, feedUnavailable, chatMessageId, scopedQueue, scopedTotal, queuePage = 1, pageSize = 50, selectedTask, metricCounts, focusedQueue = false }: {
+export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer, files = [], templates = [], handoffs = [], handoffTasks = {}, mailboxes = [], briefing, taskQuestions = {}, waitingTaskQuestions = [], feed, feedUnavailable, chatMessageId, scopedQueue, scopedTotal, queuePage = 1, pageSize = 50, selectedTask, metricCounts, focusedQueue = false, audit }: {
   tasks: Task[]; complete?: Task[]; mail: Mail[]; params: DashboardParams; owner: boolean; model: boolean; outbound: boolean; preview?: boolean; unavailable?: boolean; focusedQueue?: boolean;
-  history?: StudioEvent[]; viewer?: string; files?: StudioFile[]; templates?: EmailTemplate[]; handoffs?: Handoff[]; handoffTasks?: HandoffMapTasks; mailboxes?: Mailbox[];
+  history?: StudioEvent[]; audit?: TaskAuditPage; viewer?: string; files?: StudioFile[]; templates?: EmailTemplate[]; handoffs?: Handoff[]; handoffTasks?: HandoffMapTasks; mailboxes?: Mailbox[];
   briefing?: BriefingCounts | null; taskQuestions?: Record<string, TaskQuestion>; waitingTaskQuestions?: WaitingTaskQuestion[];
   selectedTask?: Task | null; metricCounts?: Record<'review' | 'due' | 'queue', number | null>;
   scopedQueue?: Task[]; scopedTotal?: number | null; queuePage?: number; pageSize?: number;
@@ -87,7 +89,7 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
   const review = selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} owner={owner}
       history={history} viewer={viewer} files={files} templates={templates}
       handoffs={handoffs} handoffTasks={handoffTasks} mailboxes={mailboxes} taskQuestion={taskQuestions[selected.id]}
-      chatMessageId={chatMessageId} />;
+      chatMessageId={chatMessageId} audit={audit} taskHref={queueUrl(filter, agent, selected.id, queuePage)} />;
   const workQueue = <section className="panel queue" id={focusedQueue ? undefined : 'work-queue'} aria-labelledby="work-title">
     <div className="panel-heading"><div><p className="eyebrow">Studio work</p><h2 id="work-title">{focusedQueue ? 'Tasks' : 'Work queue'}</h2></div><Inbox size={19} strokeWidth={1.5} aria-hidden /></div>
     <nav className="filters" aria-label="Filter tasks">
@@ -120,6 +122,9 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
       <span>Page {queuePage} of {Math.max(1, Math.ceil(scopedTotal / pageSize))}</span>
       {queuePage * pageSize < scopedTotal && <Link href={queueUrl(filter, agent, undefined, queuePage + 1)}>Next page</Link>}
     </nav>}
+    {!preview && <div className="panel-heading">
+      <Link className="text-link" href="/handoffs">Handoff archive</Link>
+    </div>}
   </section>;
   if (focusedQueue) {
     const taskRequested = typeof params.task === 'string';
