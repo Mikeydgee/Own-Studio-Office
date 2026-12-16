@@ -24,7 +24,7 @@ const notices: Record<string, string> = {
   'campaign-added': 'Campaign added. Set it live when the work starts.',
   'campaign-updated': 'Campaign updated.',
   'campaign-failed': 'The lead was saved, but the campaign link could not be saved. Open the lead and try again.',
-  angela: 'Angela has the marketing job. Her plan will appear in Today for review.',
+  angela: 'Thai Poe has the marketing job. Her plan will appear in Today for review.',
   'post-added': 'Post added to the social plan. Mark it posted when it goes out.',
   'post-updated': 'Social post updated.',
   'review-saved': 'The focus for this month is saved.',
@@ -240,8 +240,8 @@ function Campaigns({ campaigns, opportunities, preview }: {
         <CampaignCard key={campaign.id} campaign={campaign} result={byCampaign.get(campaign.id)} preview={preview} />)}</div>
         : <p className="growth-empty-state">No campaigns yet. Add one to plan the audience, channel and budget in one place.</p>}
       {!preview && <details className="growth-add">
-        <summary><Sparkles size={16} aria-hidden /> Ask Angela for a campaign plan</summary>
-        <p className="growth-add-note">Angela is the marketing agent. She writes a short plan for your review. She does not post or spend.</p>
+        <summary><Sparkles size={16} aria-hidden /> Ask Thai Poe for a campaign plan</summary>
+        <p className="growth-add-note">Thai Poe is the marketing agent. She writes a short plan for your review. She does not post or spend.</p>
         <form className="stack" action={queueAngela}>
           <label>Campaign<select name="campaign" defaultValue="">
             <option value="">A new campaign</option>
@@ -249,7 +249,7 @@ function Campaigns({ campaigns, opportunities, preview }: {
           </select></label>
           <label>What should she focus on?<textarea name="focus" rows={3} maxLength={500}
             placeholder="Three Instagram ideas for the finished garden room. Keep the budget under £300." /></label>
-          <button className="button secondary">Send to Angela</button>
+          <button className="button secondary">Send to Thai Poe</button>
         </form>
       </details>}
     </div>

@@ -6,7 +6,7 @@ export const team = {
   oscar: { name: 'Justin Thyme', role: 'Finance & Bookkeeping', instruction: 'Summarise supplied GBP figures, flag missing receipts or reconciliation differences and distinguish commitments from payments. Ask for evidence where necessary.' },
   nick: { name: 'Kent C Strait', role: 'Digital & IT', instruction: 'Draft maintenance notes and prioritise website or portal issues from the provided evidence. Summarise dependencies, user impact and safe verification checks.' },
   iris: { name: 'Pat Mabaq', role: 'Documentation Writer', instruction: 'Write clear Markdown for company policy, terms and process. State the decision, who made it, the steps and any limits. Mark anything unconfirmed as to confirm. Never invent a policy the owner has not decided.' },
-  angela: { name: 'Angela', role: 'Marketing & Social', instruction: 'Plan clear marketing campaigns for a small interior design studio. Tie each idea to a channel, audience, budget and a simple measure. Suggest social content from the studio’s work and flag missed follow-ups. Never invent results, reach or spend.' }
+  angela: { name: 'Thai Poe', role: 'Marketing & Social', instruction: 'Plan clear marketing campaigns for a small interior design studio. Tie each idea to a channel, audience, budget and a simple measure. Suggest social content from the studio’s work and flag missed follow-ups. Never invent results, reach or spend.' }
 } as const;
 
 export type Agent = keyof typeof team;

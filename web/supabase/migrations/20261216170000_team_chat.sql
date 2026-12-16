@@ -7,7 +7,7 @@ alter table public.studio_tasks add column if not exists team_thread uuid;
 
 create table public.studio_team_messages (
   id uuid primary key default gen_random_uuid(),
-  task_id uuid references public.studio_tasks(id) on delete set null,
+  task_id uuid,
   thread_id uuid not null,
   kind text not null check (kind in ('order', 'request', 'reply', 'handoff', 'status', 'decision', 'question', 'answer')),
   from_actor text not null check (from_actor in ('owner', 'michael', 'pam', 'meredith', 'oscar', 'nick', 'iris', 'angela', 'system')),
@@ -212,7 +212,8 @@ revoke all on function studio_private.copy_task_question_to_team() from public, 
 create trigger studio_task_questions_team_copy after insert or update of status on public.studio_task_questions
   for each row execute function studio_private.copy_task_question_to_team();
 
--- The menu badge counts new team messages for the owner only.
+-- The menu badge counts new team messages for the owner only. Keep the
+-- waiting-count logic from 20261214093000 and add the team key.
 create or replace function public.studio_nav_counts()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare counts jsonb;
@@ -225,7 +226,10 @@ begin
     ) then return '{}'::jsonb; end if;
 
   select jsonb_build_object(
-    'today', (select count(*) from public.studio_tasks where status = 'review'),
+    'today', (
+      (w->>'review_tasks')::int + (w->>'documents')::int + (w->>'templates')::int
+      + (w->>'questions')::int + (w->>'followups')::int
+    ),
     'office', (select count(*) from public.studio_tasks where status <> 'done'),
     'handoffs', (select count(*) from public.studio_handoffs where status in ('queued', 'accepted')),
     'team', case when exists (
@@ -239,20 +243,25 @@ begin
             'epoch'::timestamptz
           )
       ) else 0 end,
-    'enquiries', (select count(*) from public.studio_enquiry_feed where lower(btrim(status)) = 'new'),
-    'questions', (select count(*) from public.studio_questions where status = 'waiting'),
-    'follow-ups', (select count(*) from public.studio_followups
-      where status = 'open' and due_on <= (now() at time zone 'Europe/London')::date),
+    'enquiries', (select count(*) from public.studio_enquiry_feed f
+      where lower(btrim(f.status)) = 'new'
+        and not exists (
+          select 1 from public.studio_enquiries e
+          where e.enquiry_id = f.id and e.status <> 'new'
+        )),
+    'questions', (w->>'questions')::int,
+    'follow-ups', (w->>'followups')::int,
     'projects', (select count(*) from public.studio_project_decisions where status = 'open'),
     'bookings', (select count(*) from public.studio_bookings where status = 'pending' and starts_at >= now()),
     'sourcing', (select count(*) from public.studio_sourcing_items where status = 'proposed'),
     'growth', (select count(*) from public.studio_opportunities
       where stage in ('new', 'scoping', 'proposal') and next_on is not null
         and next_on <= (now() at time zone 'Europe/London')::date),
-    'knowledge', (select count(*) from public.studio_documents where status = 'needs_review'),
-    'templates', (select count(*) from public.studio_email_templates where status = 'needs_review'),
+    'knowledge', (w->>'documents')::int,
+    'templates', (w->>'templates')::int,
     'own-site', (select count(*) from public.studio_site_suggestions where state in ('new', 'held'))
-  ) into counts;
+  ) into counts
+  from public.studio_waiting_counts() w;
   return counts;
 end;
 $$;

@@ -345,7 +345,7 @@ The owner-only **Growth** tab is the commercial view of the studio. It keeps fou
 
 The **Owner briefing** at the top of Today uses these records. It gives John the next useful actions in plain English: work decisions, words to approve, leads to follow up and website ideas. The week strip shows work finished, emails sent and possible work in the pipeline.
 
-**Angela**, the Marketing & Social agent, writes a short campaign plan for review. Ask her from Growth. She does not post, spend or invent reach.
+**Thai Poe**, the Marketing & Social agent, writes a short campaign plan for review. Ask her from Growth. She does not post, spend or invent reach.
 
 ## Customer questions and public answers
 
