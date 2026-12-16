@@ -156,7 +156,10 @@ export function possibleDuplicateIds(rows: Pick<Expense, 'id' | 'supplier' | 're
 export const financeCsvColumns = ['Date', 'Supplier', 'Reference', 'Project', 'Category', 'Status', 'Net', 'VAT', 'Gross', 'Paid on', 'Receipt link', 'Notes', 'Voided'] as const;
 export const financeCsvHeader = financeCsvColumns.map((column) => `"${column}"`).join(',');
 
-export function financeCsvRows(rows: Expense[], projects: Map<string, string>) {
+export type ExpenseCsvFields = Pick<Expense, 'id' | 'project_id' | 'supplier' | 'reference' | 'category'
+  | 'document_date' | 'amount_pence' | 'vat_pence' | 'status' | 'paid_on' | 'receipt_url' | 'notes' | 'voided_at'>;
+
+export function financeCsvRows(rows: ExpenseCsvFields[], projects: Map<string, string>) {
   return rows.map((row) => ({
     Date: row.document_date,
     Supplier: row.supplier,
