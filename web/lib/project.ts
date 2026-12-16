@@ -2,6 +2,19 @@ import { studioDate } from './studio.ts';
 import { isEstablishedProjectQuote, isProvisionalProjectText } from './studio-project-context.ts';
 
 export const projectTypes = ['Residential', 'Commercial', 'eDesign'] as const;
+
+/** Suggested form default only; the studio still chooses the project type. */
+export function projectTypeFromEnquiry(label: string | null | undefined): Project['project_type'] | '' {
+  const type = (label ?? '').normalize('NFKC').replace(/[_\s\u2010-\u2015-]+/gu, ' ').trim();
+  // Keep whole service words: the final 'e' in 'home design' is not eDesign.
+  const suggestions = [
+    ['eDesign', /\be ?design\b/iu],
+    ['Residential', /\b(?:residential|homes?)\b/iu],
+    ['Commercial', /\b(?:commercial|retail|hospitality|workplace|office)\b/iu]
+  ] as const;
+  const matches = suggestions.filter(([, service]) => service.test(type));
+  return matches.length === 1 ? matches[0][0] : '';
+}
 export const stages = [
   ['Discovery', 'Brief, site survey and programme'],
   ['Concept', 'Moodboards and spatial concept'],

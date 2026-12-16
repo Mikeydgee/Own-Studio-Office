@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { enquiryIntakeFingerprint } from '../../lib/studio-operations';
 import { ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardList, Compass, DraftingCompass, Hammer, Image as ImageIcon, KeyRound, MessageSquare, Pencil, Plus } from 'lucide-react';
 import {
-  fields, isDateField, isListField, projectQuestions, projectStatus, projectTypes, showProjectDate, stages,
+  fields, isDateField, isListField, projectQuestions, projectStatus, projectTypeFromEnquiry, projectTypes, showProjectDate, stages,
   type Field, type Project, type ProjectActivity, type ProjectReview
 } from '../../lib/project';
 import type { Enquiry } from '../../lib/studio';
@@ -69,10 +69,8 @@ export function ProjectIndex({ rows, preview, unavailable, notice }: {
 }
 
 export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry | null; model: boolean; notice?: string }) {
-  const type = (enquiry?.enquiry_type ?? '').toLowerCase();
-  const initialType = /e[- _]?design/.test(type) ? 'eDesign'
-    : /commercial|retail|hospitality|workplace/.test(type) ? 'Commercial'
-    : /residential|home/.test(type) ? 'Residential' : '';
+  const initialType = projectTypeFromEnquiry(enquiry?.enquiry_type);
+  const typeNeedsSelection = Boolean(enquiry && !initialType);
   return <>
     <header className="page-heading"><div>
       <Link className="text-link project-return" href="/projects"><ArrowLeft size={15} aria-hidden /> Projects</Link>
@@ -90,10 +88,14 @@ export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry |
         </>}
         <label>Project title<input name="title" required maxLength={160} /></label>
         <div className="form-grid">
-          <label>Project type<select name="project_type" required defaultValue={initialType}>
-            <option value="" disabled>Choose a project type</option>
-            {projectTypes.map((type) => <option key={type}>{type}</option>)}
-          </select></label>
+          <div>
+            <label>Project type<select name="project_type" required defaultValue={initialType}
+              aria-describedby={typeNeedsSelection ? 'project-type-source-hint' : undefined}>
+              <option value="" disabled>Choose a project type</option>
+              {projectTypes.map((type) => <option key={type}>{type}</option>)}
+            </select></label>
+            {typeNeedsSelection && <p className="muted" id="project-type-source-hint">The enquiry does not specify one project type. Choose the correct type before saving.</p>}
+          </div>
           <label>Client<input name="client_name" maxLength={160} defaultValue={enquiry?.contact_name ?? ''} /></label>
           <label>Client company<input name="client_company" maxLength={160} defaultValue={enquiry?.company ?? ''} /></label>
         </div>
