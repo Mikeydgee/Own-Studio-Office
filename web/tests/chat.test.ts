@@ -39,7 +39,7 @@ test('chat files respect the count and size limits', () => {
   assert.equal(parseChatAttachments([file({ name: '../../etc/passwd' })], folder).ok, true);
 });
 
-test('a zip gives Michael its text files and skips the rest', async () => {
+test('a zip gives Robin Banks its text files and skips the rest', async () => {
   const entries = await zipTexts(Buffer.from(zipFixture, 'base64'), 1000);
   assert.deepEqual(entries.map((entry) => entry.name), ['list.csv', 'notes.txt']);
   assert.equal(entries[0].text, 'nested file');

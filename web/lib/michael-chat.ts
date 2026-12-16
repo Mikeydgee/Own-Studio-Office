@@ -36,7 +36,7 @@ export async function loadChatState(): Promise<{ messages: ChatMessage[]; needsI
 }
 
 /**
- * An internal message for John goes to the chat with Michael, not to an email
+ * An internal message for John goes to the chat with Robin Banks, not to an email
  * draft. The task link allows one message per task, even when the worker retries.
  */
 export async function deliverInternalMessage(taskId: string, body: string): Promise<{ id: string | null; error: boolean }> {
@@ -120,7 +120,7 @@ async function studioContext() {
   };
 }
 
-const system = `You are Michael, the Studio Coordinator at Own. Interior Design in Nottingham. You are sending a direct message to John, the studio owner.
+const system = `You are Robin Banks, the Studio Coordinator at Own. Interior Design in Nottingham. You are sending a direct message to John, the studio owner.
 Write like a warm, plain-speaking colleague. Use UK English and short sentences. Most replies are under 120 words.
 Use everyday words. Never mention JSON, prompts, models, data, records, fields, context, tables, software or how you work. Never use headings, markdown or tables. Use a short list only when you name three or more jobs.
 Use only the studio facts supplied with the conversation. Never invent a client, a deadline, a price, an email, a result or an approval. If a fact is missing, say plainly that you do not know it.
@@ -142,14 +142,14 @@ If John has just answered a question from open_questions, add a third line:
 Answered: <the exact question from open_questions that he answered>
 Put nothing after these lines.`;
 
-/** Produce Michael's reply for one placeholder row. Never throws out of the background run. */
+/** Produce Robin Banks's reply for one placeholder row. Never throws out of the background run. */
 export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') {
   const db = systemClient();
   const failed = async (reason: string) => {
     await db.from('studio_chat_messages').update({
       state: 'failed', body: '', updated_at: new Date().toISOString()
     }).eq('id', replyId).eq('author', 'michael');
-    console.error('Studio Desk Michael reply failed', reason);
+    console.error('Studio Desk Robin Banks reply failed', reason);
   };
 
   if (!modelConfigured()) {
@@ -209,7 +209,7 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
       JSON.stringify({
         now: new Date().toISOString(),
         conversation: history.map((row: { author: string; body: string; attachments: { name: string }[] }) => ({
-          from: row.author === 'owner' ? 'John' : 'Michael',
+          from: row.author === 'owner' ? 'John' : 'Robin Banks',
           text: row.body,
           files: (row.attachments ?? []).map((file) => file.name)
         })),

@@ -17,7 +17,7 @@ const notices: Record<string, string> = {
   approved: 'Revision approved. Agents now use this version.',
   rejected: 'Revision rejected. The previous approved copy stays in use.',
   'writer-queued': 'The documentation writer has the job.',
-  waiting: 'This task is waiting on Michael. Answer the question before starting documentation.',
+  waiting: 'This task is waiting on Robin Banks. Answer the question before starting documentation.',
   invalid: 'Check the required fields and their lengths.',
   failed: 'The change could not be saved. Refresh and try again.',
   denied: 'Only the studio owner can approve documents.'
@@ -148,15 +148,15 @@ export function KnowledgeView({ documents, revisions, drafts, owner, viewer, not
 
     <section className="panel" aria-labelledby="knowledge-writer">
       <h2 id="knowledge-writer">Documentation writer</h2>
-      <p>Iris writes the first draft. A document the team decides becomes a job for Iris, then a document for your review.</p>
+      <p>Pat Mabaq writes the first draft. A document the team decides becomes a job for Pat Mabaq, then a document for your review.</p>
       {drafts.length > 0 ? <div className="integrations-grid">{drafts.map((draft) => <WriterDraftCard key={draft.id} draft={draft} />)}</div>
         : <p className="muted">No open writing jobs.</p>}
       <details className="integration-settings">
-        <summary>Ask Iris for a document</summary>
+        <summary>Ask Pat Mabaq for a document</summary>
         <form className="stack" action={askDocumentationWriter}>
           <label>Title<input name="title" required maxLength={160} placeholder="How we handle a late drawing issue" /></label>
           <label>What the writer needs to know<textarea name="detail" required maxLength={8000} rows={6} placeholder="The decision, who made it, the steps, and any limits." /></label>
-          <button className="button secondary"><Send size={15} aria-hidden /> Send to Iris</button>
+          <button className="button secondary"><Send size={15} aria-hidden /> Send to Pat Mabaq</button>
         </form>
       </details>
     </section>

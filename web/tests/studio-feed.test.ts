@@ -11,7 +11,7 @@ import {
   buildStudioFeed, readStudioFeed, type FeedEvent, type FeedHandoff, type FeedMail, type FeedQuestion, type FeedTask
 } from '../lib/studio-feed.ts';
 
-test('an internal message is a handoff or a chat task for Michael', () => {
+test('an internal message is a handoff or a chat task for Robin Banks', () => {
   assert.equal(isInternalTask({ agent: 'michael', source_ref: 'handoff' }), true);
   assert.equal(isInternalTask({ agent: 'michael', source_ref: 'feed' }), true);
   assert.equal(isInternalTask({ agent: 'michael', source_ref: 'chat:abc' }), true);
@@ -22,7 +22,7 @@ test('an internal message is a handoff or a chat task for Michael', () => {
 });
 
 test('the internal message uses the draft, then the summary and next action', () => {
-  assert.equal(internalChatBody({ draft: '  John, Pam replied.  ', summary: 'Summary', nextAction: 'Next' }), 'John, Pam replied.');
+  assert.equal(internalChatBody({ draft: '  John, Ella Vator replied.  ', summary: 'Summary', nextAction: 'Next' }), 'John, Ella Vator replied.');
   assert.equal(internalChatBody({ draft: '', summary: 'Summary', nextAction: 'Next' }), 'Summary\n\nNext');
   assert.equal(internalChatBody(null), '');
   assert.equal(internalChatBody({ draft: 'x'.repeat(5000), summary: '', nextAction: '' }).length, 4000);
@@ -66,8 +66,8 @@ test('the feed says what each handoff waits on', () => {
     task({ id: 'task-2', title: 'Create the client', agent: 'pam', status: 'queued' })
   ];
   const feed = buildStudioFeed({ handoffs, tasks, questions: [], mail: [], events: [] });
-  assert.deepEqual(feed.items.map((item) => item.state), ['Waiting for your review', 'Queued for Pam']);
-  assert.deepEqual(feed.items.map((item) => item.who), ['Pam → Michael', 'Michael → Pam']);
+  assert.deepEqual(feed.items.map((item) => item.state), ['Waiting for your review', 'Queued for Ella Vator']);
+  assert.deepEqual(feed.items.map((item) => item.who), ['Ella Vator → Robin Banks', 'Robin Banks → Ella Vator']);
   assert.deepEqual(feed.blockers, { review: 1, queue: 1, failed: 0, questions: 0, mail: 0 });
   assert.equal(feed.items[0].href, '/?task=task-1#review');
 });
@@ -85,14 +85,14 @@ test('the feed keeps one row per handoff and email, and names the holder', () =>
   const events: FeedEvent[] = [
     { id: 'e1', task_id: 'task-1', action: 'Handoff sent', detail: '', at: '2026-12-14T10:00:00Z' },
     { id: 'e2', task_id: 'task-1', action: 'Review ready', detail: '', at: '2026-12-14T09:30:00Z' },
-    { id: 'e3', task_id: 'task-1', action: 'Question for Michael', detail: '', at: '2026-12-14T11:00:00Z' }
+    { id: 'e3', task_id: 'task-1', action: 'Question for Robin Banks', detail: '', at: '2026-12-14T11:00:00Z' }
   ];
   const feed = buildStudioFeed({
     handoffs: [handoff()], tasks: [task()], questions: [question], mail: [mail], events,
     waitingQuestions: 1, attentionMail: 1
   });
   assert.deepEqual(feed.items.map((item) => item.id), ['question:q1', 'handoff:h1', 'event:e2', 'mail:m1']);
-  assert.equal(feed.items[0].state, 'Waiting on Michael');
+  assert.equal(feed.items[0].state, 'Waiting on Robin Banks');
   assert.equal(feed.items[1].text, 'Please set up the client and the £340 invoice.');
   assert.equal(feed.items[3].tone, 'alert');
   assert.deepEqual(feed.blockers, { review: 1, queue: 0, failed: 0, questions: 1, mail: 1 });
@@ -111,15 +111,15 @@ test('a closed request row says the route and what it waits on', () => {
   };
   const [group] = handoffMapGroups([hop()], tasks);
   assert.deepEqual(handoffRequestSummary(group, [], tasks), {
-    tone: 'action', label: 'Waiting for your review', route: 'Michael → Pam', steps: 1,
+    tone: 'action', label: 'Waiting for your review', route: 'Robin Banks → Ella Vator', steps: 1,
     title: 'Create the client', origin: 'Create the client'
   });
   assert.deepEqual(handoffRouteNames([
     { from_agent: 'pam', to_agent: 'michael' },
     { from_agent: 'michael', to_agent: 'oscar' }
-  ]), ['Pam', 'Michael', 'Oscar']);
+  ]), ['Ella Vator', 'Robin Banks', 'Justin Thyme']);
   assert.deepEqual(handoffStepView({ to_agent: 'oscar', status: 'queued' }, { status: 'queued' }), {
-    tone: 'waiting', label: 'Queued for Oscar'
+    tone: 'waiting', label: 'Queued for Justin Thyme'
   });
   assert.equal(handoffStepView({ to_agent: 'michael', status: 'accepted' }, { status: 'done' }).tone, 'done');
 });

@@ -42,7 +42,7 @@ export function HandoffsView({ handoffs, tasks, questions = [], owner, unavailab
           <div className="handoff-request-head">
             <span className="handoff-request-main">
               <strong>{summary.title}</strong>
-              <small>{summary.route || 'Question for Michael'}</small>
+              <small>{summary.route || 'Question for Robin Banks'}</small>
             </span>
             <span className="handoff-state" data-tone={summary.tone}>{summary.label}</span>
           </div>
@@ -68,7 +68,7 @@ export function HandoffsView({ handoffs, tasks, questions = [], owner, unavailab
               <div className="handoff-outcome-actions">
                 {outcome.chatMessageId
                   ? <Link className="text-link" href={`/?chat=${outcome.chatMessageId}`}>Open in chat</Link>
-                  : <span className="muted">Waiting for Michael to send the note to chat.</span>}
+                  : <span className="muted">Waiting for Robin Banks to send the note to chat.</span>}
               </div>
             </div>}
             {outcome.kind === 'email' && <div className="handoff-outcome handoff-outcome-wrap">

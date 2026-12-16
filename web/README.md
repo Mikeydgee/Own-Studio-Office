@@ -1,6 +1,6 @@
 # Own. Studio Desk for the web
 
-A private web adaptation of the Own. desktop fork. Michael coordinates Client & Briefs, Project Supervision, Finance & Bookkeeping and Digital & IT. Staff can open a task from Today or create one from a website enquiry reference. Model output appears in a review next to the original brief. The owner can approve the exact recipient, subject and message for sending.
+A private web adaptation of the Own. desktop fork. Robin Banks coordinates Client & Briefs, Project Supervision, Finance & Bookkeeping and Digital & IT. Staff can open a task from Today or create one from a website enquiry reference. Model output appears in a review next to the original brief. The owner can approve the exact recipient, subject and message for sending.
 
 ## Run locally
 
@@ -80,7 +80,7 @@ Security changes send one plain email to the member through the approved Resend 
 
 ## Agent model and handoffs
 
-Every agent task uses one shared model path. Meredith’s project review, Pam’s brief checks, Oscar’s finance notes and every other role call the same `generateText` function, so a model change applies to the whole Desk. The default provider is **DeepSeek** and the default model is **DeepSeek 4.1 Flash** (`deepseek-flash`). If `STUDIO_AI_API_KEY` is set without `STUDIO_AI_PROVIDER`, the Desk selects DeepSeek. Set the following in Vercel Production:
+Every agent task uses one shared model path. Holly Daze’s project review, Ella Vator’s brief checks, Justin Thyme’s finance notes and every other role call the same `generateText` function, so a model change applies to the whole Desk. The default provider is **DeepSeek** and the default model is **DeepSeek 4.1 Flash** (`deepseek-flash`). If `STUDIO_AI_API_KEY` is set without `STUDIO_AI_PROVIDER`, the Desk selects DeepSeek. Set the following in Vercel Production:
 
 ```sh
 STUDIO_AI_PROVIDER=deepseek
@@ -92,7 +92,7 @@ STUDIO_AI_MODEL=deepseek-flash
 
 Agents can pass work and data to each other from a task review. Each handoff has a sender, recipient, subject, message, a small JSON data object and optional exception reason. Sending one creates a queued task for the receiving agent, copies the message and source result into its brief and continues the same chain. A chain can make up to eight hops. A task has at most one open outgoing handoff.
 
-**Michael is the enforced default route.** The sender is the current task’s agent and cannot be chosen by the browser. A handoff to Michael needs no reason. A handoff from Michael to any agent needs no reason. A direct handoff between two other agents needs a recorded exception reason of 8 to 400 characters. The database check, the server action and the model prompt apply the same rule. The model may include an optional handoff recommendation in its JSON draft; the worker queues it only after the draft is saved and the model rule passes. Oscar’s finance work never auto-routes, and a finance handoff is marked owner-only so staff cannot read the chain.
+**Robin Banks is the enforced default route.** The sender is the current task’s agent and cannot be chosen by the browser. A handoff to Robin Banks needs no reason. A handoff from Robin Banks to any agent needs no reason. A direct handoff between two other agents needs a recorded exception reason of 8 to 400 characters. The database check, the server action and the model prompt apply the same rule. The model may include an optional handoff recommendation in its JSON draft; the worker queues it only after the draft is saved and the model rule passes. Justin Thyme’s finance work never auto-routes, and a finance handoff is marked owner-only so staff cannot read the chain.
 
 The **Handoffs** page shows the last 100 messages grouped by chain, with the route, status, exception reason, shared data and links to the source and receiving tasks. Each task also shows its own chain and a handoff form. Deleting a finished task also removes the handoff rows that reference it, so their message and data do not remain behind. Apply [20261213000000_agent_handoffs.sql](supabase/migrations/20261213000000_agent_handoffs.sql). It adds the handoff table and policies, the owner-only task flag, the chain and worker functions, and the task-status trigger. No additional environment variable is required beyond the DeepSeek settings above.
 
@@ -242,7 +242,7 @@ The API reuses the existing `STUDIO_DESK_URL` value for copyable examples. No ne
 
 The owner-only **own.site** page runs public GET checks against the Own. homepage, `robots.txt` and `sitemap.xml`. It checks browser security headers, title, description, canonical URL, viewport, language and missing image alt attributes. The scheduler requests a check daily at 08:00 UTC when `CRON_SECRET` is configured. The page also has a manual check and shows the last successful scan. Held suggestions remain orange and dismissed suggestions stay hidden when the same check recurs.
 
-**Implement now** creates a work item for Nick. For the two supported header edits, the Desk can also create an `own-site/` branch and a draft pull request when the website connection is verified and the Next.js config matches the expected structure. For other changes, link the implementation's pull request from own.site once it has been prepared. Website previews should use Vercel's Preview environment with test services, test data and restricted access.
+**Implement now** creates a work item for Kent C Strait. For the two supported header edits, the Desk can also create an `own-site/` branch and a draft pull request when the website connection is verified and the Next.js config matches the expected structure. For other changes, link the implementation's pull request from own.site once it has been prepared. Website previews should use Vercel's Preview environment with test services, test data and restricted access.
 
 ### Connect the website
 
@@ -296,11 +296,11 @@ The Enquiries page lists the latest 50 submissions. Contact details, the brief a
 
 Create a project in Studio Desk or start it from an enquiry. The project form carries over the enquiry reference and lets staff review the client name, company and brief before saving. Studio Desk owns project records in its own Supabase project.
 
-Meredith can review a brief when the model is configured. Proposed facts carry a passage from the source brief and stay in review until a staff member applies them. The review adds missing facts and preserves existing values. The Project Supervisor panel asks John for the gaps, and his answers update the relevant fields. The Projects overview shows rooms, the seven design stages, progress, key facts, team, final sign-off and recent activity.
+Holly Daze can review a brief when the model is configured. Proposed facts carry a passage from the source brief and stay in review until a staff member applies them. The review adds missing facts and preserves existing values. The Project Supervisor panel asks John for the gaps, and his answers update the relevant fields. The Projects overview shows rooms, the seven design stages, progress, key facts, team, final sign-off and recent activity.
 
 After emailing an AutoCAD drawing to the client, open **Drawing issues** on the project and record the drawing reference or DWG filename, revision and date emailed. Add the subject to help the team find the message in Sent mail. The register shows recent issues first. Owners can mark a mistaken entry as recorded in error and staff can then record the corrected revision. The register is available to MFA-verified Desk staff and is excluded from public project links.
 
-Use **Decisions and changes** to record a design decision or scope change, optionally with a deadline, cost and programme impact, and a link to an issued drawing. Staff can edit open decisions. Owners record an outcome with its date and evidence. **Projects → Open decisions** surfaces blockers across the studio. See the [project operations plan](docs/project-workflow.md) for the follow-on procurement, client pack and Michael workflows.
+Use **Decisions and changes** to record a design decision or scope change, optionally with a deadline, cost and programme impact, and a link to an issued drawing. Staff can edit open decisions. Owners record an outcome with its date and evidence. **Projects → Open decisions** surfaces blockers across the studio. See the [project operations plan](docs/project-workflow.md) for the follow-on procurement, client pack and Robin Banks workflows.
 
 The sign-off panel tracks requests internally. It opens for eligible projects once the recorded open snag count is zero. The owner records the client's approval evidence and completes the project.
 
@@ -320,7 +320,7 @@ The **Knowledge** tab holds company policy, terms, process notes and templates. 
 - A revision keeps the approved copy in use while the new text waits for review. Each revision has a change note, author and approval record. Approval supersedes the earlier revision.
 - Only an owner can approve or reject. A rejection keeps the previous approved copy in use.
 - Agents receive approved documents as reference in their drafting prompt. They are told not to invent policy or terms when the reference does not answer a question.
-- **Iris**, the Documentation Writer, drafts a document from a decision. Send a task to Iris from the task review, or ask her from the Knowledge tab. Save her draft as a review document when it is ready.
+- **Pat Mabaq**, the Documentation Writer, drafts a document from a decision. Send a task to Pat Mabaq from the task review, or ask her from the Knowledge tab. Save her draft as a review document when it is ready.
 
 Database storage keeps every revision private and auditable. If a document needs a file, such as a signed PDF, keep it in the existing private attachment bucket and link it from the document text.
 

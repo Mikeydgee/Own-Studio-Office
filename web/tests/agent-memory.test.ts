@@ -8,7 +8,7 @@ import {
 
 type MemoryDb = Parameters<typeof readMemory>[0];
 
-test('the hidden memory lines are removed from Michael\'s message', () => {
+test('the hidden memory lines are removed from Robin Banks\'s message', () => {
   const parsed = parseMemoryReply([
     'I checked the snug. The oak sample is the right one.',
     '',
@@ -82,7 +82,7 @@ test('a fact keeps the agent and the subject it applies to', async () => {
   });
 });
 
-test('a memory read failure leaves Michael with no memory', async () => {
+test('a memory read failure leaves Robin Banks with no memory', async () => {
   assert.deepEqual(await readMemory(readDb([], [], { message: 'down' })), emptyMemory);
 });
 
@@ -155,7 +155,7 @@ test('a new fact and a new question are saved once', async () => {
   });
 });
 
-test('a fact or question Michael already has is not saved again', async () => {
+test('a fact or question Robin Banks already has is not saved again', async () => {
   const { db, calls } = memoryDb();
   const result = await remember(db, 'reply-2', state, {
     reply: 'Noted.', fact: 'john wants OAK', question: 'Which day suits the fitting?', answered: null

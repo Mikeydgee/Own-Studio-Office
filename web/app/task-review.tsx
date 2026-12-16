@@ -41,7 +41,7 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
           </div>
           {draft && <p className="review-message-text">{draft}</p>}
           {!chatMessageId && <>
-            <p className="muted">Michael wrote this for you, not for a customer. Send it to the chat as a direct message.</p>
+            <p className="muted">Robin Banks wrote this for you, not for a customer. Send it to the chat as a direct message.</p>
             {draft && !preview && owner && <form action={sendInternalMessageToChat}>
               <input type="hidden" name="task" value={task.id} />
               <button className="button">Send to chat</button>
@@ -66,8 +66,8 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
     <div className="review-columns">
       <div><h3>Original brief</h3>{chatMessage
         ? <p className="muted">From {owner
-          ? <a className="text-link" href={chatMessageHref(task.id, chatMessage)}>the chat with Michael</a>
-          : 'the chat with Michael'}</p>
+          ? <a className="text-link" href={chatMessageHref(task.id, chatMessage)}>the chat with Robin Banks</a>
+          : 'the chat with Robin Banks'}</p>
         : task.source_ref && <p className="muted">Reference {task.source_ref}</p>}<p className="prose">{task.detail}</p></div>
       <div><h3>Studio review</h3>{task.draft_sections ? <dl className="proposal-list">
         <div><dt>Missing information</dt><dd>{task.draft_sections.missing.length ? <ul>{task.draft_sections.missing.map((item, index) => <li key={index}>{item}</li>)}</ul> : 'None identified'}</dd></div>

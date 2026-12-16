@@ -123,7 +123,7 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
     },
     feed.blockers.questions > 0 && {
       key: 'questions', tone: 'action', href: '/handoffs',
-      label: `${feed.blockers.questions} question${feed.blockers.questions === 1 ? '' : 's'} on Michael`
+      label: `${feed.blockers.questions} question${feed.blockers.questions === 1 ? '' : 's'} on Robin Banks`
     },
     feed.blockers.queue > 0 && {
       key: 'queue', tone: 'progress', href: '/?filter=queue#work-queue',
@@ -195,11 +195,11 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
           <label>What is the issue?
             <textarea value={issueText} onChange={(event) => setIssueText(event.target.value)}
               rows={4} maxLength={2000} required autoFocus
-              placeholder="Say what is wrong or what Michael should check." />
+              placeholder="Say what is wrong or what Robin Banks should check." />
           </label>
           <div className="feed-modal-actions">
             <button type="button" className="quiet" onClick={() => setIssueFor(null)}>Cancel</button>
-            <button className="button" disabled={busy === issueFor.id || issueText.trim().length < 8}>Send to Michael</button>
+            <button className="button" disabled={busy === issueFor.id || issueText.trim().length < 8}>Send to Robin Banks</button>
           </div>
         </form>
       </div>

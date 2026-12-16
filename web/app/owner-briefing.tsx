@@ -32,7 +32,7 @@ export function OwnerBriefing({ counts, waitingTaskQuestions = [], tasks = [], r
       </dl>
       {waitingTaskQuestions.length > 0 && <div className="briefing-questions" aria-labelledby="briefing-questions-title">
         <p className="eyebrow">Needs you · {waitingTaskQuestions.length}</p>
-        <h3 id="briefing-questions-title">Waiting on Michael</h3>
+        <h3 id="briefing-questions-title">Waiting on Robin Banks</h3>
         <ul>{waitingTaskQuestions.map((question) => {
           const task = taskById.get(question.task_id);
           return <li key={question.id}>

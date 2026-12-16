@@ -14,7 +14,7 @@ const results: SearchResult[] = [
   result({ id: 'enquiry', kind: 'enquiry', title: 'Alex Sample', detail: 'Garden room enquiry' }),
   result({ id: 'followup', kind: 'followup', title: 'Alex Sample', detail: 'Waiting on a reply', at: '2026-12-09' }),
   result({ id: 'question', kind: 'question', title: 'Do you charge for a consultation?', detail: 'Pricing', at: '2026-12-10T10:00:00Z' }),
-  result({ id: 'task', kind: 'task', title: 'Review the garden room brief', detail: 'eDesign · Pam', at: '2026-12-07T10:00:00Z' }),
+  result({ id: 'task', kind: 'task', title: 'Review the garden room brief', detail: 'eDesign · Ella Vator', at: '2026-12-07T10:00:00Z' }),
   result({ id: 'project', kind: 'project', title: 'Garden Room Residence', detail: 'Residential · West Bridgford', at: '2026-12-11T10:00:00Z' }),
   result({ id: 'lead', kind: 'lead', title: 'Garden room, West Bridgford', detail: 'Scoping · £18,500', at: '2026-12-10T10:00:00Z' }),
   result({ id: 'document', kind: 'document', title: 'Garden room policy', detail: 'Policy · Approved', at: '2026-12-01T10:00:00Z' }),

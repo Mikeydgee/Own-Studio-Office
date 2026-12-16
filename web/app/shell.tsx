@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowUpRight, BookOpen, ChevronDown, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, PackageSearch, ReceiptText, Search, Send, Settings, ShieldCheck, TrendingUp, Users } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ChevronDown, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, MessagesSquare, PackageSearch, ReceiptText, Search, Send, Settings, ShieldCheck, TrendingUp, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { londonToday } from '../lib/growth';
 import { loadNavBadges, type NavBadges } from '../lib/nav-badges';
@@ -31,7 +31,7 @@ async function signedInEmail() {
 }
 
 export async function Shell({ active, owner, preview, email, children }: {
-  active: 'today' | 'brief' | 'office' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security'; owner: boolean; preview?: boolean; email?: string; children: ReactNode;
+  active: 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security'; owner: boolean; preview?: boolean; email?: string; children: ReactNode;
 }) {
   const badges: NavBadges = preview ? {} : await loadNavBadges();
   const accountEmail = email ?? (preview ? undefined : await signedInEmail());
@@ -39,6 +39,7 @@ export async function Shell({ active, owner, preview, email, children }: {
     { key: 'today', label: 'Today', icon: CalendarDays, path: preview ? '/preview' : '/' },
     ...(owner ? [{ key: 'brief' as const, label: 'Studio brief', icon: FileText, path: preview ? '/preview?view=brief' : '/brief' }] : []),
     { key: 'office', label: 'Office', icon: LayoutGrid, path: preview ? '/preview?view=office' : '/office' },
+    ...(owner && !preview ? [{ key: 'team' as const, label: 'Team', icon: MessagesSquare, path: '/team' }] : []),
     ...(!preview ? [{ key: 'handoffs' as const, label: 'Handoffs', icon: GitBranch, path: '/handoffs' }] : []),
     ...(!preview ? [{ key: 'bookings' as const, label: 'Bookings', icon: CalendarClock, path: '/bookings' }] : []),
     { key: 'enquiries', label: 'Enquiries', icon: Inbox, path: preview ? '/preview?view=enquiries' : '/enquiries' },

@@ -27,7 +27,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A signed upload keeps large photos and videos out of the server action body. */
 export async function prepareChatUpload(name: string, type: string, bytes: number): Promise<UploadTicket> {
   const { uid, owner } = await requireMember();
-  if (!owner) return { error: 'The chat with Michael is for the studio owner.' };
+  if (!owner) return { error: 'The chat with Robin Banks is for the studio owner.' };
   const clean = cleanChatFileName(name);
   if (!clean) return { error: 'Give the file a name and try again.' };
   if (!isChatMedia(type)) return { error: 'That file type is not allowed. Use an image, video, zip, PDF, Word, Excel, text or CSV file.' };
@@ -42,7 +42,7 @@ export async function prepareChatUpload(name: string, type: string, bytes: numbe
 
 export async function sendChatMessage(form: FormData): Promise<SendChatResult> {
   const { uid, owner } = await requireMember();
-  if (!owner) return { ok: false, error: 'The chat with Michael is for the studio owner.' };
+  if (!owner) return { ok: false, error: 'The chat with Robin Banks is for the studio owner.' };
 
   const body = String(form.get('message') ?? '').trim();
   if (body.length > chatBodyLimit) return { ok: false, error: 'Keep the message under 4,000 characters.' };
@@ -61,7 +61,7 @@ export async function sendChatMessage(form: FormData): Promise<SendChatResult> {
   }).select(chatColumns).single();
   if (replyError || !thinking) {
     await db.from('studio_chat_messages').delete().eq('id', sent.id);
-    return { ok: false, error: 'Michael could not start a reply. Try again.' };
+    return { ok: false, error: 'Robin Banks could not start a reply. Try again.' };
   }
 
   const replyId = thinking.id as string;
@@ -137,7 +137,7 @@ export async function createTaskFromChat(id: string, agent = 'michael'): Promise
 /** Opens one message when a task links back to it. */
 export async function loadChatMessage(id: string): Promise<{ ok: true; message: ChatMessage } | { ok: false; error: string }> {
   const { db, owner } = await requireMember();
-  if (!owner) return { ok: false, error: 'The chat with Michael is for the studio owner.' };
+  if (!owner) return { ok: false, error: 'The chat with Robin Banks is for the studio owner.' };
   if (!uuid.test(id)) return { ok: false, error: 'That message could not be found.' };
   const found = await readChatMessage(db, id);
   if (found.error || !found.message) return { ok: false, error: 'That message could not be found.' };
@@ -155,7 +155,7 @@ export async function searchChatMessages(query: string): Promise<ChatSearchResul
 
 export async function retryChatReply(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const { uid, owner } = await requireMember();
-  if (!owner) return { ok: false, error: 'The chat with Michael is for the studio owner.' };
+  if (!owner) return { ok: false, error: 'The chat with Robin Banks is for the studio owner.' };
   if (!uuid.test(id)) return { ok: false, error: 'That reply could not be found.' };
 
   const { data, error } = await systemClient().from('studio_chat_messages').update({

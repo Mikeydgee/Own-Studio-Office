@@ -47,12 +47,12 @@ const base = {
   from: 'pam' as const,
   to: 'michael',
   subject: 'Measured plan needed',
-  message: 'Please review the measurements before Meredith quotes the room.',
+  message: 'Please review the measurements before Holly Daze quotes the room.',
   payload: { room: 'Main bedroom', width_mm: 3200 },
   reason: null
 };
 
-test('a handoff goes to Michael without an exception reason', () => {
+test('a handoff goes to Robin Banks without an exception reason', () => {
   const result = validateHandoff(base);
   assert.equal(result.ok, true);
   if (!result.ok) return;
@@ -73,10 +73,10 @@ test('a direct handoff between two agents needs a specific exception reason', ()
   assert.equal(short.ok, false);
 
   const direct = validateHandoff({
-    ...base, to: 'meredith', reason: 'Meredith owns the measured plan and must price the bespoke joinery.'
+    ...base, to: 'meredith', reason: 'Holly Daze owns the measured plan and must price the bespoke joinery.'
   });
   assert.equal(direct.ok, true);
-  if (direct.ok) assert.equal(direct.value.reason, 'Meredith owns the measured plan and must price the bespoke joinery.');
+  if (direct.ok) assert.equal(direct.value.reason, 'Holly Daze owns the measured plan and must price the bespoke joinery.');
 });
 
 test('handoff validation rejects self-routing, unknown roles and unsafe data', () => {
@@ -91,18 +91,18 @@ test('handoff validation rejects self-routing, unknown roles and unsafe data', (
 
 test('the model handoff recommendation is optional and uses the same route rule', () => {
   const output = JSON.stringify({
-    summary: 'Measured plan reviewed.', nextAction: 'Ask Meredith to quote.', missing: [], draft: '',
+    summary: 'Measured plan reviewed.', nextAction: 'Ask Holly Daze to quote.', missing: [], draft: '',
     handoff: {
       to: 'meredith', subject: 'Price the joinery',
       message: 'Use the measured plan and return a supplier quote.', data: { room: 'Main bedroom' },
-      reason: 'Meredith owns supplier quotes and the measured plan.'
+      reason: 'Holly Daze owns supplier quotes and the measured plan.'
     }
   });
   assert.deepEqual(parseHandoff(output, 'pam', 'Fallback'), {
     to: 'meredith', subject: 'Price the joinery',
     message: 'Use the measured plan and return a supplier quote.',
     data: { room: 'Main bedroom' },
-    reason: 'Meredith owns supplier quotes and the measured plan.'
+    reason: 'Holly Daze owns supplier quotes and the measured plan.'
   });
   assert.equal(parseHandoff(JSON.stringify({ summary: 'Done', nextAction: 'Close', missing: [], draft: '' }), 'pam', 'Fallback'), null);
   assert.equal(parseHandoff(JSON.stringify({
@@ -174,7 +174,7 @@ test('a task map groups routes by origin and says what came back', () => {
   assert.equal(group.branches.length, 2);
   assert.equal(group.state, 'segments');
   assert.equal(group.label, '1 of 2 parts complete');
-  assert.deepEqual(group.branches.map((branch) => branch.label), ['With Oscar', 'Complete at Nick']);
+  assert.deepEqual(group.branches.map((branch) => branch.label), ['With Justin Thyme', 'Complete at Kent C Strait']);
   assert.equal(group.branches[0].rows[1].task_id, 'michael-return');
   assert.equal(handoffMapGroups([...rows], {}).length, 1);
 
@@ -182,13 +182,13 @@ test('a task map groups routes by origin and says what came back', () => {
     row('back', 'single', 1, 'root', 'michael-return', 'pam', 'michael', 'completed', '2026-12-14T12:00:00Z')
   ], tasks);
   assert.equal(returned[0].label, 'Back in one piece');
-  assert.equal(returned[0].branches[0].label, 'Back with Michael');
+  assert.equal(returned[0].branches[0].label, 'Back with Robin Banks');
 
   const open = handoffMapGroups([
     row('waiting', 'waiting', 1, 'root', 'oscar-task', 'michael', 'oscar', 'queued', '2026-12-14T13:00:00Z')
   ], tasks);
   assert.equal(open[0].label, '1 route still out');
-  assert.equal(open[0].branches[0].label, 'Queued for Oscar');
+  assert.equal(open[0].branches[0].label, 'Queued for Justin Thyme');
 });
 
 test('a question sits on the map group that owns its task, even without a handoff', () => {
@@ -221,7 +221,7 @@ test('a question sits on the map group that owns its task, even without a handof
   const only = handoffMapSections([], tasks, [question('root-question', 'root')], tasks.root);
   assert.equal(only.length, 1);
   assert.equal(only[0].group.title, 'Root request');
-  assert.equal(only[0].group.label, 'With Michael for information');
+  assert.equal(only[0].group.label, 'With Robin Banks for information');
   assert.deepEqual(only[0].questions.map((item) => item.id), ['root-question']);
 
   const answered = handoffMapSections([], tasks, [question('answer', 'root', 'answered')], tasks.root);

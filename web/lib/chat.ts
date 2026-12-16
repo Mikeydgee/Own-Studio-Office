@@ -43,7 +43,7 @@ export interface ChatMessageRow {
 
 export const chatColumns = 'id,author,body,state,attachments,created_at,needs_input,owner_read_at,task_id';
 
-/** One message in the shape the chat uses. Only an unread Michael message needs input. */
+/** One message in the shape the chat uses. Only an unread Robin Banks message needs input. */
 export function chatMessage(row: ChatMessageRow): ChatMessage {
   return {
     id: row.id, author: row.author, body: row.body, state: row.state,

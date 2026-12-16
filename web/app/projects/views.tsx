@@ -14,7 +14,7 @@ const notices: Record<string, string> = {
   answered: 'Your answer was saved to the project.',
   applied: 'Reviewed details were added to the project.',
   dismissed: 'Brief review closed.',
-  queued: 'Meredith will review the brief.',
+  queued: 'Holly Daze will review the brief.',
   'already-queued': 'This project already has a brief review in progress.',
   'queue-failed': 'The brief review could not be queued. You can try again from the project.',
   'signoff-requested': 'Sign-off marked as requested.',
@@ -73,7 +73,7 @@ export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry |
     <header className="page-heading"><div>
       <Link className="text-link project-return" href="/projects"><ArrowLeft size={15} aria-hidden /> Projects</Link>
       <h1>New project<span className="period">.</span></h1>
-      <p>{enquiry ? `From enquiry ${enquiry.reference}. Review the brief before creating the project.` : 'Start with a project title, type and the brief you want Meredith to review.'}</p>
+      <p>{enquiry ? `From enquiry ${enquiry.reference}. Review the brief before creating the project.` : 'Start with a project title, type and the brief you want Holly Daze to review.'}</p>
     </div></header>
     <ProjectNotice notice={notice} />
     <section className="panel work-form">
@@ -90,7 +90,7 @@ export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry |
           <label>Client company<input name="client_company" maxLength={160} defaultValue={enquiry?.company ?? ''} /></label>
         </div>
         <label>Brief<textarea name="source_brief" maxLength={8000} rows={7} defaultValue={enquiry?.brief?.slice(0, 8000) ?? ''} /></label>
-        {model && <label className="checkbox"><input type="checkbox" name="ask_supervisor" value="yes" defaultChecked /> Ask Meredith to review this brief</label>}
+        {model && <label className="checkbox"><input type="checkbox" name="ask_supervisor" value="yes" defaultChecked /> Ask Holly Daze to review this brief</label>}
         <button className="button">Create project</button>
       </form>
     </section>
@@ -202,9 +202,9 @@ function Supervisor({ project, review, model, owner, preview }: {
   const prompts = projectQuestions(project, proposal);
   const isSigned = project.signoff_status === 'signed';
   const canQueue = Boolean(project.source_brief && model && !isSigned && (!review || review.status === 'failed'));
-  return <Panel title="Project Supervisor" id="supervisor" aside={<span className="status">Meredith</span>}>
+  return <Panel title="Project Supervisor" id="supervisor" aside={<span className="status">Holly Daze</span>}>
     {project.source_ref && <p className="muted">Enquiry {project.source_ref}</p>}
-    {review?.status === 'queued' || review?.status === 'running' ? <p>Meredith is reviewing the brief.</p> : null}
+    {review?.status === 'queued' || review?.status === 'running' ? <p>Holly Daze is reviewing the brief.</p> : null}
     {review?.status === 'failed' && <p className="project-warning">The brief review failed. You can queue it again.</p>}
     {review?.status === 'review' && <>
       <h3>Details found in the brief</h3>

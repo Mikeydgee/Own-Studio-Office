@@ -20,7 +20,7 @@ export function HandoffForm({ task, owner, defaultPayload }: {
 
   return <form action={action} className="stack handoff-form">
     <input type="hidden" name="source" value={task.id} />
-    <p className="muted">Send from {sender}. Michael is the default route. A direct handoff needs a one-line exception reason.</p>
+    <p className="muted">Send from {sender}. Robin Banks is the default route. A direct handoff needs a one-line exception reason.</p>
     <div className="form-grid">
       <label>To<select name="to" value={recipient} onChange={(event) => setRecipient(event.target.value)} required>
         <option value="" disabled>Choose an agent</option>
@@ -37,7 +37,7 @@ export function HandoffForm({ task, owner, defaultPayload }: {
     <label>Exception reason{needsReason ? ' (required)' : ' (optional)'}
       <input name="reason" maxLength={400} required={needsReason}
         placeholder={needsReason ? 'Why this must go directly to this agent' : 'Only needed for a direct handoff'} />
-      <small className="muted">A direct handoff between two agents other than Michael needs a specific reason. It is stored with the handoff.</small>
+      <small className="muted">A direct handoff between two agents other than Robin Banks needs a specific reason. It is stored with the handoff.</small>
     </label>
     {state.error && <p className="notice" role="alert">{state.error}</p>}
     <button className="button secondary" disabled={pending}>{pending ? 'Sending handoff…' : 'Send handoff'}</button>

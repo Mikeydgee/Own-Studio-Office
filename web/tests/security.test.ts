@@ -92,7 +92,7 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_webhook_endpoints', 'studio_webhook_deliveries', 'studio_webhook_attempts',
       'studio_api_tokens', 'studio_api_activity', 'studio_api_idempotency', 'studio_inbound_events',
       'studio_expenses', 'studio_handoffs', 'studio_social_plans', 'studio_task_questions',
-      'studio_feed_dismissals', 'studio_auth_session_meta', 'studio_security_events',
+      'studio_feed_dismissals', 'studio_team_messages', 'studio_team_reads', 'studio_auth_session_meta', 'studio_security_events',
       'studio_auth_throttle', 'studio_security_notify_log', 'studio_security_failures']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
@@ -108,6 +108,9 @@ test('migrations apply in order to a clean Postgres database', async () => {
     assert.equal((await db.query<{ count: number }>(
       "select count(*)::int as count from pg_views where schemaname='public' and viewname='studio_task_questions_latest'"
     )).rows[0].count, 1);
+    assert.deepEqual((await db.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name='studio_team_messages' and column_name in ('thread_id','from_actor','to_actor','kind','facts','source','source_id') order by column_name"
+    )).rows.map((row) => row.column_name), ['facts', 'from_actor', 'kind', 'source', 'source_id', 'thread_id', 'to_actor']);
     assert.deepEqual((await db.query<{ column_name: string }>(
       "select column_name from information_schema.columns where table_name='studio_bookings' and column_name in ('owner_id','updated_at') order by column_name"
     )).rows.map((row) => row.column_name), ['owner_id', 'updated_at']);
@@ -2927,7 +2930,7 @@ test('the enquiry reader sees the live projection with one matching profile and 
   }
 });
 
-test('Meredith extracts only evidenced missing facts and prompts for the rest', () => {
+test('Holly Daze extracts only evidenced missing facts and prompts for the rest', () => {
   const project = {source_brief: 'Kitchen and Study. Completion is 7 July 2027. Budget £32,000.', location: 'Nottingham',
     rooms: [], team: [], description: null, budget: null, budget_label: null, start_date: null, target_date: null,
     client_name: null, client_company: null};
@@ -4600,7 +4603,7 @@ test('procurement scheduling keeps staff edits and owner voiding inside the data
   }
 });
 
-test('agents hand work through Michael and a direct hop needs an audited exception', async () => {
+test('agents hand work through Robin Banks and a direct hop needs an audited exception', async () => {
   const db = await install();
   try {
     await assume(db, 'service_role');
@@ -4609,7 +4612,7 @@ test('agents hand work through Michael and a direct hop needs an audited excepti
         'insert into studio_tasks(title,detail,lane,agent,status,result) values ($1,$2,$3,$4,$5,$6) returning id',
         [title, `Original brief for ${title}.`, 'Home', agent, status, result]
       )).rows[0].id;
-    const pam = await addTask('Pam brief', 'pam', 'review', 'Pam reviewed the brief.');
+    const pam = await addTask('Ella Vator brief', 'pam', 'review', 'Ella Vator reviewed the brief.');
     const directSource = await addTask('Direct brief', 'pam');
     const oscar = await addTask('Finance question', 'oscar', 'review', 'Owner-only finance result.');
     const workerClaim = '11111111-1111-4111-8111-111111111111';
@@ -4620,7 +4623,7 @@ test('agents hand work through Michael and a direct hop needs an audited excepti
 
     await assume(db, 'authenticated', ids.staff, 'aal2');
     const first = (await db.query<{ task: string | null }>(
-      "select studio_send_handoff($1,'michael','Review the measurements','Please check the measured plan before Meredith prices the room.',$2::jsonb,null) as task",
+      "select studio_send_handoff($1,'michael','Review the measurements','Please check the measured plan before Holly Daze prices the room.',$2::jsonb,null) as task",
       [pam, JSON.stringify({ room: 'Main bedroom', width_mm: 3200 })]
     )).rows[0].task;
     assert.match(first ?? '', /^[0-9a-f-]{36}$/);
@@ -4644,7 +4647,7 @@ test('agents hand work through Michael and a direct hop needs an audited excepti
     assert.equal(created.owner_only, false);
     assert.match(created.detail, /Please check the measured plan/);
     assert.match(created.detail, /"width_mm": 3200/);
-    assert.match(created.detail, /Pam reviewed the brief/);
+    assert.match(created.detail, /Ella Vator reviewed the brief/);
     assert.equal((await db.query<{ count: number }>(
       'select count(*)::int as count from studio_task_handoffs($1)', [pam]
     )).rows[0].count, 1);
@@ -4656,18 +4659,18 @@ test('agents hand work through Michael and a direct hop needs an audited excepti
       "select studio_send_handoff($1,'meredith','No reason','Direct without a reason.','{}'::jsonb,null) as task", [directSource]
     )).rows[0].task, null);
     const directTask = (await db.query<{ task: string }>(
-      "select studio_send_handoff($1,'meredith','Measured plan','Meredith owns the measured plan and must price the joinery.','{}'::jsonb,'Meredith owns the measured plan and the supplier quote.') as task",
+      "select studio_send_handoff($1,'meredith','Measured plan','Holly Daze owns the measured plan and must price the joinery.','{}'::jsonb,'Holly Daze owns the measured plan and the supplier quote.') as task",
       [directSource]
     )).rows[0].task;
     const directRow = (await db.query<{
       hop: number; chain_id: string; exception_reason: string; sensitive: boolean;
     }>('select hop,chain_id,exception_reason,sensitive from studio_handoffs where task_id=$1', [directTask])).rows[0];
     assert.equal(directRow.hop, 1);
-    assert.equal(directRow.exception_reason, 'Meredith owns the measured plan and the supplier quote.');
+    assert.equal(directRow.exception_reason, 'Holly Daze owns the measured plan and the supplier quote.');
     assert.equal(directRow.sensitive, false);
 
     const second = (await db.query<{ task: string }>(
-      "select studio_send_handoff($1,'michael','Escalate the quote','Send the quote decision to Michael for the studio review.','{}'::jsonb,null) as task",
+      "select studio_send_handoff($1,'michael','Escalate the quote','Send the quote decision to Robin Banks for the studio review.','{}'::jsonb,null) as task",
       [directTask]
     )).rows[0].task;
     const secondRow = (await db.query<{ hop: number; chain_id: string; parent_id: string }>(
@@ -4694,7 +4697,7 @@ test('agents hand work through Michael and a direct hop needs an audited excepti
 
     await assume(db, 'authenticated', ids.owner, 'aal2');
     const financeTask = (await db.query<{ task: string }>(
-      "select studio_send_handoff($1,'michael','Finance review','Michael, review the supplier invoice before I approve payment.',$2::jsonb,'Keep the supplier invoice ownership with the owner.') as task",
+      "select studio_send_handoff($1,'michael','Finance review','Robin Banks, review the supplier invoice before I approve payment.',$2::jsonb,'Keep the supplier invoice ownership with the owner.') as task",
       [oscar, JSON.stringify({ supplier: 'Sample Supplier', amount_pence: 48000 })]
     )).rows[0].task;
     const financeRow = (await db.query<{ sensitive: boolean; from_agent: string; to_agent: string }>(
@@ -4706,7 +4709,7 @@ test('agents hand work through Michael and a direct hop needs an audited excepti
     )).rows[0].owner_only, true);
 
     const financeNext = (await db.query<{ task: string }>(
-      "select studio_send_handoff($1,'pam','Finance follow-up','Pam, prepare the owner-approved supplier note.','{}'::jsonb,null) as task",
+      "select studio_send_handoff($1,'pam','Finance follow-up','Ella Vator, prepare the owner-approved supplier note.','{}'::jsonb,null) as task",
       [financeTask]
     )).rows[0].task;
     assert.equal((await db.query<{ sensitive: boolean }>(
@@ -4739,7 +4742,7 @@ test('agents hand work through Michael and a direct hop needs an audited excepti
     await db.query("update studio_tasks set status='review' where id=$1", [worker]);
     assert.equal((await db.query<{ task: string | null }>(
       'select studio_worker_handoff($1,$2,$3,$4,$5,$6::jsonb,$7) as task',
-      [worker, workerClaim, 'michael', 'Worker handoff', 'The draft is ready for Michael.', '{}', null]
+      [worker, workerClaim, 'michael', 'Worker handoff', 'The draft is ready for Robin Banks.', '{}', null]
     )).rows[0].task !== null, true);
     assert.equal((await db.query<{ task: string | null }>(
       'select studio_worker_handoff($1,$2,$3,$4,$5,$6::jsonb,$7) as task',
@@ -4765,7 +4768,7 @@ test('agents hand work through Michael and a direct hop needs an audited excepti
 
     await assume(db, 'authenticated', ids.staff, 'aal2');
     const followUp = (await db.query<{ task: string }>(
-      "select studio_send_handoff($1,'meredith','Follow-up','Meredith now owns the revised supplier comparison.','{}'::jsonb,'Meredith owns the revised supplier comparison and quote.') as task",
+      "select studio_send_handoff($1,'meredith','Follow-up','Holly Daze now owns the revised supplier comparison.','{}'::jsonb,'Holly Daze owns the revised supplier comparison and quote.') as task",
       [pam]
     )).rows[0].task;
     const followUpRow = (await db.query<{ hop: number; chain_id: string; parent_id: string }>(
@@ -4779,12 +4782,12 @@ test('agents hand work through Michael and a direct hop needs an audited excepti
   }
 });
 
-test('a task question waits with Michael and returns to the desk with the answer', async () => {
+test('a task question waits with Robin Banks and returns to the desk with the answer', async () => {
   const db = await install();
   try {
     await assume(db, 'service_role');
     const task = (await db.query<{ id: string }>(
-      "insert into studio_tasks(title,detail,lane,agent,status,result) values ('Bedroom brief','Confirm the ceiling height before the layout check.','Home','pam','review','Pam checked the plan.') returning id"
+      "insert into studio_tasks(title,detail,lane,agent,status,result) values ('Bedroom brief','Confirm the ceiling height before the layout check.','Home','pam','review','Ella Vator checked the plan.') returning id"
     )).rows[0].id;
 
     await assume(db, 'authenticated', ids.staff, 'aal2');
@@ -4835,7 +4838,7 @@ test('a task question waits with Michael and returns to the desk with the answer
     )).rows[0];
     assert.equal(latest.question, question);
     assert.equal((await db.query<{ task: string | null }>(
-      "select studio_send_handoff($1,'michael','Blocked handoff','The task cannot move while Michael has the question.','{}'::jsonb,null) as task",
+      "select studio_send_handoff($1,'michael','Blocked handoff','The task cannot move while Robin Banks has the question.','{}'::jsonb,null) as task",
       [task]
     )).rows[0].task, null);
     assert.equal((await db.query<{ count: number }>(

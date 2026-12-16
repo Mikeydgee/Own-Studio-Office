@@ -40,7 +40,7 @@ export async function completeFeedTask(taskId: string): Promise<FeedActionResult
 }
 
 /**
- * An issue becomes a task for Michael. The task is internal, so his answer
+ * An issue becomes a task for Robin Banks. The task is internal, so his answer
  * arrives in the chat instead of becoming an email draft.
  */
 export async function reportFeedIssue(input: {
@@ -70,5 +70,5 @@ export async function reportFeedIssue(input: {
   // The new task is the record now. Hide the old row so it does not repeat.
   await hide(input.itemId, uid);
   revalidatePath('/');
-  return { ok: true, message: 'Sent to Michael. He will decide the next step.' };
+  return { ok: true, message: 'Sent to Robin Banks. He will decide the next step.' };
 }

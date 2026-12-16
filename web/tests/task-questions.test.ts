@@ -22,7 +22,7 @@ function question(values: Partial<TaskQuestion> = {}): TaskQuestion {
   };
 }
 
-test('a desk question needs a specific fact and Michael’s answer is kept', () => {
+test('a desk question needs a specific fact and Robin Banks’s answer is kept', () => {
   assert.equal(parseTaskQuestion('  What is the ceiling height?  '), 'What is the ceiling height?');
   assert.equal(parseTaskQuestion('short'), null);
   assert.equal(parseTaskQuestion('x'.repeat(2_001)), null);
@@ -33,15 +33,15 @@ test('a desk question needs a specific fact and Michael’s answer is kept', () 
   assert.equal(parseTaskAnswer('x'.repeat(4_001)), null);
 });
 
-test('the queue and map say when the task is with Michael and when it is back', () => {
+test('the queue and map say when the task is with Robin Banks and when it is back', () => {
   const waiting = question();
   const answered = question({ status: 'answered', answer: 'Use 2.4 metres.', answered_at: '2026-12-14T11:00:00Z' });
-  assert.equal(taskQuestionState(waiting), 'With Michael for information');
-  assert.equal(taskQuestionState(answered), 'Michael answered');
-  assert.equal(taskQuestionLabel(waiting), 'With Michael for information');
-  assert.equal(taskQuestionLabel(answered), 'Back with Pam');
-  assert.equal(taskQuestionRoute(waiting), 'Pam → Michael');
-  assert.equal(taskQuestionRoute(answered), 'Pam → Michael → Pam');
+  assert.equal(taskQuestionState(waiting), 'With Robin Banks for information');
+  assert.equal(taskQuestionState(answered), 'Robin Banks answered');
+  assert.equal(taskQuestionLabel(waiting), 'With Robin Banks for information');
+  assert.equal(taskQuestionLabel(answered), 'Back with Ella Vator');
+  assert.equal(taskQuestionRoute(waiting), 'Ella Vator → Robin Banks');
+  assert.equal(taskQuestionRoute(answered), 'Ella Vator → Robin Banks → Ella Vator');
 });
 
 test('one rule decides whether a task is blocked on a question', () => {

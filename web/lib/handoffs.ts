@@ -101,7 +101,7 @@ export function validateHandoff(input: HandoffDraftInput): HandoffValidation {
     return { ok: false, error: `Give a one-line exception reason of ${handoffReasonMin} to ${handoffReasonMax} characters.` };
   }
   if (handoffNeedsReason(input.from, to) && !reason) {
-    return { ok: false, error: 'A direct handoff needs a specific exception reason. The default route is Michael.' };
+    return { ok: false, error: 'A direct handoff needs a specific exception reason. The default route is Robin Banks.' };
   }
 
   return {
@@ -212,7 +212,7 @@ export function handoffBranch(rows: Handoff[]): HandoffMapBranch {
       chainId: last.chain_id,
       rows: ordered,
       state: 'complete',
-      label: last.to_agent === 'michael' ? 'Back with Michael' : `Complete at ${to}`
+      label: last.to_agent === 'michael' ? 'Back with Robin Banks' : `Complete at ${to}`
     };
   }
   return {
@@ -314,7 +314,7 @@ export function handoffMapQuestionGroup(task: HandoffMapTask, questions: TaskQue
     key: task.id, rootTaskId: task.id, title: task.title, rootTask: task,
     branches: [], complete: 0, open: 0,
     state: waiting ? 'open' : 'complete',
-    label: waiting ? 'With Michael for information' : 'Answer returned'
+    label: waiting ? 'With Robin Banks for information' : 'Answer returned'
   };
 }
 
@@ -446,11 +446,11 @@ export function handoffOutcome(
 /** One question leg in plain words for the simplified request list. */
 export function handoffQuestionView(question: Pick<TaskQuestion, 'status'>): { tone: HandoffTone; label: string } {
   return question.status === 'waiting'
-    ? { tone: 'action', label: 'Waiting on Michael' }
-    : { tone: 'done', label: 'Michael answered' };
+    ? { tone: 'action', label: 'Waiting on Robin Banks' }
+    : { tone: 'done', label: 'Robin Banks answered' };
 }
 
-/** The people on one route, in order: ["Pam", "Michael", "Oscar"]. */
+/** The people on one route, in order: ["Ella Vator", "Robin Banks", "Justin Thyme"]. */
 export function handoffRouteNames(rows: Pick<Handoff, 'from_agent' | 'to_agent'>[]): string[] {
   if (!rows.length) return [];
   const names = [team[rows[0].from_agent].name];
@@ -487,7 +487,7 @@ export function handoffRequestSummary(
   const title = (lastStep?.subject ?? group.title).replace(/^handoff:\s*/i, '').trim() || group.title;
   const origin = group.rootTask?.title?.trim() || group.title;
   if (questions.some((question) => question.status === 'waiting')) {
-    return { tone: 'action', label: 'Waiting on Michael', route, steps, title, origin };
+    return { tone: 'action', label: 'Waiting on Robin Banks', route, steps, title, origin };
   }
   const views = group.branches.flatMap((branch) => {
     const last = branch.rows[branch.rows.length - 1];

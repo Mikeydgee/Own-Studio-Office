@@ -112,7 +112,7 @@ export const feedLimit = 40;
 // These actions already have a richer row in the feed: the handoff, the
 // question or the email itself. Keeping them out avoids saying it twice.
 const duplicateEvents = new Set([
-  'Handoff sent', 'Handoff received', 'Question for Michael', 'Answer from Michael',
+  'Handoff sent', 'Handoff received', 'Question for Robin Banks', 'Answer from Robin Banks',
   'Email approved', 'Email sent', 'Email needs attention'
 ]);
 
@@ -176,12 +176,12 @@ export function buildStudioFeed(sources: FeedSources): StudioFeed {
       id: `question:${row.id}`, kind: 'question',
       at: waiting ? row.asked_at : row.answered_at ?? row.asked_at,
       tone: waiting ? 'action' : 'done',
-      who: `${team[row.asked_by].name} → Michael`,
+      who: `${team[row.asked_by].name} → Robin Banks`,
       title: task?.title ?? 'Task question',
       text: waiting
         ? excerpt(row.question, 220)
         : `Q: ${excerpt(row.question, 100)} A: ${excerpt(row.answer ?? '', 100)}`,
-      state: waiting ? 'Waiting on Michael' : 'Michael answered',
+      state: waiting ? 'Waiting on Robin Banks' : 'Robin Banks answered',
       href: `/?task=${row.task_id}#task-question`,
       task_id: row.task_id, task_status: task?.status ?? null, agent: row.asked_by,
       pulse: pulseFor(waiting ? 'action' : 'done', task, openSources)

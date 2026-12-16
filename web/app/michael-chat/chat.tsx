@@ -69,7 +69,7 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, 
       {message.needs_input && message.state === 'sent' &&
         <span className="chat-needs-input"><Bell size={11} aria-hidden /> Needs your input</span>}
       {message.state === 'thinking'
-        ? <p className="chat-typing" aria-label="Michael is thinking"><span /><span /><span /></p>
+        ? <p className="chat-typing" aria-label="Robin Banks is thinking"><span /><span /><span /></p>
         : message.state === 'failed'
           ? <div className="chat-failed">
             <p>I could not get to that just now. Press Try again and I will pick it up.</p>
@@ -406,24 +406,24 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
       data-open={open} data-attention={needsInput > 0 ? 'true' : undefined} tabIndex={open ? -1 : 0}
       aria-hidden={open ? true : undefined}
       aria-label={needsInput > 0
-        ? `Chat with Michael. ${needsInput} important ${needsInput === 1 ? 'message is' : 'messages are'} waiting for your input.`
-        : 'Chat with Michael'}
+        ? `Chat with Robin Banks. ${needsInput} important ${needsInput === 1 ? 'message is' : 'messages are'} waiting for your input.`
+        : 'Chat with Robin Banks'}
       aria-expanded={open} aria-controls="michael-chat">
       <MichaelPortrait size={46} />
       {needsInput > 0 && !open
         ? <span className="michael-launcher-alert" aria-hidden="true">
           <Bell size={12} />{needsInput > 1 ? <b>{needsInput}</b> : null}
         </span>
-        : unread && !open && <span className="michael-launcher-dot" aria-label="New reply from Michael" />}
+        : unread && !open && <span className="michael-launcher-dot" aria-label="New reply from Robin Banks" />}
     </button>
     {open && <button className="michael-scrim" type="button" onClick={() => setOpen(false)} aria-label="Close the chat" />}
     <section ref={chatRef} id="michael-chat" className="michael-chat" data-open={open}
       role={open ? 'dialog' : 'region'} aria-modal={open ? true : undefined}
-      aria-label="Chat with Michael">
+      aria-label="Chat with Robin Banks">
       <header className="michael-chat-head">
         <MichaelPortrait size={38} />
         <div>
-          <strong>Michael</strong>
+          <strong>Robin Banks</strong>
           <small>Studio Coordinator</small>
         </div>
         <span className="michael-chat-live" aria-hidden="true" />
@@ -454,7 +454,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
       </div>}
 
       <div className="michael-chat-log" ref={listRef} role="log" aria-live="polite"
-        aria-label={results ? 'Chat search results' : pinned ? 'The message this task came from' : 'Messages with Michael'}>
+        aria-label={results ? 'Chat search results' : pinned ? 'The message this task came from' : 'Messages with Robin Banks'}>
         {pinned && !results
           ? <div className="michael-chat-found">
             <div className="michael-chat-pinned">
@@ -488,7 +488,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
           : messages.length === 0
             ? <div className="michael-chat-empty">
               <MichaelPortrait size={54} />
-              <h2>Start with Michael<span className="period">.</span></h2>
+              <h2>Start with Robin Banks<span className="period">.</span></h2>
               <p>He can see the queue, questions, projects and what the studio is doing. Ask what needs you today.</p>
             </div>
             : <ol className="michael-chat-list">
@@ -502,9 +502,9 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
       <div className="michael-chat-compose">
         {notice && <p className="michael-chat-notice" role="alert">{notice}</p>}
         {files.some((file) => file.type.startsWith('image/') || file.type.startsWith('video/')) &&
-          <p className="michael-chat-unreadable">Michael can see the file name, but he cannot see inside a photo or a video. Say what matters in your message.</p>}
+          <p className="michael-chat-unreadable">Robin Banks can see the file name, but he cannot see inside a photo or a video. Say what matters in your message.</p>}
         {files.some((file) => file.type === 'application/pdf') &&
-          <p className="michael-chat-unreadable">Michael reads the text in a PDF. A scanned page has no text, so he may ask you to type the few lines that matter.</p>}
+          <p className="michael-chat-unreadable">Robin Banks reads the text in a PDF. A scanned page has no text, so he may ask you to type the few lines that matter.</p>}
         {files.length > 0 && <ul className="michael-chat-picked">
           {files.map((file) => <li key={`${file.name}-${file.size}-${file.lastModified}`}>
             <FileIcon type={file.type} />
@@ -516,7 +516,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
         </ul>}
         <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
           <textarea ref={inputRef} value={text} onChange={(event) => setText(event.target.value)} rows={1}
-            maxLength={chatBodyLimit} placeholder="Ask Michael anything…" aria-label="Message Michael"
+            maxLength={chatBodyLimit} placeholder="Ask Robin Banks anything…" aria-label="Message Robin Banks"
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();

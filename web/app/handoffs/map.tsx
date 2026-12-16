@@ -25,7 +25,7 @@ export function HandoffMap({ rows, tasks = {}, questions = [], task }: {
             <span>{team[group.rootTask.agent].name}</span>
           </>}
           {group.branches.length > 0 && <span>{group.branches.length === 1 ? 'One route' : `${group.branches.length} routes`}</span>}
-          {group.branches.length > 0 && groupQuestions.some((question) => question.status === 'waiting') && <span className="handoff-map-waiting">With Michael for information</span>}
+          {group.branches.length > 0 && groupQuestions.some((question) => question.status === 'waiting') && <span className="handoff-map-waiting">With Robin Banks for information</span>}
         </span>
         <span className="handoff-map-state" data-state={group.state}>{group.label}</span>
       </div>
@@ -72,7 +72,7 @@ export function HandoffMap({ rows, tasks = {}, questions = [], task }: {
             <p className="handoff-map-question-route">{taskQuestionRoute(question)}</p>
             <p className="handoff-map-question-text"><span className="muted">Asked:</span> {question.question}</p>
             {question.status === 'answered' && question.answer && <p className="handoff-map-question-answer">
-              <b>Michael’s answer:</b> {question.answer}
+              <b>Robin Banks’s answer:</b> {question.answer}
             </p>}
             <time dateTime={question.asked_at}>{ukDate.format(new Date(question.asked_at))}</time>
           </article>)}

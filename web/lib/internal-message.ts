@@ -2,16 +2,16 @@ import { chatBodyLimit } from './chat.ts';
 import type { StudioDraft } from './draft.ts';
 
 /**
- * An internal message is a note from an agent to Michael (the studio
+ * An internal message is a note from an agent to Robin Banks (the studio
  * coordinator) that has no outside customer as its recipient. A handoff to
- * Michael, a task John made from the chat, and an issue he reported from the
+ * Robin Banks, a task John made from the chat, and an issue he reported from the
  * feed are all internal. Anything with a customer email address is not.
  */
 export function isInternalTask(task: { agent: string; source_email?: string | null; source_ref?: string | null }) {
   if (task.agent !== 'michael') return false;
   if (task.source_email && task.source_email.trim()) return false;
   const ref = (task.source_ref ?? '').trim();
-  return ref === 'handoff' || ref === 'feed' || ref.startsWith('chat:');
+  return ref === 'handoff' || ref === 'feed' || ref.startsWith('chat:') || ref.startsWith('team:');
 }
 
 /** The words for the chat. The draft is used first, with the summary as a fallback. */

@@ -34,17 +34,17 @@ export function parseTaskQuestion(value: string): string | null {
   return question;
 }
 
-/** Michael's answer is stored exactly as he sends it, with line breaks allowed. */
+/** Robin Banks's answer is stored exactly as he sends it, with line breaks allowed. */
 export function parseTaskAnswer(value: string): string | null {
   const answer = value.trim();
   if (answer.length < taskAnswerMin || answer.length > taskAnswerMax || hasControl(answer, true)) return null;
   return answer;
 }
 
-const waitingLabel = 'With Michael for information';
+const waitingLabel = 'With Robin Banks for information';
 
 export function taskQuestionState(question: Pick<TaskQuestion, 'status'>) {
-  return question.status === 'waiting' ? waitingLabel : 'Michael answered';
+  return question.status === 'waiting' ? waitingLabel : 'Robin Banks answered';
 }
 
 /** One owner for the rule that pauses a task at its desk. */
@@ -61,7 +61,7 @@ export function taskQuestionLabel(question: Pick<TaskQuestion, 'status' | 'asked
 /** A compact route for the separate map leg. */
 export function taskQuestionRoute(question: Pick<TaskQuestion, 'status' | 'asked_by'>) {
   const askedBy = team[question.asked_by].name;
-  return question.status === 'waiting' ? `${askedBy} → Michael` : `${askedBy} → Michael → ${askedBy}`;
+  return question.status === 'waiting' ? `${askedBy} → Robin Banks` : `${askedBy} → Robin Banks → ${askedBy}`;
 }
 
 export const taskQuestionColumns = 'id,task_id,asked_by,question,status,answer,asked_at,answered_at';

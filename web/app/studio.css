@@ -938,7 +938,7 @@ h3{font-size:1.55rem}
 .social-steps li{overflow-wrap:anywhere}
 @media(max-width:1000px){.social-studio{grid-template-columns:1fr}.social-post-grid{grid-template-columns:1fr}}
 
-/* Michael's rail, and the waiting dots on the menu. */
+/* Robin Banks's rail, and the waiting dots on the menu. */
 .shell.has-chat{grid-template-columns:238px minmax(0,1fr) 352px}
 .shell.has-chat .workspace{max-width:1180px;padding-right:clamp(20px,2.6vw,36px)}
 @media(min-width:1181px) and (max-width:1420px){

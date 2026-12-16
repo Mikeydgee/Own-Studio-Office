@@ -52,7 +52,7 @@ const idOrNull = (value: string | null | undefined) =>
   typeof value === 'string' && uuidPattern.test(value) ? value : null;
 
 /**
- * Michael ends his reply with two short lines. They are removed before the
+ * Robin Banks ends his reply with two short lines. They are removed before the
  * owner sees the reply. A missing line is not an error.
  */
 export function parseMemoryReply(text: string): MemoryReply {
@@ -134,7 +134,7 @@ export async function markMem0Fact(
 
 /**
  * Saves one fact from any agent. The unique index stops a second copy, which
- * is not an error. Context defaults to a general Michael chat fact.
+ * is not an error. Context defaults to a general Robin Banks chat fact.
  */
 export async function saveMemory(
   db: Pick<SupabaseClient, 'from'>, body: string, context: Partial<MemoryContext> = {}
@@ -211,7 +211,7 @@ export function parseAgentMemory(text: string): AgentMemoryDraft | null {
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
- * Saves Michael's one fact, closes the question the owner answered, and keeps
+ * Saves Robin Banks's one fact, closes the question the owner answered, and keeps
  * one open question. The reply is already saved, so an error never loses it.
  */
 export async function remember(

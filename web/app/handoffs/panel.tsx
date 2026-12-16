@@ -65,8 +65,8 @@ export function HandoffPanel({ task, handoffs, tasks, questions = [], owner, rea
   const canSend = task.status !== 'running' && !waiting;
   const payload = JSON.stringify(defaultHandoffPayload(task), null, 2);
   return <details className="mail handoff-panel" open={hasMap}>
-    <summary>Agent handoffs{handoffs.length ? ` · ${summary.open} open across ${summary.messages} ${summary.messages === 1 ? 'hop' : 'hops'}` : ''}{waiting ? ' · waiting on Michael' : ''}</summary>
-    <p className="muted">Agents pass work and data to each other here. Every chain is stored, and Michael is the default route. Direct routing is allowed only with a recorded exception reason.</p>
+    <summary>Agent handoffs{handoffs.length ? ` · ${summary.open} open across ${summary.messages} ${summary.messages === 1 ? 'hop' : 'hops'}` : ''}{waiting ? ' · waiting on Robin Banks' : ''}</summary>
+    <p className="muted">Agents pass work and data to each other here. Every chain is stored, and Robin Banks is the default route. Direct routing is allowed only with a recorded exception reason.</p>
     {hasMap ? <>
       <div className="handoff-map-wrap">
         <p className="eyebrow">Task map</p>

@@ -133,7 +133,7 @@ export async function approveEmail(form: FormData) {
   const { data: task, error: taskError } = await db.from('studio_tasks')
     .select('agent,mailbox_id').eq('id', id).maybeSingle();
   if (taskError || !task) redirect('/?notice=invalid');
-  // A task waiting on Michael cannot send mail. The database blocks the state
+  // A task waiting on Robin Banks cannot send mail. The database blocks the state
   // change, so the send path must refuse before it queues an outbox row.
   const pause = await waitingForFact(db, id);
   if (pause.error) redirect('/?notice=failed');

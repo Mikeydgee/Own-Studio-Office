@@ -25,10 +25,10 @@ const notices: Record<string, string> = {
   denied: 'This action requires the studio owner and a configured integration.',
   invalid: 'Check the required fields and their lengths.',
   'handoff-sent': 'Handoff sent. The next agent’s task is queued.',
-  'question-sent': 'Question sent to Michael. The task is waiting for his answer.',
+  'question-sent': 'Question sent to Robin Banks. The task is waiting for his answer.',
   'question-answered': 'Answer sent back to the desk.',
-  'internal-sent': 'Internal message sent to the chat with Michael.',
-  waiting: 'This task is waiting on Michael. Answer the question before sending email.'
+  'internal-sent': 'Internal message sent to the chat with Robin Banks.',
+  waiting: 'This task is waiting on Robin Banks. Answer the question before sending email.'
 };
 
 

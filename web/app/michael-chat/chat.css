@@ -1,4 +1,4 @@
-/* Michael's chat: a permanent rail on the desktop, a head button on a phone. */
+/* Robin Banks's chat: a permanent rail on the desktop, a head button on a phone. */
 .michael-portrait { display: block; flex: none; border-radius: 50%; background: var(--linen); }
 
 .michael-chat {

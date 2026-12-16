@@ -50,11 +50,11 @@ const tasks: Task[] = [
     created_at: '2026-12-09T10:30:00Z' },
   { ...fixture, id: 'sample-handoff-return', lane: 'Home', agent: 'michael', status: 'review',
     title: 'Lighting check ready for review',
-    detail: 'Meredith checked the window and lighting plan. John must review the result before the brief is closed.',
+    detail: 'Holly Daze checked the window and lighting plan. John must review the result before the brief is closed.',
     created_at: '2026-12-10T11:30:00Z' },
   { ...fixture, id: 'sample-handoff-nick', lane: 'Commercial', agent: 'nick', status: 'done',
     title: 'Check the portal release date',
-    detail: 'Nick checked the portal release date. The request is complete on the digital desk.',
+    detail: 'Kent C Strait checked the portal release date. The request is complete on the digital desk.',
     created_at: '2026-12-09T12:00:00Z' }
 ];
 
@@ -72,7 +72,7 @@ const sampleHandoffs: Handoff[] = [
     id: 'sample-hop-meredith', chain_id: 'sample-chain-a', parent_id: 'sample-hop-pam',
     source_task_id: 'sample-handoff-michael', task_id: 'sample-sourcing', hop: 2,
     from_agent: 'michael', to_agent: 'meredith', subject: 'Check the window and lighting plan',
-    message: 'Use the confirmed ceiling height. Check the window position and the lighting plan, then return the result to Michael.',
+    message: 'Use the confirmed ceiling height. Check the window position and the lighting plan, then return the result to Robin Banks.',
     payload: { task_id: 'sample-handoff-michael', reference: 'ED-024', summary: 'Check the window position and lighting plan against the new height.' },
     exception_reason: null, sensitive: false, status: 'accepted', created_by: null,
     created_at: '2026-12-09T10:40:00Z', accepted_at: '2026-12-09T10:45:00Z', completed_at: null
@@ -92,7 +92,7 @@ const sampleHandoffs: Handoff[] = [
     from_agent: 'pam', to_agent: 'nick', subject: 'Check the portal release date',
     message: 'Confirm the portal release date before the sample brief is closed.',
     payload: { task_id: 'sample-brief', reference: 'ED-024', summary: 'Confirm the portal release date.' },
-    exception_reason: 'Nick owns the portal release check and the date is needed for the sample brief.',
+    exception_reason: 'Kent C Strait owns the portal release check and the date is needed for the sample brief.',
     sensitive: false, status: 'completed', created_by: null,
     created_at: '2026-12-09T11:00:00Z', accepted_at: '2026-12-09T11:05:00Z', completed_at: '2026-12-09T12:00:00Z'
   }
@@ -236,7 +236,7 @@ const sampleProject: Project = {
   description: 'A considered refresh of a family home, opening up the ground floor and bringing warmth and texture into the rooms used most often.',
   rooms: ['Kitchen', 'Living room', 'Garden room'], location: 'West Bridgford, Nottingham',
   budget: '£74,000', budget_label: 'Interiors and joinery', start_date: '2026-10-06', target_date: null,
-  client_name: 'Alex Sample', client_company: null, team: ['John Neal — Design Director', 'Meredith — Project Supervisor'],
+  client_name: 'Alex Sample', client_company: null, team: ['John Neal — Design Director', 'Holly Daze — Project Supervisor'],
   current_stage: 3, progress: 58, status: 'active', open_snags: 1, renders_url: null, signoff_status: null,
   signoff_note: null, source_ref: 'ENQ-024', source_brief: 'Refresh the kitchen, living room and garden room. Allow £74,000 for interiors and joinery.',
   version: 1

@@ -99,7 +99,7 @@ const sampleResults: SearchResult[] = [
   },
   {
     id: 'sample-brief', kind: 'task', title: 'Review the bedroom brief',
-    detail: 'eDesign · Pam · Needs review · ceiling height missing', at: '2026-12-08T09:00:00Z',
+    detail: 'eDesign · Ella Vator · Needs review · ceiling height missing', at: '2026-12-08T09:00:00Z',
     href: '/preview?task=sample-brief#review'
   },
   {

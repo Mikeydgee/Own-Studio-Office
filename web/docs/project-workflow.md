@@ -8,7 +8,7 @@ Staff add a design decision or scope change on the project page. They record wha
 
 **Projects → Open decisions** brings current decisions across jobs into one view. It puts blockers first, then sorts by due date. Staff can edit open entries. The owner records the outcome and its date, with a note identifying the client's approval, decline or the reason for withdrawing it. Closed decisions remain readable with their evidence. Approving a specific change leaves final project sign-off as a separate approval.
 
-For example, a client asks by email to move a kitchen pendant. Meredith logs the request against `OWN-101 · Rev P03`, records a £450 increase and three extra working days, and flags that the electrical work is waiting on it. The owner records the client's reply once it arrives. The team can later see which change was accepted when checking the drawing, ordering or reconciling the supplier invoice. The registered change retains its own amount and date so a person can review its effect on the project baseline.
+For example, a client asks by email to move a kitchen pendant. Holly Daze logs the request against `OWN-101 · Rev P03`, records a £450 increase and three extra working days, and flags that the electrical work is waiting on it. The owner records the client's reply once it arrives. The team can later see which change was accepted when checking the drawing, ordering or reconciling the supplier invoice. The registered change retains its own amount and date so a person can review its effect on the project baseline.
 
 ## 2. Furniture, finishes and procurement
 
@@ -22,7 +22,7 @@ The first release should answer whether the team can order an item and when it n
 
 Give staff an expense submission form for a project or studio overhead. Capture supplier, invoice or receipt reference, receipt, document date, amounts and payment status. Allow an invoice to link to a purchase or approved scope change. The Finance view should distinguish a committed amount from an invoiced amount and a cleared payment, with the supporting documents beside each entry. Start with GBP and record VAT explicitly where it appears on the document.
 
-Oscar can propose a category, identify likely duplicates and flag a mismatch. Record the confirmed amounts and calculate totals in code using pence. Reuse the owner-only Finance boundary for the ledger, account-facing exports and supporting records. A staff expense submission can acknowledge receipt without showing the rest of the business's finances.
+Justin Thyme can propose a category, identify likely duplicates and flag a mismatch. Record the confirmed amounts and calculate totals in code using pence. Reuse the owner-only Finance boundary for the ledger, account-facing exports and supporting records. A staff expense submission can acknowledge receipt without showing the rest of the business's finances.
 
 Start with a date-range CSV and a list of outstanding evidence for the accountant. Own. can use this workflow without connecting an accounting provider.
 
@@ -32,8 +32,8 @@ Start with a **decision and drawing issue pack**. Choose the project, issued dra
 
 Add a handover pack when the procurement and snag details are reliable. Its contents can include the final drawing schedule, supplier and care information, and the agreed date for any remaining work. Draw content from fields explicitly designated for client use and retain the approved snapshot when issuing it.
 
-## 5. Questions for Michael
+## 5. Questions for Robin Banks
 
 Begin with read access to individual projects. A question such as “Which decisions are blocking this installation?” should produce an answer with links to the decision rows and relevant orders or drawing issues. Ask for confirmation where a required source is missing. Use the caller's existing Desk access for every lookup, with the Finance view reserved for owners.
 
-Once the answers reliably cite the records, let Michael prepare a proposed update or follow-up for review. Measure whether the result saves time on real Own. projects by checking whether staff can confirm the cited facts and how much editing the follow-up needs.
+Once the answers reliably cite the records, let Robin Banks prepare a proposed update or follow-up for review. Measure whether the result saves time on real Own. projects by checking whether staff can confirm the cited facts and how much editing the follow-up needs.
