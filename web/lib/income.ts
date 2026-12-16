@@ -20,10 +20,11 @@ export type IncomeStatus = keyof typeof incomeStatuses;
 
 export interface IncomeMovement {
   id: string;
-  kind: 'payment' | 'reconciled_payment' | 'credit';
+  kind: 'payment' | 'reconciled_payment' | 'credit' | 'refund';
   amount_pence: number;
   effective_on: string;
   evidence: string | null;
+  reverses_id?: string | null;
 }
 
 export interface Income {
@@ -38,6 +39,10 @@ export interface Income {
   credit_pence: number;
   undated_pence: number;
   movements: IncomeMovement[];
+  accepted_quote_id?: string | null;
+  accepted_quote_version?: number | null;
+  accepted_milestone_sequence?: number | null;
+  accepted_on?: string | null;
   issued_on: string;
   due_on: string | null;
   paid_on: string | null;
@@ -81,6 +86,7 @@ export interface IncomeSummary {
 }
 
 export const activeIncome = (row: Income) => !row.voided_at && row.status !== 'void';
+export const incomeMovementDelta = (event: IncomeMovement) => event.kind === 'refund' ? -event.amount_pence : event.amount_pence;
 export const incomeCash = (row: Income) => row.kind === 'credit_note' ? 0 : row.paid_pence - row.credit_pence;
 
 export function canApplyCredit(note: Income, invoice: Income) {
@@ -103,7 +109,7 @@ export function incomeSummary(rows: Income[], from: string, to: string, today: s
   return {
     invoicedPence: issued.filter((row) => row.kind === 'invoice').reduce((sum, row) => sum + row.amount_pence, 0),
     creditsIssuedPence: issued.filter((row) => row.kind === 'credit_note').reduce((sum, row) => sum + row.amount_pence, 0),
-    receivedPence: events.filter((event) => event.kind !== 'credit').reduce((sum, event) => sum + event.amount_pence, 0),
+    receivedPence: events.filter((event) => event.kind !== 'credit').reduce((sum, event) => sum + incomeMovementDelta(event), 0),
     creditsAppliedPence: events.filter((event) => event.kind === 'credit').reduce((sum, event) => sum + event.amount_pence, 0),
     undatedPence: charges.reduce((sum, row) => sum + row.undated_pence, 0),
     outstandingPence: open.reduce((sum, row) => sum + (row.amount_pence - row.paid_pence), 0),

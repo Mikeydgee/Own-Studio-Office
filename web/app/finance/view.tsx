@@ -7,7 +7,7 @@ import {
   canApplyCredit, formatIncomePounds, incomeCash, incomeDate, incomeKinds, incomeStatuses, type Income, type IncomeSummary, type ProjectMargin
 } from '../../lib/income';
 import { markExpenseInvoiced, markExpensePaid, submitExpense, voidExpense } from './actions';
-import { applyIncomeCredit, reconcileIncomePayment, recordIncomePayment, submitIncome, voidIncome } from './income-actions';
+import { applyIncomeCredit, invoiceAcceptedQuote, reconcileIncomePayment, recordIncomePayment, recordIncomeRefund, submitIncome, voidIncome } from './income-actions';
 import styles from './finance.module.css';
 
 const notices: Record<string, string> = {
@@ -19,7 +19,17 @@ const notices: Record<string, string> = {
   denied: 'Only an owner can settle or void an expense.',
   changed: 'That expense changed. Refresh and try again.',
   'income-saved': 'Income saved. It now appears in the income list.',
-  'income-paid': 'Payment recorded. The row updates to part paid or paid.',
+  'income-paid': 'Payment recorded against the ledger.',
+  'income-refunded': 'Refund recorded against the original receipt. This did not send money.',
+  'income-invoiced': 'Invoice recorded from the accepted quote version. Nothing was sent.',
+  'variation-order-linked': 'Accepted variation and existing supplier order linked. No new order was placed.',
+  'variation-order-invalid': 'Could not link the evidence. Check the accepted revision, owner permission and recorded order.',
+  'milestone-plan-saved': 'Agreed milestone schedule recorded. No invoice was created.',
+  'milestone-invoice-saved': 'Milestone invoice recorded. Nothing was sent and no money moved.',
+  'milestone-invalid': 'Milestone evidence could not be recorded. Check dates, exact quote total, existing schedule and unique invoice reference.',
+  'supplier-substitution-recorded': 'Substitution linked. Existing approval and invoice evidence is unchanged.',
+  'supplier-substitution-invalid': 'Substitution could not be linked. Check the approved replacement and original order.',
+  'income-quote-invalid': 'Could not record the invoice. Check the accepted version, dates, unique invoice reference and evidence.',
   'income-voided': 'Income voided. The row stays in the ledger for the audit trail.',
   'income-invalid': 'Check the customer, dates, amount and reference.',
   'income-changed': 'That income could not be updated. Check the remaining balance and dates, then try again.',
@@ -30,7 +40,7 @@ const notices: Record<string, string> = {
 
 const goodNotice = (notice?: string) => notice === 'saved' || notice === 'invoiced' || notice === 'paid'
   || notice === 'voided' || notice === 'income-saved' || notice === 'income-paid' || notice === 'income-voided'
-  || notice === 'income-reconciled' || notice === 'income-credited';
+  || notice === 'income-reconciled' || notice === 'income-credited' || notice === 'income-refunded' || notice === 'income-invoiced' || notice === 'supplier-substitution-recorded' || notice === 'milestone-plan-saved' || notice === 'milestone-invoice-saved' || notice === 'variation-order-linked';
 
 interface ProjectOption { id: string; title: string }
 interface SourcingOption { id: string; project_id: string; title: string; status: string }
@@ -57,7 +67,7 @@ function ExpenseRow({ expense, projects, sourcing, decisions, owner, today, dupl
   const changeName = expense.decision_id ? decisions.get(expense.decision_id) : null;
   const voided = Boolean(expense.voided_at);
 
-  return <li className={styles.row} data-voided={voided}>
+  return <li className={styles.row} data-voided={voided} id={`expense-${expense.id}`}>
     <div className={styles.rowMain}>
       <div className={styles.rowTop}>
         <span className="status" data-status={tone(expense)}>{voided ? 'Voided' : expenseStatuses[expense.status]}</span>
@@ -217,12 +227,15 @@ function IncomeRow({ row, projects, creditTargets, today }: {
   const overdue = !voided && !isCredit && remaining > 0 && row.due_on !== null && row.due_on < today;
   const creditStatus = creditNeedsReview ? 'Review legacy entry' : remaining <= 0 ? 'Applied' : 'Available';
   const movements = [...row.movements].sort((a, b) => a.effective_on.localeCompare(b.effective_on) || a.id.localeCompare(b.id));
+  const refundable = movements.filter((entry) => (entry.kind === 'payment' || entry.kind === 'reconciled_payment')
+    && entry.amount_pence > movements.reduce((total, candidate) =>
+      total + (candidate.reverses_id === entry.id ? candidate.amount_pence : 0), 0));
   const tone = voided ? 'failed' : row.status === 'paid' ? 'done' : 'review';
 
-  return <li className={styles.row} data-voided={voided}>
+  return <li className={styles.row} data-voided={voided} id={`income-${row.id}`}>
     <div className={styles.rowMain}>
       <div className={styles.rowTop}>
-        <span className="status" data-status={tone}>{voided ? 'Void' : isCredit ? creditStatus : incomeStatuses[row.status]}</span>
+        <span className="status" data-status={tone}>{voided ? 'Void' : isCredit ? creditStatus : row.status === 'paid' && row.credit_pence > 0 ? 'Settled' : incomeStatuses[row.status]}</span>
         <span className={styles.category}>{incomeKinds[row.kind]}</span>
         {overdue && <span className="status" data-status="attention">Overdue</span>}
       </div>
@@ -240,13 +253,14 @@ function IncomeRow({ row, projects, creditTargets, today }: {
         {!isCredit && row.credit_pence > 0 && <> · Credit applied {formatIncomePounds(row.credit_pence)}</>}
         {!voided && remaining > 0 && !creditNeedsReview && <> · {isCredit ? 'Available ' : 'Outstanding '}{formatIncomePounds(remaining)}</>}
       </p>
+      {row.accepted_quote_version && <p className={styles.meta}>From quote v{row.accepted_quote_version}{row.accepted_milestone_sequence ? ` · milestone ${row.accepted_milestone_sequence}` : ''} · acceptance recorded for {incomeDate(row.accepted_on ?? null)}</p>}
       {creditNeedsReview && !voided && <p className={styles.notes}>
         This credit note has a historical settlement that needs review against the original paperwork.
       </p>}
       {movements.length > 0 && <details>
-        <summary>Payment and credit history ({movements.length})</summary>
+        <summary>Payment, refund and credit history ({movements.length})</summary>
         <ul>{movements.map((entry) => <li key={entry.id}>
-          {incomeDate(entry.effective_on)} · {entry.kind === 'credit' ? 'Credit applied' : 'Payment'} {formatIncomePounds(entry.amount_pence)}
+          {incomeDate(entry.effective_on)} · {entry.kind === 'credit' ? 'Credit applied' : entry.kind === 'refund' ? 'Refund' : 'Payment'} {formatIncomePounds(entry.amount_pence)}
           {entry.evidence && <> · Evidence: {entry.evidence}</>}
         </li>)}</ul>
       </details>}
@@ -263,8 +277,29 @@ function IncomeRow({ row, projects, creditTargets, today }: {
           defaultValue={(remaining / 100).toFixed(2)} /></label>
         <label>Paid on<input name="paid_on" type="date" required defaultValue={today}
           min={row.issued_on} max={today} /></label>
+        <label>Receipt reference<input name="evidence" required maxLength={160} placeholder="Provider or statement reference, not bank details" /></label>
         <button className="button">Record payment</button>
       </form>}
+
+      {refundable.length > 0 && <details className={styles.void}>
+        <summary>Record an actual refund</summary>
+        <form className={styles.actionForm} action={recordIncomeRefund}>
+          <input type="hidden" name="income" value={row.id} />
+          <input type="hidden" name="version" value={row.version} />
+          <input type="hidden" name="project" value={row.project_id ?? ''} />
+          <p>This records a refund already made elsewhere. It does not send money.</p>
+          <label>Original payment<select name="original" required defaultValue="">
+            <option value="" disabled>Choose the original payment</option>
+            {refundable.map((entry) => <option key={entry.id} value={entry.id}>
+              {incomeDate(entry.effective_on)} · {formatIncomePounds(entry.amount_pence)} {entry.evidence ?? ''}
+            </option>)}
+          </select></label>
+          <label>Refund amount<input name="amount" inputMode="decimal" required maxLength={20} /></label>
+          <label>Refund date<input name="paid_on" type="date" min={row.issued_on} max={today} required /></label>
+          <label>Refund reference<input name="evidence" required maxLength={160} /></label>
+          <button className="button secondary">Record refund</button>
+        </form>
+      </details>}
 
       {row.undated_pence > 0 && <details className={styles.void}>
         <summary>Reconcile {formatIncomePounds(row.undated_pence)} in undated payments</summary>
@@ -295,7 +330,7 @@ function IncomeRow({ row, projects, creditTargets, today }: {
         <button className="button secondary">Apply credit</button>
       </form>}
 
-      {row.paid_pence === 0 && <details className={styles.void}>
+      {row.paid_pence === 0 && movements.length === 0 && <details className={styles.void}>
         <summary>Void this row</summary>
         <form className={styles.actionForm} action={voidIncome}>
           <input type="hidden" name="income" value={row.id} />
@@ -343,11 +378,13 @@ function IncomeForm({ projects, today, project }: {
   </details>;
 }
 
-export function FinanceView({ expenses, projects, sourcing, decisions, owner, today, from, to, project, evidence, duplicateIds, summary, income, incomeFigures, margins, add, notice, unavailable }: {
+export function FinanceView({ expenses, projects, sourcing, decisions, owner, today, from, to, project, evidence, duplicateIds, summary, income, incomeFigures, margins, quotes = [], quotesUnavailable, add, notice, unavailable }: {
   expenses: Expense[];
   income: Income[];
   incomeFigures: IncomeSummary | null;
   margins: ProjectMargin[];
+  quotes?: { id: string; version: number; total_pence: number; sent_on: string; valid_until: string }[];
+  quotesUnavailable?: boolean;
   projects: ProjectOption[];
   sourcing: SourcingOption[];
   decisions: DecisionOption[];
@@ -465,9 +502,9 @@ export function FinanceView({ expenses, projects, sourcing, decisions, owner, to
         <small>{formatIncomePounds(incomeFigures.creditsIssuedPence)} in credit notes issued separately</small>
       </div>
       <div className={styles.metric} data-tone="done">
-        <span>Received</span>
+        <span>Net cash received</span>
         <strong>{formatIncomePounds(incomeFigures.receivedPence)}</strong>
-        <small>Confirmed cash receipts in this period</small>
+        <small>Recorded cash receipts less refunds in this period</small>
       </div>
       <div className={styles.metric} data-tone="review">
         <span>Outstanding</span>
@@ -487,6 +524,23 @@ export function FinanceView({ expenses, projects, sourcing, decisions, owner, to
         <ReceiptText size={18} aria-hidden />
       </div>
       <IncomeForm projects={projects} today={today} project={project} />
+      {project && quotesUnavailable && <p role="alert">Quote versions could not be loaded.</p>}
+      {project && quotes.length > 0 && <details className={styles.add}>
+        <summary>Record invoice from an accepted quote</summary>
+        <form className={styles.actionForm} action={invoiceAcceptedQuote}>
+          <input type="hidden" name="project" value={project} />
+          <p>Check the accepted terms and version. This records an invoice today, visible to authorised contacts for this project. It does not send it or charge the client.</p>
+          <label>Accepted quote<select name="quote" required defaultValue="">
+            <option value="" disabled>Select the exact version</option>
+            {quotes.map((q) => <option key={q.id} value={q.id}>v{q.version} · {formatIncomePounds(q.total_pence)} · valid to {incomeDate(q.valid_until)}</option>)}
+          </select></label>
+          <label>Client acceptance date<input type="date" name="accepted_on" max={today} required /></label>
+          <label>Acceptance evidence<input name="evidence" maxLength={160} required placeholder="For example, signed document reference" /></label>
+          <label>Invoice reference<input name="reference" maxLength={40} required /></label>
+          <label>Payment due<input type="date" name="due_on" min={today} /></label>
+          <button className="button secondary">Record invoice</button>
+        </form>
+      </details>}
       <p className={styles.summaryNote}>
         Invoiced and received follow the selected period. Outstanding includes charges from any date and deducts applied credits.
         {incomeFigures && incomeFigures.undatedPence > 0 && <> {formatIncomePounds(incomeFigures.undatedPence)} in historical receipts still need dates.

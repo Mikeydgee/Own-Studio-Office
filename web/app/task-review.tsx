@@ -14,7 +14,9 @@ import { TaskMail } from './task-mail';
 import type { StudioFile } from '../lib/intake-files';
 import { isInternalTask } from '../lib/internal-message';
 import { sendInternalMessageToChat } from './michael-chat/actions';
+import { taskReviewDecision } from '../lib/task-review-decision';
 import { CopyText } from './copy-text';
+import { TaskWorkContext } from './task-work-context';
 
 
 export function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates, handoffs, handoffTasks, mailboxes, taskQuestion, chatMessageId }: {
@@ -26,12 +28,19 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
   const waiting = taskQuestionBlocked(taskQuestion);
   const internal = isInternalTask(task);
   const draft = task.draft_sections?.draft?.trim() ?? '';
+  const decision = taskReviewDecision(task, mail, waiting, internal);
   const showActions = !preview || handoffs.length > 0 || !!taskQuestion;
   return <section className="review panel" aria-labelledby="review-title" id="review">
     <div className="panel-heading">
       <div><p className="eyebrow">{task.lane} · {team[task.agent].name}</p><h2 id="review-title">{task.title}</h2></div>
       <span className="status" data-status={task.status}>{taskStatusLabel[task.status]}</span>
     </div>
+    {decision.kind !== 'idle' && <section className="review-message" aria-labelledby="task-decision-heading">
+      <p className="eyebrow">Next decision</p>
+      <h3 id="task-decision-heading">{decision.title}</h3>
+      <p className="muted">{decision.detail}</p>
+      {decision.href && decision.action && !preview && <a className="text-link" href={decision.href}>{decision.action}</a>}
+    </section>}
     {internal
       ? (chatMessageId || draft)
         ? <section className="review-message" aria-label="Internal message">
@@ -49,7 +58,7 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
           </>}
         </section>
         : null
-      : draft
+      : draft && decision.canApprove
         ? <section className="suggested-reply" aria-label="Suggested email response">
           <div className="suggested-reply-head">
             <div>
@@ -59,11 +68,11 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
             <CopyText value={draft} label="Copy reply" />
           </div>
           <p className="suggested-reply-text">{draft}</p>
-          {!preview && !mail && outbound && task.status === 'review' && !waiting &&
+          {!preview && !mail && outbound && decision.canApprove &&
             <a className="button" href="#prepare-email">Use this reply</a>}
         </section>
         : null}
-    <div className="review-columns">
+    <div className="review-columns" id="review-evidence">
       <div><h3>Original brief</h3>{chatMessage
         ? <p className="muted">From {owner
           ? <a className="text-link" href={chatMessageHref(task.id, chatMessage)}>the chat with Robin Banks</a>
@@ -100,6 +109,7 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
         {task.reopen_reason && <p className="prose">Reopened · {task.reopen_reason}</p>}
         <TaskQuestionPanel task={task} question={taskQuestion} owner={owner} />
         <HandoffPanel task={task} handoffs={handoffs} tasks={handoffTasks} questions={taskQuestion ? [taskQuestion] : []} owner={owner} />
+        <TaskWorkContext taskId={task.id} model={model} hasMail={Boolean(mail)} />
         <TaskPlanningActions task={task} owner={owner} mail={mail} waiting={waiting} />
         <TaskStateActions task={task} owner={owner} model={model} mail={mail} waiting={waiting} />
         <TaskMail task={task} mail={mail} outbound={outbound} templates={templates} mailboxes={mailboxes}

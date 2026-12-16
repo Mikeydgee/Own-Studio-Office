@@ -4,6 +4,7 @@ import { studioSupabaseSettings } from './config';
 import { systemClient } from './supabase';
 import type { Enquiry, EnquirySummary } from './studio';
 import { enquiryScanLimit, type EnquirySource } from './enquiry-ingestion';
+import { textSearchFilters } from './search-target';
 
 let pool: Pool | undefined;
 
@@ -59,6 +60,27 @@ export async function getEnquiries(): Promise<EnquirySummary[]> {
     from own_studio_bridge.enquiry_feed
     order by enquiry_feed.received_at desc nulls last, id desc limit 50
   `);
+  return rows;
+}
+
+/** Search the already-authorized feed, before capping matches. The caller authenticates membership. */
+export async function searchEnquiries(term: string): Promise<EnquirySummary[]> {
+  const source = sourcePool();
+  if (!source) {
+    if (!snapshotConfigured()) return [];
+    const { data, error } = await systemClient().from('studio_enquiry_feed')
+      .select('id,reference,contact_name,email,enquiry_type,status,received_at')
+      .or(textSearchFilters(term, ['contact_name','reference','email','enquiry_type','status']))
+      .order('received_at', { ascending: false, nullsFirst: false }).limit(50);
+    if (error) throw new Error('Enquiry history unavailable');
+    return (data ?? []) as EnquirySummary[];
+  }
+  const { rows } = await source.query<EnquirySummary>(`
+    select id, reference, contact_name, email, enquiry_type, status, received_at::text
+    from own_studio_bridge.enquiry_feed
+    where contact_name ilike $1 or reference ilike $1 or email ilike $1 or enquiry_type ilike $1 or status ilike $1
+    order by enquiry_feed.received_at desc nulls last, id desc limit 50
+  `, ['%' + term.replace(/[\\%_]/g, '\\$&') + '%']);
   return rows;
 }
 

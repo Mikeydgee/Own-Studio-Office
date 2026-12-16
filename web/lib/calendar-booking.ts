@@ -1,4 +1,5 @@
 import 'server-only';
+import { calendarCreateIdentity, confirmCalendarCreate, matchesCalendarSlot } from './commercial.ts';
 import { getToken, type ConnectTokenParams } from '@vercel/connect';
 import { googleCalendarFreeBusyScope, type googleCalendarConfig } from './google-calendar.ts';
 import { BOOKING_KINDS, bookingCalendarEventId, type BookingKind, type BusyWindow } from './booking.ts';
@@ -83,23 +84,26 @@ function bookingEventData(booking: BookingCalendarEvent) {
 export async function createBookingEvent(
   config: CalendarConfig, booking: BookingCalendarEvent, eventId?: string
 ): Promise<string | null> {
+  const identity = calendarCreateIdentity(booking.id);
+  if (!identity || (eventId && eventId !== identity.id)) return null;
   try {
     const token = await getToken(config.connector, tokenParams(config, [WRITE_SCOPE]), { forceRefresh: true });
-    const data = bookingEventData(booking);
-    const response = await fetch(
-      `${API}/calendars/${encodeURIComponent(config.calendar)}/events?sendUpdates=none`,
-      {
+    const base = `${API}/calendars/${encodeURIComponent(config.calendar)}/events`;
+    const auth = { authorization: `Bearer ${token}` };
+    return confirmCalendarCreate(identity, booking.starts_at, {
+      create: () => fetch(`${base}?sendUpdates=none`, {
         method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify(eventId ? { id: eventId, ...data } : data),
+        headers: { ...auth, 'content-type': 'application/json' },
+        body: JSON.stringify({ ...bookingEventData(booking), ...identity }),
         cache: 'no-store',
         redirect: 'error',
         signal: AbortSignal.timeout(5000)
-      }
-    );
-    if (!response.ok) return null;
-    const body = await response.json() as { id?: unknown };
-    return typeof body.id === 'string' && body.id ? body.id : null;
+      }),
+      lookup: () => fetch(`${base}/${encodeURIComponent(identity.id)}`, {
+        headers: auth, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000)
+      }),
+      repair: async () => await patchBookingEvent(config, identity.id, booking) === 'updated'
+    });
   } catch {
     return null;
   }
@@ -128,7 +132,7 @@ async function patchBookingEvent(
         signal: AbortSignal.timeout(5000)
       }
     );
-    if (response.ok) return 'updated';
+    if (response.ok) return matchesCalendarSlot(await response.json(), eventId, booking.starts_at) ? 'updated' : 'failed';
     return response.status === 404 || response.status === 410 ? 'missing' : 'failed';
   } catch {
     return 'failed';
@@ -148,16 +152,12 @@ export async function moveBookingEvent(
 
   const replacement = await createBookingEvent(config, booking, replacementId);
   if (replacement) return { id: replacement, outcome: 'created' };
-  if (replacementId) {
-    const retry = await patchBookingEvent(config, replacementId, booking);
-    if (retry === 'updated') return { id: replacementId, outcome: 'updated' };
-  }
   return { id: null, outcome: 'failed' };
 }
 
 /**
  * Repair a booking event. With a saved id, update it and replace a stale event.
- * With no id, create at the stable id, then patch that id if it already exists.
+ * With no id, create at the stable id; only recover a row with the booking's own marker.
  * This never creates a second event for the same booking.
  */
 export async function repairBookingEvent(
@@ -169,8 +169,7 @@ export async function repairBookingEvent(
 
   const created = await createBookingEvent(config, booking, stableId);
   if (created) return { id: created, outcome: 'created' };
-  const existing = await moveBookingEvent(config, stableId, booking, stableId);
-  return existing.outcome === 'updated' ? existing : { id: null, outcome: 'failed' };
+  return { id: null, outcome: 'failed' };
 }
 
 export async function deleteBookingEvent(config: CalendarConfig, eventId: string): Promise<boolean> {

@@ -1,0 +1,15 @@
+{
+  "appOrigin": "http://127.0.0.1:3197",
+  "providerOrigin": "http://127.0.0.1:3198",
+  "ownerEmail": "owner@example.test",
+  "staffEmail": "staff@example.test",
+  "clientEmail": "client@example.test",
+  "emailCode": "126418",
+  "mfaCode": "574863",
+  "projectId": "20000000-0000-4000-8000-000000000001",
+  "otherProjectId": "20000000-0000-4000-8000-000000000002",
+  "documentId": "30000000-0000-4000-8000-000000000001",
+  "questionId": "40000000-0000-4000-8000-000000000001",
+  "archivedPhrase": "Archived limestone threshold",
+  "question": "Limestone lead time for owner only"
+}

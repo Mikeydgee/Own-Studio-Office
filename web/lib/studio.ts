@@ -33,6 +33,12 @@ export interface Task {
   mailbox_id?: string | null;
   reopen_reason?: string | null;
   project_id?: string | null;
+  context_project_id?: string | null;
+  context_room_id?: string | null;
+  resume_question_id?: string | null;
+  approval_revision?: string;
+  work_goal?: string | null;
+  done_when?: string | null;
   created_at: string;
 }
 

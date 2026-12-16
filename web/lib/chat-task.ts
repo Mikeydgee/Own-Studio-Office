@@ -2,11 +2,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { chatTaskDraft, type ChatAttachment } from './chat.ts';
 import type { Agent } from './studio.ts';
 import { saveTask } from './task-create.ts';
+import type { WorkContext } from './studio-work-context.ts';
 
 export interface ChatTaskSource {
   id: string;
   body: string;
   attachments: ChatAttachment[];
+  scope?: WorkContext | null;
 }
 
 export type ChatTaskResult =
@@ -26,6 +28,10 @@ export async function createChatTask(
   if (existingError) return { ok: false, error: 'The task list could not be checked. Try again.' };
   if (existing) return { ok: true, task: existing.id as string, created: false };
 
+  if (message.scope) {
+    draft.context_project_id = message.scope.projectId;
+    draft.context_room_id = message.scope.roomId;
+  }
   const { id: created, error } = await saveTask(db, draft);
   if (error) {
     // A second press can pass the check above at the same time. The unique

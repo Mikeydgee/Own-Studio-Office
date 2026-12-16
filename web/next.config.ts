@@ -12,6 +12,7 @@ const config: NextConfig = {
   outputFileTracingRoot: process.cwd(),
   outputFileTracingIncludes: {
     '/templates/fill/*': ['brand/emails/templates/*.txt', 'brand/documents/PDF/*.pdf', 'brand/documents/Desk/R.ttf'],
+    '/client/projects/*/handover/*': ['brand/documents/Desk/R.ttf', 'brand/documents/PDF/21-project_handover.pdf'],
     '/templates/library': ['brand/documents/Desk/R.ttf', 'brand/documents/PDF/*.pdf', 'brand/emails/templates/*.html', 'brand/emails/examples/*.json']
   },
   async headers() {

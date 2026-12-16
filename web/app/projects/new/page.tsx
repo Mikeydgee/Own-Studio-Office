@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { requireMember } from '../../../lib/access';
 import { modelConfigured } from '../../../lib/config';
 import { getEnquiry } from '../../../lib/enquiries';
@@ -16,5 +17,9 @@ export default async function NewProject({ searchParams }: { searchParams: Promi
     try { enquiry = await getEnquiry(params.enquiry); } catch { notice = 'source'; }
     if (!enquiry) notice = 'source';
   }
-  return <Shell active="projects" owner={owner}><NewProjectForm enquiry={enquiry} model={modelConfigured()} notice={notice} /></Shell>;
+  return <Shell active="projects" owner={owner}>{params.enquiry != null && !enquiry
+    ? <section className="panel work-form"><h1>Source enquiry unavailable</h1>
+      <p role="status">A linked project cannot be created until the enquiry can be verified.</p>
+      <Link href="/enquiries" className="text-link">Back to enquiries</Link></section>
+    : <NewProjectForm enquiry={enquiry} model={modelConfigured()} notice={notice} />}</Shell>;
 }

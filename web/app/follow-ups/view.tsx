@@ -2,15 +2,16 @@ import Link from 'next/link';
 import { ArrowRight, Check, Clock3, Mail, MailCheck, Moon, Sparkles } from 'lucide-react';
 import {
   dueGroups, followupBuckets, followupContactedText, followupDraft, followupDueText, followupFigures,
-  followupMessageText, followupReasonWhy, followupReasons, followupSnoozedText, followupSourceTag,
+  followupDeliveryPending, followupMessageText, followupReasonWhy, followupReasons, followupSnoozedText, followupSourceTag,
   followupWhen, type Followup
 } from '../../lib/followups';
+import { promisePageSize } from '../../lib/promise-inbox';
 import { customerHref } from '../../lib/customer';
 import { closeFollowup, markContacted, queueFollowupMessage, snoozeFollowup } from './actions';
 
 const notices: Record<string, string> = {
   contacted: 'Marked as contacted. They have left the due list and moved to Recently contacted.',
-  'message-queued': 'Message added to the approved email queue. They have moved to Recently contacted.',
+  'message-queued': 'Message added to the approved email queue. Check its progress under Delivery pending.',
   'message-failed': 'That message could not be queued. Check the email address and try again.',
   snoozed: 'Snoozed. They will come back to the due list on the date you chose.',
   closed: 'Closed. They have left the due list and will not come back.',
@@ -48,7 +49,7 @@ function FollowupCard({ item, today, state, preview }: {
         : followupReasonWhy[item.reason];
   const draft = followupDraft(item);
   const message = followupMessageText(item);
-  const canCompose = state === 'due' || state === 'snoozed';
+  const canCompose = (state === 'due' || state === 'snoozed') && !followupDeliveryPending(item);
   return <article className="followup-card" data-state={state}>
     <div className="followup-body">
       <div className="followup-tags">
@@ -79,7 +80,7 @@ function FollowupCard({ item, today, state, preview }: {
           <label>Message<textarea name="body" required maxLength={10000} rows={7} defaultValue={draft.body} /></label>
           <label className="checkbox"><input name="confirmed" type="checkbox" value="yes" required /> I approve this exact message and recipient.</label>
           <button className="button"><MailCheck size={15} aria-hidden /> Add to the approved email queue</button>
-          <small>Nothing sends until you approve this exact message. The message leaves the list and moves to Recently contacted.</small>
+          <small>Nothing sends until you approve this exact message. Queuing does not confirm contact; check its progress under Delivery pending.</small>
         </form>
       </details>}
     </div>
@@ -111,13 +112,16 @@ function FollowupCard({ item, today, state, preview }: {
   </article>;
 }
 
-export function FollowupsView({ rows, today, notice, unavailable, sample }: {
+export function FollowupsView({ rows, today, notice, unavailable, sample, heldMail, dueTotal, duePage = 1 }: {
   rows: Followup[]; today: string; notice?: string; unavailable?: boolean; sample?: boolean;
+  heldMail?: number | null; dueTotal?: number | null; duePage?: number;
 }) {
   const buckets = followupBuckets(rows, today);
   const figures = followupFigures(rows, today);
   const groups = dueGroups(buckets.due);
   const recent = buckets.contacted.slice(0, 6);
+  const pending = rows.filter(followupDeliveryPending);
+  const knownDue = dueTotal === undefined ? figures.due : dueTotal;
 
   return <>
     <header className="page-heading followup-heading">
@@ -139,8 +143,8 @@ export function FollowupsView({ rows, today, notice, unavailable, sample }: {
     <dl className="growth-figures followup-figures">
       <div className="growth-figure" data-tone={figures.due ? 'lost' : undefined}>
         <dt>Waiting on you</dt>
-        <dd>{figures.due}</dd>
-        <small>{figures.due ? 'A short message today keeps them close' : 'Nobody is waiting on you'}</small>
+        <dd>{knownDue ?? 'Unavailable'}</dd>
+        <small>{knownDue === null ? 'Due count could not be verified' : knownDue ? 'A short message today keeps them close' : 'No follow-ups recorded as due'}</small>
       </div>
       <div className="growth-figure">
         <dt>Waiting on a reply</dt>
@@ -164,10 +168,25 @@ export function FollowupsView({ rows, today, notice, unavailable, sample }: {
       </div>
     </dl>
 
+    {(heldMail !== undefined || pending.length > 0) && <section className="panel followup-panel" id="exceptions" aria-labelledby="promise-exceptions-title">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Client promises</p><h2 id="promise-exceptions-title">Delivery pending or needs attention</h2></div>
+        <Link href="/integrations" className="button secondary">Check email delivery</Link>
+      </div>
+      <div className="followup-panel-body">
+        {heldMail === null ? <p role="alert">Email delivery status could not be checked.</p>
+          : heldMail !== undefined && <p>{heldMail} client email{heldMail === 1 ? '' : 's'} need{heldMail === 1 ? 's' : ''} a delivery check.</p>}
+        {pending.length > 0 && <ul className="project-activity">{pending.map(item => <li key={item.id}>
+          <Link className="text-link" href={customerHref(item.customer_name, item.customer_email, sample)}>{item.customer_name}</Link>
+          {' · '}{item.message_status === 'attention' ? 'Message needs attention' : 'Queued, not confirmed as sent'}
+        </li>)}</ul>}
+      </div>
+    </section>}
+
     <section className="panel followup-panel" id="due" aria-labelledby="followup-due-title">
       <div className="panel-heading">
         <div><p className="eyebrow">Needs you</p><h2 id="followup-due-title">People waiting on you</h2></div>
-        <span className="followup-count-pill">{figures.due}</span>
+        <span className="followup-count-pill">{knownDue ?? 'Unavailable'}</span>
       </div>
       <div className="followup-panel-body">
         {buckets.due.length
@@ -181,7 +200,14 @@ export function FollowupsView({ rows, today, notice, unavailable, sample }: {
                 <FollowupCard key={item.id} item={item} today={today} state="due" preview={sample} />)}</div>
             </section>
           ) : null)}</div>
-          : <Empty title="Nothing is due today.">Every customer has been contacted. New follow-ups will appear here when they need you.</Empty>}
+          : <Empty title={unavailable ? 'Due list unavailable.' : duePage > 1 ? 'Nothing on this page.' : 'No recorded follow-ups are due.'}>
+              {unavailable ? 'Refresh to check again.' : 'New follow-ups will appear here when they need you.'}
+            </Empty>}
+        {(duePage > 1 || (knownDue ?? 0) > duePage * promisePageSize) && <nav className="project-buttons" aria-label="Due follow-up pages">
+          {duePage > 1 && <Link href={`/follow-ups?page=${duePage - 1}#due`} className="button secondary">Previous page</Link>}
+          <span className="muted">Page {duePage}</span>
+          {(knownDue ?? 0) > duePage * promisePageSize && <Link href={`/follow-ups?page=${duePage + 1}#due`} className="button secondary">Next page</Link>}
+        </nav>}
       </div>
     </section>
 

@@ -1293,3 +1293,10 @@ a.feed-blocker:hover{background:var(--blush)}
   .feed-notice{padding:10px 14px;font-size:13px}
   .feed-modal-card textarea{font-size:16px}
 }
+
+.desk-record-body{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-block:16px}
+
+.search-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(10rem,16rem);gap:12px;align-items:center}
+.search-scope{display:grid;gap:3px;font-weight:600;font-size:.875rem;min-width:0}
+.search-scope select{width:100%;min-height:44px;border:1px solid #978a78;background:var(--card);padding:7px 8px}
+@media(max-width:680px){.search-controls{grid-template-columns:minmax(0,1fr)}.search-controls input,.search-scope select{font-size:1rem}}

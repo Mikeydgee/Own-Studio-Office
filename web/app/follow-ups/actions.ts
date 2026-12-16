@@ -32,7 +32,7 @@ export async function queueFollowupMessage(form: FormData) {
     redirect(back(repo.path, 'invalid'));
   }
   const queued = await repo.queueMessage(id, recipient, subject, body);
-  redirect(back(repo.path, queued ? 'message-queued' : 'message-failed', 'contacted'));
+  redirect(back(repo.path, queued ? 'message-queued' : 'message-failed', 'exceptions'));
 }
 
 export async function snoozeFollowup(form: FormData) {

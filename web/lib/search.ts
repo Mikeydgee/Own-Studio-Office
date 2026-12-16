@@ -29,6 +29,8 @@ export interface SearchResult {
   detail: string;
   at: string | null;
   href: string;
+  /** Search-only source material omitted before the result goes to the browser. */
+  searchable?: string;
 }
 
 export interface SearchGroup {
@@ -45,7 +47,7 @@ export const searchKindOrder: SearchKind[] = [
 /** Staff may search work, projects, website enquiries and company records.
  * Money and customer care stay private to the owner. */
 const staffKinds = new Set<SearchKind>([
-  'task', 'project', 'enquiry', 'customer', 'note', 'document', 'template', 'file'
+  'task', 'project', 'enquiry', 'note', 'document', 'template', 'file'
 ]);
 
 export const searchExamples = ['Alex Sample', 'garden room', 'quote', 'bedroom brief', 'window seat'];
@@ -62,16 +64,17 @@ export function matchesQuery(query: string, ...fields: (string | null | undefine
 }
 
 /** Group the matching records, hide owner-only kinds from staff, and cap each list. */
-export function buildSearchGroups(results: SearchResult[], query: string, owner: boolean): SearchGroup[] {
+export function buildSearchGroups(results: SearchResult[], query: string, owner: boolean, scope: SearchKind | 'all' = 'all'): SearchGroup[] {
   const term = query.trim();
   if (!term) return [];
   const allowed = owner ? new Set<SearchKind>(searchKindOrder) : staffKinds;
   return searchKindOrder.flatMap((kind) => {
-    if (!allowed.has(kind)) return [];
+    if (!allowed.has(kind) || (scope !== 'all' && scope !== kind)) return [];
     const items = results
-      .filter((item) => item.kind === kind && matchesQuery(term, item.title, item.detail))
+      .filter((item) => item.kind === kind && matchesQuery(term, item.title, item.detail, item.searchable))
       .sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
-      .slice(0, 10);
+      .slice(0, 10)
+      .map(({ searchable: _searchable, ...item }) => item);
     return items.length ? [{ kind, label: searchKindLabels[kind], items }] : [];
   });
 }
@@ -144,6 +147,6 @@ const sampleResults: SearchResult[] = [
   }
 ];
 
-export function demoSearch(query: string) {
-  return buildSearchGroups(sampleResults, query, true);
+export function demoSearch(query: string, scope: SearchKind | 'all' = 'all') {
+  return buildSearchGroups(sampleResults, query, true, scope);
 }

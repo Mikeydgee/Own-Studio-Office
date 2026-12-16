@@ -10,6 +10,12 @@ export function SearchShortcut({ preview }: { preview?: boolean }) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey)) return;
       event.preventDefault();
+      const onSearch = document.querySelector<HTMLInputElement>('main input[data-desk-search]');
+      if (onSearch) {
+        onSearch.focus();
+        onSearch.select();
+        return;
+      }
       router.push(preview ? '/preview?view=search' : '/search');
     };
     window.addEventListener('keydown', onKey);

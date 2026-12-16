@@ -37,7 +37,7 @@ export default async function ProjectDetail({ params, searchParams }: {
       .eq('project_id', id).in('status', ['queued', 'running', 'review', 'failed'])
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     owner ? db.from('studio_client_links').select('next_step').eq('project_id', id).maybeSingle() : null,
-    db.from('studio_drawing_issues').select('id,drawing_ref,revision,issued_on,email_subject,voided_at').eq('project_id', id)
+    db.from('studio_drawing_issues').select('id,drawing_ref,revision,issued_on,email_subject,voided_at,issue_purpose,survey_room').eq('project_id', id)
       .order('issued_on', { ascending: false }).order('recorded_at', { ascending: false }).order('id', { ascending: false })
       .range(firstIssue, firstIssue + drawingPageSize),
     db.from('studio_project_decisions').select(`id,title,detail,kind,needed_by,blocks_work,cost_impact_pence,programme_days,status,
@@ -69,6 +69,7 @@ export default async function ProjectDetail({ params, searchParams }: {
   return <Shell active="projects" owner={owner}>
     <ProjectOverview project={project.data as Project} activity={(activity.data ?? []) as ProjectActivity[]}
       review={review.data as ProjectReview | null} model={modelConfigured()} owner={owner} notice={notice} />
+    <Link className="text-link" href={`/projects/${id}/design-context`}>Design evidence and measurements</Link>
     <DecisionRegister project={id} entries={decisionRows.error ? null : decisionRows.data ?? []} drawings={drawingOptions.data ?? []}
       preferred={selectedDrawing?.data ?? null} owner={owner} notice={decisionNotice} page={decisionPage} />
     <section className="panel" id="procurement">

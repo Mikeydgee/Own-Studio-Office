@@ -2,10 +2,11 @@ import Link from 'next/link';
 import { ArrowRight, BriefcaseBusiness, ListTodo, ReceiptText, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { waitingTotal, type WaitingCounts } from '../lib/waiting';
+import { ResumeWorkspace } from './workspace-return';
 import './robin-home.css';
 
-export function RobinHome({ waiting, conversation, sample = false }: {
-  waiting: WaitingCounts | null; conversation: ReactNode; sample?: boolean;
+export function RobinHome({ waiting, conversation, viewer, deliveryExceptions, sample = false }: {
+  waiting: WaitingCounts | null; conversation: ReactNode; viewer?: string; deliveryExceptions?: number | null; sample?: boolean;
 }) {
   const queue = sample ? '/preview?filter=all#work-queue' : '/?filter=all#work-queue';
   const shortcuts = [
@@ -30,6 +31,7 @@ export function RobinHome({ waiting, conversation, sample = false }: {
       <h1>Desk<span className="period">.</span></h1>
       <nav aria-label="Studio records" className="robin-desk-shortcuts">
         {shortcuts.map(({ icon: Icon, label, href }) => <Link key={href} href={href}><Icon aria-hidden size={16} />{label}</Link>)}
+        {viewer && <ResumeWorkspace viewer={viewer} owner />}
       </nav>
     </header>
     <div className="robin-desk-layout">
@@ -44,6 +46,9 @@ export function RobinHome({ waiting, conversation, sample = false }: {
                 <Link href={href}><span>{label}</span><span className="robin-desk-count">{count}</span><ArrowRight aria-hidden size={14} /></Link>
               </li>)}</ul>
             : <p>Nothing needs a decision right now.</p>}
+          {deliveryExceptions !== undefined && <Link className="robin-desk-queue" href="/follow-ups#exceptions">
+            Delivery checks <span className="robin-desk-count">{deliveryExceptions ?? 'Unavailable'}</span>
+          </Link>}
           <Link className="robin-desk-queue" href={queue}>See all work <ArrowRight aria-hidden size={14} /></Link>
         </div>
       </details>

@@ -17,7 +17,9 @@ import { fileBucket } from '../../lib/intake-files';
 import { deliverInternalMessage, replyAsMichael } from '../../lib/michael-chat';
 import { team, type Agent } from '../../lib/studio';
 import { systemClient } from '../../lib/supabase';
-import { projectReferences, studioProjectContextPilot } from '../../lib/studio-project-context';
+import { studioProjectContextPilot } from '../../lib/studio-project-context';
+import { chooseWorkContext, parseStoredWorkContext } from '../../lib/studio-work-context';
+import { canUseWorkContext, readOwnerWorkContext } from '../../lib/studio-work-context-server';
 
 export type SendChatResult = { ok: true; messages: ChatMessage[] } | { ok: false; error: string };
 export type ChatSearchResult = { ok: true; messages: ChatMessage[] } | { ok: false; error: string };
@@ -50,23 +52,30 @@ export async function sendChatMessage(form: FormData): Promise<SendChatResult> {
   const files = parseChatAttachments(form.get('attachments'), `chat/${uid}`);
   if (!files.ok) return { ok: false, error: files.error };
   if (!body && !files.value.length) return { ok: false, error: 'Write a message or add a file.' };
-  const references = studioProjectContextPilot(process.env.STUDIO_PROJECT_CONTEXT_ENABLED) ? projectReferences(body) : [];
-  if (references.length > 1) return { ok: false, error: 'Send one project link at a time so Robin uses the right brief.' };
-  const projectId = references[0] ?? null;
-  if (projectId) {
-    const { data: project, error: projectError } = await memberDb.from('studio_projects')
-      .select('id').eq('id', projectId).maybeSingle();
-    if (projectError || !project) return { ok: false, error: 'That project could not be opened. Check the link and try again.' };
+  const projectPilot = studioProjectContextPilot(process.env.STUDIO_PROJECT_CONTEXT_ENABLED);
+  const selectedProject = form.has('studioProjectId') ? String(form.get('studioProjectId')) : undefined;
+  const selectedRoom = form.has('studioRoomId') ? String(form.get('studioRoomId')) : undefined;
+  const previous = projectPilot && selectedProject === undefined ? await readOwnerWorkContext(memberDb, uid) : null;
+  if (previous?.error) return { ok: false, error: 'The current project could not be checked. Choose a project or General and try again.' };
+  const selection = chooseWorkContext({
+    text: projectPilot ? body : '', previous: previous?.context,
+    ...(projectPilot ? { selectedProject, selectedRoom } : {})
+  });
+  if (!selection.ok) return { ok: false, error: selection.error };
+  const scope = selection.scope;
+  if (scope && !(await canUseWorkContext(memberDb, scope))) {
+    return { ok: false, error: 'That project or room could not be opened. Check the selection and try again.' };
   }
+  const scopeRow = { studio_project_id: scope?.projectId ?? null, context_room_id: scope?.roomId ?? null, owner_user_id: uid };
 
   const db = systemClient();
   const { data: sent, error } = await db.from('studio_chat_messages').insert({
-    author: 'owner', body, state: 'sent', attachments: files.value, studio_project_id: projectId
+    author: 'owner', body, state: 'sent', attachments: files.value, ...scopeRow
   }).select(chatColumns).single();
   if (error || !sent) return { ok: false, error: 'The message could not be saved. Try again.' };
 
   const { data: thinking, error: replyError } = await db.from('studio_chat_messages').insert({
-    author: 'michael', body: '', state: 'thinking', attachments: [], reply_to_owner_id: sent.id, studio_project_id: projectId
+    author: 'michael', body: '', state: 'thinking', attachments: [], reply_to_owner_id: sent.id, ...scopeRow
   }).select(chatColumns).single();
   if (replyError || !thinking) {
     await db.from('studio_chat_messages').delete().eq('id', sent.id);
@@ -132,11 +141,12 @@ export async function createTaskFromChat(id: string, agent = 'michael'): Promise
   if (!Object.hasOwn(team, agent)) return { ok: false, error: 'Choose who should do this task.' };
 
   const { data: message, error } = await db.from('studio_chat_messages')
-    .select('body,attachments').eq('id', id).eq('author', 'owner').maybeSingle();
+    .select('body,attachments,studio_project_id,context_room_id').eq('id', id).eq('author', 'owner').maybeSingle();
   if (error || !message) return { ok: false, error: 'That message could not be found.' };
   const files = Array.isArray(message.attachments) ? message.attachments as ChatAttachment[] : [];
   const result = await createChatTask(
-    db, { id, body: String(message.body ?? ''), attachments: files }, agent as Agent
+    db, { id, body: String(message.body ?? ''), attachments: files,
+      scope: parseStoredWorkContext(message.studio_project_id, message.context_room_id) }, agent as Agent
   );
   if (!result.ok) return result;
   if (result.created) startAgentWorkNow(result.task);
@@ -169,7 +179,8 @@ export async function retryChatReply(id: string): Promise<{ ok: true } | { ok: f
 
   const { data, error } = await systemClient().from('studio_chat_messages').update({
     state: 'thinking', body: '', updated_at: new Date().toISOString()
-  }).eq('id', id).eq('author', 'michael').eq('state', 'failed').select('id').maybeSingle();
+  }).eq('id', id).eq('author', 'michael').eq('state', 'failed')
+    .or(`owner_user_id.eq.${uid},owner_user_id.is.null`).select('id').maybeSingle();
   if (error || !data) return { ok: false, error: 'That reply could not be retried. Send a new message.' };
   after(() => replyAsMichael(id, uid));
   return { ok: true };

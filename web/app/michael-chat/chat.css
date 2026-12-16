@@ -424,3 +424,7 @@
   .michael-chat[data-presentation='inline'] .michael-chat-compose{padding:8px 10px}
   .michael-chat[data-presentation='inline'] .michael-chat-log{padding:10px 12px}
 }
+
+.michael-work-context{display:flex;flex-wrap:wrap;gap:.35rem .75rem;margin-block:0 .4rem}
+.michael-work-context label{display:flex;gap:.4rem;align-items:center;font-size:.78rem;color:var(--soft)}
+.michael-work-context select{max-inline-size:min(11rem,54vw);min-block-size:44px;background:var(--card);border:1px solid var(--soft);padding:.15rem .25rem;color:var(--ink)}

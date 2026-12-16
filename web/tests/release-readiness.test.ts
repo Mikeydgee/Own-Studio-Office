@@ -43,7 +43,7 @@ test('a manual signed-in fixture refuses production, unconfigured and malformed 
 
 test('the code-only rollout branch runs CI without deploying to the connected Vercel project', () => {
   const config = JSON.parse(read('web/vercel.json'));
-  assert.deepEqual(config.git.deploymentEnabled, { 'own/studio-desk-rollout': false });
+  assert.deepEqual(config.git.deploymentEnabled, { 'own/studio-desk-rollout': false, 'own/desk-v2-*': false });
   assert.match(read('.github/workflows/web-browser.yml'), /branches: \[web, 'own\/studio-desk-rollout'\]/);
   assert.match(read('.github/workflows/web-ci.yml'), /'own\/\*\*'/);
 });

@@ -29,7 +29,11 @@ function AnswerForm({ task, question, askedBy }: { task: Task; question: TaskQue
         placeholder="Give the exact fact or decision that unblocks the desk." />
       <small className="muted">The answer is stored with the task and returns it to {askedBy}.</small>
     </label>
-    <button className="button">Send answer to {askedBy}</button>
+    <div className="project-buttons">
+      {!task.project_id && <button className="button" name="mode" value="continue">Answer and continue draft</button>}
+      <button className="button secondary" name="mode" value="save">Save answer only</button>
+    </div>
+    {!task.project_id && <small className="muted">Continuing makes a new draft for review. It does not send client mail.</small>}
   </form>;
 }
 

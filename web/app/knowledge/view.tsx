@@ -104,7 +104,7 @@ export function KnowledgeView({ documents, revisions, drafts, owner, viewer, not
           const body = approvedBody(document, revisions);
           const history = revisionsFor(document.id, revisions);
           const pendingVersion = pendingRevision(document.id, revisions);
-          return <article className="panel integration" key={document.id}>
+          return <article className="panel integration" key={document.id} id={`knowledge-${document.id}`}>
             <div className="integration-head"><FilePlus2 size={19} strokeWidth={1.6} aria-hidden />
               <span className="status" data-status="done">{documentKinds[document.kind]}</span></div>
             <h3>{document.title}</h3>

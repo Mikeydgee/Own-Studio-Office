@@ -1,7 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowUpRight, BookOpen, ChevronDown, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, MessagesSquare, PackageSearch, ReceiptText, Search, Send, Settings, ShieldCheck, TrendingUp, Users } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { londonToday } from '../lib/growth';
 import { loadNavBadges, type NavBadges } from '../lib/nav-badges';
 import { sessionClient } from '../lib/supabase';
@@ -12,6 +12,7 @@ import { OwnerNoticeBar } from './notifications/notice-bar';
 import { SearchShortcut } from './search-shortcut';
 import { MichaelChatPanel } from './michael-chat/panel';
 import { showRobinHome } from '../lib/robin-home';
+import { RememberWorkspace } from './workspace-return';
 import { MobileNav, type MobileNavItem } from './mobile-nav';
 
 export function Wordmark() {
@@ -21,24 +22,29 @@ export function Wordmark() {
   </div>;
 }
 
-async function signedInEmail() {
+async function signedInAccount() {
   try {
     const db = await sessionClient();
     const { data } = await db.auth.getClaims();
-    return typeof data?.claims?.email === 'string' ? data.claims.email : undefined;
+    return { email: typeof data?.claims?.email === 'string' ? data.claims.email : undefined,
+      uid: typeof data?.claims?.sub === 'string' ? data.claims.sub : undefined };
   } catch {
     return undefined;
   }
 }
 
-export async function Shell({ active, owner, preview, email, inlineChat = false, children }: {
-  active: 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security'; owner: boolean; preview?: boolean; email?: string; inlineChat?: boolean; children: ReactNode;
+export async function Shell({ active, owner, preview, email, viewer, inlineChat = false, children }: {
+  active: 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; children: ReactNode;
 }) {
   const badges: NavBadges = preview ? {} : await loadNavBadges();
-  const accountEmail = email ?? (preview ? undefined : await signedInEmail());
+  const account = !preview && (!email || !viewer) ? await signedInAccount() : undefined;
+  const accountEmail = email ?? account?.email;
+  const accountId = viewer ?? account?.uid;
+  const robinPilot = !preview && showRobinHome(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, {});
+  const onQueue = robinPilot && !inlineChat && active === 'today';
   const items = [
-    { key: 'today', label: inlineChat || (!preview && showRobinHome(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, {})) ? 'Desk' : 'Today',
-      icon: CalendarDays, path: preview ? '/preview' : '/' },
+    { key: 'today', label: onQueue ? 'Work queue' : inlineChat || robinPilot ? 'Desk' : 'Today',
+      icon: CalendarDays, path: preview ? '/preview' : onQueue ? '/?filter=all#work-queue' : '/' },
     ...(owner ? [{ key: 'brief' as const, label: 'Studio brief', icon: FileText, path: preview ? '/preview?view=brief' : '/brief' }] : []),
     { key: 'office', label: 'Office', icon: LayoutGrid, path: preview ? '/preview?view=office' : '/office' },
     ...(owner && !preview ? [{ key: 'team' as const, label: 'Team', icon: MessagesSquare, path: '/team' }] : []),
@@ -88,6 +94,7 @@ export async function Shell({ active, owner, preview, email, inlineChat = false,
   return <div className={`shell${inlineChat ? ' robin-home-shell' : owner && !preview ? ' has-chat' : ''}`}>
     {!preview && <RegisterStudioWorker />}
     <SearchShortcut preview={preview} />
+    {!preview && accountId && <Suspense fallback={null}><RememberWorkspace viewer={accountId} owner={owner} /></Suspense>}
     {!preview && !inlineChat && <QuickAdd owner={owner} today={londonToday()} />}
     <a className="skip-link" href="#main">Skip to workspace</a>
     <MobileNav items={mobileItems} active={active} email={accountEmail} preview={preview} />

@@ -4,6 +4,8 @@ import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
 import { startAgentWorkNow } from '../../lib/agent-wake';
 import { getEnquiry } from '../../lib/enquiries';
+import { enquiryIntakeFingerprint } from '../../lib/studio-operations';
+import { systemClient } from '../../lib/supabase';
 import { modelConfigured } from '../../lib/config';
 import { fields, isField, projectTypes, projectValue, type Field, type Project } from '../../lib/project';
 import { isEnquiryId, studioDate } from '../../lib/studio';
@@ -21,7 +23,7 @@ function projectId(form: FormData) {
 const projectUrl = (id: string, notice: string, hash = '') => `/projects/${id}?notice=${notice}${hash}`;
 
 export async function createProject(form: FormData) {
-  const { db } = await requireMember();
+  const { db, uid } = await requireMember();
   const title = value(form, 'title');
   const project_type = value(form, 'project_type') as Project['project_type'];
   const source_brief = value(form, 'source_brief') || null;
@@ -30,24 +32,38 @@ export async function createProject(form: FormData) {
   const client_company = value(form, 'client_company') || null;
   if (!title || title.length > 160 || !projectTypes.includes(project_type) || (source_brief?.length ?? 0) > 8000
       || (client_name?.length ?? 0) > 160 || (client_company?.length ?? 0) > 160 || (enquiryId && !isEnquiryId(enquiryId))) {
-    redirect('/projects/new?notice=invalid');
+    redirect(isEnquiryId(enquiryId) ? `/projects/new?enquiry=${enquiryId}&notice=invalid` : '/projects/new?notice=invalid');
   }
 
-  let enquiry;
+  let id: string;
   if (enquiryId) {
-    try { enquiry = await getEnquiry(enquiryId); } catch { redirect('/projects/new?notice=source'); }
-    if (!enquiry) redirect('/projects/new?notice=source');
+    const fromSource = `/projects/new?enquiry=${enquiryId}`;
+    const enquiry = await getEnquiry(enquiryId).catch(() => null);
+    if (!enquiry) redirect(`${fromSource}&notice=source`);
+    const fingerprint = enquiryIntakeFingerprint(enquiry);
+    if (value(form, 'source_fingerprint') !== fingerprint || value(form, 'confirm_source') !== 'yes') {
+      redirect(`${fromSource}&notice=source-changed`);
+    }
+    const result = await systemClient().rpc('studio_create_verified_project', {
+      p_actor: uid, p_enquiry: enquiry.id, p_reference: enquiry.reference, p_fingerprint: fingerprint,
+      p_title: title, p_type: project_type, p_brief: source_brief, p_client: client_name, p_company: client_company
+    }).maybeSingle<{ project_id: string; created: boolean }>();
+    if (result.error || !result.data) redirect(`${fromSource}&notice=intake-held`);
+    if (!result.data.created) redirect(projectUrl(result.data.project_id, 'intake-existing'));
+    id = result.data.project_id;
+  } else {
+    const { data, error } = await db.from('studio_projects').insert({
+      title, project_type, source_brief, client_name, client_company
+    }).select('id').single();
+    if (error || !data) redirect('/projects/new?notice=failed');
+    id = data.id;
   }
-  const { data, error } = await db.from('studio_projects').insert({
-    title, project_type, source_brief, source_ref: enquiry?.reference ?? null, client_name, client_company
-  }).select('id').single();
-  if (error || !data) redirect('/projects/new?notice=failed');
 
   let notice = 'created';
   if (source_brief && modelConfigured() && value(form, 'ask_supervisor') === 'yes') {
-    notice = await enqueue(db, data.id, title, project_type);
+    notice = await enqueue(db, id, title, project_type);
   }
-  redirect(projectUrl(data.id, notice));
+  redirect(projectUrl(id, notice));
 }
 
 async function enqueue(db: Awaited<ReturnType<typeof requireMember>>['db'], id: string, title: string, type: string) {
@@ -158,12 +174,18 @@ export async function recordDrawingIssue(form: FormData) {
   const revision = value(form, 'revision');
   const issued_on = value(form, 'issued_on');
   const email_subject = value(form, 'email_subject') || null;
-  if (!drawing_ref || drawing_ref.length > 120 || !revision || revision.length > 32 ||
+  const issue_purpose = value(form, 'issue_purpose') || 'general';
+  const survey_room = issue_purpose === 'construction' ? value(form, 'survey_room') : null;
+  if (issue_purpose === 'construction' && (!survey_room || survey_room.length > 80 || value(form, 'survey_checked') !== 'yes')) {
+    redirect(drawingIssueUrl(id, 'survey-required'));
+  }
+  if (!['general', 'concept', 'construction'].includes(issue_purpose) || !drawing_ref || drawing_ref.length > 120 || !revision || revision.length > 32 ||
       !studioDate(issued_on) || issued_on > londonTime().date || (email_subject?.length ?? 0) > 180) {
     redirect(drawingIssueUrl(id, 'invalid'));
   }
-  const { error } = await db.from('studio_drawing_issues').insert({ project_id: id, drawing_ref, revision, issued_on, email_subject });
-  redirect(drawingIssueUrl(id, error?.code === '23505' ? 'duplicate' : error ? 'failed' : 'recorded'));
+  const { error } = await db.from('studio_drawing_issues').insert({ project_id: id, drawing_ref, revision, issued_on, email_subject, issue_purpose, survey_room });
+  redirect(drawingIssueUrl(id, error?.code === '23505' ? 'duplicate'
+    : error?.code === '23514' && issue_purpose === 'construction' ? 'survey-required' : error ? 'failed' : 'recorded'));
 }
 
 export async function voidDrawingIssue(form: FormData) {

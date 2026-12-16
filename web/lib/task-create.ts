@@ -9,6 +9,8 @@ export interface TaskDraft {
   due_at?: string | null;
   source_ref?: string | null;
   source_enquiry_id?: string | null;
+  context_project_id?: string;
+  context_room_id?: string | null;
 }
 
 /** Trims and checks a task before a hand form or the chat can save it. */

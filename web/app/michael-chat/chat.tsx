@@ -94,6 +94,8 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, 
         </li>)}
       </ul>}
       {message.state !== 'thinking' && <div className="chat-message-foot">
+        {message.projectId && message.state === 'sent' &&
+          <a className="chat-task" href={`/projects/${message.projectId}`}>Open project</a>}
         {!mine && message.task_id && message.state === 'sent' &&
           <Link className="chat-task" href={`/?task=${message.task_id}#review`}>Open task</Link>}
         <time dateTime={message.created_at}>{dated
@@ -134,14 +136,24 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, 
 let draftMemory: { scope: string; text: string; files: File[]; scroll: number | null } | null = null;
 const starterPrompts = ['What needs my decision today?', 'What’s happening on my projects?', 'Help me draft a client follow-up'];
 
-export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable = false, presentation, draftScope, messageId, sample = false }: {
+export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable = false, presentation, draftScope, messageId, sample = false, contextPicker }: {
   initial: ChatMessage[]; initialNeedsInput?: number; initialUnavailable?: boolean; presentation?: 'inline';
   draftScope?: string; messageId?: string; sample?: boolean;
+  contextPicker?: import('../../lib/studio-work-context-server').WorkContextPicker;
 }) {
   const inline = presentation === 'inline';
   const [messages, setMessages] = useState<ChatMessage[]>(initial);
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
+  // Undefined means use the saved scope and allow an explicit Desk link to switch it.
+  // A chosen empty option means the owner explicitly selected General.
+  const [contextChoice, setContextChoice] = useState<{ project: string; room: string } | undefined>();
+  const [acceptedContext, setAcceptedContext] = useState({
+    project: contextPicker?.current?.projectId ?? '', room: contextPicker?.current?.roomId ?? ''
+  });
+  const currentProject = contextChoice?.project ?? acceptedContext.project;
+  const currentRoom = contextChoice?.room ?? acceptedContext.room;
+  const scopeRooms = contextPicker?.choices.find((item) => item.id === currentProject)?.rooms ?? [];
   const [notice, setNotice] = useState<string | null>(null);
   const [phase, setPhase] = useState('');
   const [open, setOpen] = useState(false);
@@ -412,10 +424,17 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
       setPhase('Sending…');
       const form = new FormData();
       form.set('message', body);
+      if (contextPicker && contextChoice) {
+        form.set('studioProjectId', contextChoice.project);
+        form.set('studioRoomId', contextChoice.room);
+      }
       form.set('attachments', JSON.stringify(attachments));
       const result = await sendChatMessage(form);
       if (!result.ok) { setNotice(result.error); return; }
       setMessages((current) => [...current, ...result.messages]);
+      const sentMessage = result.messages.find((message) => message.author === 'owner');
+      setAcceptedContext({ project: sentMessage?.projectId ?? '', room: sentMessage?.roomId ?? '' });
+      setContextChoice(undefined);
       if (inline) scrollToLatest();
       updateDraft('', []);
       if (inline) inputRef.current?.focus({ preventScroll: true });
@@ -604,6 +623,19 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
           </li>)}
         </ul>}
         <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
+          {contextPicker && <div className="michael-work-context">
+            <label>Project <select value={currentProject} onChange={(event) => setContextChoice({ project: event.target.value, room: '' })}>
+              <option value="">General workspace</option>
+              {!contextPicker.choices.some((item) => item.id === currentProject) && currentProject &&
+                <option value={currentProject}>Current project</option>}
+              {contextPicker.choices.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+            </select></label>
+            {currentProject && <label>Room <select value={currentRoom}
+              onChange={(event) => setContextChoice({ project: currentProject, room: event.target.value })}>
+              <option value="">Whole project</option>
+              {scopeRooms.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select></label>}
+          </div>}
           <textarea ref={inputRef} value={text} onChange={(event) => updateDraft(event.target.value, files)} rows={1}
             readOnly={inline && sending}
             maxLength={chatBodyLimit} placeholder="Ask Robin Banks anything…" aria-label="Message Robin Banks"

@@ -88,8 +88,10 @@ test('the project evidence policy is shared by Robin and the worker as prompt po
     assert.match(source, /scopedProjectBrief\(/);
   }
   const model = readFileSync(new URL('../lib/michael-chat.ts', import.meta.url), 'utf8');
-  assert.match(model, /base\.eq\('id', ownerMessage \?\? replyId\)\.eq\('author', 'owner'\)\.eq\('studio_project_id', projectId\)/);
-  assert.match(model, /base\.is\('studio_project_id', null\)/);
+  assert.match(model, /base\(\)\.eq\('id', ownerMessage\)\.eq\('author', 'owner'\)/);
+  assert.match(model, /prior\.is\('studio_project_id', null\)/);
+  assert.match(model, /prior\.eq\('context_room_id', roomId\)/);
+  assert.match(model, /prior\.eq\('owner_user_id', taggedOwner\)/);
   assert.match(model, /if \(projectId\) return;\s*try \{\s*const saved = await remember/);
 });
 

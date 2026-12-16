@@ -1,0 +1,164 @@
+// Deliberately miniature Auth/PostgREST contract; never imported by the app.
+// Browser tests check rendered behaviour; the PGLite suites check actual policies.
+import { generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto';
+import { createServer } from 'node:http';
+import data from './signed-in-data.json' with { type: 'json' };
+
+const { providerOrigin, ownerEmail, staffEmail, clientEmail, emailCode, mfaCode, projectId,
+  documentId, questionId, archivedPhrase, question } = data;
+const time = '2028-01-16T09:30:00Z';
+const factor = '50000000-0000-4000-8000-000000000001';
+const emails = [ownerEmail, staffEmail, clientEmail];
+const actors = emails.map((email, index) => ({
+  email, id: `10000000-0000-4000-8000-00000000000${index + 1}`,
+  studioRole: ['owner', 'staff', null][index]
+}));
+const publishableKey = 'synthetic-loopback-publishable-key';
+const secretKey = 'synthetic-loopback-service-key';
+const env = {
+  STUDIO_SUPABASE_URL: providerOrigin,
+  STUDIO_SUPABASE_PUBLISHABLE_KEY: publishableKey,
+  STUDIO_SUPABASE_SECRET_KEY: secretKey
+};
+export { env as providerEnvironment };
+
+export async function startProvider() {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = { ...publicKey.export({ format: 'jwk' }), use: 'sig', kid: randomUUID(), alg: 'RS256' };
+  const pendingEmail = new Set();
+  const challenges = new Map();
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  let shared = true;
+  function user(actor) {
+    return { id: actor.id, email: actor.email, email_confirmed_at: time, aud: 'authenticated',
+      role: 'authenticated', app_metadata: { provider: 'email' }, user_metadata: {}, created_at: time,
+      factors: actor.studioRole ? [{ id: factor, factor_type: 'totp', status: 'verified', created_at: time, updated_at: time }] : [] };
+  }
+  function session(actor, aal, sessionId = randomUUID()) {
+    const now = Math.floor(Date.now() / 1000);
+    const claims = { iss: `${providerOrigin}/auth/v1`, sub: actor.id, email: actor.email, role: 'authenticated',
+      aud: 'authenticated', aal, session_id: sessionId, iat: now, exp: now + 3600 };
+    const unsigned = `${encode({ alg: 'RS256', typ: 'JWT', kid: jwk.kid })}.${encode(claims)}`;
+    return { access_token: `${unsigned}.${sign('sha256', Buffer.from(unsigned), privateKey).toString('base64url')}`,
+      expires_in: 3600, expires_at: claims.exp, refresh_token: randomUUID(), token_type: 'bearer', user: user(actor) };
+  }
+  function claims(req) {
+    const [head, body, signature] = (req.headers.authorization ?? '').replace(/^Bearer /, '').split('.');
+    if (!signature || !verify('sha256', Buffer.from(`${head}.${body}`), publicKey, Buffer.from(signature, 'base64url'))) return null;
+    const decoded = JSON.parse(Buffer.from(body, 'base64url').toString());
+    return decoded.exp > Date.now() / 1000 ? decoded : null;
+  }
+  const makeReview = () => ({ id: 'r1', revision: 2, title: 'Drawing choice', scope: 'Limestone finish',
+    drawing_ref: 'DETAIL-02', schedule_effect: 'No date change', amount_pence: null, vat_basis: null,
+    response_by: null, outcome: 'accepted' });
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', providerOrigin);
+    const path = url.pathname;
+    const put = (json, status = 200) => {
+      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-range': '*/0' });
+      res.end(req.method === 'HEAD' ? '' : JSON.stringify(json));
+    };
+    const fail = (status, message) => put({ message }, status);
+    try {
+      if (path === '/__fixture/ready' && req.method === 'GET') return put({ ready: true });
+      if (path === '/__fixture/client-access' && req.method === 'POST') {
+        // Used by the test runner only, bound to loopback, exercising re-read with the same browser session.
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        shared = url.searchParams.get('state') === 'active';
+        return put({ shared });
+      }
+      if (![publishableKey, secretKey].includes(req.headers.apikey)) return fail(401, 'Not a fixture API key');
+      if (path === '/auth/v1/.well-known/jwks.json') return put({ keys: [jwk] });
+      const claim = claims(req);
+      const actor = actors.find((person) => person.id === claim?.sub);
+      const studio = actor?.studioRole && claim.aal === 'aal2';
+      const client = actor?.email === clientEmail && shared;
+      let input = {};
+      if (req.method === 'POST') {
+        let raw = '';
+        for await (const chunk of req) raw += chunk;
+        input = raw ? JSON.parse(raw) : {};
+      }
+      if (path === '/auth/v1/otp' && req.method === 'POST') {
+        if (emails.includes(input.email) && input.create_user === false) pendingEmail.add(input.email);
+        return put({});
+      }
+      if (path === '/auth/v1/verify' && req.method === 'POST') {
+        const verified = actors.find((person) => person.email === input.email);
+        if (!verified || input.token !== emailCode || input.type !== 'email' || !pendingEmail.delete(input.email))
+          return fail(400, 'Fixture email code not recognised');
+        return put(session(verified, 'aal1'));
+      }
+      if (path === '/auth/v1/user') return actor ? put(user(actor)) : fail(401, 'No fixture session');
+      if (path === `/auth/v1/factors/${factor}/challenge` && actor?.studioRole && claim.aal === 'aal1') {
+        const id = randomUUID();
+        challenges.set(id, claim.session_id);
+        return put({ id, expires_at: Math.floor(Date.now() / 1000) + 60, type: 'totp' });
+      }
+      if (path === `/auth/v1/factors/${factor}/verify` && actor?.studioRole && claim.aal === 'aal1') {
+        if (input.code !== mfaCode || challenges.get(input.challenge_id) !== claim.session_id) return fail(400, 'Fixture MFA code not recognised');
+        challenges.delete(input.challenge_id);
+        return put(session(actor, 'aal2', claim.session_id));
+      }
+      if (path === '/auth/v1/logout') return put({});
+      if (path.startsWith('/rest/v1/rpc/')) {
+        switch (path.split('/').at(-1)) {
+          case 'studio_auth_throttle_take': return put(true);
+          case 'studio_auth_session_active': return put(Boolean(actor?.studioRole));
+          case 'studio_auth_session_touch': return put(null);
+          case 'studio_nav_counts': return put(studio && actor.studioRole === 'owner' ? { questions: 1 } : {});
+          case 'studio_client_access_request_allowed': return put(req.headers.apikey === secretKey && input.p_email === clientEmail && shared);
+          case 'studio_client_viewer_list': return put(client ? [{ project_id: projectId, title: 'Foundry flat' }] : []);
+          case 'studio_client_viewer': return put(client && input.p_project === projectId ? {
+            project_id: projectId, title: 'Foundry flat', summary: 'Shared design summary.', next_step: 'Choose a sample.',
+            next_actor: 'client', milestones: [
+              { id: 'confirmed', title: 'Site survey', start_on: '2028-01-15', end_on: null, certainty: 'confirmed',
+                owner_side: 'studio', client_note: 'Survey date agreed.' },
+              { id: 'estimated', title: 'Concept drawings', start_on: '2028-01-23', end_on: '2028-01-25', certainty: 'estimated',
+                owner_side: 'studio', client_note: 'Timing may change.' }
+            ]
+          } : null);
+          case 'studio_client_invoice_summary': return put(client && input.p_project === projectId ? [{
+            invoice_id: 'invoice', reference: 'TEST-001', issued_on: '2028-01-02', due_on: '2028-02-01',
+            total_pence: 120000, settled_pence: 80000, outstanding_pence: 40000, status: 'part_paid'
+          }] : []);
+          case 'studio_client_review_bundle': return put(client && input.p_project === projectId && input.p_owner === false ? {
+            reviews: [makeReview()], variations: [], receipts: [{ ...makeReview(), client_name: 'Example client', responded_at: time }]
+          } : null);
+          case 'studio_client_handover_bundle': return put(null);
+          default: return fail(404, 'RPC not in fixture');
+        }
+      }
+      if (!path.startsWith('/rest/v1/') || !['GET', 'HEAD'].includes(req.method)) return fail(404, 'Endpoint not in fixture');
+      const filters = url.searchParams;
+      const table = path.split('/').at(-1);
+      let rows = [];
+      if (table === 'studio_members' && actor?.studioRole && filters.get('user_id') === `eq.${actor.id}`
+        && filters.get('enabled') === 'eq.true') rows = [{ role: actor.studioRole }];
+      const matches = (word) => filters.get('or')?.toLowerCase().includes(word.toLowerCase());
+      if (studio && table === 'studio_documents' && filters.get('id') === `eq.${documentId}`)
+        rows = [{ id: documentId, title: 'Foundry materials specification', version: 2 }];
+      if (studio && table === 'studio_document_revisions') {
+        if (filters.get('document_id') === `eq.${documentId}` && /^eq\.[12]$/.test(filters.get('revision') ?? '')) {
+          rows = [{ revision: Number(filters.get('revision').slice(3)), status: 'approved', submitted_at: time,
+            body: filters.get('revision') === 'eq.1' ? `${archivedPhrase}. Original specification.` : 'Current replacement specification.' }];
+        } else if (matches(archivedPhrase)) {
+          rows = [{ document_id: documentId, revision: 1, change_note: 'Material tested for bench', status: 'approved',
+            submitted_at: time, studio_documents: { title: 'Foundry materials specification' } }];
+        }
+      }
+      if (studio && actor.studioRole === 'owner' && table === 'studio_questions' &&
+        (matches('limestone') || filters.get('id') === `eq.${questionId}`)) rows = [
+        { id: questionId, question, category: 'timing', status: 'waiting', created_at: time, answer: 'Internal owner note' }
+      ];
+      return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (rows[0] ?? null) : rows);
+    } catch {
+      return fail(500, 'Fixture received an unexpected request');
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(Number(new URL(providerOrigin).port), '127.0.0.1', resolve);
+  });
+  return server;
+}

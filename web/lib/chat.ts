@@ -24,6 +24,8 @@ export interface ChatMessage {
   created_at: string;
   /** An important message that still needs the owner's input. */
   needs_input?: boolean;
+  projectId?: string;
+  roomId?: string;
   /** The task this message came from, when an agent sent it. */
   task_id?: string | null;
 }
@@ -38,10 +40,12 @@ export interface ChatMessageRow {
   created_at: string;
   needs_input?: boolean | null;
   owner_read_at?: string | null;
+  studio_project_id?: string | null;
+  context_room_id?: string | null;
   task_id?: string | null;
 }
 
-export const chatColumns = 'id,author,body,state,attachments,created_at,needs_input,owner_read_at,task_id';
+export const chatColumns = 'id,author,body,state,attachments,created_at,needs_input,owner_read_at,task_id,studio_project_id,context_room_id';
 
 /** One message in the shape the chat uses. Only an unread Robin Banks message needs input. */
 export function chatMessage(row: ChatMessageRow): ChatMessage {
@@ -50,7 +54,9 @@ export function chatMessage(row: ChatMessageRow): ChatMessage {
     attachments: Array.isArray(row.attachments) ? row.attachments : [],
     created_at: row.created_at,
     needs_input: row.author === 'michael' && Boolean(row.needs_input) && !row.owner_read_at,
-    task_id: row.task_id ?? null
+    task_id: row.task_id ?? null,
+    ...(row.studio_project_id ? { projectId: row.studio_project_id } : {}),
+    ...(row.context_room_id ? { roomId: row.context_room_id } : {})
   };
 }
 

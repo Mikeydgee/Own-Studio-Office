@@ -6,6 +6,7 @@ import {
 } from '../../lib/booking';
 import { bookingDiaryHref, bookingDiaryViews, readBookingDiary, type BookingDiaryRow, type BookingDiaryView } from '../../lib/booking-diary';
 import { systemClient } from '../../lib/supabase';
+import { bookingMailEvidence } from '../../lib/commercial';
 import { Shell } from '../shell';
 import { decideReschedule, repairAllBookingCalendarSync, repairBookingCalendarSync, updateBooking } from './actions';
 
@@ -38,6 +39,29 @@ const notices: Record<string, string> = {
   invalid: 'That booking cannot be changed.',
   missing: 'That booking was not found.',
   failed: 'The booking could not be updated. Try again.'
+};
+
+interface MailReceipt {
+  booking_id: string;
+  outbox_id: string;
+  mail_kind: string;
+  status: string;
+  provider_accepted: boolean;
+  sent_at: string | null;
+  delivery_status: string | null;
+  delivery_event_at: string | null;
+  approved_at: string;
+}
+
+const mailKinds: Record<string, string> = {
+  confirmed: 'Confirmation', cancelled: 'Cancellation',
+  reschedule_accepted: 'Accepted reschedule', reschedule_declined: 'Declined reschedule'
+};
+
+const mailEvidenceLabels = {
+  not_queued: 'No email queued', queued: 'Queued or sending', attention: 'Needs attention',
+  accepted: 'Provider accepted, delivery unverified', delivered: 'Provider reported delivery',
+  delayed: 'Provider reported a delay', bounced: 'Provider reported a bounce', complained: 'Provider reported a complaint'
 };
 
 const alertNotices = new Set([
@@ -103,7 +127,7 @@ export default async function BookingsPage({ searchParams }: {
     synced?: string; not_connected?: string; failed?: string; view?: string; page?: string;
   }>;
 }) {
-  const { owner } = await requireMember();
+  const { db, owner } = await requireMember();
   const { notice, calendar, email, result, synced, not_connected: notConnected, failed, view, page } = await searchParams;
   const outcome = outcomeNotice(notice, calendar, email)
     ?? (notice === 'calendar-repaired' ? calendarRepairNotice(result) : null)
@@ -113,6 +137,15 @@ export default async function BookingsPage({ searchParams }: {
     ?? (notice === 'calendar-sync-none' ? { text: 'No calendar repairs were available to run.', tone: 'status' as const } : null);
   const diary = await readBookingDiary(systemClient(), { view, page });
   const { rows, error, requestCount, repairCount } = diary;
+  const receiptResult = owner && rows.length ? await db.rpc('studio_booking_mail_receipts', {
+    p_bookings: rows.map((row) => row.id)
+  }) : null;
+  const receiptsByBooking = new Map<string, MailReceipt[]>();
+  for (const receipt of (receiptResult?.data ?? []) as MailReceipt[]) {
+    const receipts = receiptsByBooking.get(receipt.booking_id) ?? [];
+    receipts.push(receipt);
+    receiptsByBooking.set(receipt.booking_id, receipts);
+  }
   const emptyText = {
     requests: 'No bookings or reschedules are awaiting a decision.',
     upcoming: 'There are no upcoming confirmed bookings.',
@@ -181,6 +214,19 @@ export default async function BookingsPage({ searchParams }: {
               {' '}<span className="status" data-status={statusTone(row.status)}>{row.status === 'pending' ? 'To confirm' : row.status === 'confirmed' ? 'Confirmed' : 'Cancelled'}</span></p>
             <p className="muted">{row.email}{row.phone ? ` · ${row.phone}` : ''}</p>
             {row.notes && <p className="prose">{row.notes}</p>}
+            {owner && (receiptResult?.error ? <p role="status">Email receipt could not be checked.</p>
+              : <details><summary>Booking email receipts</summary>
+                {(receiptsByBooking.get(row.id) ?? []).length === 0
+                  ? <p>No booking email found for this entry.</p>
+                  : <ul>{(receiptsByBooking.get(row.id) ?? []).map((receipt) => {
+                    const evidence = bookingMailEvidence({ ...receipt, provider_id: receipt.provider_accepted ? 'recorded' : null });
+                    const at = evidence === 'accepted' ? receipt.sent_at : receipt.delivery_event_at;
+                    return <li key={receipt.outbox_id}>
+                      {mailKinds[receipt.mail_kind] ?? 'Booking email'} · {mailEvidenceLabels[evidence]}
+                      {at && <> · <time dateTime={at}>{formatBookingDate(at)}</time></>}
+                    </li>;
+                  })}</ul>}
+              </details>)}
             {row.reschedule_status === 'requested' && row.requested_starts_at && <p className="notice" role="status">
               Reschedule requested: {formatBookingDate(row.requested_starts_at)}. The client is waiting for the studio.
             </p>}

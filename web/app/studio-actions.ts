@@ -3,9 +3,9 @@
 import { redirect } from 'next/navigation';
 import { requireMember } from '../lib/access';
 import { startAgentWorkNow } from '../lib/agent-wake';
-import { modelConfigured, outboundConfigured } from '../lib/config';
+import { modelConfigured, outboundConfigured, studioFromAddress } from '../lib/config';
 import { getEnquiry } from '../lib/enquiries';
-import { mailboxConfigFromEnv, mailboxesForAgent } from '../lib/mailboxes';
+import { mailboxConfigFromEnv, mailboxesForAgent, senderIdentity } from '../lib/mailboxes';
 import { isEmail, isEnquiryId, lanes, studioDate, team, type Agent, type Lane } from '../lib/studio';
 import { parseTaskAnswer, parseTaskQuestion, waitingForFact } from '../lib/task-questions';
 import { saveTask, taskDraft } from '../lib/task-create';
@@ -89,6 +89,12 @@ export async function answerTaskQuestion(form: FormData) {
   if (sourceError || !source || source.task_id !== id) redirect(`/?task=${id}&notice=invalid#review`);
   const answer = parseTaskAnswer(value(form, 'answer'));
   if (!answer) redirect(`/?task=${id}&notice=invalid#review`);
+  if (form.get('mode') === 'continue') {
+    const { data, error } = await db.rpc('studio_answer_and_continue_task', { task: id, question, answer });
+    if (error || !data) redirect(`/?task=${id}&notice=question-continue-refused#task-question`);
+    startAgentWorkNow(id);
+    redirect(`/?task=${id}&notice=question-continued#review`);
+  }
   const { data, error } = await db.rpc('studio_answer_task_question', { question, answer });
   redirect(`/?task=${id}&notice=${error || !data ? 'failed' : 'question-answered'}#review`);
 }
@@ -123,6 +129,8 @@ export async function approveEmail(form: FormData) {
   const { db, owner } = await requireMember();
   if (!owner || !outboundConfigured()) redirect('/?notice=denied');
   const id = taskId(form);
+  const revision = value(form, 'revision');
+  if (!isUuid(revision)) redirect(`/?task=${id}&notice=approval-stale#review`);
   const recipient = value(form, 'recipient').toLowerCase();
   const subject = value(form, 'subject');
   const body = value(form, 'body');
@@ -149,9 +157,13 @@ export async function approveEmail(form: FormData) {
   // A task received at an inbox must reply from an inbox this agent may use.
   // Falling back to the shared Desk sender would bypass the route permissions.
   if (task.mailbox_id && !mailbox) redirect('/?notice=invalid');
-  const { error } = await db.from('studio_outbox').insert({
-    task_id: id, recipient, subject, body, ...(mailbox ? { mailbox_id: mailbox.id } : {})
+  const { data, error } = await db.rpc('studio_approve_review_email', {
+    target: id, revision, recipient, subject, body, mailbox: mailbox?.id ?? null,
+    sender: mailbox ? senderIdentity(mailbox) : studioFromAddress()
   });
-  if (error?.code === '23505') redirect('/?notice=duplicate');
-  redirect(error ? '/?notice=failed' : '/?notice=approved');
+  const notices: Record<string, string> = {
+    queued: 'approved', duplicate: 'duplicate', stale: 'approval-stale',
+    blocked: 'approval-blocked', invalid: 'invalid', denied: 'denied'
+  };
+  redirect(`/?task=${id}&notice=${error ? 'failed' : notices[String(data)] ?? 'failed'}#review`);
 }

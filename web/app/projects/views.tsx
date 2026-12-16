@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { enquiryIntakeFingerprint } from '../../lib/studio-operations';
 import { ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardList, Compass, DraftingCompass, Hammer, Image as ImageIcon, KeyRound, MessageSquare, Pencil, Plus } from 'lucide-react';
 import {
   fields, isDateField, isListField, projectQuestions, projectStatus, projectTypes, showProjectDate, stages,
@@ -25,6 +26,9 @@ const notices: Record<string, string> = {
   invalid: 'Check the fields, dates and lengths before continuing.',
   failed: 'The project could not be saved.',
   source: 'The source enquiry could not be opened.',
+  'source-changed': 'Review and confirm the current enquiry details before creating the project. The source may have changed.',
+  'intake-held': 'The verified intake could not be saved. Check for an existing project before retrying.',
+  'intake-existing': 'A project already exists for this enquiry. The existing project was opened without creating a duplicate.',
   model: 'Connect the model to run an automated brief review.',
   owner: 'A studio owner can answer these questions.'
 };
@@ -79,7 +83,11 @@ export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry |
     <section className="panel work-form">
       <div className="panel-heading"><h2>Project brief</h2></div>
       <form className="stack" action={createProject}>
-        {enquiry && <input type="hidden" name="enquiry" value={enquiry.id} />}
+        {enquiry && <>
+          <input type="hidden" name="enquiry" value={enquiry.id} />
+          <input type="hidden" name="source_fingerprint" value={enquiryIntakeFingerprint(enquiry)} />
+          <label className="checkbox"><input name="confirm_source" type="checkbox" required value="yes" /> I checked the source enquiry reference and brief.</label>
+        </>}
         <label>Project title<input name="title" required maxLength={160} /></label>
         <div className="form-grid">
           <label>Project type<select name="project_type" required defaultValue={initialType}>
@@ -258,7 +266,7 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
       <Link className="text-link project-return" href={preview ? '/preview?view=projects' : '/projects'}><ArrowLeft size={15} aria-hidden /> Projects</Link>
       <p className="eyebrow">{project.project_type} · {project.status}</p>
       <h1>{project.title}</h1><p>{[project.location, stages[project.current_stage]?.[0]].filter(Boolean).join(' · ')}</p>
-    </div></header>
+    </div>{!preview && <Link className="button secondary" href={`/projects/${project.id}/operations`}>Survey and operations</Link>}</header>
     <ProjectNotice notice={notice} />
     <div className="project-overview">
       <div className="project-column">

@@ -16,6 +16,7 @@ import { readWaitingCounts } from '../lib/waiting';
 import { readStudioFeed } from '../lib/studio-feed';
 import { Shell } from './shell';
 import { showRobinHome } from '../lib/robin-home';
+import { heldClientMail } from '../lib/promise-inbox';
 import { RobinHome } from './robin-home';
 import { MichaelChatPanel } from './michael-chat/panel';
 
@@ -25,10 +26,12 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
   const { db, owner, uid, email } = await requireMember();
   const params = await searchParams;
   if (showRobinHome(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, params)) {
-    const waiting = await readWaitingCounts(db).catch(() => null);
-    return <Shell active="today" owner={owner} inlineChat email={email}>
+    const [waiting, deliveryExceptions] = await Promise.all([
+      readWaitingCounts(db).catch(() => null), heldClientMail(db).catch(() => null)
+    ]);
+    return <Shell active="today" owner={owner} inlineChat email={email} viewer={uid}>
       <RefreshWorkspace />
-      <RobinHome waiting={waiting && !waiting.error ? waiting.counts : null}
+      <RobinHome viewer={uid} deliveryExceptions={deliveryExceptions} waiting={waiting && !waiting.error ? waiting.counts : null}
         conversation={<MichaelChatPanel presentation="inline" draftScope={uid}
           messageId={typeof params.chat === 'string' ? params.chat : undefined} />} />
     </Shell>;
@@ -50,7 +53,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     db.from('studio_tasks').select('id,title,lane,agent,status,due_at')
       .neq('status', 'done').order('created_at', { ascending: false }).limit(100),
     params.task && /^[\da-f-]{36}$/i.test(params.task)
-      ? db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,mailbox_id,reopen_reason,created_at,project_id').eq('id', params.task).maybeSingle()
+      ? db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,mailbox_id,reopen_reason,created_at,project_id,approval_revision').eq('id', params.task).maybeSingle()
       : null,
     owner && params.task && /^[\da-f-]{36}$/i.test(params.task)
       ? db.from('studio_outbox').select('id,task_id,recipient,subject,body,status,mailbox_id,template_version,failure_reason,delivery_status,delivery_event_at').eq('task_id', params.task)

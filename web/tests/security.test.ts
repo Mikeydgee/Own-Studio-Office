@@ -2597,6 +2597,42 @@ test('the waiting counts come from one function and the nav badge agrees', async
   }
 });
 
+test('staff nav counts match visible work without reducing owner approvals', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    await db.query(`insert into studio_tasks(title, detail, lane, agent, status, owner_only)
+      values ('Public review','Visible','Studio','pam','review',false),
+        ('Finance review','Private','Studio','oscar','review',false),
+        ('Private review','Private','Studio','michael','review',true)`);
+    await db.query("insert into studio_documents(title,kind,submitted_by) values ('Staff draft','policy',$1),('Owner draft','policy',$2)", [ids.staff, ids.owner]);
+    await db.query("insert into studio_email_templates(name,use_case,created_by) values ('Staff draft','quote',$1),('Owner draft','quote',$2)", [ids.staff, ids.owner]);
+    await db.query("insert into studio_questions(question) values ('Owner question')");
+    await db.query("insert into studio_followups(customer_name,reason,detail,due_on) values ('Ada','reply','Waiting','2026-01-01')");
+    const badges = async () => (await db.query<{ c: Record<string, number> }>('select studio_nav_counts() as c')).rows[0].c;
+    const waiting = async () => (await db.query<{ c: Record<string, number> }>('select studio_waiting_counts() as c')).rows[0].c;
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.deepEqual(await waiting(), { review_tasks: 1, documents: 1, templates: 1, questions: 0, followups: 0 });
+    const staff = await badges();
+    assert.deepEqual([staff.today, staff.office, staff.knowledge, staff.templates, staff.questions, staff['follow-ups']], [3, 1, 1, 1, 0, 0]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual(await waiting(), { review_tasks: 3, documents: 2, templates: 2, questions: 1, followups: 1 });
+    const owner = await badges();
+    assert.deepEqual([owner.today, owner.office, owner.knowledge, owner.templates, owner.questions, owner['follow-ups']], [9, 3, 2, 2, 1, 1]);
+
+    await assume(db, 'authenticated', ids.staff, 'aal1');
+    assert.deepEqual(await badges(), {});
+    assert.deepEqual(await waiting(), {});
+    await assume(db, 'authenticated', ids.customer, 'aal2');
+    assert.deepEqual(await badges(), {});
+    assert.deepEqual(await waiting(), {});
+  } finally {
+    await db.close();
+  }
+});
+
 test('the nav badge reads the waiting function instead of recounting rows', async () => {
   const db = await install();
   try {

@@ -141,12 +141,17 @@ export function followupSnoozedText(snoozedUntil: string | null, today = londonT
   return `Back on ${followupDate(snoozedUntil)}`;
 }
 
+export function followupDeliveryPending(row: Followup) {
+  return row.status !== 'closed' && !row.message_sent_at
+    && (row.message_status === 'queued' || row.message_status === 'attention');
+}
+
 export function followupBuckets(rows: Followup[], today = londonToday()): FollowupBuckets {
   const due = rows.filter((row) => row.status === 'open' && row.due_on <= today)
     .sort((a, b) => a.due_on.localeCompare(b.due_on) || a.created_at.localeCompare(b.created_at));
   const upcoming = rows.filter((row) => row.status === 'open' && row.due_on > today)
     .sort((a, b) => a.due_on.localeCompare(b.due_on));
-  const contacted = rows.filter((row) => row.status === 'contacted')
+  const contacted = rows.filter((row) => row.status === 'contacted' && !followupDeliveryPending(row))
     .sort((a, b) => (b.last_contact_on ?? '').localeCompare(a.last_contact_on ?? '')
       || b.updated_at.localeCompare(a.updated_at));
   const snoozed = rows.filter((row) => row.status === 'snoozed')
@@ -173,7 +178,7 @@ export function followupFigures(rows: Followup[], today = londonToday()): Follow
     checkIn: due.filter((row) => row.reason === 'check_in').length,
     quiet: due.filter((row) => row.reason === 'quiet').length,
     referral: due.filter((row) => row.reason === 'referral').length,
-    contacted: rows.filter((row) => row.status === 'contacted').length,
+    contacted: rows.filter((row) => row.status === 'contacted' && !followupDeliveryPending(row)).length,
     snoozed: rows.filter((row) => row.status === 'snoozed').length,
     upcoming: rows.filter((row) => row.status === 'open' && row.due_on > today).length
   };

@@ -11,7 +11,7 @@ import { sendOwnerPush } from '../../../lib/owner-push';
 import { removeExpiredFiles } from '../../../lib/intake-files';
 import { systemClient } from '../../../lib/supabase';
 import { refreshSitePreviews, siteReleaseConfig } from '../../../lib/site-release';
-import { sendApprovedMail } from '../../../lib/approved-mail';
+import { sendApprovedMailStep } from '../../../lib/approved-mail';
 import { sendWebhook } from '../../../lib/webhook';
 import { runTask } from '../../../lib/worker';
 import { draftStep, drainWorker, trackWork, workerFailures } from '../../../lib/worker-run';
@@ -39,7 +39,7 @@ export async function GET(request: Request) {
   );
   const [reviews, mail, notices, push, webhooks, files, followups, leadOutcome, pruned, digest, brief, previews] = await Promise.all([
     drainWorker(() => runTask().then(draftStep), 'reviews'),
-    drainWorker(() => sendApprovedMail(), 'client_mail'),
+    drainWorker(() => sendApprovedMailStep(), 'client_mail'),
     weeklyBrief.then(() => drainWorker(() => sendOwnerNudge(), 'owner_mail')),
     drainWorker(sendOwnerPush, 'owner_mail'),
     drainWorker(() => sendWebhook(), 'webhooks'),
@@ -70,7 +70,7 @@ export async function GET(request: Request) {
   if (errors.length) console.error('Studio Desk scheduled processing failed', errors);
   return Response.json({
     ok: errors.length === 0, failures: errors,
-    reviews: reviews.count, budgetDeferred: reviews.deferred, sent: mail.count, notified: notices.count,
+    reviews: reviews.count, budgetDeferred: reviews.deferred, sent: mail.count, mailHeld: mail.deferred, notified: notices.count,
     pushed: push.count, webhooks: webhooks.count, expiredFiles: files.count, followups: followups.count,
     leads: leadOutcome.count, enquiryRowsScanned: leadOutcome.scanned, enquiryScanRemaining: leadOutcome.scanRemaining,
     weeklyBrief: brief.count, prunedSessionMeta: pruned.count, accessDigest: digest.count

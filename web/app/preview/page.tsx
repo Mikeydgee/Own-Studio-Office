@@ -25,6 +25,7 @@ import type { Campaign, GrowthReviewRecord, Opportunity, SocialPost } from '../.
 import type { WeeklyBrief } from '../../lib/brief';
 import { demoCustomer } from '../../lib/customer';
 import { demoSearch } from '../../lib/search';
+import { searchScope } from '../../lib/search-target';
 import type { EnquiryWatch } from '../growth/view';
 import { demoWaitingCount, loadDemoQuestions, loadDraftKnowledge } from '../../lib/question-data';
 import { demoDueFollowupCount, getFollowupRepository, loadDemoFollowups } from '../../lib/followup-data';
@@ -245,7 +246,7 @@ const sampleProject: Project = {
 };
 
 export default async function Preview({ searchParams }: {
-  searchParams: Promise<DashboardParams & { project?: string; q?: string; name?: string; email?: string }>;
+  searchParams: Promise<DashboardParams & { project?: string; q?: string; kind?: string; name?: string; email?: string }>;
 }) {
   if (!sampleEnabled(process.env.NODE_ENV, process.env.STUDIO_DEMO_ENABLED, studioAuthConfigured())) notFound();
   await syncFollowups(await getFollowupRepository());
@@ -278,7 +279,7 @@ export default async function Preview({ searchParams }: {
       [question.id, suggestAnswer(question.question, question.category, demoKnowledge, pastAnswers)]));
   return <Shell active={shellActive} owner preview>
     {active === 'brief' ? <BriefView brief={sampleBrief} notice={params.notice} emailReady={false} />
-      : active === 'search' ? <SearchView groups={demoSearch(params.q ?? '')} query={params.q ?? ''} owner action="/preview?view=search" />
+      : active === 'search' ? <SearchView groups={demoSearch(params.q ?? '', searchScope(params.kind, true))} query={params.q ?? ''} scope={searchScope(params.kind, true)} owner action="/preview?view=search" />
       : active === 'customer' ? (params.name || params.email
         ? <CustomerView profile={demoCustomer(params.name ?? 'Alex Sample')} today="2026-12-11"
           searchPath="/preview?view=search" lookupPath="/preview?view=customer" />

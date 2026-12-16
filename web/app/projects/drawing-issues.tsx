@@ -12,6 +12,8 @@ type DrawingIssue = {
   issued_on: string;
   email_subject: string | null;
   voided_at: string | null;
+  issue_purpose?: 'general' | 'concept' | 'construction';
+  survey_room?: string | null;
 };
 
 const notices = {
@@ -19,7 +21,8 @@ const notices = {
   voided: 'Drawing issue marked as recorded in error.',
   duplicate: 'This revision is already recorded for that drawing. An owner can mark an incorrect entry before you record it again.',
   invalid: 'Enter a drawing reference, revision and a date on or before today.',
-  failed: 'The drawing issue could not be saved. Refresh the project and try again.'
+  failed: 'The drawing issue could not be saved. Refresh the project and try again.',
+  'survey-required': 'Construction issue was not recorded. Name its surveyed room, check the measurements for that room and resolve any blocking assumptions first.'
 };
 
 export function DrawingIssues({ project, issues, owner, notice, page }: {
@@ -38,6 +41,8 @@ export function DrawingIssues({ project, issues, owner, notice, page }: {
           {issues.slice(0, drawingPageSize).map((issue) => <li key={issue.id}>
             <strong>{issue.drawing_ref} · Rev {issue.revision}</strong>
             <time dateTime={issue.issued_on}>{issue.voided_at ? 'Entered date' : 'Emailed'} {showProjectDate(issue.issued_on)}</time>
+            {issue.issue_purpose === 'concept' && <span>Concept only</span>}
+            {issue.issue_purpose === 'construction' && <span>Construction · {issue.survey_room} · survey evidence retained</span>}
             {issue.email_subject && <span>{issue.email_subject}</span>}
             {issue.voided_at ? <span className="muted">Recorded in error</span> : <Link className="text-link"
               href={`/projects/${project}?decisionDrawing=${issue.id}#decisions`}>Add decision for this revision</Link>}
@@ -57,7 +62,7 @@ export function DrawingIssues({ project, issues, owner, notice, page }: {
         </nav>}
         <details className="project-source" open={notice === 'invalid' || notice === 'duplicate' || notice === 'failed'}>
           <summary>Record a drawing issue</summary>
-          <p>Log the revision after you email the DWG to the client.</p>
+          <p>Log the revision after you email the DWG. Before sending anything for construction, check the <Link href={`/projects/${project}/operations#survey`}>project survey</Link>. This log never sends a file.</p>
           <form action={recordDrawingIssue} className="stack project-action">
             <input type="hidden" name="project" value={project} />
             <label>Drawing reference or DWG filename<input name="drawing_ref" maxLength={120} required /></label>
@@ -65,6 +70,12 @@ export function DrawingIssues({ project, issues, owner, notice, page }: {
               <label>Revision<input name="revision" maxLength={32} required /></label>
               <label>Date emailed<input name="issued_on" type="date" defaultValue={today} max={today} required /></label>
             </div>
+            <label>Issue purpose<select name="issue_purpose" defaultValue="general">
+              <option value="general">General record</option><option value="concept">Concept only</option>
+              <option value="construction">For construction</option>
+            </select></label>
+            <label>Survey room (construction only)<input name="survey_room" maxLength={80} placeholder="Use the room name in the survey record" /></label>
+            <label className="checkbox"><input type="checkbox" name="survey_checked" value="yes" /> For construction: I checked this drawing against the required survey measurements for the named room.</label>
             <label>Email subject (optional)<input name="email_subject" maxLength={180} /></label>
             <button className="button">Record issue</button>
           </form>

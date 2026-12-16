@@ -1,10 +1,12 @@
 import { requireMember } from '../../lib/access';
 import { expenseSummary, filterExpenses, isFinanceDate, possibleDuplicateIds, type Expense } from '../../lib/finance';
 import { londonToday } from '../../lib/growth';
-import { incomeSummary, projectMargin, type Income } from '../../lib/income';
+import { incomeMovementDelta, incomeSummary, projectMargin, type Income } from '../../lib/income';
 import { isEnquiryId } from '../../lib/studio';
 import { Shell } from '../shell';
 import { FinanceView } from './view';
+import { CommercialTrace } from './commercial-trace';
+import { Milestones } from './milestones';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,6 +49,12 @@ export default async function Finance({ searchParams }: {
       .eq('status', 'approved').order('title').limit(500)
   ]);
 
+  const selectedProject = owner && project
+    ? await db.from('studio_projects').select('source_enquiry_id').eq('id', project).maybeSingle() : null;
+  const quoteOptions = selectedProject?.data?.source_enquiry_id
+    ? await db.from('studio_quote_documents').select('id,version,total_pence,sent_on,valid_until')
+      .eq('enquiry_id', selectedProject.data.source_enquiry_id).eq('status', 'sent').order('version', { ascending: false }).limit(50)
+    : null;
   const incomeRows: Income[] = [];
   let incomeUnavailable = false;
   if (owner) {
@@ -55,8 +63,8 @@ export default async function Finance({ searchParams }: {
     for (let offset = 0; ; offset += pageSize) {
       let query = db.from('studio_income')
         .select(`id,project_id,customer,reference,kind,status,amount_pence,paid_pence,credit_pence,undated_pence,
-          issued_on,due_on,paid_on,notes,created_by,created_at,updated_at,version,voided_at,voided_by,void_reason,
-          movements:studio_income_movements!studio_income_movements_income_id_fkey(id,kind,amount_pence,effective_on,evidence)`)
+          issued_on,due_on,paid_on,notes,created_by,created_at,updated_at,version,voided_at,voided_by,void_reason,accepted_quote_id,accepted_quote_version,accepted_milestone_sequence,accepted_on,
+          movements:studio_income_movements!studio_income_movements_income_id_fkey(id,kind,amount_pence,effective_on,evidence,reverses_id)`)
         .order('issued_on', { ascending: false }).order('created_at', { ascending: false }).order('id')
         .range(offset, offset + pageSize - 1);
       if (project) query = query.eq('project_id', project);
@@ -69,7 +77,7 @@ export default async function Finance({ searchParams }: {
       // Never show a plausible period number if nested results were truncated
       // or a settlement changed while reading the ledger.
       if (page.some((row) => row.kind !== 'credit_note' &&
-        row.movements.reduce((sum, event) => sum + event.amount_pence, 0) !== row.paid_pence - row.undated_pence)) {
+        row.movements.reduce((sum, event) => sum + incomeMovementDelta(event), 0) !== row.paid_pence - row.undated_pence)) {
         incomeUnavailable = true;
         break;
       }
@@ -108,9 +116,14 @@ export default async function Finance({ searchParams }: {
       income={incomeUnavailable ? [] : incomeRows}
       incomeFigures={incomeFigures}
       margins={margins}
+      quotes={quoteOptions?.data ?? []}
+      quotesUnavailable={Boolean(quoteOptions?.error || selectedProject?.error)}
       add={params.add === '1'}
       notice={params.notice}
       unavailable={Boolean(expenses.unavailable || incomeUnavailable)}
     />
+    {owner && project && !incomeUnavailable && <Milestones project={project} today={today}
+      quotes={quoteOptions?.data ?? []} invoices={incomeRows.map((row) => ({ ...row, accepted_quote_id: row.accepted_quote_id ?? null }))} />}
+    {owner && project && <CommercialTrace project={project} cashMargin={margins.find((row) => row.projectId === project)?.marginPence ?? null} />}
   </Shell>;
 }

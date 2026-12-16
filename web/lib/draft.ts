@@ -1,4 +1,4 @@
-import { isProvisionalProjectText, parseProjectAssumptions, type ProjectAssumption } from './studio-project-context.ts';
+import { parseProjectAssumptions, type ProjectAssumption } from './studio-project-context.ts';
 
 export interface StudioDraft {
   summary: string;
@@ -33,6 +33,13 @@ export function workerFinalStatus(input: WorkerFinalInput): 'done' | 'review' {
   return 'review';
 }
 
+/** A fallback for explicit unverified measurement claims, not a test on ordinary email words. */
+function isUnverifiedDraftClaim(draft: string): boolean {
+  return /\b(?:provisional|assumed|unmeasured|unverified)\s+(?:(?:ceiling|room|finished|clear)\s+)?(?:height|width|depth|dimension|headroom|measurement)s?\b/i.test(draft)
+    || (/\b\d+(?:[.,]\d+)?\s*(?:mm|cm|metres?|m)\b/i.test(draft) &&
+      /\b(?:pending|subject to|until)\b[^.!?\n]{0,60}\b(?:measured survey|site survey|site measurement|measurements? (?:are )?(?:verified|confirmed))\b/i.test(draft));
+}
+
 export function parseDraft(text: string, { internal = false } = {}): StudioDraft | null {
   try {
     const data = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
@@ -44,7 +51,7 @@ export function parseDraft(text: string, { internal = false } = {}): StudioDraft
     const missing = data.missing.map((item: string) => item.trim().slice(0, 400)).filter(Boolean).slice(0, 8);
     const proposed = data.draft.trim();
     const heldForVerification = !internal && Boolean(proposed) &&
-      (assumptions.length > 0 || missing.length > 0 || isProvisionalProjectText(proposed));
+      (assumptions.length > 0 || missing.length > 0 || isUnverifiedDraftClaim(proposed));
     return {
       summary: data.summary.trim().slice(0, 1800), nextAction: data.nextAction.trim().slice(0, 600),
       missing,

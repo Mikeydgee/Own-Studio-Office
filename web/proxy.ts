@@ -42,7 +42,10 @@ export async function proxy(request: NextRequest) {
   let response = next();
   const url = storageUrl;
   const key = publishableKey;
-  if (!url || !key || request.nextUrl.pathname.startsWith('/client/')) return response;
+  const path = request.nextUrl.pathname;
+  // The legacy bearer-link portal has no login; refresh only the new client session routes.
+  const viewingClientSession = path === '/client/sign-in' || path === '/client/projects' || path.startsWith('/client/projects/');
+  if (!url || !key || (path.startsWith('/client/') && !viewingClientSession)) return response;
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll: () => request.cookies.getAll(),
@@ -60,4 +63,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ['/', '/sign-in', '/mfa', '/security', '/office', '/brief', '/finance', '/growth', '/growth/:path*', '/search', '/knowledge', '/handoffs', '/templates', '/templates/library', '/templates/fill/:path*', '/enquiries', '/questions', '/follow-ups', '/answers', '/projects/:path*', '/sourcing', '/sourcing/:path*', '/book', '/bookings', '/bookings/:path*', '/booking/:path*', '/customers', '/own.site', '/integrations', '/preview', '/client/:path*'] };
+export const config = { matcher: ['/', '/sign-in', '/mfa', '/security', '/office', '/brief', '/finance', '/growth', '/growth/:path*', '/search', '/records/:path*', '/knowledge', '/handoffs', '/templates', '/templates/library', '/templates/fill/:path*', '/enquiries', '/questions', '/follow-ups', '/answers', '/projects/:path*', '/sourcing', '/sourcing/:path*', '/book', '/bookings', '/bookings/:path*', '/booking/:path*', '/customers', '/own.site', '/integrations', '/preview', '/client/:path*'] };

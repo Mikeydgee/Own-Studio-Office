@@ -2,6 +2,7 @@ import { approveEmail } from './studio-actions';
 import { retryMail } from './mail-actions';
 import { mailDeliveryLabel } from '../lib/mail-retry';
 import { TemplateEmailForm } from './template-email-form';
+import { taskReviewDecision } from '../lib/task-review-decision';
 import { ukDate, type Mail, type Task } from '../lib/studio';
 import type { EmailTemplate } from '../lib/email-template';
 import type { Mailbox } from '../lib/mailboxes';
@@ -17,7 +18,7 @@ export function TaskMail({ task, mail, outbound, templates, mailboxes, waiting, 
   const defaultMailbox = sendMailboxes.find((mailbox) => mailbox.id === task.mailbox_id)?.id ?? '';
   const sentFrom = mail?.mailbox_id ? mailboxes.find((mailbox) => mailbox.id === mail.mailbox_id) : null;
 
-  if (mail) return <details className="mail" open={mail.status === 'attention'}>
+  if (mail) return <details className="mail" id="task-mail-history" open={mail.status === 'attention'}>
     <summary>Email {mail.status === 'attention' ? 'needs attention' : mail.status}</summary>
     <p><strong>{mail.recipient}</strong> · {mail.subject}</p>
     {sentFrom && <p className="muted">From {sentFrom.label} · {sentFrom.address}</p>}
@@ -27,21 +28,23 @@ export function TaskMail({ task, mail, outbound, templates, mailboxes, waiting, 
     {mail.template_version ? <p className="muted">From an approved template, version {mail.template_version}.</p> : null}
     {mail.status === 'attention' && !waiting && <>
       <p className="muted">{mail.failure_reason ?? 'Check the sending provider before trying again.'}</p>
-      <form action={retryMail}>
-        <input type="hidden" name="mail" value={mail.id} />
-        <input type="hidden" name="view" value="task" />
-        <input type="hidden" name="task" value={task.id} />
-        <button className="button secondary">Retry send</button>
-      </form>
+      {!mail.failure_reason?.startsWith('The approved draft, recipient or sender changed.') &&
+        <form action={retryMail}>
+          <input type="hidden" name="mail" value={mail.id} />
+          <input type="hidden" name="view" value="task" />
+          <input type="hidden" name="task" value={task.id} />
+          <button className="button secondary">Retry send</button>
+        </form>}
     </>}
   </details>;
 
-  if (internal || !outbound || task.status !== 'review' || waiting) return null;
+  if (!outbound || !taskReviewDecision(task, undefined, waiting, internal).canApprove) return null;
   return <>
     <details className="mail" id="prepare-email" open={Boolean(task.draft_sections?.draft)}>
       <summary>Prepare an email</summary>
       <form action={approveEmail} className="stack">
         <input type="hidden" name="task" value={task.id} />
+        <input type="hidden" name="revision" value={task.approval_revision ?? ''} />
         <label>Recipient<input name="recipient" type="email" required maxLength={254} defaultValue={task.source_email ?? ''} /></label>
         <label>Subject<input name="subject" required maxLength={160} defaultValue={task.inbound_message_id && !/^re:/i.test(task.title) ? `Re: ${task.title}`.slice(0, 160) : task.title} /></label>
         {task.inbound_message_id && <p className="muted">Sending to the original sender keeps this reply in their email thread.</p>}

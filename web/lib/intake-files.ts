@@ -44,7 +44,7 @@ export async function removeExpiredFiles() {
 
 export async function taskFileExcerpts(task: string) {
   const db = systemClient();
-  const { data, error } = await db.from('studio_files').select('path,name,media_type').eq('task_id', task)
+  const { data, error } = await db.from('studio_files').select('id,path,name,media_type').eq('task_id', task)
     .gt('expires_at', new Date().toISOString()).in('media_type', ['application/pdf', wordDocument]).limit(5);
   if (error) throw new Error('Attachment list unavailable');
   if (!data.length) return [];
@@ -57,7 +57,7 @@ export async function taskFileExcerpts(task: string) {
     if (downloadError || !body || body.size > attachmentLimit) continue;
     const text = await documentExcerpt(file.media_type, Buffer.from(await body.arrayBuffer())).catch(() => '');
     if (!text) continue;
-    excerpts.push({ file: file.name, text: text.slice(0, remaining) });
+    excerpts.push({ id: file.id as string, file: file.name, text: text.slice(0, remaining) });
     remaining -= text.length;
   }
   return excerpts;

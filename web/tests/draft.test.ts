@@ -46,3 +46,21 @@ test('true blockers also hold the suggested email, but not a clearly internal no
   assert.equal(parseDraft(result)?.draft, '');
   assert.equal(parseDraft(result, { internal: true })?.draft, 'Have the owner measure this');
 });
+
+test('known estimate documents and confirmed dates are ordinary email copy', () => {
+  const base = { summary: 'Verified', nextAction: 'Review', missing: [], assumptions: [] };
+  for (const draft of ['Please find your approved estimate attached.', 'I am writing to confirm your installation window.']) {
+    const sections = parseDraft(JSON.stringify({ ...base, draft }));
+    assert.equal(sections?.draft, draft);
+    assert.equal(sections?.heldForVerification, undefined);
+  }
+});
+
+test('a numeric design claim pending a measured survey stays on hold', () => {
+  const sections = parseDraft(JSON.stringify({
+    summary: 'Concept', nextAction: 'Measure the ceiling', missing: [], assumptions: [],
+    draft: 'We are using 2.4 m as a guide, pending a measured survey.'
+  }));
+  assert.equal(sections?.draft, '');
+  assert.equal(sections?.heldForVerification, true);
+});

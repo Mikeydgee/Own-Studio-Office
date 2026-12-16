@@ -7,7 +7,6 @@ import { recordApproval } from '../../lib/approval-memory';
 import { isDocumentKind } from '../../lib/knowledge';
 import { isEnquiryId } from '../../lib/studio';
 import { waitingForFact } from '../../lib/task-questions';
-import { systemClient } from '../../lib/supabase';
 
 const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
 
@@ -59,8 +58,11 @@ export async function reviewDocument(form: FormData) {
   });
   if (error || !data) redirect(documentUrl('failed'));
   if (decision === 'approve') {
-    const { data: doc } = await systemClient().from('studio_documents')
-      .select('title').eq('id', id).maybeSingle();
+    const { data: doc } = await db.from('studio_documents')
+      .select('title,learning_project_id').eq('id', id).maybeSingle();
+    // Project lessons live in reviewed Knowledge only; approval does not put
+    // project-derived text or a global approval hint in an agent's memory.
+    if (!doc || doc.learning_project_id) redirect(documentUrl('approved'));
     const title = doc && typeof doc.title === 'string' ? doc.title : 'A studio document';
     await recordApproval({
       ownerId: uid,
