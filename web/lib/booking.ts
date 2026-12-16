@@ -42,7 +42,6 @@ export interface BookingState {
   ok?: boolean;
   message?: string;
   when?: string;
-  ics?: string;
 }
 
 export interface ClientBooking {
