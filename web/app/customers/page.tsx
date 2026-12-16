@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
 import { buildCustomerProfile, type CustomerEmail, type CustomerProject } from '../../lib/customer';
@@ -8,6 +9,7 @@ import type { StudioQuestion } from '../../lib/questions';
 import { Shell } from '../shell';
 import { CustomerDirectory } from './directory';
 import { SavedClients } from './saved-clients';
+import { readSavedClients } from './saved-client-data';
 import { readClientDirectory } from './directory-data';
 import { CustomerView, LookupForm } from './view';
 
@@ -26,17 +28,16 @@ export default async function CustomerPage({ searchParams }: {
   if (!name && !email) {
     const [directory, savedClients] = await Promise.all([
       readClientDirectory(db),
-      db.from('studio_clients').select('id,display_name,company')
-        .order('created_at', { ascending: false }).order('id', { ascending: true }).limit(25)
+      readSavedClients(db)
     ]);
     return <Shell active="customers" owner>
       <header className="page-heading customer-head">
         <div><p className="eyebrow">Studio records</p><h1>Clients<span className="period">.</span></h1>
-          <p>Browse clients recorded on projects, or look up a specific contact.</p>
+          <p>Manage saved contacts, browse project clients, or look up contact history.</p>
         </div>
+        <Link href="/customers/client/new" className="button">Add client</Link>
       </header>
-      {savedClients.data ? <SavedClients rows={savedClients.data} />
-        : process.env.STUDIO_ROBIN_INTAKE_ENABLED === 'true' && <p role="alert" className="notice">Saved clients could not be checked.</p>}
+      <SavedClients initial={savedClients} />
       <CustomerDirectory initial={directory} />
       <section className="panel customer-lookup">
         <div className="project-card-body">

@@ -5,7 +5,7 @@ import { isEmail } from './studio.ts';
 export interface RobinClientEmailChange {
   clientId: string;
   clientName: string;
-  oldEmail: string;
+  oldEmail: string | null;
   newEmail: string;
   projects: { id: string; title: string; published: boolean; expiresAt: string }[];
   legacyProjectLinks: number;
@@ -22,19 +22,21 @@ interface ClientEmailCommand {
   clientName: string | null;
   oldEmail: string | null;
   newEmail: string;
+  requireEmpty?: true;
 }
 
 type IntakeMessage = { id: string; author: 'owner' | 'michael'; state: 'thinking' | 'sent' | 'failed' };
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
-const actionHead = /^(?:(?:hey\s+)?robin(?: banks)?[,:]\s*)?(?:(?:please[\s,]+)|(?:(?:can|could|would|will) you(?: please)?\s+)|(?:i (?:want|need) (?:you )?to\s+)|(?:i(?:'|’)d like (?:you )?to\s+))*(?:change|update|correct|replace)\s+/iu;
+const actionHead = /^(?:(?:(?:hi|hey|hello)[\s,]+)?robin(?: banks)?(?:[,:]\s*|\s+))?(?:please[\s,]+)?(?:(?:(?:can|could|would|will) you|are you able to|i (?:want|need) (?:you )?to|i(?:'|’)d like (?:you )?to)\s+)?(?:please[\s,]+)?(change|update|correct|replace|edit|amend|set|add|switch)\s+/iu;
 const emailNoun = String.raw`(?:contact\s+)?e-?mail(?:\s+address)?`;
-const namedOwner = new RegExp(String.raw`^(.{1,190}?)(?:'s|’s)\s+${emailNoun}$`, 'iu');
-const emailFor = new RegExp(String.raw`^(?:the\s+)?(?:(?:client|customer)\s+)?${emailNoun}\s+(?:for|of)\s+(.{1,190})$`, 'iu');
-const targetPrefix = new RegExp(String.raw`^(?:[^\r\n]{1,190}?(?:'s|’s)\s+${emailNoun}\b|(?:the\s+)?(?:(?:client|customer)(?:'s|’s)?\s+${emailNoun}\b|${emailNoun}\s+(?:for|of)\s+))`, 'iu');
-const bareClient = new RegExp(String.raw`^(?:the\s+)?(?:client|customer)(?:'s|’s)?\s+${emailNoun}$`, 'iu');
+const namedOwner = new RegExp(String.raw`^(.{1,190}?)(?:'s|’s)?\s+${emailNoun}$`, 'iu');
+const emailFor = new RegExp(String.raw`^(?:(?:the|an?)\s+)?(?:(?:client|customer)\s+)?${emailNoun}\s+(?:for|of|on)\s+(.{1,190})$`, 'iu');
+const bareClient = new RegExp(String.raw`^(?:the\s+)?(?:(?:client|customer)(?:'s|’s)?\s+)?${emailNoun}$`, 'iu');
 const stableClient = /^\/customers\/client\/([\da-f-]{36})$/i;
 const eligibleName = /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .,'’&()\-–]{0,159}$/u;
-const unsafeIdentityWords = /\b(?:log[- ]?in|sign[- ]?in|portal account|primary inbox|my own)\b/iu;
+const unsafeIdentityWords = /\b(?:log[- ]?in|sign[- ]?in|account|password|primary inbox|my own|username)\b/iu;
+const unspecifiedClient = /^(?:(?:a|the|that|this|our|my|your|existing|an existing)\s+)?(?:clients?|customers?|me|my|our|your|his|her|their|them|him|it|that|this|its|someone)$/iu;
+const contactNoun = new RegExp(String.raw`(?:\b(?:client|customer)(?:s|'s|’s)?\s+${emailNoun}\b|(?:'s|’s)\s+${emailNoun}\b|\b${emailNoun}\s+(?:for|of|on|from)\b|\be-?mail\s+address(?:es)?\b)`, 'iu');
 
 export const robinClientEmailChangeFlag = (value: string | undefined) => value === 'true';
 
@@ -46,36 +48,56 @@ function email(value: unknown) {
   return address.length <= 254 && isEmail(address) && !/[\s<>]/.test(address) ? address : null;
 }
 
-function commandLines(text: string) {
-  return splitRobinIntakeRequest(text).ownerInstructions
-    .split(/\r?\n+|(?<=[.!?])\s+(?=[A-Z])/u).map((line) => line.trim())
-    .filter((line) => actionHead.test(line) && targetPrefix.test(line.replace(actionHead, '')) && !unsafeIdentityWords.test(line));
+function ownerRequest(text: string) {
+  const { ownerInstructions } = splitRobinIntakeRequest(text);
+  const words = ownerInstructions.split(/\s+/u).filter((word) => !word.includes('@')).join(' ');
+  // Keep new client intake and changes to message copy or sign-in separate.
+  if (unsafeIdentityWords.test(words) || /\b(?:do not|don’t|don't|never)\s+(?:change|update|edit|set|add)\b/iu.test(words) ||
+      /\badd\s+(?:(?:a|the|new|existing)\s+){0,2}(?:client|customer)\s+(?!e-?mail\b|contact e-?mail\b)/iu.test(words) ||
+      /\b(?:subject|draft|wording|template|signature|body)\b/iu.test(words)) return '';
+  return ownerInstructions;
 }
 
+/** Guidance is deliberately wider than authority to stage a preview. */
 export function isRobinClientEmailChangeRequest(text: string) {
-  return commandLines(text).length > 0;
+  const request = ownerRequest(text);
+  const action = /\b(?:change|update|correct|replace|edit|amend|set|add|switch|changing|updating|editing)\b/iu.exec(request);
+  if (!action) return false;
+  const target = request.slice(action.index + action[0].length).trim();
+  return contactNoun.test(target) || (actionHead.test(request) &&
+    (/\be-?mail\s+(?:to|with|as)\s+\S+@/iu.test(target) || /^\S+@\S+\s+to\s+\S+@/iu.test(target) || parseEmailCommand(request) !== null));
 }
 
-/** No LLM, remembered contact, fuzzy search, sign-in email, or forwarded instruction. */
+/** Only one explicit instruction in this owner turn. No model, memory or forwarded instructions. */
 export function parseRobinClientEmailChangeRequest(text: string): ClientEmailCommand | null {
-  const commands = commandLines(text);
-  if (commands.length !== 1) return null;
-  const command = commands[0].replace(actionHead, '').replace(/[.!?]$/u, '');
-  const match = /^(.+?)(?:\s+from\s+(\S+))?\s+(?:to|with)\s+(\S+)$/iu.exec(command);
+  return parseEmailCommand(ownerRequest(text));
+}
+
+function parseEmailCommand(request: string): ClientEmailCommand | null {
+  const head = actionHead.exec(request);
+  if (!head) return null;
+  const requireEmpty = head[1].toLowerCase() === 'add';
+  const command = request.slice(head[0].length).replace(/[.!?]$/u, '').replace(/,?\s+please$/iu, '');
+  const reversed = /^(.+?)\s+to\s+(\S+)\s+for\s+(.+)$/iu.exec(command);
+  const normalized = reversed && bareClient.test(reversed[1])
+    ? 'email for ' + reversed[3] + ' to ' + reversed[2] : command;
+  const match = /^(.+?)(?:\s+from\s+(\S+))?(?:\s+(?:to|with|as)\s+|:\s*)(\S+)$/iu.exec(normalized);
   if (!match) return null;
   const [, target, from, to] = match;
   const newEmail = email(to);
   const oldEmail = from ? email(from) : null;
-  if (!newEmail || (from && !oldEmail) || oldEmail === newEmail) return null;
-  const rawIdentity = (namedOwner.exec(target)?.[1] ?? emailFor.exec(target)?.[1])?.trim();
-  if (!rawIdentity) {
-    return bareClient.test(target) && oldEmail ? { clientId: null, clientName: null, oldEmail, newEmail } : null;
+  if (!newEmail || (from && (!oldEmail || requireEmpty)) || oldEmail === newEmail || /[,;:"“”]/u.test(to + (from ?? ''))) return null;
+  if (bareClient.test(target)) {
+    return oldEmail ? { clientId: null, clientName: null, oldEmail, newEmail } : null;
   }
+  const rawIdentity = (namedOwner.exec(target)?.[1] ?? emailFor.exec(target)?.[1])?.trim();
+  if (!rawIdentity || unspecifiedClient.test(rawIdentity)) return null;
+  const addresses = { oldEmail, newEmail, ...(requireEmpty ? { requireEmpty: true as const } : {}) };
   const clientId = stableClient.exec(rawIdentity)?.[1].toLowerCase() ?? null;
-  if (clientId && uuid.test(clientId)) return { clientId, clientName: null, oldEmail, newEmail };
-  const clientName = rawIdentity.replace(/^(?:existing\s+)?(?:client|customer)(?:\s+named)?\s+/iu, '').trim();
-  if (!eligibleName.test(clientName) || /^(?:me|my|client|customer|the client|our client)$/iu.test(clientName)) return null;
-  return { clientId: null, clientName, oldEmail, newEmail };
+  if (clientId && uuid.test(clientId)) return { clientId, clientName: null, ...addresses };
+  const clientName = rawIdentity.replace(/^(?:the\s+)?(?:existing\s+)?(?:client|customer)(?:\s+(?:named|called))?\s+/iu, '').trim();
+  if (!eligibleName.test(clientName) || unspecifiedClient.test(clientName) || /\b(?:and|or|also|then)\b/iu.test(clientName)) return null;
+  return { clientId: null, clientName, ...addresses };
 }
 
 const field = (value: unknown, max: number): value is string =>
@@ -98,9 +120,11 @@ export function parseRobinClientEmailChange(input: unknown): RobinClientEmailCha
   const legacyProjectLinks = row.legacy_project_links;
   const legacySourcingLinks = row.legacy_sourcing_links;
   if (typeof clientId !== 'string' || !uuid.test(clientId) || !field(clientName, 160) ||
-    !oldEmail || !newEmail || oldEmail !== row.old_email || newEmail !== row.new_email || oldEmail === newEmail ||
+    !newEmail || oldEmail !== row.old_email || newEmail !== row.new_email || oldEmail === newEmail ||
     (appliedAt !== null && !applied) || (row.applied !== undefined && row.applied !== applied) ||
     !validCount(legacyProjectLinks) || !validCount(legacySourcingLinks) || !Array.isArray(row.projects)) return null;
+
+  if (oldEmail === null && row.projects.length) return null;
 
   const projects: RobinClientEmailChange['projects'] = [];
   const projectIds = new Set<string>();
@@ -133,12 +157,12 @@ function holdKind(status: string): PrepareKind {
 }
 
 export const robinEmailPrepareCopy: Record<PrepareKind, string> = {
-  draft: 'Review the old and new email and the Client Viewer access below. Nothing has changed yet.',
+  draft: 'Check the contact details and Client Viewer access on the card below. Only the confirmation button applies the change.',
   applied: 'This exact change was already applied. No email was sent.',
-  missing: 'Which client should change? Give me their exact name or current email, and the new email address.',
+  missing: 'I can prepare a client email change for review. Send the exact client name and new address in one message, like “Change the email for Alex Smith to new@example.com”. Only the confirmation button saves it.',
   duplicate: 'That email is already used by another client. Nothing changed.',
-  ambiguous: 'More than one client matches. Give me the exact current email or the client record link. Nothing changed.',
-  'not-found': 'I couldn’t find that exact client. Check the current email or client record link. Nothing changed.',
+  ambiguous: 'More than one client matches. Try “Change the client email from old@example.com to new@example.com” using their actual addresses. Nothing changed.',
+  'not-found': 'I couldn’t find an exact match. Check the name in Clients, or try “Change the client email from old@example.com to new@example.com” with their actual addresses. Nothing changed.',
   same: 'That client already uses this email. Nothing changed.',
   unverified: 'The new address must already be verified before these Client Viewer grants can move. Nothing changed, and no invite was sent.',
   'shared-access': 'That access overlaps with another client or cannot be safely moved. Nothing changed.',
@@ -159,6 +183,7 @@ export async function prepareRobinClientEmailChange(
     if (errorCode || (status !== 'ready' && status !== 'applied')) return { kind: holdKind(errorCode ?? status) };
     const preview = parseRobinClientEmailChange(data);
     if (!preview || preview.newEmail !== command.newEmail || (command.oldEmail && preview.oldEmail !== command.oldEmail)
+      || (command.requireEmpty && preview.oldEmail !== null)
       || (command.clientId && preview.clientId !== command.clientId)
       || (command.clientName && key(preview.clientName) !== key(command.clientName)) || preview.applied !== (status === 'applied')) {
       return { kind: 'unavailable' };

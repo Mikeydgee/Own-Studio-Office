@@ -130,6 +130,39 @@ test('owner-confirmed email replacement transfers only snapshotted grants and de
     await db.exec('reset role');
     assert.equal((await db.query<{ n: number }>('select count(*)::int as n from auth.sessions where user_id=$1',[oldUser])).rows[0].n,2);
 
+    // Adding the first contact email cannot grant access or overwrite an
+    // address filled in between opening a client, previewing and approving.
+    const empty = id(33);
+    await db.query("insert into studio_clients(id,display_name) values ($1,'New Contact')", [empty]);
+    await chat(50);
+    assert.equal((await stage(50,'first@example.test',null,null,'[none]')).status,'invalid');
+    assert.equal((await stage(50,'first@example.test',client,null,'[none]')).status,'stale');
+    assert.equal((await stage(50,'first@example.test',empty,null,oldEmail)).status,'client_missing');
+    assert.equal((await stage(50,'other@example.test',empty,null,'[none]')).status,'email_collision');
+    const first = await stage(50,'first@example.test',empty,null,'[none]');
+    assert.equal(first.status,'ready');
+    assert.equal(first.old_email,null);
+    assert.deepEqual(first.projects,[]);
+    assert.equal(parseRobinClientEmailChange(first)?.oldEmail,null);
+    await chat(51);
+    assert.equal((await stage(51,'second@example.test',null,'New Contact',null)).status,'ready');
+    await as('authenticated',owner,'aal1');
+    await assert.rejects(apply(50), { code:'42501' });
+    await as('authenticated',staff);
+    await assert.rejects(apply(50), { code:'42501' });
+    await as('authenticated',otherOwner);
+    assert.equal((await apply(50)).status,'invalid');
+    await as('authenticated');
+    assert.equal((await db.query<{ email: string | null }>('select email from studio_clients where id=$1',[empty])).rows[0].email,null);
+    const added = await apply(50);
+    assert.equal(added.status,'applied');
+    assert.deepEqual(added.projects,[]);
+    assert.equal(parseRobinClientEmailChange(JSON.parse(JSON.stringify(added)))?.oldEmail,null);
+    assert.deepEqual(await apply(50),added);
+    assert.equal((await apply(51)).status,'stale');
+    assert.equal((await db.query<{ email: string | null }>('select email from studio_clients where id=$1',[empty])).rows[0].email,'first@example.test');
+    await db.exec('reset role');
+
     await grant(other,oldUser,oldEmail);
     await chat(46);
     assert.equal((await stage(46,newEmail)).status,'ready','unrelated grants do not block a scoped change');

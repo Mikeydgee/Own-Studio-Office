@@ -34,8 +34,8 @@ export function RobinClientEmailCard({ replyId, change }: { replyId: string; cha
     current.legacySourcingLinks ? `${current.legacySourcingLinks} sourcing` : null
   ].filter(Boolean).join(', ');
   // Hold the checkbox to the exact scope the owner read, not just the reply ID.
-  const approvalKey = JSON.stringify([current.clientId, current.oldEmail, current.newEmail,
-    current.projects.map(({ id, published, expiresAt }) => [id, published, expiresAt] as const)
+  const approvalKey = JSON.stringify([current.clientId, current.clientName, current.oldEmail, current.newEmail,
+    current.projects.map(({ id, title, published, expiresAt }) => [id, title, published, expiresAt] as const)
       .sort(([a], [b]) => a.localeCompare(b)),
     current.legacyProjectLinks, current.legacySourcingLinks]);
   const confirmed = confirmedKey === approvalKey;
@@ -82,7 +82,7 @@ export function RobinClientEmailCard({ replyId, change }: { replyId: string; cha
     </p>
     <dl className="chat-email-addresses">
       <div><dt>Client</dt><dd>{current.clientName}</dd></div>
-      <div><dt>{current.applied ? 'Previous email' : 'Current email'}</dt><dd>{current.oldEmail}</dd></div>
+      <div><dt>{current.applied ? 'Previous email' : 'Current email'}</dt><dd>{current.oldEmail ?? 'No email saved'}</dd></div>
       <div><dt>New email</dt><dd>{current.newEmail}</dd></div>
     </dl>
     <div className="chat-email-projects" id={effects}>
@@ -113,7 +113,8 @@ export function RobinClientEmailCard({ replyId, change }: { replyId: string; cha
     </div> : <form className="chat-email-confirm" onSubmit={submit} aria-describedby={effects} aria-busy={pending}>
       <label><input type="checkbox" checked={confirmed} disabled={pending}
         onChange={(event) => setConfirmedKey(event.currentTarget.checked ? approvalKey : null)} />
-        {transfers ? 'I checked both addresses and the listed project access.' : 'I checked both addresses.'}
+        {transfers ? 'I checked both addresses and the listed project access.'
+          : current.oldEmail ? 'I checked both addresses.' : 'I checked the client and the new address.'}
       </label>
       <button className="button" disabled={!confirmed || pending}>
         {pending ? 'Changing email…' : 'Confirm email change'}

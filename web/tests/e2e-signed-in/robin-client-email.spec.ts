@@ -9,7 +9,7 @@ const projectPath = '/client/projects/' + email.projectId;
 const secondPath = '/client/projects/' + email.secondProjectId;
 const otherPath = '/client/projects/' + email.otherProjectId;
 
-async function seed(request: APIRequestContext, state: 'active' | 'off' | 'retry') {
+async function seed(request: APIRequestContext, state: 'active' | 'off' | 'retry' | 'compose' | 'blank' | 'release-preview') {
   expect((await request.post(endpoint + '?state=' + state, { headers })).ok()).toBeTruthy();
 }
 async function state(request: APIRequestContext) {
@@ -60,6 +60,137 @@ async function unavailable(page: Page, path: string) {
 test.beforeEach(async ({ context }) => { await loopbackOnly(context); });
 test.afterEach(async ({ request }) => { await seed(request, 'off'); });
 
+test('typed requests get help or a safe General preview, never an automatic change', async ({ page, request }) => {
+  await seed(request, 'compose');
+  await signIntoStudio(page, desk.ownerEmail);
+  const send = async (text: string) => {
+    await page.getByRole('textbox', { name: 'Message Robin Banks' }).fill(text);
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+  };
+  const log = page.getByRole('log', { name: 'Messages with Robin Banks' });
+  await send('Can you change a client’s email address in chat?');
+  await expect(log).toContainText(/I can prepare a client email change for review/i, { timeout: 15_000 });
+  const project = page.getByRole('combobox', { name: 'Project', exact: true });
+  await project.selectOption(email.projectId);
+  const command = `Robin can you update ${email.clientName} email address to ${email.newEmail} please?`;
+  await send(command);
+  await expect(log).toContainText(/Choose General workspace/i, { timeout: 15_000 });
+  await expect(cardIn(page)).toHaveCount(0);
+  expect(await state(request)).toMatchObject({ stageAttempts: 0, commits: 0, ...noOutbound });
+  await project.selectOption('');
+  await send(command);
+  const card = cardIn(page);
+  await expect(card.getByRole('status')).toHaveText('Not applied', { timeout: 15_000 });
+  await expect(card).toContainText(email.oldEmail);
+  await expect(card).toContainText(email.newEmail);
+  await expect(card.getByRole('button', { name: 'Confirm email change' })).toBeDisabled();
+  expect(await state(request)).toMatchObject({ address: email.oldEmail, viewerAddress: email.oldEmail,
+    stageAttempts: 1, applyAttempts: 0, profileWrites: 0, commits: 0, ...noOutbound });
+});
+
+test('owner adds a saved client and finds their record without listing email or notes', async ({ page, request }) => {
+  await seed(request, 'compose');
+  await signIntoStudio(page, desk.ownerEmail);
+  await page.goto('/customers');
+  await page.getByRole('link', { name: 'Add client', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Add client', { timeout: 15_000 });
+  const name = 'Rory Sample';
+  const address = 'rory@example.test';
+  await page.getByLabel('Client name', { exact: true }).fill(name);
+  const notes = page.getByRole('textbox', { name: 'Private notes', exact: true });
+  await notes.fill('Private sample note');
+  await page.getByRole('combobox', { name: 'Preferred contact' }).selectOption('email');
+  await page.getByRole('button', { name: 'Save client', exact: true }).click();
+  await expect(page.getByText(/Add an email address or choose another contact preference/)).toBeVisible();
+  await expect(notes).toHaveValue('Private sample note');
+  await expect(page.getByLabel('Client name', { exact: true })).toHaveValue(name);
+  await page.getByLabel('Email address (optional)').fill(address);
+  await page.getByRole('button', { name: 'Save client', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(name, { timeout: 15_000 });
+  const created = page.url();
+  await expect(page.getByRole('region', { name: 'Contact details' })).toContainText(address);
+  await page.goto('/customers');
+  const saved = page.getByRole('region', { name: 'Saved clients', exact: true });
+  await expect(saved).not.toContainText(address);
+  await expect(saved).not.toContainText('Private sample note');
+  await expect(saved.getByRole('link', { name: email.clientName })).toBeVisible();
+  await saved.getByRole('searchbox').fill(address);
+  await saved.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(saved.getByRole('link', { name: email.clientName })).toHaveCount(0);
+  await saved.getByRole('link', { name }).click();
+  await expect(page).toHaveURL(created);
+  expect(await state(request)).toMatchObject({ address: email.oldEmail, viewerAddress: email.oldEmail,
+    profileWrites: 1, stageAttempts: 0, applyAttempts: 0, commits: 0, ...noOutbound });
+});
+
+test('owner edits one client, cancels safely, then saves private contact details without changing access', async ({ page, request }) => {
+  await seed(request, 'compose');
+  await page.setViewportSize({ width: 320, height: 740 });
+  await signIntoStudio(page, desk.ownerEmail);
+  await page.goto('/customers');
+  await page.getByRole('link', { name: email.clientName, exact: true }).click();
+  await expect(page).toHaveURL(desk.appOrigin + clientDetail, { timeout: 15_000 });
+  const edit = page.getByRole('button', { name: 'Edit details', exact: true });
+  const name = page.getByLabel('Client name', { exact: true });
+  await edit.click();
+  await name.fill('Cancelled name');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await edit.click();
+  await expect(name).toHaveValue(email.clientName);
+  await name.fill('Leslie Updated');
+  await page.getByLabel('Company', { exact: true }).fill('Fixture Interiors');
+  await page.getByLabel('Phone', { exact: true }).fill('07700 900123');
+  await page.getByRole('combobox', { name: 'Preferred contact', exact: true }).selectOption('phone');
+  const notes = page.getByRole('textbox', { name: 'Private notes', exact: true });
+  await notes.fill('Synthetic client note');
+  await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Leslie Updated');
+  await page.reload();
+  await edit.click();
+  await expect(name).toHaveValue('Leslie Updated');
+  await expect(page.getByLabel('Company', { exact: true })).toHaveValue('Fixture Interiors');
+  await expect(page.getByLabel('Phone', { exact: true })).toHaveValue('07700 900123');
+  await expect(page.getByRole('combobox', { name: 'Preferred contact', exact: true })).toHaveValue('phone');
+  await expect(notes).toHaveValue('Synthetic client note');
+  expect(await state(request)).toMatchObject({ address: email.oldEmail, viewerAddress: email.oldEmail,
+    profileWrites: 1, stageAttempts: 0, applyAttempts: 0, commits: 0, ...noOutbound });
+});
+
+for (const blank of [false, true]) {
+  test(`client profile requests a separate exact ${blank ? 'first address' : 'address change'} review in Robin`, async ({ page, request }) => {
+    await seed(request, blank ? 'blank' : 'compose');
+    await signIntoStudio(page, desk.ownerEmail);
+    await page.goto(clientDetail);
+    await page.getByRole('button', { name: blank ? 'Add email' : 'Change email', exact: true }).click();
+    await page.getByLabel('New email', { exact: true }).fill(email.newEmail);
+    const original = blank ? null : email.oldEmail;
+    expect(await state(request)).toMatchObject({ address: original, stageAttempts: 0, commits: 0, ...noOutbound });
+    await page.getByRole('button', { name: 'Review in Robin chat', exact: true }).click();
+    if (blank) {
+      const pin = page.getByRole('log', { name: 'Linked chat message' });
+      await expect(pin.getByLabel('Robin Banks is thinking')).toBeVisible({ timeout: 15_000 });
+      await seed(request, 'release-preview');
+    }
+    const review = cardIn(page);
+    await expect(review.getByRole('status')).toHaveText('Not applied', { timeout: 15_000 });
+    await expect(review).toContainText(original ?? 'No email saved');
+    await expect(review).toContainText(email.newEmail);
+    if (blank) await expect(review).not.toContainText(email.projectTitle);
+    else await expect(review).toContainText(email.projectTitle);
+    expect(await state(request)).toMatchObject({ address: original, viewerAddress: original,
+      profileWrites: 0, stageAttempts: 1, applyAttempts: 0, commits: 0, ...noOutbound });
+    await review.getByRole('checkbox').check();
+    await review.getByRole('button', { name: 'Confirm email change', exact: true }).click();
+    await expect(review.getByRole('status')).toHaveText('Client email changed');
+    expect(await state(request)).toMatchObject({ address: email.newEmail, viewerAddress: blank ? null : email.newEmail,
+      profileWrites: 0, stageAttempts: 1, applyAttempts: 1, commits: 1, ...noOutbound });
+    await review.getByRole('link', { name: 'Open client', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Contact details' })).toContainText(email.newEmail, { timeout: 15_000 });
+  });
+}
+
 test('owner reviews and confirms the exact address and named Viewer transfer without sending', async ({ page, browser, request }) => {
   await seed(request, 'active');
   await page.setViewportSize({ width: 320, height: 700 });
@@ -109,7 +240,7 @@ test('owner reviews and confirms the exact address and named Viewer transfer wit
     await page.reload();
     await expect(cardIn(page).getByRole('status')).toHaveText('Client email changed');
     await cardIn(page).getByRole('link', { name: 'Open client', exact: true }).click();
-    await expect(page.getByRole('heading', { level: 1, name: email.clientName + '.', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: email.clientName + '.', exact: true })).toBeVisible({ timeout: 15_000 });
     const record = page.getByRole('region', { name: 'Contact details', exact: true });
     await expect(record).toContainText(email.newEmail);
     await expect(record).not.toContainText(email.oldEmail);
@@ -146,6 +277,9 @@ test('staff sees no private addresses and a failed owner confirmation never chan
     await expect(cardIn(staff)).toHaveCount(0);
     await expect(staff.getByText(email.oldEmail, { exact: false })).toHaveCount(0);
     await expect(staff.getByText(email.newEmail, { exact: false })).toHaveCount(0);
+    await staff.goto(clientDetail);
+    await expect(staff.getByRole('button', { name: /Edit details|Change email/ })).toHaveCount(0);
+    await expect(staff.getByText(email.oldEmail, { exact: false })).toHaveCount(0);
     const card = cardIn(page);
     await card.getByRole('checkbox', { name: /^I checked both addresses/i }).check();
     await card.getByRole('button', { name: 'Confirm email change', exact: true }).click();

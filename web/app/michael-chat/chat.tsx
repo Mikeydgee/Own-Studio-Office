@@ -142,6 +142,14 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, 
 let draftMemory: { scope: string; text: string; files: File[]; scroll: number | null } | null = null;
 const starterPrompts = ['What needs my decision today?', 'What’s happening on my projects?', 'Help me draft a client follow-up'];
 
+function replyVersion(reply?: ChatMessage | null) {
+  return reply ? `${reply.id}:${reply.state}:${Boolean(reply.intake)}:${Boolean(reply.clientEmailChange)}` : '';
+}
+
+function latestReply(messages: ChatMessage[]) {
+  return messages.findLast((message) => message.author === 'michael' && message.state !== 'thinking');
+}
+
 export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable = false, presentation, draftScope, messageId, sample = false, contextPicker }: {
   initial: ChatMessage[]; initialNeedsInput?: number; initialUnavailable?: boolean; presentation?: 'inline';
   draftScope?: string; messageId?: string; sample?: boolean;
@@ -189,6 +197,10 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
   const messagesRef = useRef<ChatMessage[]>(messages);
   messagesRef.current = messages;
   const pendingReply = messages.some((message) => message.state === 'thinking');
+  const latestReplyVersion = replyVersion(latestReply(messages));
+  const pinnedId = pinned?.id;
+  const pinnedReplyVersion = replyVersion(pinned);
+  const pinnedAction = pinned?.state === 'sent' && Boolean(pinned.intake || pinned.clientEmailChange);
 
   useEffect(() => {
     if (!inline || !draftScope) return;
@@ -225,14 +237,18 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
         if (!response.ok) { if (alive && inline) setUnavailable(true); return; }
         const data = await response.json() as { messages?: ChatMessage[]; needsInput?: number };
         if (!alive || !Array.isArray(data.messages)) return;
-        const last = data.messages.filter((message) => message.author === 'michael').at(-1);
-        const before = messagesRef.current.filter((message) => message.author === 'michael').at(-1);
+        const recent = data.messages;
+        const last = latestReply(recent);
+        const before = latestReply(messagesRef.current);
+        const newVersion = Boolean(last) && replyVersion(last) !== replyVersion(before);
         setUnavailable(false);
-        if (inline && !nearLatest.current && last && last.id !== before?.id) setNewReply(true);
-        if (!inline && !open && last && last.id !== before?.id && !window.matchMedia('(min-width: 1181px)').matches) {
+        if (!nearLatest.current && newVersion) setNewReply(true);
+        if (!inline && !open && newVersion && !window.matchMedia('(min-width: 1181px)').matches) {
           setUnread(true);
         }
-        setMessages(data.messages);
+        setMessages(recent);
+        // Refresh the exact pinned reply as its save card arrives, without replacing it with a different message.
+        setPinned((current) => current ? recent.find((message) => message.id === current.id) ?? current : current);
         setNeedsInput(typeof data.needsInput === 'number' ? data.needsInput : 0);
       } catch {
         // Keep the messages already on screen. The next poll tries again.
@@ -257,24 +273,32 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    // A search or a task link keeps its own place; the normal chat goes to the newest reply.
-    if (searchOpen || pinned) return;
+    // A search or linked message keeps its own place; regular chat only follows the end if the owner was there.
+    if (searchOpen || pinnedId) return;
     if (restoreScroll.current !== null && inline) {
       list.scrollTop = restoreScroll.current;
       restoreScroll.current = null;
       nearLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-    } else if (!inline || nearLatest.current) {
+    } else if (nearLatest.current) {
       list.scrollTop = list.scrollHeight;
     }
-  }, [messages.length, phase, open, searchOpen, pinned, inline]);
+  }, [messages.length, latestReplyVersion, phase, open, searchOpen, pinnedId, inline]);
 
-  // A task links back here with the message id. The chat opens on that message,
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || !pinnedId || searchOpen) return;
+    // An explicitly opened action shows its controls as soon as it is ready.
+    list.scrollTop = pinnedAction ? list.scrollHeight : 0;
+  }, [pinnedId, pinnedReplyVersion, pinnedAction, open, searchOpen]);
+
+  // A record or task links here with the message id. The chat opens on that message,
   // even when it is older than the 60 messages already on screen.
   useEffect(() => {
     if (sample) return;
     const id = inline ? messageId : new URLSearchParams(window.location.search).get('chat');
     if (inline) setPinned(null);
     if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+    setSearchOpen(false);
     if (!inline && !window.matchMedia('(min-width: 1181px)').matches) setOpen(true);
     const known = messagesRef.current.find((message) => message.id === id);
     if (known) { setPinned(known); return; }
@@ -284,9 +308,9 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
         const found = await loadChatMessage(id);
         if (!alive) return;
         if (found.ok) setPinned(found.message);
-        else setNotice('That task message could not be found.');
+        else setNotice('That message could not be found.');
       } catch {
-        if (alive) setNotice('That task message could not be found.');
+        if (alive) setNotice('That message could not be found.');
       }
     })();
     return () => { alive = false; };
@@ -441,7 +465,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
       const sentMessage = result.messages.find((message) => message.author === 'owner');
       setAcceptedContext({ project: sentMessage?.projectId ?? '', room: sentMessage?.roomId ?? '' });
       setContextChoice(undefined);
-      if (inline) scrollToLatest();
+      if (inline && !pinned) scrollToLatest();
       updateDraft('', []);
       if (inline) inputRef.current?.focus({ preventScroll: true });
       setSearchOpen(false);
@@ -551,23 +575,27 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
       </div>}
 
       {inline && unavailable && <p className="michael-chat-connection" role="status">Conversation could not be refreshed. The Desk will try again.</p>}
-      {inline && newReply && !searchOpen && !pinned &&
+      {newReply && !searchOpen && !pinned &&
         <button className="quiet michael-chat-latest" type="button" onClick={scrollToLatest}>Jump to new replies</button>}
       <div className="michael-chat-log" ref={listRef} role="log" aria-live={!inline || (!searchOpen && !pinned) ? 'polite' : 'off'}
         tabIndex={inline ? 0 : undefined}
-        onScroll={inline ? (event) => {
+        onScroll={(event) => {
           if (pinned || searchOpen) return;
           const list = event.currentTarget;
           nearLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
           if (nearLatest.current) setNewReply(false);
-          if (draftMemory && draftMemory.scope === draftScope) draftMemory.scroll = nearLatest.current ? null : list.scrollTop;
-        } : undefined}
-        aria-label={results ? 'Chat search results' : pinned ? 'The message this task came from' : 'Messages with Robin Banks'}>
+          if (inline && draftMemory && draftMemory.scope === draftScope) draftMemory.scroll = nearLatest.current ? null : list.scrollTop;
+        }}
+        aria-label={results ? 'Chat search results' : pinned ? 'Linked chat message' : 'Messages with Robin Banks'}>
         {pinned && !results
           ? <div className="michael-chat-found">
             <div className="michael-chat-pinned">
-              <p>The message this task came from.</p>
-              <button className="quiet" type="button" onClick={() => setPinned(null)}>
+              <p>You opened this message.</p>
+              <button className="quiet" type="button" onClick={() => {
+                scrollToLatest();
+                restoreScroll.current = null;
+                setPinned(null);
+              }}>
                 Show the newest messages
               </button>
             </div>
