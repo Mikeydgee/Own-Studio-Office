@@ -14,6 +14,8 @@ export function workspacePath(path: string, query: string, hash: string, owner: 
   const input = new URLSearchParams(query);
   const allowed = new URLSearchParams();
   if (path === '/') {
+    const focusedQueue = owner && input.get('view') === 'queue';
+    if (focusedQueue) allowed.set('view', 'queue');
     const task = input.get('task');
     const filter = input.get('filter');
     if (task && id.test(task)) allowed.set('task', task);

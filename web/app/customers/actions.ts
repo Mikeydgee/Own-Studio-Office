@@ -2,7 +2,8 @@
 
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
-import { isEmail } from '../../lib/studio';
+import { isEmail, isEnquiryId } from '../../lib/studio';
+import { readClientDirectory, type DirectoryPage } from './directory-data';
 
 const clean = (value: FormDataEntryValue | null) => String(value ?? '').trim();
 
@@ -34,4 +35,22 @@ export async function replyToCustomer(form: FormData) {
   if (error || !data) redirect(`${back}&notice=reply-failed`);
 
   redirect(`/customers?${params.toString()}&notice=reply-queued`);
+}
+
+// POST keeps directory search terms out of URLs and leaves the old exact lookup unchanged.
+export async function browseClients(previous: DirectoryPage, form: FormData): Promise<DirectoryPage> {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/?notice=denied');
+
+  const mode = form.get('mode');
+  if (mode === 'next' || mode === 'previous') {
+    const term = typeof previous?.term === 'string' ? previous.term.trim().slice(0, 120) : '';
+    const order = previous?.order === 'az' ? 'az' : 'recent';
+    const trail = Array.isArray(previous?.cursors) ? previous.cursors.slice(-100).filter(isEnquiryId) : [];
+    if (mode === 'previous') return readClientDirectory(db, term, order, trail.slice(0, -1));
+    const after = Array.isArray(previous?.entries) ? previous.entries.at(-1)?.project_id : null;
+    if (isEnquiryId(after) && !trail.includes(after)) trail.push(after);
+    return readClientDirectory(db, term, order, trail);
+  }
+  return readClientDirectory(db, clean(form.get('term')).slice(0, 120), form.get('order') === 'az' ? 'az' : 'recent');
 }

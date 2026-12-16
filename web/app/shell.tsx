@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowUpRight, BookOpen, ChevronDown, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, MessagesSquare, PackageSearch, ReceiptText, Search, Send, Settings, ShieldCheck, TrendingUp, Users } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ChevronDown, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, ListTodo, Mail, MessageCircleQuestion, MessagesSquare, PackageSearch, ReceiptText, Search, Send, Settings, ShieldCheck, TrendingUp, Users } from 'lucide-react';
 import { Suspense, type ReactNode } from 'react';
 import { londonToday } from '../lib/growth';
 import { loadNavBadges, type NavBadges } from '../lib/nav-badges';
@@ -33,18 +33,21 @@ async function signedInAccount() {
   }
 }
 
-export async function Shell({ active, owner, preview, email, viewer, inlineChat = false, children }: {
-  active: 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; children: ReactNode;
+export async function Shell({ active, owner, preview, email, viewer, inlineChat = false, focusedQueue = false, children }: {
+  active: 'desk' | 'work-queue' | 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; focusedQueue?: boolean; children: ReactNode;
 }) {
   const badges: NavBadges = preview ? {} : await loadNavBadges();
   const account = !preview && (!email || !viewer) ? await signedInAccount() : undefined;
   const accountEmail = email ?? account?.email;
   const accountId = viewer ?? account?.uid;
   const robinPilot = !preview && showRobinHome(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, {});
-  const onQueue = robinPilot && !inlineChat && active === 'today';
+  const activeItem = active;
   const items = [
-    { key: 'today', label: onQueue ? 'Work queue' : inlineChat || robinPilot ? 'Desk' : 'Today',
-      icon: CalendarDays, path: preview ? '/preview' : onQueue ? '/?filter=all#work-queue' : '/' },
+    ...(robinPilot ? [
+      { key: 'desk', label: 'Desk', icon: CalendarDays, path: '/' },
+      { key: 'work-queue', label: 'Work queue', icon: ListTodo, path: '/?filter=all#work-queue' }
+    ] : [{ key: 'today', label: inlineChat ? 'Desk' : 'Today',
+      icon: CalendarDays, path: preview ? '/preview' : '/' }]),
     ...(owner ? [{ key: 'brief' as const, label: 'Studio brief', icon: FileText, path: preview ? '/preview?view=brief' : '/brief' }] : []),
     { key: 'office', label: 'Office', icon: LayoutGrid, path: preview ? '/preview?view=office' : '/office' },
     ...(owner && !preview ? [{ key: 'team' as const, label: 'Team', icon: MessagesSquare, path: '/team' }] : []),
@@ -86,18 +89,18 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
   }));
   const navLink = (item: (typeof items)[number]) => {
     const count = countFor(item.key);
-    return <Link className="nav-link" aria-current={active === item.key ? 'page' : undefined} key={item.key} href={item.path}
+    return <Link className="nav-link" aria-current={activeItem === item.key ? 'page' : undefined} key={item.key} href={item.path}
       aria-label={count ? `${item.label}, ${count} waiting` : undefined}>
       <item.icon aria-hidden size={17} strokeWidth={1.65} /><span>{item.label}</span>{badge(count)}
     </Link>;
   };
-  return <div className={`shell${inlineChat ? ' robin-home-shell' : owner && !preview ? ' has-chat' : ''}`}>
+  return <div className={`shell${inlineChat ? ' robin-home-shell' : owner && !preview && !focusedQueue ? ' has-chat' : ''}`}>
     {!preview && <RegisterStudioWorker />}
     <SearchShortcut preview={preview} />
     {!preview && accountId && <Suspense fallback={null}><RememberWorkspace viewer={accountId} owner={owner} /></Suspense>}
-    {!preview && !inlineChat && <QuickAdd owner={owner} today={londonToday()} />}
+    {!preview && !inlineChat && !focusedQueue && <QuickAdd owner={owner} today={londonToday()} />}
     <a className="skip-link" href="#main">Skip to workspace</a>
-    <MobileNav items={mobileItems} active={active} email={accountEmail} preview={preview} />
+    <MobileNav items={mobileItems} active={activeItem} email={accountEmail} preview={preview} />
     <aside className="sidebar">
       <Link className="brand-link" href={preview ? '/preview' : '/'} aria-label="Own. Studio Desk home"><Wordmark /></Link>
       <form className="sidebar-search" action={preview ? '/preview' : '/search'} method="get" role="search">
@@ -109,7 +112,7 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
         {primary.map(navLink)}
         {groups.filter((group) => group.items.length > 0).map((group) => {
           const count = group.items.reduce((total, item) => total + countFor(item.key), 0);
-          return <details className="nav-group" key={group.key} open={group.items.some((item) => item.key === active)}>
+          return <details className="nav-group" key={group.key} open={group.items.some((item) => item.key === activeItem)}>
             <summary aria-label={count ? `${group.label}, ${count} waiting` : undefined}>
               <group.icon aria-hidden size={17} strokeWidth={1.65} /><span>{group.label}</span>
               {badge(count)}
@@ -135,10 +138,10 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
     </aside>
     <main id="main" className="workspace" tabIndex={-1}>
       {preview && <p className="notice">Sample workspace</p>}
-      {owner && !preview && <OwnerNoticeBar />}
+      {owner && !preview && !focusedQueue && <OwnerNoticeBar />}
       {children}
     </main>
-    {owner && !preview && !inlineChat && <MichaelChatPanel />}
+    {owner && !preview && !inlineChat && !focusedQueue && <MichaelChatPanel />}
   </div>;
 }
 

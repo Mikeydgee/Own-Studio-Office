@@ -1249,6 +1249,12 @@ a.feed-blocker:hover{background:var(--blush)}
   .mobile-account-email{padding:4px 4px 8px;font-size:12px;color:var(--soft);overflow-wrap:anywhere}
   .mobile-signout{border-bottom:0}
 }
+/* Keep both Robin routes and More visible at 320px, even with a waiting badge. */
+@media(max-width:380px){
+  .mobile-header[data-robin-navigation='true'] .mobile-quick a{justify-content:center;min-width:44px;padding-inline:5px}
+  .mobile-header[data-robin-navigation='true'] .mobile-more{justify-content:center;min-width:44px;padding-inline:7px}
+  .mobile-header[data-robin-navigation='true'] .mobile-more svg{display:none}
+}
 @media(prefers-reduced-motion:reduce){.mobile-sheet,.mobile-backdrop{animation:none!important}}
 @media print{
   .mobile-header,.access-member-actions,.inline-confirm,.session-bulk,.session-action,.security-foot,.passkey-panel,.security-event-list,.security-panel .button,.security-panel button,.security-panel details{display:none!important}

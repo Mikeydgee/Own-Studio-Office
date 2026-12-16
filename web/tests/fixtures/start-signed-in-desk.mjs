@@ -13,6 +13,7 @@ try {
       // The owner/staff browser fixture renders email controls. The setting is
       // synthetic and the fixture never approves, retries or sends delivery.
       RESEND_API_KEY: 'fixture-render-settings-only',
+      STUDIO_ROBIN_HOME_ENABLED: 'true',
       STUDIO_CLIENT_VIEWER_ENABLED: 'true',
       STUDIO_CLIENT_VIEWER_OTP_ENABLED: 'true'
     },

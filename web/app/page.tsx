@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { requireMember } from '../lib/access';
 import { modelConfigured, outboundConfigured } from '../lib/config';
 import type { EmailTemplate } from '../lib/email-template';
@@ -14,8 +15,9 @@ import type { StudioEvent } from './task-history';
 import type { StudioFile } from '../lib/intake-files';
 import { readWaitingCounts } from '../lib/waiting';
 import { readStudioFeed } from '../lib/studio-feed';
+import { StudioFeed } from './studio-feed';
 import { Shell } from './shell';
-import { showRobinHome } from '../lib/robin-home';
+import { showRobinHome, showWorkQueue } from '../lib/robin-home';
 import { heldClientMail } from '../lib/promise-inbox';
 import { RobinHome } from './robin-home';
 import { MichaelChatPanel } from './michael-chat/panel';
@@ -29,13 +31,27 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     const [waiting, deliveryExceptions] = await Promise.all([
       readWaitingCounts(db).catch(() => null), heldClientMail(db).catch(() => null)
     ]);
-    return <Shell active="today" owner={owner} inlineChat email={email} viewer={uid}>
+    return <Shell active="desk" owner={owner} inlineChat email={email} viewer={uid}>
       <RefreshWorkspace />
       <RobinHome viewer={uid} deliveryExceptions={deliveryExceptions} waiting={waiting && !waiting.error ? waiting.counts : null}
         conversation={<MichaelChatPanel presentation="inline" draftScope={uid}
           messageId={typeof params.chat === 'string' ? params.chat : undefined} />} />
     </Shell>;
   }
+  if (params.view === 'activity' && showRobinHome(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, {})) {
+    const { feed, error } = await readStudioFeed(db);
+    return <Shell active="work-queue" owner={owner} email={email} viewer={uid} focusedQueue>
+      <header className="page-heading">
+        <div><h1>Studio activity</h1><p>Recent team activity and things that need a closer look.</p></div>
+        <Link className="button secondary" href="/?view=queue">Back to Work queue</Link>
+      </header>
+      {feed ? <StudioFeed initial={feed} unavailable={error} />
+        : <p role="alert" className="notice">Studio activity could not be loaded. Refresh to try again.</p>}
+    </Shell>;
+  }
+  const focusedQueue = showWorkQueue(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, params);
+  const exactTask = typeof params.task === 'string' && /^[\da-f-]{36}$/i.test(params.task) ? params.task : null;
+  const reviewOnly = focusedQueue && typeof params.task === 'string';
   const mailboxes = mailboxConfigFromEnv();
   const agent = typeof params.agent === 'string' && Object.hasOwn(team, params.agent) && (owner || params.agent !== 'oscar') ? params.agent : undefined;
   const filter = typeof params.filter === 'string' ? params.filter : 'all';
@@ -50,31 +66,31 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
   const pageSize = 50;
   const offset = (page - 1) * pageSize;
   const [tasks, selected, mail, scopedTasks, history, files, templates, handoffs, chatLink, feed, reviewMetric, dueMetric, queueMetric] = await Promise.all([
-    db.from('studio_tasks').select('id,title,lane,agent,status,due_at')
-      .neq('status', 'done').order('created_at', { ascending: false }).limit(100),
-    params.task && /^[\da-f-]{36}$/i.test(params.task)
-      ? db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,mailbox_id,reopen_reason,created_at,project_id,approval_revision,context_criteria_needs_redraft').eq('id', params.task).maybeSingle()
+    !focusedQueue ? db.from('studio_tasks').select('id,title,lane,agent,status,due_at')
+      .neq('status', 'done').order('created_at', { ascending: false }).limit(100) : null,
+    exactTask
+      ? db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,mailbox_id,reopen_reason,created_at,project_id,approval_revision,context_criteria_needs_redraft').eq('id', exactTask).maybeSingle()
       : null,
-    owner && params.task && /^[\da-f-]{36}$/i.test(params.task)
-      ? db.from('studio_outbox').select('id,task_id,recipient,subject,body,status,mailbox_id,template_version,failure_reason,delivery_status,delivery_event_at').eq('task_id', params.task)
+    owner && exactTask
+      ? db.from('studio_outbox').select('id,task_id,recipient,subject,body,status,mailbox_id,template_version,failure_reason,delivery_status,delivery_event_at').eq('task_id', exactTask)
       : null,
-    scoped.order(filter === 'done' ? 'closed_at' : filter === 'due' ? 'due_at' : 'created_at',
-      { ascending: filter === 'due', nullsFirst: false }).order('id').range(offset, offset + pageSize - 1),
-    params.task && /^[\da-f-]{36}$/i.test(params.task) ? db.from('studio_events').select('id,task_id,actor,action,at,detail')
-      .eq('task_id', params.task).order('at', { ascending: false }).limit(30) : null,
-    params.task && /^[\da-f-]{36}$/i.test(params.task) ? db.from('studio_files').select('id,name,media_type,bytes')
-      .eq('task_id', params.task).limit(5) : null,
-    owner && params.task && outboundConfigured() ? db.from('studio_email_templates')
+    !reviewOnly ? scoped.order(filter === 'done' ? 'closed_at' : filter === 'due' ? 'due_at' : 'created_at',
+      { ascending: filter === 'due', nullsFirst: false }).order('id').range(offset, offset + pageSize - 1) : null,
+    exactTask ? db.from('studio_events').select('id,task_id,actor,action,at,detail')
+      .eq('task_id', exactTask).order('at', { ascending: false }).limit(30) : null,
+    exactTask ? db.from('studio_files').select('id,name,media_type,bytes')
+      .eq('task_id', exactTask).limit(5) : null,
+    owner && exactTask && outboundConfigured() ? db.from('studio_email_templates')
       .select('id,name,use_case,version,studio_email_template_revisions(revision,subject,body,status)')
       .eq('status', 'approved').order('name').limit(50) : null,
-    params.task && /^[\da-f-]{36}$/i.test(params.task)
-      ? db.rpc('studio_task_handoffs', { target: params.task }) : null,
-    owner && params.task && /^[\da-f-]{36}$/i.test(params.task)
-      ? db.from('studio_chat_messages').select('id').eq('task_id', params.task).maybeSingle() : null,
-    owner ? readStudioFeed(db) : null,
-    db.from('studio_tasks').select('id', { count: 'exact', head: true }).in('status', ['review', 'failed']),
-    db.from('studio_tasks').select('id', { count: 'exact', head: true }).neq('status', 'done').not('due_at', 'is', null),
-    db.from('studio_tasks').select('id', { count: 'exact', head: true }).in('status', ['queued', 'running'])
+    exactTask
+      ? db.rpc('studio_task_handoffs', { target: exactTask }) : null,
+    owner && exactTask
+      ? db.from('studio_chat_messages').select('id').eq('task_id', exactTask).maybeSingle() : null,
+    owner && !focusedQueue ? readStudioFeed(db) : null,
+    !focusedQueue ? db.from('studio_tasks').select('id', { count: 'exact', head: true }).in('status', ['review', 'failed']) : null,
+    !focusedQueue ? db.from('studio_tasks').select('id', { count: 'exact', head: true }).neq('status', 'done').not('due_at', 'is', null) : null,
+    !focusedQueue ? db.from('studio_tasks').select('id', { count: 'exact', head: true }).in('status', ['queued', 'running']) : null
   ]);
   const emailTemplates: EmailTemplate[] = ((templates?.data ?? []) as {
     id: string; name: string; use_case: EmailTemplate['use_case']; version: number;
@@ -86,9 +102,9 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
       version: template.version, subject: revision.subject, body: revision.body }] : [];
   });
   const selectedTask = selected?.data as Task | null | undefined;
-  const queue = (tasks.data ?? []) as Task[];
+  const queue = (tasks?.data ?? []) as Task[];
   let briefing: BriefingCounts | null = null;
-  if (owner) {
+  if (owner && !focusedQueue) {
     // The same London week window as the brief, so both screens agree.
     const { window: week, fromIso } = weekWindowIso();
     const [waiting, sitesWaiting, leads, campaignsLive, mailSent, workDone] = await Promise.all([
@@ -127,14 +143,14 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     if (index === -1) queue.push(selectedTask);
     else queue[index] = selectedTask;
   }
-  const scopedQueue = (scopedTasks.data ?? []) as Task[];
-  const taskQuestionIds = [...new Set([...queue, ...(scopedQueue ?? [])].map((task) => task.id))];
+  const scopedQueue = (scopedTasks?.data ?? []) as Task[];
+  const taskQuestionIds = [...new Set([...queue, ...scopedQueue].map((task) => task.id))];
   const { questions: taskQuestions, error: taskQuestionError } = await readLatestTaskQuestions(db, taskQuestionIds);
   // The queue above is capped at the newest hundred tasks. The owner list reads
   // every waiting question, so an older one cannot fall out of view.
   const { questions: waitingTaskQuestions, error: waitingTaskQuestionError }: {
     questions: WaitingTaskQuestion[]; error: boolean;
-  } = owner ? await readWaitingTaskQuestions(db) : { questions: [], error: false };
+  } = owner && !focusedQueue ? await readWaitingTaskQuestions(db) : { questions: [], error: false };
   if (briefing && waitingTaskQuestionError) briefing.unavailable = true;
   // The map uses the real task titles and statuses. RLS can hide a task, so it
   // falls back to the handoff subject when no row comes back.
@@ -149,15 +165,16 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
       .map((task) => [task.id, task]));
   }
   const chatMessageId = typeof chatLink?.data?.id === 'string' ? chatLink.data.id : null;
-  return <Shell active="today" owner={owner}>
+  return <Shell active={focusedQueue ? 'work-queue' : 'today'} owner={owner} email={email} viewer={uid}
+    focusedQueue={focusedQueue && !(exactTask && typeof params.chat === 'string')}>
     <RefreshWorkspace />
-    <Dashboard tasks={queue} scopedQueue={scopedQueue} scopedTotal={scopedTasks.count} queuePage={page} pageSize={pageSize} selectedTask={selectedTask}
-      metricCounts={{ review: reviewMetric.count, due: dueMetric.count, queue: queueMetric.count }} history={(history?.data ?? []) as StudioEvent[]} viewer={uid}
+    <Dashboard focusedQueue={focusedQueue} tasks={queue} scopedQueue={scopedQueue} scopedTotal={scopedTasks?.count} queuePage={page} pageSize={pageSize} selectedTask={selectedTask}
+      metricCounts={{ review: reviewMetric?.count ?? null, due: dueMetric?.count ?? null, queue: queueMetric?.count ?? null }} history={(history?.data ?? []) as StudioEvent[]} viewer={uid}
       files={(files?.data ?? []) as StudioFile[]} handoffs={(handoffs?.data ?? []) as Handoff[]} handoffTasks={handoffTasks}
       mailboxes={mailboxes} mail={(mail?.data ?? []) as Mail[]} owner={owner} params={params} templates={emailTemplates} briefing={briefing}
       taskQuestions={taskQuestions} waitingTaskQuestions={waitingTaskQuestions}
       model={modelConfigured()} outbound={owner && outboundConfigured()}
       feed={feed?.feed ?? null} feedUnavailable={feed?.error} chatMessageId={chatMessageId}
-      unavailable={Boolean(tasks.error || selected?.error || mail?.error || scopedTasks.error || reviewMetric.error || dueMetric.error || queueMetric.error || templates?.error || taskQuestionError || feed?.error)} />
+      unavailable={Boolean(tasks?.error || selected?.error || mail?.error || scopedTasks?.error || reviewMetric?.error || dueMetric?.error || queueMetric?.error || templates?.error || taskQuestionError || feed?.error)} />
   </Shell>;
 }

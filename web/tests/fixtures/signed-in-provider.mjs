@@ -12,6 +12,15 @@ const taskTitles = new Map([
   [staleTaskId, 'Recheck the Foundry schedule email']
 ]);
 const factor = '50000000-0000-4000-8000-000000000001';
+const directoryEntries = [
+  { project_id: projectId, client_name: 'Jordan Sample', client_company: 'Airlark', project_title: 'Blue room' },
+  { project_id: data.otherProjectId, client_name: 'Jordan Sample', client_company: 'Bramble Atelier', project_title: 'Red room' },
+  { project_id: '20000000-0000-4000-8000-000000000003', client_name: null, client_company: 'Alderworks', project_title: 'Green room' },
+  ...Array.from({ length: 24 }, (_, n) => ({
+    project_id: `20000000-0000-4000-8000-${String(n + 4).padStart(12, '0')}`,
+    client_name: `Tail fixture ${n + 1}`, client_company: null, project_title: `Fixture room ${n + 1}`
+  }))
+];
 const emails = [ownerEmail, staffEmail, clientEmail];
 const actors = emails.map((email, index) => ({
   email, id: `10000000-0000-4000-8000-00000000000${index + 1}`,
@@ -118,7 +127,18 @@ export async function startProvider() {
           case 'studio_auth_throttle_take': return put(true);
           case 'studio_auth_session_active': return put(active);
           case 'studio_auth_session_touch': return put(null);
-          case 'studio_nav_counts': return put(studio && actor.studioRole === 'owner' ? { questions: 1 } : {});
+          case 'studio_nav_counts': return put(studio && actor.studioRole === 'owner' ? { questions: 1, today: 14, handoffs: 12 } : {});
+          case 'studio_owner_client_directory': {
+            if (!studio || actor.studioRole !== 'owner') return fail(403, 'Owner fixture access only');
+            const term = (input.p_term ?? '').toLowerCase();
+            if (term === 'unavailable fixture') return fail(503, 'Simulated directory outage');
+            const byLabel = (row) => row.client_name ?? row.client_company;
+            const rows = directoryEntries.filter(row =>
+              row.client_name?.toLowerCase().includes(term) || row.client_company?.toLowerCase().includes(term));
+            if (input.p_order === 'az') rows.sort((a,b) => byLabel(a).localeCompare(byLabel(b)));
+            const first = input.p_after ? rows.findIndex(row => row.project_id === input.p_after) + 1 : 0;
+            return put(rows.slice(first, first + 26));
+          }
           case 'studio_client_access_request_allowed': return put(req.headers.apikey === secretKey && input.p_email === clientEmail && shared);
           case 'studio_client_viewer_list': return put(client ? [{ project_id: projectId, title: 'Foundry flat' }] : []);
           case 'studio_client_viewer': return put(client && input.p_project === projectId ? {
@@ -175,6 +195,12 @@ export async function startProvider() {
         id: '80000000-0000-4000-8000-000000000001', name: 'Client update template', use_case: 'general', version: 1,
         studio_email_template_revisions: [{ revision: 1, subject: 'Update', body: 'A fixture template.', status: 'approved' }]
       }];
+      if (studio && table === 'studio_projects') {
+        const entry = directoryEntries.find(row => filters.get('id') === `eq.${row.project_id}`);
+        if (entry) rows = [{ id: entry.project_id, title: entry.project_title, client_name: entry.client_name,
+          client_company: entry.client_company, project_type: 'Residential', status: 'active', current_stage: 0,
+          rooms: [], team: [], progress: 0, version: 1, updated_at: time, created_at: time }];
+      }
       if (studio && table === 'studio_documents' && filters.get('id') === `eq.${documentId}`)
         rows = [{ id: documentId, title: 'Foundry materials specification', version: 2 }];
       if (studio && table === 'studio_document_revisions') {

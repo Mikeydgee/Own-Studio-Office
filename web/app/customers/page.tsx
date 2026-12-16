@@ -6,7 +6,9 @@ import type { Followup } from '../../lib/followups';
 import { londonToday, type Opportunity } from '../../lib/growth';
 import type { StudioQuestion } from '../../lib/questions';
 import { Shell } from '../shell';
-import { CustomerLookup, CustomerView } from './view';
+import { CustomerDirectory } from './directory';
+import { readClientDirectory } from './directory-data';
+import { CustomerView, LookupForm } from './view';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +23,24 @@ export default async function CustomerPage({ searchParams }: {
   const today = londonToday();
 
   if (!name && !email) {
-    return <Shell active="customers" owner><CustomerLookup /></Shell>;
+    const directory = await readClientDirectory(db);
+    return <Shell active="customers" owner>
+      <header className="page-heading customer-head">
+        <div><p className="eyebrow">Studio records</p><h1>Clients<span className="period">.</span></h1>
+          <p>Browse clients recorded on projects, or look up a specific contact.</p>
+        </div>
+      </header>
+      <CustomerDirectory initial={directory} />
+      <section className="panel customer-lookup">
+        <div className="project-card-body">
+          <details>
+            <summary>Exact name or email lookup</summary>
+            <p className="customer-hint">Use this to find contact history, including contacts without a project.</p>
+            <LookupForm />
+          </details>
+        </div>
+      </section>
+    </Shell>;
   }
 
   const [projects, questions, followups, leads, enquiries, outbox, inbound] = await Promise.all([

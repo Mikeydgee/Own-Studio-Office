@@ -66,7 +66,7 @@ const splitAction = (action: string) => {
   return { path: path || '/customers', extras: [...new URLSearchParams(query)] };
 };
 
-function LookupForm({ name = '', email = '', action = '/customers' }: {
+export function LookupForm({ name = '', email = '', action = '/customers' }: {
   name?: string; email?: string; action?: string;
 }) {
   const { path, extras } = splitAction(action);
@@ -125,7 +125,7 @@ export function CustomerView({ profile, today, unavailable, emailNotice, searchP
   return <>
     <header className="page-heading customer-head">
       <div>
-        <Link className="text-link customer-back" href={lookupPath}><Search size={14} aria-hidden /> Find another customer</Link>
+        <Link className="text-link customer-back" href={lookupPath}><Search size={14} aria-hidden /> {lookupPath === '/customers' ? 'Back to Clients' : 'Find another customer'}</Link>
         <p className="eyebrow">Customer record</p>
         <h1>{profile.name}<span className="period">.</span></h1>
         <p>{profile.email ? <><Mail size={14} aria-hidden /> {profile.email}</> : 'No email recorded yet. Add one when you next speak.'}</p>

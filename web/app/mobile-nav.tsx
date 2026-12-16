@@ -13,7 +13,7 @@ export interface MobileNavItem {
   group?: string;
 }
 
-/** Compact phone header with Today, Handoffs and a More sheet. */
+/** Compact phone header with two stable shortcuts and a More sheet. */
 export function MobileNav({ items, active, email, preview }: {
   items: MobileNavItem[];
   active: string;
@@ -23,8 +23,10 @@ export function MobileNav({ items, active, email, preview }: {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
-  const quick = items.filter((item) => item.key === 'today' || item.key === 'handoffs');
-  const rest = items.filter((item) => item.key !== 'today' && item.key !== 'handoffs');
+  const robinNavigation = items.some((item) => item.key === 'desk');
+  const pinned = robinNavigation ? ['desk', 'work-queue'] : ['today', 'handoffs'];
+  const quick = items.filter((item) => pinned.includes(item.key));
+  const rest = items.filter((item) => !pinned.includes(item.key));
 
   function close(returnFocus = true) {
     setOpen(false);
@@ -70,7 +72,7 @@ export function MobileNav({ items, active, email, preview }: {
 
   const groups = Array.from(new Set(rest.map((item) => item.group ?? 'More')));
 
-  return <div className="mobile-header" data-open={open}>
+  return <div className="mobile-header" data-open={open} data-robin-navigation={robinNavigation || undefined}>
     <div className="mobile-bar">
       <Link className="mobile-brand" href={preview ? '/preview' : '/'} aria-label="Own. Studio Desk home">
         <img src="/wordmark.png" alt="" width={64} height={16} />

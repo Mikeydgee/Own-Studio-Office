@@ -26,6 +26,75 @@ async function signIntoStudio(page: Page, email: string) {
   await expect(page).toHaveURL(fixture.appOrigin + '/');
 }
 
+test.describe('signed-in mobile navigation', () => {
+  test.use({ hasTouch: true });
+
+  test('owner can open Work queue and return to Desk in one tap', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await signIntoStudio(page, fixture.ownerEmail);
+    const nav = page.getByRole('navigation', { name: 'Primary' });
+    const desk = nav.getByRole('link', { name: /^Desk(?:,|$)/ });
+    const queue = nav.getByRole('link', { name: /Work queue/ });
+    const more = page.getByRole('button', { name: 'More', exact: true });
+    await expect(desk).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('navigation', { name: 'Studio records' })
+      .getByRole('link', { name: 'Work queue', exact: true }).tap();
+    await expect(page).toHaveURL(/filter=all#work-queue$/, { timeout: 20_000 });
+    await expect(desk).toHaveAttribute('href', '/');
+    await expect(desk).not.toHaveAttribute('aria-current', 'page');
+    await expect(queue).toHaveAttribute('aria-current', 'page');
+    await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
+    const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { level: 1, name: 'Work queue' })).toBeVisible();
+    await expect(main.getByRole('heading', { name: /Today|Your team|Live agent feed/ })).toHaveCount(0);
+    await main.getByRole('link', { name: 'Studio activity' }).tap();
+    await expect(main.getByRole('heading', { level: 1, name: 'Studio activity' })).toBeVisible();
+    await main.getByRole('link', { name: 'Back to Work queue' }).tap();
+    await expect(main.getByRole('heading', { level: 1, name: 'Work queue' })).toBeVisible();
+    const right = await more.boundingBox();
+    expect(right && right.x + right.width).toBeLessThanOrEqual(320);
+    await desk.tap();
+    await expect(page).toHaveURL(fixture.appOrigin + '/', { timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: 'Desk.' })).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/?filter=review#work-queue');
+    await expect(queue).toHaveAttribute('aria-current', 'page');
+    await more.tap();
+    const sheet = page.getByRole('dialog', { name: 'Workspace menu' });
+    await expect(sheet.getByRole('link', { name: /Handoffs/ })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Close menu' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(more).toBeFocused();
+
+    await page.goto(`/?task=${fixture.draftTaskId}#review`);
+    await expect(queue).toHaveAttribute('aria-current', 'page');
+    await expect(desk).toBeVisible();
+    await page.setViewportSize({ width: 1366, height: 900 });
+    const rail = page.getByRole('navigation', { name: 'Workspace' });
+    const desktopDesk = rail.getByRole('link', { name: 'Desk', exact: true });
+    const desktopQueue = rail.getByRole('link', { name: /Work queue/ });
+    await expect(desktopDesk).toHaveAttribute('href', '/');
+    await expect(desktopDesk).not.toHaveAttribute('aria-current', 'page');
+    await expect(desktopQueue).toHaveAttribute('aria-current', 'page');
+    await desktopDesk.press('Enter');
+    await expect(page).toHaveURL(fixture.appOrigin + '/', { timeout: 20_000 });
+    await expect(desktopDesk).toHaveAttribute('aria-current', 'page');
+    await expect(desktopQueue).not.toHaveAttribute('aria-current', 'page');
+  });
+
+  test('staff still has Today and Handoffs rather than owner navigation', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIntoStudio(page, fixture.staffEmail);
+    const nav = page.getByRole('navigation', { name: 'Primary' });
+    await expect(nav.getByRole('link', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('link', { name: 'Handoffs', exact: true })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Desk', exact: true })).toHaveCount(0);
+    await expect(nav.getByRole('link', { name: /Work queue/ })).toHaveCount(0);
+  });
+});
+
 for (const [role, email] of [['owner', fixture.ownerEmail], ['staff', fixture.staffEmail]] as const) {
   test(`${role} opens historic Search revision without changing role or losing the search`, async ({ page }) => {
     await page.setViewportSize({ width: role === 'owner' ? 390 : 1366, height: 844 });
@@ -179,4 +248,54 @@ test('client uses the email form, sees exact shared records, and loses access wi
   await page.goto(clientProject);
   await expect(page).toHaveURL(/\/client\/sign-in\?next=/);
   await expect(page.getByRole('button', { name: 'Email me a code' })).toBeVisible();
+});
+
+test('owner browses Clients privately, filters by company, and opens the exact project', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIntoStudio(page, fixture.ownerEmail);
+  const response = await page.goto('/customers');
+  expect(response?.headers()['cache-control']).toContain('no-store');
+  await expect(page.getByRole('heading', { name: 'Clients.' })).toBeVisible();
+  const results = page.getByRole('region', { name: 'Project clients' });
+  const blue = results.getByRole('link', { name: /Jordan Sample.*Blue room/ });
+  const red = results.getByRole('link', { name: /Jordan Sample.*Red room/ });
+  await expect(blue).toHaveAttribute('href', `/projects/${fixture.projectId}`);
+  await expect(red).toHaveAttribute('href', `/projects/${fixture.otherProjectId}`);
+  await expect(results.getByRole('link', { name: /Tail fixture 24/ })).toHaveCount(0);
+  await results.getByRole('button', { name: 'Next page' }).click();
+  await expect(results.getByRole('link', { name: /Tail fixture 24/ })).toBeVisible();
+  await expect(blue).toHaveCount(0);
+  await results.getByRole('button', { name: 'Previous page' }).click();
+  await expect(blue).toBeVisible();
+  await results.getByRole('combobox', { name: 'Sort by' }).selectOption('az');
+  await results.getByRole('button', { name: 'Search' }).click();
+  await expect(results.getByRole('link').first()).toContainText('Alderworks');
+  await expect(results.getByText('Company client', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Find customer' })).not.toBeVisible();
+  await page.getByText('Exact name or email lookup', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Find customer' })).toBeVisible();
+
+  const search = results.getByRole('searchbox');
+  await search.fill('Missing name');
+  await search.press('Enter');
+  await expect(results.getByText('No project clients match that search.')).toBeVisible();
+  await search.fill('Unavailable fixture');
+  await search.press('Enter');
+  await expect(results.getByRole('alert')).toContainText('The client directory could not be loaded');
+  await search.fill('Bramble');
+  await search.press('Enter');
+  await expect(blue).toHaveCount(0);
+  await expect(red).toBeVisible();
+  await expect(page).toHaveURL(fixture.appOrigin + '/customers');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await red.click();
+  await expect(page).toHaveURL(fixture.appOrigin + `/projects/${fixture.otherProjectId}`, { timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Red room' })).toBeVisible();
+});
+
+test('staff does not see the owner Clients directory', async ({ page }) => {
+  await signIntoStudio(page, fixture.staffEmail);
+  await page.goto('/customers');
+  await expect(page).toHaveURL(/\?notice=denied$/);
+  await expect(page.getByRole('heading', { name: 'Clients.' })).toHaveCount(0);
 });

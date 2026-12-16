@@ -15,6 +15,7 @@ import type { Project } from '../../lib/project';
 import { Shell } from '../shell';
 import { RobinHome } from '../robin-home';
 import { MichaelChat } from '../michael-chat/chat';
+import { showWorkQueue } from '../../lib/robin-home';
 import { sampleEnabled } from '../../lib/web-security';
 import { studioAuthConfigured } from '../../lib/config';
 import type { Enquiry, Task } from '../../lib/studio';
@@ -265,12 +266,13 @@ export default async function Preview({ searchParams }: {
   const view = params.view ?? '';
   const active = ['integrations', 'office', 'enquiries', 'questions', 'follow-ups', 'projects',
     'growth', 'brief', 'search', 'customer'].includes(view) ? view : 'today';
+  const focusedQueue = active === 'today' && showWorkQueue(true, 'true', params);
   const shellActive = (active === 'customer' ? 'customers' : active) as ComponentProps<typeof Shell>['active'];
   const demoBoard = active === 'questions' ? await loadDemoQuestions() : null;
   const demoKnowledge = active === 'questions' ? await loadDraftKnowledge(null) : [];
   const demoFollowups = active === 'follow-ups' ? await loadDemoFollowups() : [];
-  const waitingQuestions = active === 'today' ? await demoWaitingCount() : 0;
-  const dueFollowups = active === 'today' ? await demoDueFollowupCount('2026-12-11') : 0;
+  const waitingQuestions = active === 'today' && !focusedQueue ? await demoWaitingCount() : 0;
+  const dueFollowups = active === 'today' && !focusedQueue ? await demoDueFollowupCount('2026-12-11') : 0;
   const pastAnswers = (demoBoard ?? []).flatMap((question) => question.status === 'answered' && question.answer
     ? [{ question: question.question, answer: question.answer }] : []);
   const drafts: Record<string, AnswerDraft> = Object.fromEntries((demoBoard ?? [])
@@ -297,7 +299,8 @@ export default async function Preview({ searchParams }: {
       : active === 'growth' ? <GrowthView opportunities={opportunities} campaigns={campaigns} socialPosts={socialPosts}
         reviewFocus={reviewFocus} watch={watch} feedAvailable today="2026-12-11" preview />
       : active === 'office' ? <OfficeView work={officeWork} owner now={officeSampleTime} preview />
-      : <Dashboard tasks={tasks} mail={[]} params={params} owner model={false} outbound={false} preview
+      : <Dashboard tasks={tasks} complete={tasks.filter((task) => task.status === 'done')} focusedQueue={focusedQueue}
+        queuePage={typeof params.page === 'string' && /^\d{1,5}$/.test(params.page) ? Math.max(1, Number(params.page)) : 1} mail={[]} params={params} owner model={false} outbound={false} preview
         handoffs={selectedHandoffs} handoffTasks={sampleHandoffTasks}
         taskQuestions={{ 'sample-brief': sampleTaskQuestion, 'sample-site': sampleAnsweredQuestion }}
         waitingTaskQuestions={[{ ...sampleTaskQuestion, task_title: 'Review the bedroom brief', task_agent: 'pam', task_status: 'review' }]}
