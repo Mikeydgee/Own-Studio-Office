@@ -8,7 +8,7 @@ import {
 } from '../lib/handoffs.ts';
 import { internalChatBody, isInternalTask } from '../lib/internal-message.ts';
 import {
-  buildStudioFeed, readStudioFeed, type FeedEvent, type FeedHandoff, type FeedMail, type FeedQuestion, type FeedTask
+  buildStudioFeed, feedBlockerPresentation, readStudioFeed, type FeedEvent, type FeedHandoff, type FeedMail, type FeedQuestion, type FeedTask
 } from '../lib/studio-feed.ts';
 
 test('an internal message is a handoff or a chat task for Robin Banks', () => {
@@ -261,4 +261,13 @@ test('the chat carries internal messages and marks the button', async () => {
   assert.match(worker, /isInternalTask\(task\)/);
   assert.match(worker, /deliverInternalMessage/);
   assert.match(route, /needsInput: chatNeedsInput\(messages\)/);
+});
+
+test('recent Activity directs failed work to the review queue and does not claim a studio-wide all-clear', () => {
+  const shown = feedBlockerPresentation(false);
+  const partial = feedBlockerPresentation(true);
+  assert.equal(shown.failedHref, '/?view=queue&filter=review');
+  assert.match(shown.emptyText, /recent activity/i);
+  assert.match(partial.emptyText, /could not be checked/i);
+  assert.notEqual(partial.emptyText, shown.emptyText);
 });

@@ -2,6 +2,7 @@ import { brandedMail } from './brand-mail.ts';
 import 'server-only';
 import { outboundConfigured, studioFromAddress } from './config';
 import { noticePath } from './notice-target';
+import { claimOwnerNotification, recordOwnerNotification, type OwnerNoticeKind } from './owner-notification-dispatch';
 import { resendSendingToken } from './resend-sending';
 import { isEmail } from './studio';
 import { systemClient } from './supabase';
@@ -88,13 +89,11 @@ function studioLink(kind: string) {
   }
 }
 
-export async function sendOwnerNudge(onlyKind?: 'site_preview') {
+export async function sendOwnerNudge(onlyKind?: OwnerNoticeKind) {
   if (!ownerNotificationConfigured()) return false;
   const db = systemClient();
   const destination = process.env.STUDIO_OWNER_NOTIFICATION_EMAIL!.trim().toLowerCase();
-  const { data, error } = await db.rpc('studio_claim_notification', { destination, ...(onlyKind ? { only_kind: onlyKind } : {}) });
-  if (error) throw new Error('Owner notification claim failed');
-  const notice = data?.[0];
+  const notice = await claimOwnerNotification(db, destination, onlyKind);
   if (!notice) return false;
 
   const [subject, text] = ownerNoticeCopy(notice.kind, notice.payload);
@@ -117,10 +116,7 @@ export async function sendOwnerNudge(onlyKind?: 'site_preview') {
   }
   const permanent = response.status >= 400 && response.status < 500 && ![408, 409, 429].includes(response.status);
   if (!response.ok && !permanent) throw new Error('Owner notification delivery deferred');
-  const { error: saveError } = await db.from('studio_notifications').update({
-    status: response.ok ? 'sent' : 'expired', claim_token: null, ...(response.ok ? { sent_at: new Date().toISOString() } : {})
-  }).eq('id', notice.id).eq('claim_token', notice.claim_token);
-  if (saveError) throw new Error('Owner notification result could not be saved');
+  await recordOwnerNotification(db, notice, response.ok);
   if (!response.ok) throw new Error('Owner notification needs attention');
   return true;
 }

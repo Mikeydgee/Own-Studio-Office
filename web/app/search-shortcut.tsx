@@ -10,7 +10,12 @@ export function SearchShortcut({ preview }: { preview?: boolean }) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey)) return;
       event.preventDefault();
-      const onSearch = document.querySelector<HTMLInputElement>('main input[data-desk-search]');
+      // Keep focus in an open phone tools dialog instead of navigating behind it.
+      const toolsSearch = document.querySelector<HTMLInputElement>(
+        '.mobile-sheet[aria-modal="true"] input[data-desk-search]'
+      );
+      const onSearch = toolsSearch?.getClientRects().length
+        ? toolsSearch : document.querySelector<HTMLInputElement>('main input[data-desk-search]');
       if (onSearch) {
         onSearch.focus();
         onSearch.select();

@@ -1,11 +1,13 @@
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { enquiryIntakeFingerprint } from '../../lib/studio-operations';
 import { ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardList, Compass, DraftingCompass, Hammer, Image as ImageIcon, KeyRound, MessageSquare, Pencil, Plus } from 'lucide-react';
 import {
-  fields, isDateField, isListField, projectQuestions, projectStatus, projectTypes, showProjectDate, stages,
+  fields, isDateField, isListField, projectQuestions, projectStatus, projectTypeFromEnquiry, projectTypes, showProjectDate, stages,
   type Field, type Project, type ProjectActivity, type ProjectReview
 } from '../../lib/project';
 import type { Enquiry } from '../../lib/studio';
+import { recordedStageMarker } from './project-context-data';
 import { answerProjectQuestion, createProject, projectSignoff, queueProjectReview, reviewProjectDraft, saveProject } from './actions';
 
 const icons = [Compass, Pencil, DraftingCompass, ImageIcon, Check, Hammer, KeyRound];
@@ -69,10 +71,8 @@ export function ProjectIndex({ rows, preview, unavailable, notice }: {
 }
 
 export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry | null; model: boolean; notice?: string }) {
-  const type = (enquiry?.enquiry_type ?? '').toLowerCase();
-  const initialType = /e[- _]?design/.test(type) ? 'eDesign'
-    : /commercial|retail|hospitality|workplace/.test(type) ? 'Commercial'
-    : /residential|home/.test(type) ? 'Residential' : '';
+  const initialType = projectTypeFromEnquiry(enquiry?.enquiry_type);
+  const typeNeedsSelection = Boolean(enquiry && !initialType);
   return <>
     <header className="page-heading"><div>
       <Link className="text-link project-return" href="/projects"><ArrowLeft size={15} aria-hidden /> Projects</Link>
@@ -90,10 +90,14 @@ export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry |
         </>}
         <label>Project title<input name="title" required maxLength={160} /></label>
         <div className="form-grid">
-          <label>Project type<select name="project_type" required defaultValue={initialType}>
-            <option value="" disabled>Choose a project type</option>
-            {projectTypes.map((type) => <option key={type}>{type}</option>)}
-          </select></label>
+          <div>
+            <label>Project type<select name="project_type" required defaultValue={initialType}
+              aria-describedby={typeNeedsSelection ? 'project-type-source-hint' : undefined}>
+              <option value="" disabled>Choose a project type</option>
+              {projectTypes.map((type) => <option key={type}>{type}</option>)}
+            </select></label>
+            {typeNeedsSelection && <p className="muted" id="project-type-source-hint">The enquiry does not specify one project type. Choose the correct type before saving.</p>}
+          </div>
           <label>Client<input name="client_name" maxLength={160} defaultValue={enquiry?.contact_name ?? ''} /></label>
           <label>Client company<input name="client_company" maxLength={160} defaultValue={enquiry?.company ?? ''} /></label>
         </div>
@@ -118,10 +122,11 @@ function Panel({ title, children, id, aside }: {
   </section>;
 }
 
-function StagePipeline({ project }: { project: Project }) {
-  return <ol className="stage-pipeline" aria-label="Design stages">
+function StagePipeline({ project, recordedOnly }: { project: Project; recordedOnly?: boolean }) {
+  return <ol className="stage-pipeline" aria-label={recordedOnly ? 'Design stages with the recorded stage marked' : 'Design stages'}>
     {stages.map(([label, description], index) => {
-      const state = project.status === 'completed' || index < project.current_stage ? 'done' : index === project.current_stage ? 'current' : 'future';
+      const state = recordedOnly ? recordedStageMarker(project.current_stage, index)
+        : project.status === 'completed' || index < project.current_stage ? 'done' : index === project.current_stage ? 'current' : 'future';
       const Icon = icons[index];
       const stage = <><span className="stage-dot"><Icon aria-hidden size={16} /></span><span>{label}</span></>;
       return <li key={label} data-stage={state} aria-current={state === 'current' ? 'step' : undefined} title={description}>
@@ -250,9 +255,9 @@ function Supervisor({ project, review, model, owner, preview }: {
   </Panel>;
 }
 
-export function ProjectOverview({ project, activity, review, notice, owner, model, preview }: {
+export function ProjectOverview({ project, activity, review, notice, owner, model, preview, statusPanel }: {
   project: Project; activity: ProjectActivity[]; review: ProjectReview | null;
-  notice?: string; owner: boolean; model: boolean; preview?: boolean;
+  notice?: string; owner: boolean; model: boolean; preview?: boolean; statusPanel?: ReactNode;
 }) {
   const signed = project.signoff_status === 'signed';
   const facts = [
@@ -268,6 +273,7 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
       <h1>{project.title}</h1><p>{[project.location, stages[project.current_stage]?.[0]].filter(Boolean).join(' · ')}</p>
     </div>{!preview && <Link className="button secondary" href={`/projects/${project.id}/operations`}>Survey and operations</Link>}</header>
     <ProjectNotice notice={notice} />
+    {statusPanel}
     <div className="project-overview">
       <div className="project-column">
         <Panel title="About this project" aside={<span className="status">{project.project_type}</span>}>
@@ -275,9 +281,9 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
           {project.rooms.length > 0 && <ul className="room-list" aria-label="Rooms in scope">
             {project.rooms.map((room, index) => <li className="status" key={`${room}-${index}`}>{room}</li>)}
           </ul>}
-          <StagePipeline project={project} />
-          <div className="project-progress"><progress max={100} value={project.progress} aria-label="Project progress" />
-            <small>{project.progress}% complete</small></div>
+          <StagePipeline project={project} recordedOnly={Boolean(statusPanel)} />
+          {!statusPanel && <div className="project-progress"><progress max={100} value={project.progress} aria-label="Project progress" />
+            <small>{project.progress}% complete</small></div>}
         </Panel>
         <Panel title="Key facts"><dl className="project-facts">{facts.map(([label, text]) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}</dl></Panel>
         <Supervisor project={project} review={review} model={model} owner={owner} preview={preview} />

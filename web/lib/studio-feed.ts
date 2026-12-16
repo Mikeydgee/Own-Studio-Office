@@ -109,6 +109,16 @@ export interface FeedSources {
 
 export const feedLimit = 40;
 
+/** This is a recent activity slice, not a complete audit of outstanding work. */
+export function feedBlockerPresentation(unavailable: boolean) {
+  return {
+    failedHref: '/?view=queue&filter=review',
+    emptyText: unavailable
+      ? 'Recent blockers could not be checked.'
+      : 'No blockers shown in recent activity.'
+  } as const;
+}
+
 // These actions already have a richer row in the feed: the handoff, the
 // question or the email itself. Keeping them out avoids saying it twice.
 const duplicateEvents = new Set([
@@ -329,6 +339,7 @@ export async function readStudioFeed(db: SupabaseClient): Promise<{ feed: Studio
   });
   return {
     feed,
-    error: Boolean(openTasks.error || handoffs.error || questions.error || mail.error || events.error)
+    error: Boolean(openTasks.error || handoffs.error || questions.error || mail.error || events.error
+      || waitingQuestions.error || attentionMail.error)
   };
 }

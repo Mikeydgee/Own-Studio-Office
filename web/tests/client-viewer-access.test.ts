@@ -101,7 +101,23 @@ test('named access, exact reviews and handover enforce the scoped, auditable wor
     const design = String(await result(choice('Initial design')));
     assert.match(design, /^[a-f0-9-]{36}$/);
     assert.equal(await result(choice('Updated design', '1', `'${design}'`)), design);
-    await db.exec(`set studio.test_user = '${client}'`);
+    const today = String(await result(`studio_client_issue_review('${project}',null,null,null,'Due today','Curtains only','Drawing C','No delay',
+      null,null,(now() at time zone 'Europe/London')::date,'Fixture survey')`));
+    assert.match(today, /^[a-f0-9-]{36}$/);
+    // Load a real previously issued revision whose deadline is now in the past.
+    const expired = '50000000-0000-4000-8000-000000000010';
+    await db.exec(`reset role;
+      insert into studio_client_reviews(id,project_id) values ('${expired}','${project}');
+      insert into studio_client_review_revisions(review_id,revision,title,scope,drawing_ref,schedule_effect,response_by,verification_ref,issued_by)
+        values ('${expired}',1,'Expired fixture','Old finish','Drawing B','No delay',
+          (now() at time zone 'Europe/London')::date-1,'Fixture survey','${owner}');
+      set role authenticated; set studio.test_user = '${client}'`);
+    assert.equal(await result(`studio_client_respond_review('${project}','${expired}',1,'accepted')`), false, 'expired revision has no new receipt');
+    assert.equal(await result(`studio_client_respond_review('${project}','${today}',1,'accepted')`), true, 'the whole London deadline day remains open');
+    assert.equal(await result(`exists (select 1 from jsonb_array_elements(studio_client_review_bundle('${project}',false)->'receipts') r
+      where r->>'id'='${expired}')`), false);
+    // Remove this fixture-only unresolved review before the separate handover scenario.
+    await db.exec(`reset role; delete from studio_client_reviews where id='${expired}'; set role authenticated`);
     assert.equal(await result(`studio_client_respond_review('${project}','${design}',1,'accepted')`), false);
     assert.equal(await result(`studio_client_respond_review('${otherProject}','${design}',2,'accepted')`), false);
     assert.equal(await result(`studio_client_respond_review('${project}','${design}',2,'accepted')`), true);

@@ -13,6 +13,7 @@
 .robin-desk-waiting summary::after{content:'';width:7px;height:7px;border-inline-end:1.5px solid var(--accent);border-block-end:1.5px solid var(--accent);margin-left:auto;transform:rotate(45deg)}
 .robin-desk-waiting[open] summary::after{transform:rotate(225deg)}
 .robin-desk-waiting-content{padding:0 14px 4px}
+.robin-desk-check-group h2{font-size:.875rem;margin:10px 0 2px}
 .robin-desk-waiting-content p{color:var(--soft);font-size:.875rem}
 .robin-desk-waiting-content ul{padding:0;list-style:none;margin:0}
 .robin-desk-waiting-content li a{min-height:44px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;border-bottom:1px solid var(--rule);font-size:.875rem}

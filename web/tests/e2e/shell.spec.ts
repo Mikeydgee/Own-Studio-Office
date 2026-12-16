@@ -44,13 +44,16 @@ test('mobile More sheet opens, traps focus, closes on Escape and returns focus',
 test('work queue retains the selected team member across tabs and task links', async ({ page }) => {
   await page.goto(`${preview}/preview`);
   await page.getByRole('link', { name: /Ella Vator.*Client & Briefs/ }).click();
-  const queue = page.getByRole('region', { name: 'Work queue' });
-  await expect(queue.getByText('Showing Ella Vator', { exact: false })).toBeVisible();
+  const queue = page.getByRole('region', { name: 'Tasks', exact: true });
+  await expect(queue.getByLabel('Assigned to')).toHaveValue('pam');
   await queue.getByRole('link', { name: 'Decisions' }).click();
   await expect(queue.getByRole('link', { name: /Review the bedroom brief/ })).toBeVisible();
   await expect(queue.getByRole('link', { name: /Review the portal release notes/ })).toHaveCount(0);
   await queue.getByRole('link', { name: /Review the bedroom brief/ }).click();
   await expect(page).toHaveURL(/[?&]agent=pam(?:[&#]|$)/);
-  await queue.getByRole('link', { name: 'Show all agents' }).click();
+  await page.getByRole('link', { name: 'Back to filtered queue' }).click();
+  await expect(queue.getByLabel('Assigned to')).toHaveValue('pam');
+  await queue.getByLabel('Assigned to').selectOption('');
+  await queue.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(queue.getByRole('link', { name: /Review the portal release notes/ })).toBeVisible();
 });

@@ -22,11 +22,11 @@ export default async function BookPage() {
   return <AuthShell>
     <p className="eyebrow">Own. Interior Design · Nottingham</p>
     <h1>Book a visit<span className="period">.</span></h1>
-    <p className="prose">Choose a consultation or a site visit. The studio will confirm the time by email.</p>
+    <p className="prose">Choose a consultation or site visit to request a time. Wait for the studio to confirm it.</p>
 
     {diaryUnavailable ? <p className="notice" role="alert">The booking diary could not be read. Please email <a className="text-link" href="mailto:desk@ownsupport.co.uk">desk@ownsupport.co.uk</a>.</p>
       : availability.available.length ? <>
-        {calendarWarning && <p className="notice" role="status">The studio calendar could not be checked. The studio will confirm the time and check for clashes.</p>}
+        {calendarWarning && <p className="notice" role="status">The studio calendar could not be checked. Treat the time as a request until the studio confirms it.</p>}
         <section className="panel">
           <div className="panel-heading"><div><p className="eyebrow">Request a time</p><h2>When would you like to meet?</h2></div></div>
           <div className="project-card-body">
