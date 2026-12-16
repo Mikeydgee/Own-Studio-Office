@@ -1,8 +1,12 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { getFollowupRepository } from '../../lib/followup-data';
-import { isFollowupId, isFollowupSnoozeDays } from '../../lib/followups';
+import { requireMember } from '../../lib/access';
+import { generateText } from '../../lib/model';
+import { modelConfigured } from '../../lib/config';
+import { suggestedBody, writingContext, writingInstructions } from '../../lib/followup-writing';
+import { demoFollowupsEnabled, getFollowupRepository } from '../../lib/followup-data';
+import { followupDeliveryPending, type Followup, followupDraft, isFollowupId, isFollowupSnoozeDays } from '../../lib/followups';
 import { isEmail } from '../../lib/studio';
 
 const idOf = (form: FormData) => {
@@ -48,4 +52,20 @@ export async function closeFollowup(form: FormData) {
   const id = idOf(form);
   if (!id) redirect(back(repo.path, 'invalid'));
   redirect(back(repo.path, await repo.close(id) ? 'closed' : 'failed'));
+}
+
+export async function suggestFollowup(id: string) {
+  if (typeof id !== 'string' || !isFollowupId(id) || demoFollowupsEnabled()) return null;
+  const { db, owner } = await requireMember();
+  if (!owner || !modelConfigured()) return null;
+  try {
+    const { data, error } = await db.from('studio_followups').select('id,customer_name,reason,detail,message_status,message_sent_at')
+      .eq('id', id).in('status', ['open', 'snoozed']).maybeSingle();
+    const row = data as Followup | null;
+    if (error || !row || followupDeliveryPending(row)) return null;
+    const text = await generateText(row.id, writingInstructions, writingContext(row), 300, false);
+    return suggestedBody(followupDraft(row).body, text);
+  } catch {
+    return null;
+  }
 }

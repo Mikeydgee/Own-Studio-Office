@@ -366,3 +366,6 @@
 .email-message small.muted{font-size:11px}
 .email-reply{margin:0 18px 18px;padding:14px 15px;border:1px solid var(--rule);background:var(--blush)}
 .email-reply .button{justify-self:start}
+.followup-compose-form .followup-suggestion{white-space:pre-line;overflow-wrap:anywhere}
+.followup-figures dt a{text-decoration:underline;text-underline-offset:3px}
+.followup-group,.followup-panel{scroll-margin-top:6rem}

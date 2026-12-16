@@ -222,3 +222,10 @@ test('a failed count or missing data cannot turn into an all-clear', () => {
   assert.deepEqual(ownerBriefing(unavailable), []);
   assert.match(briefingLine(unavailable), /unavailable/i);
 });
+
+test('the owner can reach both sign-off queues and due customers directly', () => {
+  const items = ownerBriefing({ ...quietBriefing, pendingDocuments: 2, pendingTemplates: 1, dueFollowups: 4 });
+  assert.deepEqual(items.map(({ count, href }) => [count, href]), [
+    [2, '/knowledge'], [1, '/templates'], [4, '/follow-ups#due']
+  ]);
+});

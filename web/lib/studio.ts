@@ -92,7 +92,8 @@ export const isEnquiryId = (value: unknown): value is string => typeof value ===
   && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 export function isEmail(value: string): boolean {
-  return value.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value);
+  return value.length <= 254 && !/[,;\u0000-\u001f\u007f]/.test(value)
+    && /^[^\s@<>]+@[^\s@<>?&#]+\.[^\s@<>?&#]+$/.test(value);
 }
 
 export const ukDate = new Intl.DateTimeFormat('en-GB', {
