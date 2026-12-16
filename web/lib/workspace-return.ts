@@ -18,7 +18,11 @@ export function workspacePath(path: string, query: string, hash: string, owner: 
     if (focusedQueue) allowed.set('view', 'queue');
     const task = input.get('task');
     const filter = input.get('filter');
-    if (task && id.test(task)) allowed.set('task', task);
+    if (task && id.test(task)) {
+      allowed.set('task', task);
+      const history = input.get('history');
+      if (history && /^[1-9]\d{0,4}$/.test(history)) allowed.set('history', history);
+    }
     if (filter && taskFilters.has(filter)) allowed.set('filter', filter);
     const page = input.get('page');
     if (filter && page && /^\d{1,5}$/.test(page)) allowed.set('page', page);

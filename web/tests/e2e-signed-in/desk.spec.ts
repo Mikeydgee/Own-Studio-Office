@@ -122,7 +122,7 @@ test.describe('signed-in mobile navigation', () => {
     await expect(phone.getByRole('link', { name: /^Projects(?:,|$)/ })).toBeVisible();
     await expect(phone.getByRole('link', { name: /^(Desk|Clients)(?:,|$)/ })).toHaveCount(0);
     await expect(main.getByRole('region', { name: 'Work queue', exact: true })).toBeVisible();
-    await page.goto('/handoffs');
+    await main.getByRole('link', { name: 'Handoff archive', exact: true }).tap();
     await expect(page).toHaveURL(fixture.appOrigin + '/handoffs');
     await expect(main.getByRole('heading', { name: /^Handoffs/ })).toBeVisible();
     await page.getByRole('button', { name: 'Studio tools', exact: true }).tap();
@@ -218,7 +218,7 @@ for (const [role, email] of [['owner', fixture.ownerEmail], ['staff', fixture.st
       await expect(stale.getByText('The prior approval stays in history, but the old email cannot be retried.')).toBeVisible();
       await expect(stale.locator('summary, button, a').filter({ hasText: mailControl })).toHaveCount(0);
     } else {
-      const history = historyTask.locator('summary').filter({ hasText: /^History$/ });
+      const history = historyTask.locator('#decision-history > summary').filter({ hasText: /^Decision history$/ });
       await history.focus();
       await page.keyboard.press('Enter');
       await expect(historyTask.getByText('Email needs attention', { exact: true })).toBeVisible();
