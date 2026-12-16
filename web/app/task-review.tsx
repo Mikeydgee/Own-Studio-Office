@@ -51,7 +51,7 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
           {draft && <p className="review-message-text">{draft}</p>}
           {!chatMessageId && <>
             <p className="muted">Robin Banks wrote this for you, not for a customer. Send it to the chat as a direct message.</p>
-            {draft && !preview && owner && <form action={sendInternalMessageToChat}>
+            {draft && !preview && owner && !task.context_criteria_needs_redraft && <form action={sendInternalMessageToChat}>
               <input type="hidden" name="task" value={task.id} />
               <button className="button">Send to chat</button>
             </form>}
@@ -78,7 +78,7 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
           ? <a className="text-link" href={chatMessageHref(task.id, chatMessage)}>the chat with Robin Banks</a>
           : 'the chat with Robin Banks'}</p>
         : task.source_ref && <p className="muted">Reference {task.source_ref}</p>}<p className="prose">{task.detail}</p></div>
-      <div><h3>Studio review</h3>{task.draft_sections ? <dl className="proposal-list">
+      <div><h3>{task.context_criteria_needs_redraft ? 'Previous studio review' : 'Studio review'}</h3>{task.draft_sections ? <dl className="proposal-list">
         <div><dt>Blocking the next step</dt><dd>{task.draft_sections.missing.length ? <ul>{task.draft_sections.missing.map((item, index) => <li key={index}>{item}</li>)}</ul> : 'None identified'}</dd></div>
         {task.draft_sections.heldForVerification && <div>
           <dt>Suggested reply held</dt>
@@ -109,7 +109,7 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
         {task.reopen_reason && <p className="prose">Reopened · {task.reopen_reason}</p>}
         <TaskQuestionPanel task={task} question={taskQuestion} owner={owner} />
         <HandoffPanel task={task} handoffs={handoffs} tasks={handoffTasks} questions={taskQuestion ? [taskQuestion] : []} owner={owner} />
-        <TaskWorkContext taskId={task.id} model={model} hasMail={Boolean(mail)} />
+        <TaskWorkContext taskId={task.id} model={model} hasMail={Boolean(mail)} activeMail={mail?.status === 'queued' || mail?.status === 'sending'} waiting={waiting} />
         <TaskPlanningActions task={task} owner={owner} mail={mail} waiting={waiting} />
         <TaskStateActions task={task} owner={owner} model={model} mail={mail} waiting={waiting} />
         <TaskMail task={task} mail={mail} outbound={outbound} templates={templates} mailboxes={mailboxes}

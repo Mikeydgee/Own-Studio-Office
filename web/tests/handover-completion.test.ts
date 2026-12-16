@@ -202,3 +202,69 @@ test('migration holds a historical pending duplicate while retaining sent eviden
     await assert.rejects(db.query("update studio_outbox set status='queued' where followup_id=$1", [queued]), /named handover/i);
   } finally { await db.close(); }
 });
+
+test('named aftercare refuses both legacy retries and an expired lease without blocking other mail', async () => {
+  const db = await database(true);
+  try {
+    const id = await project(db, 'Historical named project with old mail', 0);
+    await publishViewer(db, id);
+    assert.equal(await publish(db, id), 1);
+    await actor(db, client, 'aal1');
+    assert.equal(await accept(db, id, 1), true);
+    await actor(db, null);
+    const checkin = (await legacyFollowup(db, id)).rows[0].id;
+    const referral = (await legacyFollowup(db, id, 'referral')).rows[0].id;
+    const parked = await approveLegacyMail(db, checkin, 'Legacy check-in', 'Approved old reminder');
+    const leased = await approveLegacyMail(db, referral, 'Legacy referral', 'Approved old referral');
+    const previousLease = '30000000-0000-4000-8000-000000000019';
+    await db.query(`
+      update studio_outbox set status='sending',claimed_at=now(),claim_token=$2,
+        attempts=1,approved_at=now()-interval '10 minutes' where id=$1
+    `, [leased, previousLease]);
+
+    await db.exec('reset role');
+    for (const file of (await readdir(migrations)).filter((file) => file.endsWith('.sql') && file >= bridge).sort()) {
+      await db.exec(await readFile(new URL(file, migrations), 'utf8'));
+    }
+    await actor(db, null);
+    assert.deepEqual((await db.query('select status,claim_token from studio_outbox where id=$1', [leased])).rows,
+      [{ status: 'sending', claim_token: previousLease }], 'active original send lease remains untouched');
+
+    const state = async (mail: string) => (await db.query<{
+      status: string; attempts: number; claim_token: string | null; provider_id: string | null;
+      approval_snapshot: { recipient: string; body: string }; failure_reason: string | null;
+    }>('select status,attempts,claim_token,provider_id,approval_snapshot,failure_reason from studio_outbox where id=$1', [mail])).rows[0];
+    const held = await state(parked);
+    assert.equal(held.status, 'attention');
+    await actor(db, owner);
+    assert.deepEqual((await db.query('select id from studio_retry_mail($1)', [parked])).rows, [], 'owner retry must not claim a superseded route');
+    assert.deepEqual((await db.query('select id from studio_retryable_mail() where id=$1', [parked])).rows, []);
+    await actor(db, null);
+    assert.deepEqual((await db.query('select id from studio_api_claim_mail($1)', [parked])).rows, [], 'API retry must not claim a superseded route');
+    assert.deepEqual(await state(parked), held, 'no attempt, token, failure reason, provider evidence or approved payload changed');
+
+    // Simulate time passing without altering the active lease in a migration.
+    await db.query("update studio_outbox set claimed_at=now()-interval '8 minutes' where id=$1", [leased]);
+    await actor(db, owner);
+    assert.deepEqual((await db.query('select id from studio_retry_mail($1)', [leased])).rows, []);
+    await actor(db, null);
+    assert.deepEqual((await db.query('select id from studio_api_claim_mail($1)', [leased])).rows, []);
+    const normalProject = await project(db, 'Independent legacy route', 0);
+    const normalFollowup = (await legacyFollowup(db, normalProject)).rows[0].id;
+    const normal = await approveLegacyMail(db, normalFollowup, 'Normal check-in', 'Other project');
+    assert.deepEqual((await db.query('select id from studio_claim_mail()')).rows, [{ id: normal }], 'held oldest item cannot starve the queue');
+    const expired = await state(leased);
+    assert.equal(expired.status, 'attention');
+    assert.equal(expired.attempts, 1);
+    assert.deepEqual(expired.approval_snapshot.body, 'Approved old referral');
+    assert.match(expired.failure_reason ?? '', /named handover/i);
+
+    await db.query("update studio_outbox set status='attention',claim_token=null where id=$1", [normal]);
+    await actor(db, owner);
+    assert.deepEqual((await db.query('select id from studio_retryable_mail() where id=$1', [normal])).rows, [{ id: normal }]);
+    assert.deepEqual((await db.query('select id from studio_retry_mail($1)', [normal])).rows, [{ id: normal }]);
+    await actor(db, null);
+    await db.query("update studio_outbox set status='attention',claim_token=null where id=$1", [normal]);
+    assert.deepEqual((await db.query('select id from studio_api_claim_mail($1)', [normal])).rows, [{ id: normal }]);
+  } finally { await db.close(); }
+});

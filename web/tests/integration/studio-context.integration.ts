@@ -176,6 +176,81 @@ try {
     assert.equal((await fixture.query('select * from public.studio_retry_mail($1)', [original.id])).rows.length, 0);
     await fixture.exec('reset role');
   });
+  await test('criteria revision holds both approval routes until a claimed internal re-draft finishes', async () => {
+    await fixture.exec('reset role');
+    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2' })]);
+    const sections = JSON.stringify({ summary: 'Previously reviewed', nextAction: 'Review', draft: 'Original words', missing: [] });
+    type Draft = { id: string; approval_revision: string; status: string };
+    const makeDraft = async (title: string, draft: string | null) => (await fixture.query<Draft>(
+      "insert into studio_tasks(title,detail,lane,agent,status,created_by,work_goal,draft_sections) values ($1,'Fixture','Home','meredith','review',$2,'Initial goal',$3::jsonb) returning id,approval_revision,status",
+      [title,owner,draft])).rows[0];
+    const edited = await makeDraft('Material criteria', sections);
+    const unworked = await makeDraft('Not yet drafted', null);
+    const approved = await makeDraft('Retain prior approval', sections);
+    const paused = await makeDraft('Keep the question pause', sections);
+    const { rows: [template] } = await fixture.query<{id: string}>(
+      "insert into studio_email_templates(name,use_case,status,version) values('Fixture','general','approved',1) returning id");
+    await fixture.query("insert into studio_email_template_revisions(template_id,revision,subject,body,change_note,status) values($1,1,'Template fixture','Template copy','Fixture creation','approved')", [template.id]);
+    await fixture.exec('set role authenticated');
+    const status = async (task: string) => (await fixture.query<Draft>(
+      'select id,approval_revision,status from studio_tasks where id=$1', [task])).rows[0];
+    const criteria = async (task: string, goal: string, outcome: string) => (await fixture.query<{saved: boolean}>(
+      'select public.studio_set_task_acceptance($1,$2,$3) as saved', [task,goal,outcome])).rows[0].saved;
+    const approve = async (task: Draft) => (await fixture.query<{result: string}>(
+      "select public.studio_approve_review_email($1,$2,'criteria@example.invalid','Reviewed fixture','Original words',null,'Desk <desk@example.invalid>') as result",
+      [task.id,task.approval_revision])).rows[0].result;
+    const templateMail = async (task: string) => (await fixture.query<{id: string | null}>(
+      "select public.studio_queue_template_mail($1,$2,'criteria@example.invalid','{}'::jsonb) as id", [task,template.id])).rows[0].id;
+    assert.equal(await criteria(edited.id, ' Initial goal ', ''), true);
+    assert.equal((await status(edited.id)).approval_revision, edited.approval_revision);
+    assert.equal(await criteria(unworked.id, 'First work goal', 'Content matches the brief'), true);
+    assert.ok(await templateMail(unworked.id));
+    assert.equal(await approve(approved), 'queued');
+    assert.equal(await criteria(approved.id, 'Do not alter active approval', ''), false);
+    assert.equal(await criteria(edited.id, 'Revised goal', 'Check the new terms'), true);
+    assert.equal((await status(edited.id)).status, 'review');
+    assert.equal(await approve(edited), 'stale');
+    const refreshedWhileHeld = await status(edited.id);
+    await assert.rejects(approve(refreshedWhileHeld), /Re-draft after changing the task criteria/);
+    await assert.rejects(templateMail(edited.id), /Re-draft after changing the task criteria/);
+    await assert.rejects(fixture.query(
+      "insert into studio_outbox(task_id,recipient,subject,body) values($1,'criteria@example.invalid','Direct task mail','Old copy')",
+      [edited.id]), /Re-draft after changing the task criteria/);
+
+    await fixture.exec('reset role');
+    await fixture.query("update studio_outbox set status='sent' where task_id=$1", [approved.id]);
+    const outbox = async () => (await fixture.query('select * from studio_outbox where task_id=$1', [approved.id])).rows[0];
+    const frozen = await outbox();
+    await fixture.exec('set role authenticated');
+    assert.equal(await criteria(approved.id, 'New criteria after issue', ''), true);
+    assert.deepEqual(await outbox(), frozen);
+    const reDraft = async (task: string) => (await fixture.query<{queued: boolean}>(
+      'select public.studio_redraft_for_criteria($1) as queued', [task])).rows[0].queued;
+    assert.equal(await reDraft(approved.id), false);
+    assert.ok((await fixture.query<{id: string}>("select public.studio_raise_task_question($1,'Which material was agreed?') as id", [paused.id])).rows[0].id);
+    assert.equal(await criteria(paused.id, 'Compare agreed materials', ''), true);
+    assert.equal(await reDraft(paused.id), false);
+    assert.equal((await status(paused.id)).status, 'review');
+    assert.equal(await reDraft(edited.id), true);
+
+    await fixture.exec('set role service_role');
+    const { rows: [claimed] } = await fixture.query<{claim_token: string}>(
+      'select claim_token from public.studio_claim_task($1)', [edited.id]);
+    assert.ok(claimed.claim_token);
+    await fixture.exec('set role authenticated');
+    assert.equal(await criteria(edited.id, 'Do not edit an active claim', ''), false);
+    await fixture.exec('set role service_role');
+    await assert.rejects(fixture.query(
+      'update studio_tasks set context_criteria_needs_redraft=false where id=$1', [edited.id]), /Save a new reviewed draft/);
+    await fixture.query(
+      "update studio_tasks set status='review',result='Review against revised criteria',draft_sections=$3::jsonb,context_criteria_needs_redraft=false,claim_token=null where id=$1 and claim_token=$2",
+      [edited.id,claimed.claim_token,JSON.stringify({ summary: 'Revised evidence', nextAction: 'Review', draft: 'New words', missing: [] })]);
+    await fixture.exec('set role authenticated');
+    assert.equal(await approve(edited), 'stale');
+    assert.equal(await approve(refreshedWhileHeld), 'stale');
+    assert.ok(await templateMail(edited.id));
+    await fixture.exec('reset role');
+  });
 } finally {
   await fixture.close();
 }

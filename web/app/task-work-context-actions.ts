@@ -25,3 +25,12 @@ export async function requestEvidenceRecheck(form: FormData) {
   if (data && !error) startAgentWorkNow(id);
   redirect(`/?task=${id}&notice=${data && !error ? 'updated' : 'failed'}#task-evidence`);
 }
+
+export async function requestCriteriaRedraft(form: FormData) {
+  const { db } = await requireMember();
+  const id = String(form.get('task'));
+  if (!isEnquiryId(id) || !modelConfigured()) redirect('/?notice=invalid');
+  const { data, error } = await db.rpc('studio_redraft_for_criteria', { target: id });
+  if (data && !error) startAgentWorkNow(id);
+  redirect(`/?task=${id}&notice=${data && !error ? 'updated' : 'failed'}#task-evidence`);
+}

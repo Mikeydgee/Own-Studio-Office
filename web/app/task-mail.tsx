@@ -28,7 +28,7 @@ export function TaskMail({ task, mail, outbound, templates, mailboxes, waiting, 
     {mail.template_version ? <p className="muted">From an approved template, version {mail.template_version}.</p> : null}
     {mail.status === 'attention' && !waiting && <>
       <p className="muted">{mail.failure_reason ?? 'Check the sending provider before trying again.'}</p>
-      {!mail.failure_reason?.startsWith('The approved draft, recipient or sender changed.') &&
+      {!task.context_criteria_needs_redraft && !mail.failure_reason?.startsWith('The approved draft, recipient or sender changed.') &&
         <form action={retryMail}>
           <input type="hidden" name="mail" value={mail.id} />
           <input type="hidden" name="view" value="task" />

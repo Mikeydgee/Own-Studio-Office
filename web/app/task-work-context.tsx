@@ -4,21 +4,21 @@ import { systemClient } from '../lib/supabase';
 import { parseStoredWorkContext } from '../lib/studio-work-context';
 import { readWorkEvidence } from '../lib/studio-work-evidence-server';
 import { measurementLabels, type MeasurementKey } from '../lib/studio-work-evidence';
-import { requestEvidenceRecheck, saveTaskAcceptance } from './task-work-context-actions';
+import { requestCriteriaRedraft, requestEvidenceRecheck, saveTaskAcceptance } from './task-work-context-actions';
 
-export async function TaskWorkContext({ taskId, model, hasMail }: { taskId: string; model: boolean; hasMail: boolean }) {
+export async function TaskWorkContext({ taskId, model, hasMail, activeMail, waiting }: { taskId: string; model: boolean; hasMail: boolean; activeMail: boolean; waiting: boolean }) {
   const { db } = await requireMember();
   const { data: row, error } = await db.from('studio_tasks')
-    .select('id,title,detail,status,context_project_id,context_room_id,project_id,work_goal,done_when,context_draft_dependencies')
+    .select('id,title,detail,status,context_project_id,context_room_id,project_id,work_goal,done_when,context_criteria_needs_redraft')
     .eq('id', taskId).maybeSingle();
   if (error || !row) return null;
   const scope = parseStoredWorkContext(row.context_project_id ?? row.project_id, row.context_room_id);
   const [pack, check] = await Promise.all([
-    scope ? readWorkEvidence(systemClient(), scope, `${row.title} ${row.detail}`, { goal: row.work_goal, doneWhen: row.done_when }, { includePolicy: true }) : null,
+    scope ? readWorkEvidence(systemClient(), scope, [row.title, row.detail, row.work_goal, row.done_when].filter(Boolean).join(' '), { goal: row.work_goal, doneWhen: row.done_when }, { includePolicy: true }) : null,
     scope ? db.rpc('studio_task_evidence_stale', { target: taskId }) : null
   ]);
   const stale = check?.data === true;
-  const editable = ['queued', 'review', 'failed'].includes(row.status);
+  const editable = !activeMail && !row.project_id && ['queued', 'review', 'failed'].includes(row.status);
   const measurements = pack?.verifiedMeasurements ?? [];
   return <section className="panel integration" id="task-evidence" aria-labelledby="task-evidence-title">
     <h3 id="task-evidence-title">Goal and project evidence</h3>
@@ -26,7 +26,16 @@ export async function TaskWorkContext({ taskId, model, hasMail }: { taskId: stri
       <Link className="text-link" href={`/projects/${scope.projectId}/design-context`}>{pack?.project?.title ?? 'Project'}</Link>
       {pack?.room && <> · {pack.room}</>}
     </p>}
-    {editable ? <details className="mail" open={Boolean(row.work_goal || row.done_when)}>
+    {row.context_criteria_needs_redraft && <div className="notice" role="status">
+      <p>The goal or done criteria changed. The previous draft cannot be approved or retried.</p>
+      {hasMail ? <p>The existing email stays in history. Start a fresh task for corrected copy.</p>
+        : waiting ? <p>Answer the open question before re-drafting.</p>
+        : model && ['review', 'failed'].includes(row.status) && <form action={requestCriteriaRedraft}>
+          <input type="hidden" name="task" value={taskId} />
+          <button className="button secondary">Re-draft with current criteria</button>
+        </form>}
+    </div>}
+    {row.project_id ? <p className="muted">This project review extracts facts from the source brief.</p> : editable ? <details className="mail" open={Boolean(row.work_goal || row.done_when)}>
       <summary>Goal and done criteria</summary>
       <form action={saveTaskAcceptance} className="stack">
         <input type="hidden" name="task" value={taskId} />
@@ -42,7 +51,7 @@ export async function TaskWorkContext({ taskId, model, hasMail }: { taskId: stri
       {(check?.error || pack?.available === false) && <p className="notice" role="status">Project evidence could not be checked in full.</p>}
       {stale && <div className="notice">
         <p>This draft needs rechecking before approval. Its measurement source changed or could not be checked.</p>
-        {model && !hasMail && row.context_project_id && row.status === 'review' &&
+        {model && !hasMail && !waiting && !row.context_criteria_needs_redraft && row.context_project_id && row.status === 'review' &&
           <form action={requestEvidenceRecheck}><input type="hidden" name="task" value={taskId} />
             <button className="button secondary">Recheck the draft</button>
           </form>}

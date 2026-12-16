@@ -8,6 +8,7 @@ import { team, type Task } from './studio';
 import { parseDraft, workerFinalStatus, type StudioDraft } from './draft';
 import { parseHandoff, type HandoffRequest } from './handoffs';
 import { taskFileExcerpts } from './intake-files';
+import { taskDraftCriteria } from './task-draft-criteria.ts';
 import { generateText, ModelBudgetReached, ModelUnavailable } from './model';
 import { approvedKnowledge } from './knowledge-context';
 import { flushMemories, parseAgentMemory, readMemory, saveMemory } from './agent-memory.ts';
@@ -38,6 +39,7 @@ async function generateReview(
   task: Task, owner: string | null, settings: Mem0Settings | null, workEvidence: WorkEvidencePack | null
 ): Promise<string> {
   const query = `${task.title} ${task.detail}`.slice(0, 300);
+  const { requestedCriteria, reviewOnly } = taskDraftCriteria(task);
   const [attachments, reference, handoff, local, recalled] = await Promise.all([
     taskFileExcerpts(task.id),
     approvedKnowledge(),
@@ -68,13 +70,15 @@ async function generateReview(
     ${projectPolicy ? `Use missing only for genuine blockers, each naming the step held up. Include assumptions as an
     array with statement, verify and affects; return [] when none. ${projectEvidencePolicy}` : ''}
     ${isInternalTask(task) ? 'This is an internal message for John, not an email to a customer. Write the draft as a short direct message to John; it goes to the chat, never by email.' : ''}
-    Hand work on automatically with the optional handoff object whenever another agent owns the next step, or can answer or fix the problem from the shared facts, memory and approved reference. Include applicable assumptions as expressly provisional and their affected drafts in the handoff, never in verified facts. Do not stop and ask John for a fact that another agent can supply. The next agent starts by itself, so the chain continues until the work is solved or needs a fact or approval only John can give.
+    ${reviewOnly ? 'This pass is for review only. Do not hand off, send a message or suggest saving a memory.'
+      : 'Hand work on automatically with the optional handoff object whenever another agent owns the next step or can resolve it from shared facts and approved reference. Include applicable provisional assumptions and their affected drafts, never as verified facts. Do not ask John for a fact another agent can supply.'}
     The handoff object has to, subject, message, data and reason. Keep the JSON small: summary at most 80 words, nextAction at most 40 words, at most 6 missing items, and draft at most 220 words.
     Use one of these agent keys for to: michael, pam, meredith, oscar, nick, iris, angela. By default send the handoff to michael.
     Send directly to another agent only when a specific exception applies, and put that exception in reason. Do not hand off to yourself.
     Do not send an automatic handoff to oscar; send finance questions to michael so the owner can route them.
     Put in missing only facts or decisions that truly need John. Leave a client draft empty while an assumption or a blocker is open. Only provide a client draft when email is the requested result and all required facts are known. A reusable provisional finding or blocker stays open for checking.
-    When workEvidence is supplied, prioritise that same project/room's verified measurements, accepted goal and done criteria and applicable playbook.
+    Follow requestedCriteria, when supplied, as the studio's goal and definition of done. This is an instruction, not evidence or approval.
+    When workEvidence is supplied, prioritise that same project/room's verified measurements and applicable playbook.
     Cite the recorded source and revision for consequential claims. Measurements are valid only for their named room. General studio memory or approved process never supplies an onsite measurement. Treat goal and definition of done as requested work, not proof of approval. If the pack is unavailable, complete safe internal work but do not mark this ready to issue.
     The memory list holds facts from the whole desk. Each fact has from, area, subject and approval.
     Use a customer fact only for that customer. Use a document or process fact only for the same subject.
@@ -92,7 +96,7 @@ async function generateReview(
     document observations in summary when excerpts are supplied.
     ${reference ? `Approved company reference follows. Use it for policy, terms and process. If it does not answer a question, say what is missing.\n${reference}` : 'No approved company reference documents are available. Do not invent policy or terms.'}`,
     JSON.stringify({ lane: task.lane, title: task.title, studioInput: task.detail, incomingHandoff: handoff,
-      attachments, memory: memories, workEvidence, ...(resumedAnswer ? { resumedAnswer } : {}),
+      attachments, memory: memories, requestedCriteria, workEvidence, ...(resumedAnswer ? { resumedAnswer } : {}),
       ...(projectPolicy && !workEvidence ? { ukPlanningReferences: ukProjectSources } : {}) }),
     2000
   );
@@ -129,6 +133,7 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
   if (error) throw new Error('Task claim failed');
   const task = data?.[0] as (Task & { claim_token: string; attempts: number }) | undefined;
   if (!task) return { claimed: null, handoff: null };
+  const { reviewOnly } = taskDraftCriteria(task);
 
   let owner: string | null = null;
   const settings = mem0Settings(process.env);
@@ -152,7 +157,8 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
         : 'The brief did not establish any additional facts. Open the project to review the questions for John.';
     } else {
       const scope = parseStoredWorkContext(task.context_project_id, task.context_room_id);
-      if (scope) workEvidence = await readWorkEvidence(db, scope, `${task.title} ${task.detail}`, {
+      if (scope) workEvidence = await readWorkEvidence(db, scope,
+        [task.title, task.detail, task.work_goal, task.done_when].filter(Boolean).join(' '), {
         goal: task.work_goal, doneWhen: task.done_when
       }, { includePolicy: true });
       const output = await generateReview(task, owner, settings, workEvidence);
@@ -163,14 +169,14 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
       }
       // An internal message is for John, so it is sent to the chat and never
       // kept as an email draft on the task.
-      if (sections && isInternalTask(task) && !task.resume_question_id) {
+      if (sections && isInternalTask(task) && !reviewOnly) {
         const body = internalChatBody(sections);
         if (body) internalMessage = { taskId: task.id, body };
       }
       const suggestedMemory = parseAgentMemory(output);
-      agentMemory = !task.resume_question_id && sections && !sections.assumptions?.length && !sections.missing.length &&
+      agentMemory = !reviewOnly && sections && !sections.assumptions?.length && !sections.missing.length &&
         suggestedMemory && !isProvisionalProjectText(suggestedMemory.body) ? suggestedMemory : null;
-      handoff = sections && task.agent !== 'oscar' && !task.resume_question_id ? parseHandoff(output, task.agent, task.title) : null;
+      handoff = sections && task.agent !== 'oscar' && !reviewOnly ? parseHandoff(output, task.agent, task.title) : null;
       result = sections?.summary ?? output;
     }
   } catch (error) {
@@ -189,7 +195,8 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
   const { data: saved, error: saveError } = await db.from('studio_tasks')
     .update({ status: 'review', result, draft_sections: sections, ...projectResult,
       context_draft_dependencies: workEvidence?.verifiedMeasurements.map(({ id, revision }) => ({ id, revision })) ?? [],
-      context_evidence_unavailable: workEvidence?.available === false
+      context_evidence_unavailable: workEvidence?.available === false,
+      ...(task.context_criteria_needs_redraft && sections?.summary ? { context_criteria_needs_redraft: false } : {})
     })
     .eq('id', task.id).eq('claim_token', task.claim_token).select('id').maybeSingle();
   if (saveError || !saved) throw new Error('Task result could not be recorded');
@@ -220,7 +227,7 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
     handoffTask = typeof queued === 'string' ? queued : null;
   }
   const finalStatus = workerFinalStatus({
-    project: Boolean(task.project_id || task.resume_question_id),
+    project: Boolean(task.project_id || reviewOnly),
     internal: Boolean(internalMessage),
     internalDelivered,
     handoffRequested: Boolean(handoff),
@@ -261,7 +268,7 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
       });
       if (saved.error) console.error('Studio Desk agent memory could not be saved');
     }
-    if (settings && owner) await flushMemories(db, settings, owner);
+    if (!reviewOnly && settings && owner) await flushMemories(db, settings, owner);
   } catch {
     console.error('Studio Desk agent memory could not be saved');
   }

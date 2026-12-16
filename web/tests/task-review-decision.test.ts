@@ -27,3 +27,11 @@ test('client reply, internal work and integration delivery are distinct decision
   const bounced = taskReviewDecision(ready, { status: 'sent', delivery_status: 'bounced' }, false, false);
   assert.equal(bounced.kind, 'delivery-attention');
 });
+
+test('a draft under old task criteria is not offered for approval even on a refreshed review', () => {
+  const held = { ...ready, context_criteria_needs_redraft: true };
+  const next = taskReviewDecision(held, undefined, false, false);
+  assert.equal(next.kind, 'criteria');
+  assert.equal(next.canApprove, false);
+  assert.equal(next.href, '#task-evidence');
+});
