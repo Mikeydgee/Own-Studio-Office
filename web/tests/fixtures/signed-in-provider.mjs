@@ -3,6 +3,7 @@
 import { generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto';
 import { createServer } from 'node:http';
 import data from './signed-in-data.json' with { type: 'json' };
+import navigation from './signed-in-navigation-data.json' with { type: 'json' };
 
 const { providerOrigin, ownerEmail, staffEmail, clientEmail, emailCode, mfaCode, projectId,
   documentId, questionId, draftTaskId, mailTaskId, staleTaskId, archivedPhrase, question } = data;
@@ -30,6 +31,49 @@ const directoryEntries = [
     client_name: `Tail fixture ${n + 1}`, client_company: null, project_title: `Fixture room ${n + 1}`
   }))
 ];
+const navigationTask = {
+  id: navigation.taskId, title: navigation.taskTitle, lane: 'Projects', agent: 'pam', status: 'review',
+  due_at: null, created_at: '2028-01-02T10:00:00Z', approval_revision: 2, context_criteria_needs_redraft: false
+};
+const fixtureQueue = [
+  ...Array.from({ length: 50 }, (_, n) => ({
+    id: `91100000-0000-4000-8000-${String(n + 1).padStart(12, '0')}`,
+    title: `Newer fixture task ${n + 1}`, lane: 'Projects', agent: 'pam', status: 'review', due_at: null,
+    created_at: new Date(Date.parse(time) - n * 60_000).toISOString()
+  })),
+  { ...navigationTask, id: navigation.otherTaskId, title: 'Different handoff task', agent: 'meredith', created_at: time },
+  navigationTask
+];
+const decisionMetadata = {
+  kind: 'design', detail: 'Existing design change fixture.', needed_by: null, blocks_work: false,
+  cost_impact_pence: null, programme_days: null, version: 2, drawing: null,
+  resolved_by: '10000000-0000-4000-8000-000000000001',
+  client_visible: false, resolved_at: null, outcome_evidence: null, outcome_on: null
+};
+const fixtureDecisions = [
+  { ...decisionMetadata, id: navigation.openDecisionId, title: navigation.openTitle, status: 'open',
+    project_id: projectId, project: { title: 'Blue room' }, blocks_work: true, needed_by: '2027-02-15', created_at: time },
+  { ...decisionMetadata, id: navigation.historyDecisionId, title: navigation.historyTitle, status: 'approved',
+    project_id: projectId, project: { title: 'Blue room' }, outcome_evidence: navigation.historyEvidence,
+    outcome_on: '2027-01-12', resolved_at: '2027-01-12T10:30:00Z', created_at: '2027-01-10T09:00:00Z' },
+  { ...decisionMetadata, id: navigation.otherDecisionId, title: navigation.otherHistoryTitle, status: 'declined',
+    project_id: data.otherProjectId, project: { title: 'Red room' }, outcome_evidence: 'Unrelated fixture sample.',
+    outcome_on: '2027-01-14', resolved_at: '2027-01-14T14:30:00Z', created_at: '2027-01-10T09:01:00Z' },
+  ...Array.from({ length: 15 }, (_, n) => ({
+    ...decisionMetadata, id: `91200000-0000-4000-8000-${String(n + 1).padStart(12, '0')}`,
+    title: `Earlier fixture decision ${n + 1}`, status: 'withdrawn', project_id: projectId, project: { title: 'Blue room' },
+    outcome_evidence: 'Older archived fixture sample.', outcome_on: '2026-12-10',
+    resolved_at: new Date(Date.parse('2026-12-10T12:00:00Z') - n * 60_000).toISOString(),
+    created_at: '2026-12-01T09:00:00Z'
+  }))
+];
+const fixtureHandoff = {
+  id: '91000000-0000-4000-8000-000000000009', chain_id: '91000000-0000-4000-8000-000000000009',
+  parent_id: null, source_task_id: navigation.otherTaskId, task_id: navigation.taskId, hop: 1, from_agent: 'meredith',
+  to_agent: 'pam', subject: navigation.handoffSubject, message: 'Recorded internal sample handoff.', payload: {},
+  exception_reason: null, sensitive: false, status: 'completed', created_by: '10000000-0000-4000-8000-000000000001',
+  created_at: '2028-01-07T10:00:00Z', accepted_at: '2028-01-07T11:00:00Z', completed_at: '2028-01-07T12:00:00Z'
+};
 const emails = [ownerEmail, staffEmail, clientEmail];
 const actors = emails.map((email, index) => ({
   email, id: `10000000-0000-4000-8000-00000000000${index + 1}`,
@@ -53,6 +97,7 @@ export async function startProvider() {
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
   let shared = true;
   let intakeMode = 'off';
+  let navigationActive = false;
   const newIntakeCounts = () => ({ clientAttempts: 0, projectAttempts: 0, clientsCreated: 0, projectsCreated: 0,
     outboxWrites: 0, inviteAttempts: 0, publishAttempts: 0 });
   let intakeCounts = newIntakeCounts();
@@ -82,8 +127,8 @@ export async function startProvider() {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', providerOrigin);
     const path = url.pathname;
-    const put = (json, status = 200) => {
-      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-range': '*/0' });
+    const put = (json, status = 200, range = '*/0') => {
+      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-range': range });
       res.end(req.method === 'HEAD' ? '' : JSON.stringify(json));
     };
     const fail = (status, message) => put({ message }, status);
@@ -109,6 +154,13 @@ export async function startProvider() {
           intakeCounts = newIntakeCounts();
         }
         return put(intakeCounts);
+      }
+      if (path === '/__fixture/navigation' && req.method === 'POST') {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        const state = url.searchParams.get('state');
+        if (!['active', 'off'].includes(state)) return fail(400, 'Unknown navigation fixture state');
+        navigationActive = state === 'active';
+        return put({ active: navigationActive });
       }
       if (![publishableKey, secretKey].includes(req.headers.apikey)) return fail(401, 'Not a fixture API key');
       if (path === '/auth/v1/.well-known/jwks.json') return put({ keys: [jwk] });
@@ -165,6 +217,8 @@ export async function startProvider() {
           case 'studio_auth_session_active': return put(active);
           case 'studio_auth_session_touch': return put(null);
           case 'studio_nav_counts': return put(studio && actor.studioRole === 'owner' ? { questions: 1, today: 14, handoffs: 12 } : {});
+          case 'studio_task_handoffs': return put(studio && navigationActive && input.target === navigation.taskId
+            ? [fixtureHandoff] : []);
           case 'studio_apply_robin_intake': {
             if (!studio || actor.studioRole !== 'owner' || input.p_reply !== intake.replyId
               || !['active', 'retry', 'client-only'].includes(intakeMode)) return fail(403, 'Owner fixture access only');
@@ -222,6 +276,14 @@ export async function startProvider() {
       const filters = url.searchParams;
       const table = path.split('/').at(-1);
       let rows = [];
+      let range;
+      const pageRows = (items) => {
+        const offset = Number(filters.get('offset') ?? 0);
+        const limit = Number(filters.get('limit') ?? items.length);
+        const shown = items.slice(offset, offset + limit);
+        range = shown.length ? `${offset}-${offset + shown.length - 1}/${items.length}` : `*/${items.length}`;
+        return shown;
+      };
       if (table === 'studio_members' && actor?.studioRole && filters.get('user_id') === `eq.${actor.id}`
         && filters.get('enabled') === 'eq.true') rows = [{ role: actor.studioRole }];
       if (studio && actor.studioRole === 'owner' && table === 'studio_chat_messages' && intakeMode !== 'off'
@@ -248,6 +310,38 @@ export async function startProvider() {
         draft_sections: { draft: 'Please check the samples before Friday.', summary: 'Foundry samples.',
           nextAction: 'Confirm the exact wording.', missing: [] }
       }];
+      if (studio && navigationActive && table === 'studio_tasks' && filters.get('id') === `eq.${navigation.taskId}`) rows = [{
+        ...navigationTask, detail: 'Check the existing oak finish against its signed fixture sample.',
+        source_email: null, project_id: projectId, reopen_reason: 'Review again after fixture sample renewed',
+        draft_sections: { draft: '', summary: 'Fixture oak finish review.', nextAction: 'Check the sample card.', missing: [] }
+      }];
+      if (studio && navigationActive && table === 'studio_tasks' && filters.get('id')?.startsWith('in.')) {
+        const ids = new Set(filters.get('id').slice(4, -1).split(','));
+        rows = fixtureQueue.filter(row => ids.has(row.id));
+      }
+      if (studio && navigationActive && table === 'studio_tasks'
+        && !filters.has('id') && !filters.has('project_id') && filters.get('select') === 'id,title,lane,agent,status,due_at') {
+        rows = pageRows(fixtureQueue.filter(row => {
+          const status = filters.get('status');
+          const agent = filters.get('agent');
+          const due = filters.get('due_at');
+          return (!agent || agent === `eq.${row.agent}`) && (!status || status === `eq.${row.status}`
+            || (status.startsWith('neq.') && status !== `neq.${row.status}`)
+            || (status.startsWith('in.') && status.slice(4, -1).split(',').includes(row.status)))
+            && (due !== 'not.is.null' || row.due_at !== null);
+        }).sort((a,b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)));
+      }
+      if (studio && navigationActive && table === 'studio_events') {
+        const task = filters.get('task_id');
+        if (task === `eq.${navigation.taskId}`) rows = [{
+          id: '91000000-0000-4000-8000-000000000007', task_id: navigation.taskId,
+          actor: actors[0].id, action: navigation.taskOutcome, at: '2028-01-08T14:30:00Z', detail: 'pam'
+        }];
+        if (task === `eq.${navigation.otherTaskId}`) rows = [{
+          id: '91000000-0000-4000-8000-000000000008', task_id: navigation.otherTaskId,
+          actor: actors[0].id, action: navigation.otherTaskOutcome, at: '2028-01-08T14:31:00Z', detail: 'Unrelated task'
+        }];
+      }
       if (studio && table === 'studio_events' && mailTask) rows = [{
         id: 'fixture-mail-event', task_id: filters.get('task_id').slice(3), actor: null,
         action: 'Email needs attention', at: time, detail: 'owner-only mail id'
@@ -268,6 +362,11 @@ export async function startProvider() {
       }];
       if (studio && table === 'studio_projects') {
         const entry = directoryEntries.find(row => filters.get('id') === `eq.${row.project_id}`);
+        if (navigationActive && filters.get('select') === 'id,title,project_type,location,current_stage,status'
+          && !filters.has('id')) rows = directoryEntries.slice(0,2).map(({project_id, project_title}) => ({
+          id: project_id, title: project_title, project_type: 'Residential', location: 'Fixture address area',
+          current_stage: 1, status: 'active'
+        }));
         if (entry) rows = [{ id: entry.project_id, title: entry.project_title, client_name: entry.client_name,
           client_company: entry.client_company, project_type: 'Residential', status: 'active', current_stage: 0,
           rooms: [], team: [], progress: 0, version: 1, updated_at: time, created_at: time }];
@@ -278,6 +377,17 @@ export async function startProvider() {
           client_company: intake.draft.clientCompany, status: 'active', current_stage: 0, rooms: [], team: [],
           progress: 0, version: 1, updated_at: time, created_at: time
         }];
+      }
+      if (studio && navigationActive && table === 'studio_handoffs') rows = [fixtureHandoff];
+      if (studio && navigationActive && table === 'studio_project_decisions') {
+        const forProject = filters.get('project_id');
+        const status = filters.get('status');
+        const exact = filters.get('id');
+        const result = fixtureDecisions.filter(row =>
+          (!forProject || forProject === `eq.${row.project_id}`) && (!exact || exact === `eq.${row.id}`)
+          && (!status || status === `eq.${row.status}` || (status.startsWith('neq.') && status !== `neq.${row.status}`)
+            || (status.startsWith('in.') && status.slice(4, -1).split(',').includes(row.status))));
+        rows = pageRows(result);
       }
       if (studio && table === 'studio_documents' && filters.get('id') === `eq.${documentId}`)
         rows = [{ id: documentId, title: 'Foundry materials specification', version: 2 }];
@@ -294,7 +404,7 @@ export async function startProvider() {
         (matches('limestone') || filters.get('id') === `eq.${questionId}`)) rows = [
         { id: questionId, question, category: 'timing', status: 'waiting', created_at: time, answer: 'Internal owner note' }
       ];
-      return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (rows[0] ?? null) : rows);
+      return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (rows[0] ?? null) : rows, 200, range);
     } catch {
       return fail(500, 'Fixture received an unexpected request');
     }
