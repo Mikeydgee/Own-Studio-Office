@@ -1,5 +1,6 @@
 import { estimatePrompt, type ClientEstimateRange } from '../../../../lib/client-estimate';
 import { sessionClient } from '../../../../lib/supabase';
+import { londonTime } from '../../../../lib/studio-time';
 import { changeStatus, clientReviewPrice, quoteVat, type ClientReviewBundle, type ClientReviewItem } from '../../../../lib/client-review';
 import { requestVariation, respondReview } from './actions';
 
@@ -31,6 +32,8 @@ export async function ClientReviews({ project, bundle }: { project: string; bund
       // An optional estimate read must not conceal the actual decision record.
     }
   }
+  // The approval RPC permits a response through the entire London deadline day.
+  const today = londonTime().date;
   return <>
     <section className="panel" id="client-decisions" aria-labelledby="client-decisions-heading">
       <h2 id="client-decisions-heading">Design decisions and quotes</h2>
@@ -39,6 +42,8 @@ export async function ClientReviews({ project, bundle }: { project: string; bund
           <h3>{review.title} · Revision {review.revision}</h3>
           <ExactTerms review={review} />
           {review.outcome ? <p>{review.outcome === 'accepted' ? 'Accepted' : 'Declined'}. See the receipt below.</p>
+            : review.response_by && review.response_by < today
+            ? <p>The response deadline has passed. Ask the studio for an updated revision.</p>
             : <form className="stack" action={respondReview}>
               <input type="hidden" name="project" value={project} />
               <input type="hidden" name="review" value={review.id} />
