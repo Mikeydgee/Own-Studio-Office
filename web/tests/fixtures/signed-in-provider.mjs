@@ -115,15 +115,26 @@ export async function startProvider() {
     outboxWrites: 0, inviteAttempts: 0, publishAttempts: 0 });
   let intakeCounts = newIntakeCounts();
   let emailMode = 'off';
-  const newEmailCounts = () => ({ applyAttempts: 0, commits: 0, outboxWrites: 0, accountWrites: 0,
+  const newEmailCounts = () => ({ stageAttempts: 0, profileWrites: 0, applyAttempts: 0, commits: 0, outboxWrites: 0, accountWrites: 0,
     invitationAttempts: 0, otpRequests: 0, projectPublicationAttempts: 0 });
   let emailCounts = newEmailCounts();
-  const currentEmail = () => emailCounts.commits ? change.newEmail : change.oldEmail;
-  const emailRow = () => ({ reply_id: change.replyId, client_id: change.clientId, client_name: change.clientName,
-    old_email: change.oldEmail, new_email: change.newEmail, projects: emailProjects,
-    applied_at: emailCounts.commits ? time : null, legacy_project_links: 1, legacy_sourcing_links: 0 });
+  const initialContact = () => ({ id: change.clientId, display_name: change.clientName, company: null,
+    phone: null, contact_preference: null, private_notes: null, contact_version: 1, created_at: time });
+  const contactFields = input => ({ display_name: input.p_display_name, company: input.p_company,
+    phone: input.p_phone, contact_preference: input.p_contact_preference, private_notes: input.p_private_notes });
+  let contact = initialContact();
+  let added = null;
+  let composed = [];
+  let stagedReply = null;
+  let holdPreview = false;
+  const isComposing = () => emailMode === 'compose' || emailMode === 'blank';
+  const initialEmail = () => emailMode === 'blank' ? null : change.oldEmail;
+  const currentEmail = () => emailCounts.commits ? change.newEmail : initialEmail();
+  const emailRow = () => ({ reply_id: stagedReply, client_id: change.clientId, client_name: contact.display_name,
+    old_email: initialEmail(), new_email: change.newEmail, projects: initialEmail() ? emailProjects : [],
+    applied_at: emailCounts.commits ? time : null, legacy_project_links: initialEmail() ? 1 : 0, legacy_sourcing_links: 0 });
   function rotateViewerRows(address) {
-    if (emailMode === 'off' || !isRotationEmail(address)) return [];
+    if (emailMode === 'off' || !initialEmail() || !isRotationEmail(address)) return [];
     return [...(address === currentEmail() ? emailProjects : []),
       ...(address === change.oldEmail ? [unrelatedEmailProject] : [])];
   }
@@ -216,15 +227,24 @@ export async function startProvider() {
         if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
         if (req.method === 'POST') {
           const next = url.searchParams.get('state');
-          if (!['active', 'retry', 'off'].includes(next)) return fail(400, 'Unknown email fixture state');
+          if (next === 'release-preview' && holdPreview) {
+            holdPreview = false;
+            return put({ released: true });
+          }
+          if (!['active', 'retry', 'off', 'compose', 'blank'].includes(next)) return fail(400, 'Unknown email fixture state');
           emailMode = next;
           emailCounts = newEmailCounts();
+          contact = initialContact();
+          added = null;
+          composed = [];
+          holdPreview = next === 'blank';
+          stagedReply = ['active', 'retry'].includes(next) ? change.replyId : null;
           for (const [sid, uid] of activeSessions) {
             if (actors.some(person => person.id === uid && isRotationEmail(person.email))) activeSessions.delete(sid);
           }
           for (const address of [change.oldEmail, change.newEmail]) pendingEmail.delete(address);
         }
-        return put({ ...emailCounts, address: currentEmail(), viewerAddress: currentEmail() });
+        return put({ ...emailCounts, address: currentEmail(), viewerAddress: initialEmail() ? currentEmail() : null });
       }
       if (![publishableKey, secretKey].includes(req.headers.apikey)) return fail(401, 'Not a fixture API key');
       if (path === '/auth/v1/.well-known/jwks.json') return put({ keys: [jwk] });
@@ -235,7 +255,7 @@ export async function startProvider() {
       const client = active && actor?.email === clientEmail && shared;
       const rotatedViews = active ? rotateViewerRows(actor.email) : [];
       let input = {};
-      if (req.method === 'POST') {
+      if (req.method === 'POST' || req.method === 'PATCH') {
         let raw = '';
         for await (const chunk of req) raw += chunk;
         input = raw ? JSON.parse(raw) : {};
@@ -311,6 +331,46 @@ export async function startProvider() {
       }
       if (path.startsWith('/rest/v1/rpc/')) {
         switch (path.split('/').at(-1)) {
+          case 'studio_owner_saved_clients': {
+            if (!studio || actor.studioRole !== 'owner') return fail(403, 'Owner fixture access only');
+            if (!isComposing() || input.p_after) return put([]);
+            const term = input.p_term.trim().toLowerCase();
+            const records = [added, { ...contact, email: currentEmail() }].filter(Boolean);
+            return put(records.filter(row => row.display_name.toLowerCase().includes(term)
+              || row.company?.toLowerCase().includes(term) || row.email === term)
+              .map(({ id, display_name, company }) => ({ id, display_name, company })));
+          }
+          case 'studio_create_client_contact': {
+            if (!isComposing() || !studio || actor.studioRole !== 'owner' || !input.p_request
+              || Object.keys(input).length !== 7 || added) return fail(409, 'One new owner contact expected');
+            added = { ...initialContact(), ...contactFields(input), id: input.p_request, email: input.p_email };
+            emailCounts.profileWrites++;
+            const result = { status: 'created', client_id: added.id };
+            return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? result : [result]);
+          }
+          case 'studio_update_client_contact': {
+            if (!isComposing() || !studio || actor.studioRole !== 'owner' || input.p_client !== change.clientId
+              || input.p_expected_version !== contact.contact_version || Object.keys(input).length !== 7)
+              return fail(409, 'Exact owner contact version required');
+            contact = { ...contact, ...contactFields(input), contact_version: contact.contact_version + 1 };
+            emailCounts.profileWrites++;
+            const result = { status: 'updated', contact_version: contact.contact_version };
+            return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? result : [result]);
+          }
+          case 'studio_stage_robin_client_email_change': {
+            emailCounts.stageAttempts++;
+            const reply = composed.find(row => row.id === input.p_reply && row.author === 'michael' && row.state === 'thinking');
+            const ownerMessage = composed.find(row => row.id === reply?.reply_to_owner_id && row.author === 'owner');
+            const exactName = input.p_client_name === contact.display_name && input.p_client === null && input.p_old_email === null;
+            const exactLink = input.p_client === contact.id && input.p_client_name === null && input.p_old_email === (currentEmail() ?? '[none]');
+            if (!isComposing() || req.headers.apikey !== secretKey || !reply || !ownerMessage || reply.studio_project_id
+              || ownerMessage.studio_project_id || reply.context_room_id || ownerMessage.context_room_id
+              || !(exactName || exactLink) || input.p_new_email !== change.newEmail || stagedReply)
+              return fail(409, 'Expected one exact unscoped request');
+            stagedReply = reply.id;
+            const result = { ...emailRow(), status: 'ready', applied: false };
+            return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? result : [result]);
+          }
           case 'studio_auth_throttle_take': return put(true);
           case 'studio_auth_session_active':
             if (actor?.email === ownerEmail && chatFileMode === 'unavailable') return fail(503, 'Synthetic session lookup outage');
@@ -322,7 +382,7 @@ export async function startProvider() {
             ? [fixtureHandoff] : []);
           case 'studio_apply_robin_client_email_change': {
             if (!studio || actor.studioRole !== 'owner' || emailMode === 'off'
-              || Object.keys(input).length !== 1 || input.p_reply !== change.replyId)
+              || Object.keys(input).length !== 1 || !stagedReply || input.p_reply !== stagedReply)
               return fail(403, 'Exact owner email confirmation required');
             emailCounts.applyAttempts++;
             if (emailMode === 'retry' && emailCounts.applyAttempts === 1)
@@ -410,6 +470,29 @@ export async function startProvider() {
       }
       if (req.headers.apikey === secretKey && path === '/rest/v1/studio_tasks' && req.method === 'POST'
         && input.source_event === `booking:${pendingBooking?.id}`) return put({ id: '20000000-0000-4000-8000-000000000098' }, 201);
+      // Compose mode starts with no chat or preview. Exercise the real send
+      // action, background reply and polling instead of seeding an answer.
+      if (isComposing() && path === '/rest/v1/studio_chat_messages') {
+        const service = req.headers.apikey === secretKey;
+        if (service && req.method === 'POST' && input.owner_user_id === actors[0].id) {
+          const row = { ...input, id: randomUUID(), created_at: new Date().toISOString(), needs_input: false };
+          composed.unshift(row);
+          return put(row, 201);
+        }
+        const matches = composed.filter(row => [...url.searchParams].every(([key, value]) =>
+          value.startsWith('eq.') ? row[key] === value.slice(3) : value !== 'is.null' || row[key] == null));
+        if (service && req.method === 'PATCH' && matches.length === 1) {
+          Object.assign(matches[0], input);
+          return put(null);
+        }
+        if (req.method === 'GET' && (service || (studio && actor.studioRole === 'owner'))) {
+          // Hold the first-email card until the test sees its pinned thinking bubble.
+          const selected = matches.slice(0, Number(url.searchParams.get('limit') ?? matches.length))
+            .map(row => holdPreview && !service && row.id === stagedReply ? { ...row, state: 'thinking', body: '' } : row);
+          return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (selected[0] ?? null) : selected);
+        }
+        return fail(403, 'Unexpected synthetic chat request');
+      }
       if (!path.startsWith('/rest/v1/') || !['GET', 'HEAD'].includes(req.method)) return fail(404, 'Endpoint not in fixture');
       const filters = url.searchParams;
       const table = path.split('/').at(-1);
@@ -431,13 +514,13 @@ export async function startProvider() {
           ? 'Create client and project for Morgan Fixture now.' : 'I have the client and project details ready to check.',
         state: 'sent', attachments: [], created_at: time, needs_input: false, owner_user_id: actor.id
       }];
-      if (studio && actor.studioRole === 'owner' && table === 'studio_chat_messages' && emailMode !== 'off'
+      if (studio && actor.studioRole === 'owner' && table === 'studio_chat_messages' && ['active', 'retry'].includes(emailMode)
         && (!filters.get('id') || filters.get('id') === `eq.${change.replyId}`) && !filters.has('task_id')) rows = [{
         id: change.replyId, author: 'michael', body: 'I prepared the exact client email change for you to review.',
         state: 'sent', attachments: [], created_at: time, needs_input: false, owner_user_id: actor.id
       }];
-      if (studio && actor.studioRole === 'owner' && table === 'studio_robin_client_email_changes' && emailMode !== 'off'
-        && filters.get('reply_id')?.includes(change.replyId)) rows = [emailRow()];
+      if (studio && actor.studioRole === 'owner' && table === 'studio_robin_client_email_changes' && stagedReply
+        && filters.get('reply_id')?.includes(stagedReply)) rows = [emailRow()];
       if (studio && actor.studioRole === 'owner' && table === 'studio_robin_intake_drafts'
         && ['active', 'retry', 'client-only'].includes(intakeMode) && filters.get('reply_id')?.includes(intake.replyId)) rows = [{
         reply_id: intake.replyId,
@@ -507,9 +590,9 @@ export async function startProvider() {
         company: intake.draft.clientCompany, created_at: time
       }];
       if (studio && actor.studioRole === 'owner' && table === 'studio_clients' && emailMode !== 'off'
-        && filters.get('id') === `eq.${change.clientId}`) rows = [{
-        id: change.clientId, display_name: change.clientName, email: currentEmail(), company: null, created_at: time
-      }];
+        && filters.get('id') === `eq.${change.clientId}`) rows = [{ ...contact, email: currentEmail() }];
+      if (studio && actor.studioRole === 'owner' && table === 'studio_clients' && added
+        && filters.get('id') === `eq.${added.id}`) rows = [added];
       if (studio && table === 'studio_projects') {
         const entry = directoryEntries.find(row => filters.get('id') === `eq.${row.project_id}`);
         if (navigationActive && filters.get('select') === 'id,title,project_type,location,current_stage,status'
@@ -539,8 +622,10 @@ export async function startProvider() {
             || (status.startsWith('in.') && status.slice(4, -1).split(',').includes(row.status))));
         rows = pageRows(result);
       }
-      if (studio && actor.studioRole === 'owner' && table === 'studio_projects' && emailMode !== 'off') {
+      if (((studio && actor.studioRole === 'owner') || req.headers.apikey === secretKey)
+          && table === 'studio_projects' && emailMode !== 'off') {
         const emailRecords = emailProjects.filter(row => filters.get('id') === `eq.${row.project_id}`
+          || (isComposing() && filters.get('select') === 'id,title' && !filters.has('id'))
           || filters.get('intake_client_id') === `eq.${change.clientId}`);
         if (emailRecords.length) rows = emailRecords.map(row => ({ id: row.project_id, title: row.title,
           project_type: 'Residential', intake_client_id: change.clientId, client_name: change.clientName,

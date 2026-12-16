@@ -15,6 +15,7 @@ try {
       RESEND_API_KEY: 'fixture-render-settings-only',
       STUDIO_ROBIN_HOME_ENABLED: 'true',
       STUDIO_ROBIN_INTAKE_ENABLED: 'true',
+      STUDIO_PROJECT_CONTEXT_ENABLED: 'true',
       STUDIO_ROBIN_CLIENT_EMAIL_CHANGE_ENABLED: 'true',
       STUDIO_CLIENT_VIEWER_ENABLED: 'true',
       STUDIO_CLIENT_VIEWER_OTP_ENABLED: 'true'
