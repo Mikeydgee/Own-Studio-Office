@@ -8,12 +8,13 @@ import type { EmailTemplate } from '../lib/email-template';
 import type { Mailbox } from '../lib/mailboxes';
 
 /** The task's mail history and the owner's approved send path. */
-export function TaskMail({ task, mail, outbound, templates, mailboxes, waiting, internal }: {
-  task: Task; mail?: Mail; outbound: boolean; templates: EmailTemplate[]; mailboxes: Mailbox[];
+export function TaskMail({ task, mail, outbound, owner, templates, mailboxes, waiting, internal }: {
+  task: Task; mail?: Mail; outbound: boolean; owner: boolean; templates: EmailTemplate[]; mailboxes: Mailbox[];
   waiting: boolean; internal: boolean;
 }) {
-  // An internal message goes to the chat, never to a customer by email.
-  if (internal && !mail) return null;
+  // Private recipient, message and delivery details come from the owner-only outbox.
+  // Staff see permitted events in the separate task History panel.
+  if (!owner || (internal && !mail)) return null;
   const sendMailboxes = mailboxes.filter((mailbox) => mailbox.enabled && mailbox.send_agents.includes(task.agent));
   const defaultMailbox = sendMailboxes.find((mailbox) => mailbox.id === task.mailbox_id)?.id ?? '';
   const sentFrom = mail?.mailbox_id ? mailboxes.find((mailbox) => mailbox.id === mail.mailbox_id) : null;

@@ -28,13 +28,17 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
   const waiting = taskQuestionBlocked(taskQuestion);
   const internal = isInternalTask(task);
   const draft = task.draft_sections?.draft?.trim() ?? '';
-  const decision = taskReviewDecision(task, mail, waiting, internal);
+  const visibleMail = owner ? mail : undefined;
+  const decision = taskReviewDecision(task, visibleMail, waiting, internal);
   const showActions = !preview || handoffs.length > 0 || !!taskQuestion;
   return <section className="review panel" aria-labelledby="review-title" id="review">
     <div className="panel-heading">
       <div><p className="eyebrow">{task.lane} · {team[task.agent].name}</p><h2 id="review-title">{task.title}</h2></div>
       <span className="status" data-status={task.status}>{taskStatusLabel[task.status]}</span>
     </div>
+    {!owner && !preview && !internal && <p className="muted">
+      {draft && decision.canApprove && 'Read-only email draft. '}Only the studio owner can prepare, approve or send a client email.
+    </p>}
     {decision.kind !== 'idle' && <section className="review-message" aria-labelledby="task-decision-heading">
       <p className="eyebrow">Next decision</p>
       <h3 id="task-decision-heading">{decision.title}</h3>
@@ -63,12 +67,13 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
           <div className="suggested-reply-head">
             <div>
               <p className="eyebrow">Suggested email response</p>
-              <p className="muted">{task.source_email ? `To ${task.source_email}` : 'Check the words, then add the recipient'}</p>
+              <p className="muted">{task.source_email ? `To ${task.source_email}`
+                : owner ? 'Check the words, then add the recipient' : 'No recipient on the task.'}</p>
             </div>
-            <CopyText value={draft} label="Copy reply" />
+            <CopyText value={draft} label={owner ? "Copy reply" : "Copy draft"} />
           </div>
           <p className="suggested-reply-text">{draft}</p>
-          {!preview && !mail && outbound && decision.canApprove &&
+          {owner && !preview && !visibleMail && outbound &&
             <a className="button" href="#prepare-email">Use this reply</a>}
         </section>
         : null}
@@ -112,9 +117,12 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
         <TaskWorkContext taskId={task.id} model={model} hasMail={Boolean(mail)} activeMail={mail?.status === 'queued' || mail?.status === 'sending'} waiting={waiting} />
         <TaskPlanningActions task={task} owner={owner} mail={mail} waiting={waiting} />
         <TaskStateActions task={task} owner={owner} model={model} mail={mail} waiting={waiting} />
-        <TaskMail task={task} mail={mail} outbound={outbound} templates={templates} mailboxes={mailboxes}
+        <TaskMail task={task} mail={visibleMail} outbound={outbound} owner={owner} templates={templates} mailboxes={mailboxes}
           waiting={waiting} internal={internal} />
-        <details className="mail"><summary>History</summary><TaskHistory events={history} viewer={viewer} /></details>
+        <details className="mail"><summary>History</summary>
+          {!owner && !internal && <p className="muted">Only the studio owner can see delivery details or retry an email.</p>}
+          <TaskHistory events={history} viewer={viewer} />
+        </details>
       </>}
     </div>}
   </section>;

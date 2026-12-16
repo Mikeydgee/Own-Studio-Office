@@ -5,8 +5,12 @@ import { createServer } from 'node:http';
 import data from './signed-in-data.json' with { type: 'json' };
 
 const { providerOrigin, ownerEmail, staffEmail, clientEmail, emailCode, mfaCode, projectId,
-  documentId, questionId, archivedPhrase, question } = data;
+  documentId, questionId, draftTaskId, mailTaskId, staleTaskId, archivedPhrase, question } = data;
 const time = '2028-01-16T09:30:00Z';
+const taskTitles = new Map([
+  [draftTaskId, 'Review the Foundry sample email'], [mailTaskId, 'Check the Foundry status email'],
+  [staleTaskId, 'Recheck the Foundry schedule email']
+]);
 const factor = '50000000-0000-4000-8000-000000000001';
 const emails = [ownerEmail, staffEmail, clientEmail];
 const actors = emails.map((email, index) => ({
@@ -148,6 +152,29 @@ export async function startProvider() {
       if (table === 'studio_members' && actor?.studioRole && filters.get('user_id') === `eq.${actor.id}`
         && filters.get('enabled') === 'eq.true') rows = [{ role: actor.studioRole }];
       const matches = (word) => filters.get('or')?.toLowerCase().includes(word.toLowerCase());
+      const taskId = filters.get('id')?.slice(3);
+      const mailTask = filters.get('task_id') === `eq.${mailTaskId}` || filters.get('task_id') === `eq.${staleTaskId}`;
+      if (studio && table === 'studio_tasks' && taskTitles.has(taskId)) rows = [{
+        id: taskId, title: taskTitles.get(taskId), detail: 'Review the fixture project note.',
+        lane: 'Projects', agent: 'pam', status: 'review', due_at: null, created_at: time,
+        source_email: 'client@example.test', project_id: null, approval_revision: 2,
+        context_criteria_needs_redraft: taskId === staleTaskId,
+        draft_sections: { draft: 'Please check the samples before Friday.', summary: 'Foundry samples.',
+          nextAction: 'Confirm the exact wording.', missing: [] }
+      }];
+      if (studio && table === 'studio_events' && mailTask) rows = [{
+        id: 'fixture-mail-event', task_id: filters.get('task_id').slice(3), actor: null,
+        action: 'Email needs attention', at: time, detail: 'owner-only mail id'
+      }];
+      if (studio && actor.studioRole === 'owner' && table === 'studio_outbox' && mailTask) rows = [{
+        id: '70000000-0000-4000-8000-000000000001', task_id: filters.get('task_id').slice(3),
+        recipient: 'client@example.test', subject: 'Private sending record', body: 'Exact previously approved email.',
+        status: 'attention', failure_reason: 'Check the fixture delivery status.'
+      }];
+      if (studio && actor.studioRole === 'owner' && table === 'studio_email_templates' && filters.get('status') === 'eq.approved') rows = [{
+        id: '80000000-0000-4000-8000-000000000001', name: 'Client update template', use_case: 'general', version: 1,
+        studio_email_template_revisions: [{ revision: 1, subject: 'Update', body: 'A fixture template.', status: 'approved' }]
+      }];
       if (studio && table === 'studio_documents' && filters.get('id') === `eq.${documentId}`)
         rows = [{ id: documentId, title: 'Foundry materials specification', version: 2 }];
       if (studio && table === 'studio_document_revisions') {

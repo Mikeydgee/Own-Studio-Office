@@ -10,6 +10,9 @@
   "otherProjectId": "20000000-0000-4000-8000-000000000002",
   "documentId": "30000000-0000-4000-8000-000000000001",
   "questionId": "40000000-0000-4000-8000-000000000001",
+  "draftTaskId": "60000000-0000-4000-8000-000000000001",
+  "mailTaskId": "60000000-0000-4000-8000-000000000002",
+  "staleTaskId": "60000000-0000-4000-8000-000000000003",
   "archivedPhrase": "Archived limestone threshold",
   "question": "Limestone lead time for owner only"
 }
