@@ -43,14 +43,21 @@ const approvedPdf = '%PDF-fixture';
 const approvedDigest = createHash('sha256').update(approvedPdf).digest('hex');
 
 function fakeDb(suppression: { reason: string } | null = null, claimed: Record<string, unknown> = mail,
-  options: { pdf?: string; quoteVersion?: number; followupStatus?: string } = {}) {
+  options: { pdf?: string; quoteVersion?: number; followupStatus?: string; start?: boolean; ack?: boolean } = {}) {
   const updates: Record<string, unknown>[] = [];
   const rpcCalls: string[] = [];
   return {
     updates, rpcCalls,
-    rpc: async (name: string) => {
+    rpc: async (name: string, args?: { p_provider?: string }) => {
       rpcCalls.push(name);
-      return name === 'studio_claim_mail' ? { data: [claimed], error: null } : { data: null, error: null };
+      if (name === 'studio_claim_mail') return { data: [claimed], error: null };
+      if (name === 'studio_start_mail_dispatch') return { data: options.start ?? true, error: null };
+      if (name === 'studio_ack_mail_dispatch') {
+        if (options.ack === false) return { data: false, error: null };
+        updates.push({ status: 'sent', provider_id: args?.p_provider, failure_reason: null });
+        return { data: true, error: null };
+      }
+      throw new Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {
       if (table === 'studio_tasks') return chain({ data: { approval_revision: 'revision-now' }, error: null });
@@ -64,6 +71,8 @@ function fakeDb(suppression: { reason: string } | null = null, claimed: Record<s
         const query = {
           update(payload: Record<string, unknown>) { updates.push(payload); return query; },
           eq() { return query; },
+          select() { return query; },
+          maybeSingle: async () => ({ data: { id: mail.id }, error: null }),
           then: (resolve: (value: QueryResult) => unknown, reject?: (reason: unknown) => unknown) =>
             Promise.resolve({ data: null, error: null } as QueryResult).then(resolve, reject)
         };
@@ -160,7 +169,7 @@ test('a retried email sends the claimed row with the same provider request', asy
   });
 
   assert.equal(await sendApprovedMail({ db: db as never, mail: retryRow }), true);
-  assert.deepEqual(db.rpcCalls, []);
+  assert.deepEqual(db.rpcCalls, ['studio_start_mail_dispatch', 'studio_ack_mail_dispatch']);
   assert.ok(request);
   assert.equal(request.idempotency, `studio-mail/${retryRow.id}`);
   assert.equal(request.body.from, 'Own. Studio Desk <desk@ownsupport.co.uk>');
@@ -316,4 +325,30 @@ test('closing a reviewed aftercare follow-up holds it before dispatch', async (t
   assert.equal(await sendApprovedMailStep({ db: db as never }), 'deferred');
   assert.match(String(db.updates[0].failure_reason), /follow-up is closed/i);
   assert.equal(requests, 0);
+});
+
+
+test('provider acceptance without an exact persisted acknowledgement is not counted as sent', async (t) => {
+  useSenderEnv(t);
+  let attempted = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    attempted++;
+    return Response.json({ id: 'maybe-accepted' });
+  });
+  const claimed = fakeDb(null, mail, { ack: false });
+  await assert.rejects(sendApprovedMailStep({ db: claimed as never }), /acceptance could not be verified/);
+  assert.equal(attempted, 1);
+  assert.deepEqual(claimed.updates, []);
+  const stale = fakeDb(null, mail, { start: false });
+  assert.equal(await sendApprovedMailStep({ db: stale as never }), 'deferred');
+  assert.equal(attempted, 1);
+});
+
+test('an ambiguous transport does not write a false refusal or receipt', async (t) => {
+  useSenderEnv(t);
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('fixture timeout'); });
+  const db = fakeDb();
+  await assert.rejects(sendApprovedMailStep({ db: db as never }), /outcome unknown/);
+  assert.deepEqual(db.rpcCalls, ['studio_claim_mail', 'studio_start_mail_dispatch']);
+  assert.deepEqual(db.updates, []);
 });

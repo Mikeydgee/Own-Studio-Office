@@ -138,9 +138,8 @@ try {
   });
   const { rows: [gate] } = await fixture.query<{installed: boolean}>(
     "select to_regprocedure('public.studio_approve_review_email(uuid,uuid,text,text,text,text,text)') is not null as installed");
-  await test('review revision and measurement gates compose without changing an approved payload', {
-    skip: !gate.installed && 'Requires the integrated review approval lane'
-  }, async () => {
+  assert.equal(gate.installed, true, 'The context release gate requires the integrated review approval lane.');
+  await test('review revision and measurement gates compose without changing an approved payload', async () => {
     await fixture.exec('reset role');
     await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2' })]);
     const { rows: [project] } = await fixture.query<{id: string}>(

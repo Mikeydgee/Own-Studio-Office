@@ -36,6 +36,8 @@ jobs:
       - name: Apply numbered migrations to clean local Postgres
         run: npm run db:check
       - run: npm test
+      - name: Verify context and approval integration
+        run: npm run test:integration:context
       - run: npm run typecheck
       - run: npm run build
       - name: Dependency advisory report (non-blocking)

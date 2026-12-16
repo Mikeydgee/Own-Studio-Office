@@ -1,6 +1,6 @@
 import { Webhook } from 'svix';
 import { resendEventsConfigured } from '../../../../lib/config';
-import { deliveryStatus, eventAddresses, eventAt, suppressionDetail, type ResendEvent } from '../../../../lib/mail-events';
+import { deliveryStatus, type ResendEvent } from '../../../../lib/mail-events';
 import { systemClient } from '../../../../lib/supabase';
 
 export const maxDuration = 25;
@@ -23,36 +23,19 @@ export async function POST(request: Request) {
     return new Response(null, { status: 401 });
   }
 
+  if (!event || typeof event !== 'object' || Array.isArray(event)) return new Response(null, { status: 400 });
   const type = typeof event.type === 'string' ? event.type : '';
   const status = deliveryStatus(type);
   if (!status) return new Response(null, { status: 204 });
-  const providerId = typeof event.data?.email_id === 'string' ? event.data.email_id : '';
-  if (!/^[\da-f-]{36}$/i.test(providerId)) return new Response(null, { status: 400 });
+  const providerId = typeof event.data?.email_id === 'string' ? event.data.email_id.toLowerCase() : '';
+  const at = typeof event.created_at === 'string' ? Date.parse(event.created_at) : NaN;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(providerId)
+      || !Number.isFinite(at)) return new Response(null, { status: 400 });
 
-  const db = systemClient();
-  const { data: row, error } = await db.from('studio_outbox')
-    .select('id,recipient').eq('provider_id', providerId).maybeSingle();
-  if (error) return new Response(null, { status: 503 });
-  if (!row) return new Response(null, { status: 204 });
-
-  const at = eventAt(event.created_at);
-  const { error: updateError } = await db.from('studio_outbox')
-    .update({ delivery_status: status, delivery_event_at: at }).eq('id', row.id);
-  if (updateError) return new Response(null, { status: 503 });
-
-  if (status === 'bounced' || status === 'complained') {
-    const detail = suppressionDetail(event, status);
-    for (const address of eventAddresses(event, row.recipient)) {
-      const { error: suppressionError } = await db.from('studio_email_suppressions').upsert({
-        address,
-        reason: status === 'bounced' ? 'bounced' : 'complained',
-        provider_id: providerId,
-        detail,
-        updated_at: at
-      }, { onConflict: 'address' });
-      if (suppressionError) return new Response(null, { status: 503 });
-    }
-  }
-
-  return new Response(null, { status: 204 });
+  // The verified event may arrive before the outbox has saved acceptance.
+  // Persist only provider ID, normalised state and timestamp, transactionally.
+  const { data, error } = await systemClient().rpc('studio_record_provider_delivery', {
+    p_provider: providerId, p_status: status, p_at: new Date(at).toISOString()
+  });
+  return new Response(null, { status: error || data !== true ? 503 : 204 });
 }
