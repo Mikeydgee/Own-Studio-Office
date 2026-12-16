@@ -15,6 +15,7 @@ import { TaskReview } from './task-review';
 import { WorkForm } from './work-form';
 import { StudioFeed } from './studio-feed';
 import type { StudioFeed as StudioFeedData } from '../lib/studio-feed';
+import { workActivityNavigation, workQueueFilters } from '../lib/work-activity-navigation';
 import './work-queue.css';
 
 const notices: Record<string, string> = {
@@ -93,7 +94,7 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
   const workQueue = <section className="panel queue" id={focusedQueue ? undefined : 'work-queue'} aria-labelledby="work-title">
     <div className="panel-heading"><div><p className="eyebrow">Studio work</p><h2 id="work-title">{focusedQueue ? 'Tasks' : 'Work queue'}</h2></div><Inbox size={19} strokeWidth={1.5} aria-hidden /></div>
     <nav className="filters" aria-label="Filter tasks">
-      {[['all', 'All work'], ['review', 'Decisions'], ['due', 'Due next'], ['queue', 'In progress'], ['done', 'Complete']].map(([id, label]) =>
+      {Object.entries(workQueueFilters).map(([id, label]) =>
         <Link key={id} href={queueUrl(id, agent)} aria-current={id === filter ? 'page' : undefined}>{label}</Link>)}
     </nav>
     {focusedQueue && <form className="queue-assignee" action={root}>
@@ -139,7 +140,7 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
             <Link href={`${queueHref}&new=1#new-task`} className="button"><Plus size={16} aria-hidden /> New task</Link>}
       </header>
       {!preview && !taskRequested && params.new !== '1' &&
-        <p><Link className="text-link" href="/?view=activity">Studio activity</Link></p>}
+        <p><Link className="text-link" href={workActivityNavigation({ filter, agent, page: queuePage }).activityHref}>Studio activity</Link></p>}
       {feedback}
       {taskRequested ? review || <p id="review" className="empty">{unavailable ? 'Task could not be loaded.' : 'This task is unavailable.'}</p>
         : !preview && params.new === '1' ? <WorkForm params={params} owner={owner} /> : workQueue}
