@@ -1,0 +1,214 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { readRobinIntake, robinIntakeFlag, splitRobinIntakeRequest } from './robin-intake.ts';
+import { isEmail } from './studio.ts';
+
+export interface RobinClientEmailChange {
+  clientId: string;
+  clientName: string;
+  oldEmail: string;
+  newEmail: string;
+  projects: { id: string; title: string; published: boolean; expiresAt: string }[];
+  legacyProjectLinks: number;
+  legacySourcingLinks: number;
+  applied: boolean;
+}
+
+export type RobinClientEmailChangeResult =
+  | { ok: true; change: RobinClientEmailChange }
+  | { ok: false; error: string };
+
+interface ClientEmailCommand {
+  clientId: string | null;
+  clientName: string | null;
+  oldEmail: string | null;
+  newEmail: string;
+}
+
+type IntakeMessage = { id: string; author: 'owner' | 'michael'; state: 'thinking' | 'sent' | 'failed' };
+const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+const actionHead = /^(?:(?:hey\s+)?robin(?: banks)?[,:]\s*)?(?:(?:please[\s,]+)|(?:(?:can|could|would|will) you(?: please)?\s+)|(?:i (?:want|need) (?:you )?to\s+)|(?:i(?:'|’)d like (?:you )?to\s+))*(?:change|update|correct|replace)\s+/iu;
+const emailNoun = String.raw`(?:contact\s+)?e-?mail(?:\s+address)?`;
+const namedOwner = new RegExp(String.raw`^(.{1,190}?)(?:'s|’s)\s+${emailNoun}$`, 'iu');
+const emailFor = new RegExp(String.raw`^(?:the\s+)?(?:(?:client|customer)\s+)?${emailNoun}\s+(?:for|of)\s+(.{1,190})$`, 'iu');
+const targetPrefix = new RegExp(String.raw`^(?:[^\r\n]{1,190}?(?:'s|’s)\s+${emailNoun}\b|(?:the\s+)?(?:(?:client|customer)(?:'s|’s)?\s+${emailNoun}\b|${emailNoun}\s+(?:for|of)\s+))`, 'iu');
+const bareClient = new RegExp(String.raw`^(?:the\s+)?(?:client|customer)(?:'s|’s)?\s+${emailNoun}$`, 'iu');
+const stableClient = /^\/customers\/client\/([\da-f-]{36})$/i;
+const eligibleName = /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .,'’&()\-–]{0,159}$/u;
+const unsafeIdentityWords = /\b(?:log[- ]?in|sign[- ]?in|portal account|primary inbox|my own)\b/iu;
+
+export const robinClientEmailChangeFlag = (value: string | undefined) => value === 'true';
+
+const key = (name: string) => name.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+
+function email(value: unknown) {
+  if (typeof value !== 'string') return null;
+  const address = value.trim().toLowerCase();
+  return address.length <= 254 && isEmail(address) && !/[\s<>]/.test(address) ? address : null;
+}
+
+function commandLines(text: string) {
+  return splitRobinIntakeRequest(text).ownerInstructions
+    .split(/\r?\n+|(?<=[.!?])\s+(?=[A-Z])/u).map((line) => line.trim())
+    .filter((line) => actionHead.test(line) && targetPrefix.test(line.replace(actionHead, '')) && !unsafeIdentityWords.test(line));
+}
+
+export function isRobinClientEmailChangeRequest(text: string) {
+  return commandLines(text).length > 0;
+}
+
+/** No LLM, remembered contact, fuzzy search, sign-in email, or forwarded instruction. */
+export function parseRobinClientEmailChangeRequest(text: string): ClientEmailCommand | null {
+  const commands = commandLines(text);
+  if (commands.length !== 1) return null;
+  const command = commands[0].replace(actionHead, '').replace(/[.!?]$/u, '');
+  const match = /^(.+?)(?:\s+from\s+(\S+))?\s+(?:to|with)\s+(\S+)$/iu.exec(command);
+  if (!match) return null;
+  const [, target, from, to] = match;
+  const newEmail = email(to);
+  const oldEmail = from ? email(from) : null;
+  if (!newEmail || (from && !oldEmail) || oldEmail === newEmail) return null;
+  const rawIdentity = (namedOwner.exec(target)?.[1] ?? emailFor.exec(target)?.[1])?.trim();
+  if (!rawIdentity) {
+    return bareClient.test(target) && oldEmail ? { clientId: null, clientName: null, oldEmail, newEmail } : null;
+  }
+  const clientId = stableClient.exec(rawIdentity)?.[1].toLowerCase() ?? null;
+  if (clientId && uuid.test(clientId)) return { clientId, clientName: null, oldEmail, newEmail };
+  const clientName = rawIdentity.replace(/^(?:existing\s+)?(?:client|customer)(?:\s+named)?\s+/iu, '').trim();
+  if (!eligibleName.test(clientName) || /^(?:me|my|client|customer|the client|our client)$/iu.test(clientName)) return null;
+  return { clientId: null, clientName, oldEmail, newEmail };
+}
+
+const field = (value: unknown, max: number): value is string =>
+  typeof value === 'string' && value === value.trim() && value.length > 0 && value.length <= max && !/[\x00-\x1f\x7f]/.test(value);
+
+const isoTimestamp = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(Date.parse(value));
+const validCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+export function parseRobinClientEmailChange(input: unknown): RobinClientEmailChange | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const row = input as Record<string, unknown>;
+  const clientId = row.client_id;
+  const clientName = row.client_name;
+  const oldEmail = email(row.old_email);
+  const newEmail = email(row.new_email);
+  const appliedAt = row.applied_at;
+  const applied = isoTimestamp(appliedAt);
+  const legacyProjectLinks = row.legacy_project_links;
+  const legacySourcingLinks = row.legacy_sourcing_links;
+  if (typeof clientId !== 'string' || !uuid.test(clientId) || !field(clientName, 160) ||
+    !oldEmail || !newEmail || oldEmail !== row.old_email || newEmail !== row.new_email || oldEmail === newEmail ||
+    (appliedAt !== null && !applied) || (row.applied !== undefined && row.applied !== applied) ||
+    !validCount(legacyProjectLinks) || !validCount(legacySourcingLinks) || !Array.isArray(row.projects)) return null;
+
+  const projects: RobinClientEmailChange['projects'] = [];
+  const projectIds = new Set<string>();
+  for (const value of row.projects) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const { project_id: id, title, published, expires_at: expiresAt } = value as Record<string, unknown>;
+    if (typeof id !== 'string' || !uuid.test(id) || projectIds.has(id.toLowerCase()) || !field(title, 160) || typeof published !== 'boolean' || !isoTimestamp(expiresAt)) return null;
+    projectIds.add(id.toLowerCase());
+    projects.push({ id, title, published, expiresAt });
+  }
+  return { clientId, clientName, oldEmail, newEmail, projects, legacyProjectLinks, legacySourcingLinks, applied };
+}
+
+function dbStatus(row: unknown) {
+  return row && typeof row === 'object' && 'status' in row && typeof row.status === 'string' ? row.status : '';
+}
+
+type PrepareKind = 'draft' | 'applied' | 'missing' | 'duplicate' | 'ambiguous' | 'not-found' | 'same'
+  | 'unverified' | 'shared-access' | 'stale' | 'unavailable';
+
+function holdKind(status: string): PrepareKind {
+  if (status === 'email_collision' || status === '23505') return 'duplicate';
+  if (status === 'client_ambiguous' || status === '21000') return 'ambiguous';
+  if (status === 'client_missing') return 'not-found';
+  if (status === 'no_change') return 'same';
+  if (status === 'new_email_unverified') return 'unverified';
+  if (status === 'shared_access') return 'shared-access';
+  if (status === 'stale' || status === '40001') return 'stale';
+  return 'unavailable';
+}
+
+export const robinEmailPrepareCopy: Record<PrepareKind, string> = {
+  draft: 'Review the old and new email and the Client Viewer access below. Nothing has changed yet.',
+  applied: 'This exact change was already applied. No email was sent.',
+  missing: 'Which client should change? Give me their exact name or current email, and the new email address.',
+  duplicate: 'That email is already used by another client. Nothing changed.',
+  ambiguous: 'More than one client matches. Give me the exact current email or the client record link. Nothing changed.',
+  'not-found': 'I couldn’t find that exact client. Check the current email or client record link. Nothing changed.',
+  same: 'That client already uses this email. Nothing changed.',
+  unverified: 'The new address must already be verified before these Client Viewer grants can move. Nothing changed, and no invite was sent.',
+  'shared-access': 'That access overlaps with another client or cannot be safely moved. Nothing changed.',
+  stale: 'The client or their access changed since review. Ask for a fresh preview. Nothing changed.',
+  unavailable: 'I couldn’t prepare a verified preview. Nothing changed.'
+};
+
+/** Generate only an immutable preview; this function has no apply capability. */
+export async function prepareRobinClientEmailChange(
+  ownerText: string,
+  stage: (input: ClientEmailCommand) => Promise<{ data?: unknown; errorCode?: string }>
+): Promise<{ kind: PrepareKind }> {
+  const command = parseRobinClientEmailChangeRequest(ownerText);
+  if (!command) return { kind: 'missing' };
+  try {
+    const { data, errorCode } = await stage(command);
+    const status = dbStatus(data);
+    if (errorCode || (status !== 'ready' && status !== 'applied')) return { kind: holdKind(errorCode ?? status) };
+    const preview = parseRobinClientEmailChange(data);
+    if (!preview || preview.newEmail !== command.newEmail || (command.oldEmail && preview.oldEmail !== command.oldEmail)
+      || (command.clientId && preview.clientId !== command.clientId)
+      || (command.clientName && key(preview.clientName) !== key(command.clientName)) || preview.applied !== (status === 'applied')) {
+      return { kind: 'unavailable' };
+    }
+    return { kind: preview.applied ? 'applied' : 'draft' };
+  } catch {
+    return { kind: 'unavailable' };
+  }
+}
+
+export function robinClientEmailChangeApplyResult(input?: unknown, errorCode?: string): RobinClientEmailChangeResult {
+  const status = dbStatus(input);
+  if (!errorCode && status === 'applied') {
+    const change = parseRobinClientEmailChange(input);
+    if (change?.applied) return { ok: true, change };
+  }
+  if (errorCode === '42501') return { ok: false, error: 'Only the signed-in studio owner can approve this change.' };
+  const kind = holdKind(errorCode ?? status);
+  return { ok: false, error: kind !== 'unavailable' ? robinEmailPrepareCopy[kind]
+    : 'The change could not be confirmed. Refresh this reply to check before trying again.' };
+}
+
+export async function readRobinClientEmailChanges<T extends IntakeMessage>(
+  db: Pick<SupabaseClient, 'from'>, messages: T[]
+): Promise<(T & { clientEmailChange?: RobinClientEmailChange })[]> {
+  const ids = new Set(messages.filter(({ author, state }) => author === 'michael' && state === 'sent').map(({ id }) => id));
+  if (!ids.size) return messages;
+  try {
+    const { data, error } = await db.from('studio_robin_client_email_changes')
+      .select('reply_id,client_id,client_name,old_email,new_email,projects,applied_at,legacy_project_links,legacy_sourcing_links').in('reply_id', [...ids]);
+    if (error || !Array.isArray(data)) return messages;
+    const byReply = new Map<string, RobinClientEmailChange>();
+    for (const row of data) {
+      const change = ids.has(row.reply_id) && parseRobinClientEmailChange(row);
+      if (change) byReply.set(row.reply_id, change);
+    }
+    return messages.map((message) => {
+      const clientEmailChange = byReply.get(message.id);
+      return clientEmailChange ? { ...message, clientEmailChange } : message;
+    });
+  } catch {
+    return messages;
+  }
+}
+
+/** Neither optional feature can make the underlying conversation unavailable. */
+export async function readRobinActionMetadata<T extends IntakeMessage>(db: Pick<SupabaseClient, 'from'>, messages: T[]) {
+  const [intakes, changes] = await Promise.all([
+    robinIntakeFlag(process.env.STUDIO_ROBIN_INTAKE_ENABLED) ? readRobinIntake(db, messages) : messages,
+    robinClientEmailChangeFlag(process.env.STUDIO_ROBIN_CLIENT_EMAIL_CHANGE_ENABLED) ? readRobinClientEmailChanges(db, messages) : messages
+  ]);
+  return messages.map((_message, index) => ({ ...intakes[index], ...changes[index] }));
+}

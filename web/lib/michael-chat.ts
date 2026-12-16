@@ -13,7 +13,10 @@ import { fileBucket } from './intake-files.ts';
 import { generateText } from './model.ts';
 import { sessionClient, systemClient } from './supabase.ts';
 import { team } from './studio.ts';
-import { isRobinIntakeRequest, prepareRobinIntake, readRobinIntake, robinIntakeFlag, robinIntakeSystem, splitRobinIntakeRequest } from './robin-intake.ts';
+import { isRobinIntakeRequest, prepareRobinIntake, robinIntakeFlag, robinIntakeSystem, splitRobinIntakeRequest } from './robin-intake.ts';
+import {
+  isRobinClientEmailChangeRequest, prepareRobinClientEmailChange, readRobinActionMetadata, robinClientEmailChangeFlag, robinEmailPrepareCopy
+} from './robin-client-email-change.ts';
 import { londonTime } from './studio-time.ts';
 import { readWorkEvidence } from './studio-work-evidence-server.ts';
 import {
@@ -37,7 +40,7 @@ export async function loadChatState(): Promise<{ messages: ChatMessage[]; needsI
     .limit(recentLimit);
   if (error) throw new Error('Chat unavailable');
   const recent = [...((data ?? []) as ChatMessageRow[])].reverse().map(chatMessage);
-  const messages = robinIntakeFlag(process.env.STUDIO_ROBIN_INTAKE_ENABLED) ? await readRobinIntake(db, recent) : recent;
+  const messages = await readRobinActionMetadata(db, recent);
   return { messages, needsInput: chatNeedsInput(messages) };
 }
 
@@ -160,11 +163,6 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
     console.error('Studio Desk Robin Banks reply failed', reason);
   };
 
-  if (!modelConfigured()) {
-    await failed('model not configured');
-    return;
-  }
-
   try {
     const { data: target, error: targetError } = await db.from('studio_chat_messages')
       .select('reply_to_owner_id,studio_project_id,context_room_id,owner_user_id,created_at').eq('id', replyId)
@@ -193,6 +191,33 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
       throw new Error('chat project, room, or initiating message unavailable');
     }
     const ownerText = typeof request?.data?.body === 'string' ? request.data.body : '';
+    if (taggedOwner && isRobinClientEmailChangeRequest(ownerText)) {
+      let body: string;
+      if (!robinClientEmailChangeFlag(process.env.STUDIO_ROBIN_CLIENT_EMAIL_CHANGE_ENABLED)) {
+        body = 'I can’t prepare a client email change in chat right now. Nothing changed.';
+      } else if (projectId || roomId || request?.data?.task_id) {
+        body = 'Open General in Robin chat and give me the exact client and new email. Nothing changed.';
+      } else {
+        const prepared = await prepareRobinClientEmailChange(ownerText, async (input) => {
+          const { data, error } = await db.rpc('studio_stage_robin_client_email_change', {
+            p_reply: replyId, p_client: input.clientId, p_client_name: input.clientName,
+            p_old_email: input.oldEmail, p_new_email: input.newEmail
+          }).maybeSingle();
+          return { data, ...(error ? { errorCode: error.code || 'unavailable' } : {}) };
+        });
+        body = robinEmailPrepareCopy[prepared.kind];
+      }
+      // Preparation is a narrow server operation and never goes through the model or memory.
+      const { error: saveError } = await db.from('studio_chat_messages').update({
+        body, state: 'sent', updated_at: new Date().toISOString()
+      }).eq('id', replyId).eq('author', 'michael').eq('owner_user_id', taggedOwner).eq('state', 'thinking');
+      if (saveError) throw new Error('client email change reply could not be saved');
+      return;
+    }
+    if (!modelConfigured()) {
+      await failed('model not configured');
+      return;
+    }
     if (taggedOwner && robinIntakeFlag(process.env.STUDIO_ROBIN_INTAKE_ENABLED) && isRobinIntakeRequest(ownerText)) {
       const prepared = projectId || roomId || request?.data?.task_id
         ? { kind: 'existing-context' as const }

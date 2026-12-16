@@ -154,6 +154,16 @@
 .chat-intake-actions :is(button, a) { display: inline-flex; min-height: 44px; align-items: center; }
 .chat-intake-actions button[aria-disabled='true'] { opacity: .65; cursor: wait; }
 .chat-intake-error { color: var(--state-alert-fg); background: var(--state-alert-bg); padding: 8px; }
+.chat-email-change dl div { grid-template-columns: 6.2em minmax(0, 1fr); }
+.chat-email-projects { display: grid; gap: 4px; }
+.chat-email-projects ul { list-style: none; margin: 0; padding: 0; }
+.chat-email-projects li a { display: inline-flex; align-items: center; min-height: 44px; }
+.chat-email-projects li small { display: block; }
+.chat-email-confirm { display: grid; gap: 6px; }
+.chat-email-confirm label { display: flex; gap: 7px; align-items: center; min-height: 44px; }
+.chat-email-confirm input { flex: none; }
+.chat-email-confirm button { justify-self: start; min-height: 44px; max-width: 100%; }
+
 
 .chat-message[data-author='owner'] .chat-bubble {
   background: var(--walnut);

@@ -6,6 +6,7 @@ import data from './signed-in-data.json' with { type: 'json' };
 import navigation from './signed-in-navigation-data.json' with { type: 'json' };
 
 import chatFiles from './signed-in-chat-file-data.json' with { type: 'json' };
+import change from './signed-in-robin-email-data.json' with { type: 'json' };
 
 const { providerOrigin, ownerEmail, staffEmail, clientEmail, emailCode, mfaCode, projectId,
   documentId, questionId, draftTaskId, mailTaskId, staleTaskId, archivedPhrase, question } = data;
@@ -76,10 +77,16 @@ const fixtureHandoff = {
   exception_reason: null, sensitive: false, status: 'completed', created_by: '10000000-0000-4000-8000-000000000001',
   created_at: '2028-01-07T10:00:00Z', accepted_at: '2028-01-07T11:00:00Z', completed_at: '2028-01-07T12:00:00Z'
 };
-const emails = [ownerEmail, staffEmail, clientEmail];
+const emailProjects = [
+  { project_id: change.projectId, title: change.projectTitle, published: true, expires_at: '2028-02-10T12:00:00Z' },
+  { project_id: change.secondProjectId, title: change.secondProjectTitle, published: true, expires_at: '2028-03-15T12:00:00Z' }
+];
+const unrelatedEmailProject = { project_id: change.otherProjectId, title: change.otherProjectTitle };
+const isRotationEmail = (address) => address === change.oldEmail || address === change.newEmail;
+const emails = [ownerEmail, staffEmail, clientEmail, change.oldEmail, change.newEmail];
 const actors = emails.map((email, index) => ({
   email, id: `10000000-0000-4000-8000-00000000000${index + 1}`,
-  studioRole: ['owner', 'staff', null][index]
+  studioRole: ['owner', 'staff', null, null, null][index]
 }));
 const publishableKey = 'synthetic-loopback-publishable-key';
 const secretKey = 'synthetic-loopback-service-key';
@@ -107,6 +114,19 @@ export async function startProvider() {
   const newIntakeCounts = () => ({ clientAttempts: 0, projectAttempts: 0, clientsCreated: 0, projectsCreated: 0,
     outboxWrites: 0, inviteAttempts: 0, publishAttempts: 0 });
   let intakeCounts = newIntakeCounts();
+  let emailMode = 'off';
+  const newEmailCounts = () => ({ applyAttempts: 0, commits: 0, outboxWrites: 0, accountWrites: 0,
+    invitationAttempts: 0, otpRequests: 0, projectPublicationAttempts: 0 });
+  let emailCounts = newEmailCounts();
+  const currentEmail = () => emailCounts.commits ? change.newEmail : change.oldEmail;
+  const emailRow = () => ({ reply_id: change.replyId, client_id: change.clientId, client_name: change.clientName,
+    old_email: change.oldEmail, new_email: change.newEmail, projects: emailProjects,
+    applied_at: emailCounts.commits ? time : null, legacy_project_links: 1, legacy_sourcing_links: 0 });
+  function rotateViewerRows(address) {
+    if (emailMode === 'off' || !isRotationEmail(address)) return [];
+    return [...(address === currentEmail() ? emailProjects : []),
+      ...(address === change.oldEmail ? [unrelatedEmailProject] : [])];
+  }
   function user(actor) {
     return { id: actor.id, email: actor.email, email_confirmed_at: time, aud: 'authenticated',
       role: 'authenticated', app_metadata: { provider: 'email' }, user_metadata: {}, created_at: time,
@@ -192,6 +212,20 @@ export async function startProvider() {
         navigationActive = state === 'active';
         return put({ active: navigationActive });
       }
+      if (path === '/__fixture/robin-email-change' && ['GET', 'POST'].includes(req.method)) {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        if (req.method === 'POST') {
+          const next = url.searchParams.get('state');
+          if (!['active', 'retry', 'off'].includes(next)) return fail(400, 'Unknown email fixture state');
+          emailMode = next;
+          emailCounts = newEmailCounts();
+          for (const [sid, uid] of activeSessions) {
+            if (actors.some(person => person.id === uid && isRotationEmail(person.email))) activeSessions.delete(sid);
+          }
+          for (const address of [change.oldEmail, change.newEmail]) pendingEmail.delete(address);
+        }
+        return put({ ...emailCounts, address: currentEmail(), viewerAddress: currentEmail() });
+      }
       if (![publishableKey, secretKey].includes(req.headers.apikey)) return fail(401, 'Not a fixture API key');
       if (path === '/auth/v1/.well-known/jwks.json') return put({ keys: [jwk] });
       const claim = claims(req);
@@ -199,6 +233,7 @@ export async function startProvider() {
       const active = Boolean(actor && activeSessions.get(claim.session_id) === actor.id);
       const studio = active && actor?.studioRole && claim.aal === 'aal2';
       const client = active && actor?.email === clientEmail && shared;
+      const rotatedViews = active ? rotateViewerRows(actor.email) : [];
       let input = {};
       if (req.method === 'POST') {
         let raw = '';
@@ -219,8 +254,29 @@ export async function startProvider() {
           return fail(400, 'Intake must not publish or grant client access');
         }
       }
+      if (emailMode !== 'off' && !['GET', 'HEAD'].includes(req.method)) {
+        if (path === '/rest/v1/studio_outbox') {
+          emailCounts.outboxWrites++;
+          return fail(400, 'An email change must not write outgoing mail');
+        }
+        if (path === '/auth/v1/invite') {
+          emailCounts.invitationAttempts++;
+          return fail(400, 'An email change must not invite an account');
+        }
+        if (path.startsWith('/auth/v1/admin/') || path === '/auth/v1/signup' ||
+            (req.method !== 'POST' && path === '/auth/v1/user')) {
+          emailCounts.accountWrites++;
+          return fail(400, 'The confirmation must not edit Auth users');
+        }
+        if (/^\/rest\/v1\/rpc\/studio_client_viewer_(?:publish|grant)$/.test(path)) {
+          emailCounts.projectPublicationAttempts++;
+          return fail(400, 'An email change must not use a separate publish or grant');
+        }
+      }
       if (path === '/auth/v1/otp' && req.method === 'POST') {
-        if (emails.includes(input.email) && input.create_user === false) pendingEmail.add(input.email);
+        if (emailMode !== 'off' && isRotationEmail(input.email)) emailCounts.otpRequests++;
+        if (emails.includes(input.email) && input.create_user === false &&
+            (!isRotationEmail(input.email) || rotateViewerRows(input.email).length)) pendingEmail.add(input.email);
         return put({});
       }
       if (path === '/auth/v1/verify' && req.method === 'POST') {
@@ -264,6 +320,19 @@ export async function startProvider() {
           case 'studio_nav_counts': return put(studio && actor.studioRole === 'owner' ? { questions: 1, today: 14, handoffs: 12 } : {});
           case 'studio_task_handoffs': return put(studio && navigationActive && input.target === navigation.taskId
             ? [fixtureHandoff] : []);
+          case 'studio_apply_robin_client_email_change': {
+            if (!studio || actor.studioRole !== 'owner' || emailMode === 'off'
+              || Object.keys(input).length !== 1 || input.p_reply !== change.replyId)
+              return fail(403, 'Exact owner email confirmation required');
+            emailCounts.applyAttempts++;
+            if (emailMode === 'retry' && emailCounts.applyAttempts === 1)
+              return fail(409, 'The reviewed email change can no longer be applied.');
+            // Named project access changes, not the ability to use this same
+            // Auth session for an unrelated project.
+            if (!emailCounts.commits) emailCounts.commits = 1;
+            const result = { ...emailRow(), status: 'applied', applied: true };
+            return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? result : [result]);
+          }
           case 'studio_apply_robin_intake': {
             if (!studio || actor.studioRole !== 'owner' || input.p_reply !== intake.replyId
               || !['active', 'retry', 'client-only'].includes(intakeMode)) return fail(403, 'Owner fixture access only');
@@ -291,9 +360,14 @@ export async function startProvider() {
             const first = input.p_after ? rows.findIndex(row => row.project_id === input.p_after) + 1 : 0;
             return put(rows.slice(first, first + 26));
           }
-          case 'studio_client_access_request_allowed': return put(req.headers.apikey === secretKey && input.p_email === clientEmail && shared);
-          case 'studio_client_viewer_list': return put(client ? [{ project_id: projectId, title: 'Foundry flat' }] : []);
-          case 'studio_client_viewer': return put(client && input.p_project === projectId ? {
+          case 'studio_client_access_request_allowed': return put(req.headers.apikey === secretKey &&
+            ((input.p_email === clientEmail && shared) || rotateViewerRows(input.p_email).length > 0));
+          case 'studio_client_viewer_list': return put(client ? [{ project_id: projectId, title: 'Foundry flat' }] : rotatedViews);
+          case 'studio_client_viewer': {
+            const rotated = rotatedViews.find(row => row.project_id === input.p_project);
+            if (rotated) return put({ project_id: rotated.project_id, title: rotated.title,
+              summary: 'Only named project members can open this fixture.', next_step: '', next_actor: 'none', milestones: [] });
+            return put(client && input.p_project === projectId ? {
             project_id: projectId, title: 'Foundry flat', summary: 'Shared design summary.', next_step: 'Choose a sample.',
             next_actor: 'client', milestones: [
               { id: 'confirmed', title: 'Site survey', start_on: '2028-01-15', end_on: null, certainty: 'confirmed',
@@ -302,6 +376,7 @@ export async function startProvider() {
                 owner_side: 'studio', client_note: 'Timing may change.' }
             ]
           } : null);
+          }
           case 'studio_client_invoice_summary': return put(client && input.p_project === projectId ? [{
             invoice_id: 'invoice', reference: 'TEST-001', issued_on: '2028-01-02', due_on: '2028-02-01',
             total_pence: 120000, settled_pence: 80000, outstanding_pence: 40000, status: 'part_paid'
@@ -356,6 +431,13 @@ export async function startProvider() {
           ? 'Create client and project for Morgan Fixture now.' : 'I have the client and project details ready to check.',
         state: 'sent', attachments: [], created_at: time, needs_input: false, owner_user_id: actor.id
       }];
+      if (studio && actor.studioRole === 'owner' && table === 'studio_chat_messages' && emailMode !== 'off'
+        && (!filters.get('id') || filters.get('id') === `eq.${change.replyId}`) && !filters.has('task_id')) rows = [{
+        id: change.replyId, author: 'michael', body: 'I prepared the exact client email change for you to review.',
+        state: 'sent', attachments: [], created_at: time, needs_input: false, owner_user_id: actor.id
+      }];
+      if (studio && actor.studioRole === 'owner' && table === 'studio_robin_client_email_changes' && emailMode !== 'off'
+        && filters.get('reply_id')?.includes(change.replyId)) rows = [emailRow()];
       if (studio && actor.studioRole === 'owner' && table === 'studio_robin_intake_drafts'
         && ['active', 'retry', 'client-only'].includes(intakeMode) && filters.get('reply_id')?.includes(intake.replyId)) rows = [{
         reply_id: intake.replyId,
@@ -424,6 +506,10 @@ export async function startProvider() {
         id: intake.clientId, display_name: intake.draft.clientName, email: intake.draft.clientEmail,
         company: intake.draft.clientCompany, created_at: time
       }];
+      if (studio && actor.studioRole === 'owner' && table === 'studio_clients' && emailMode !== 'off'
+        && filters.get('id') === `eq.${change.clientId}`) rows = [{
+        id: change.clientId, display_name: change.clientName, email: currentEmail(), company: null, created_at: time
+      }];
       if (studio && table === 'studio_projects') {
         const entry = directoryEntries.find(row => filters.get('id') === `eq.${row.project_id}`);
         if (navigationActive && filters.get('select') === 'id,title,project_type,location,current_stage,status'
@@ -452,6 +538,13 @@ export async function startProvider() {
           && (!status || status === `eq.${row.status}` || (status.startsWith('neq.') && status !== `neq.${row.status}`)
             || (status.startsWith('in.') && status.slice(4, -1).split(',').includes(row.status))));
         rows = pageRows(result);
+      }
+      if (studio && actor.studioRole === 'owner' && table === 'studio_projects' && emailMode !== 'off') {
+        const emailRecords = emailProjects.filter(row => filters.get('id') === `eq.${row.project_id}`
+          || filters.get('intake_client_id') === `eq.${change.clientId}`);
+        if (emailRecords.length) rows = emailRecords.map(row => ({ id: row.project_id, title: row.title,
+          project_type: 'Residential', intake_client_id: change.clientId, client_name: change.clientName,
+          status: 'active', current_stage: 0, rooms: [], team: [], progress: 0, version: 1, updated_at: time, created_at: time }));
       }
       if (studio && table === 'studio_documents' && filters.get('id') === `eq.${documentId}`)
         rows = [{ id: documentId, title: 'Foundry materials specification', version: 2 }];

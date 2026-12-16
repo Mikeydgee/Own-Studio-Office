@@ -1,3 +1,5 @@
+import type { RobinClientEmailChange } from './robin-client-email-change.ts';
+export type { RobinClientEmailChange } from './robin-client-email-change.ts';
 import type { RobinIntakeSnapshot } from './robin-intake.ts';
 export type { RobinIntakeSnapshot } from './robin-intake.ts';
 import type { Agent } from './studio.ts';
@@ -27,6 +29,7 @@ export interface ChatMessage {
   /** An important message that still needs the owner's input. */
   needs_input?: boolean;
   intake?: RobinIntakeSnapshot;
+  clientEmailChange?: RobinClientEmailChange;
   projectId?: string;
   roomId?: string;
   /** The task this message came from, when an agent sent it. */

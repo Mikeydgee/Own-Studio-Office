@@ -17,7 +17,8 @@ import { fileBucket } from '../../lib/intake-files';
 import { deliverInternalMessage, replyAsMichael } from '../../lib/michael-chat';
 import { team, type Agent } from '../../lib/studio';
 import { systemClient } from '../../lib/supabase';
-import { readRobinIntake, robinIntakeApplyResult, robinIntakeFlag, type RobinIntakeAction, type RobinIntakeResult } from '../../lib/robin-intake';
+import { robinIntakeApplyResult, robinIntakeFlag, type RobinIntakeAction, type RobinIntakeResult } from '../../lib/robin-intake';
+import { readRobinActionMetadata, robinClientEmailChangeApplyResult, robinClientEmailChangeFlag, type RobinClientEmailChangeResult } from '../../lib/robin-client-email-change';
 import { studioProjectContextPilot } from '../../lib/studio-project-context';
 import { chooseWorkContext, parseStoredWorkContext } from '../../lib/studio-work-context';
 import { canUseWorkContext, readOwnerWorkContext } from '../../lib/studio-work-context-server';
@@ -173,6 +174,24 @@ export async function applyRobinIntake(replyId: string, action: RobinIntakeActio
   }
 }
 
+/** Click-only approval of the exact stored inbox and Viewer grant snapshot. */
+export async function applyRobinClientEmailChange(replyId: string): Promise<RobinClientEmailChangeResult> {
+  if (!robinClientEmailChangeFlag(process.env.STUDIO_ROBIN_CLIENT_EMAIL_CHANGE_ENABLED)) {
+    return { ok: false, error: 'Client email changes are not available in Robin chat.' };
+  }
+  const { db, owner } = await requireMember();
+  if (!owner) return { ok: false, error: 'Only the studio owner can approve this change.' };
+  if (typeof replyId !== 'string' || !uuid.test(replyId)) {
+    return { ok: false, error: 'This review could not be found. Ask Robin for a fresh preview.' };
+  }
+  try {
+    const { data, error } = await db.rpc('studio_apply_robin_client_email_change', { p_reply: replyId }).maybeSingle();
+    return robinClientEmailChangeApplyResult(data, error ? error.code || 'unavailable' : undefined);
+  } catch {
+    return robinClientEmailChangeApplyResult();
+  }
+}
+
 /** Opens one message when a task links back to it. */
 export async function loadChatMessage(id: string): Promise<{ ok: true; message: ChatMessage } | { ok: false; error: string }> {
   const { db, owner } = await requireMember();
@@ -180,8 +199,7 @@ export async function loadChatMessage(id: string): Promise<{ ok: true; message: 
   if (!uuid.test(id)) return { ok: false, error: 'That message could not be found.' };
   const found = await readChatMessage(db, id);
   if (found.error || !found.message) return { ok: false, error: 'That message could not be found.' };
-  const [message] = robinIntakeFlag(process.env.STUDIO_ROBIN_INTAKE_ENABLED)
-    ? await readRobinIntake(db, [found.message]) : [found.message];
+  const [message] = await readRobinActionMetadata(db, [found.message]);
   return { ok: true, message };
 }
 
@@ -191,8 +209,7 @@ export async function searchChatMessages(query: string): Promise<ChatSearchResul
   if (!owner) return { ok: false, error: 'The chat search is for the studio owner.' };
   const found = await readChatSearch(db, typeof query === 'string' ? query.slice(0, 200) : '');
   if (found.error) return { ok: false, error: 'The chat could not be searched. Try again.' };
-  const messages = robinIntakeFlag(process.env.STUDIO_ROBIN_INTAKE_ENABLED)
-    ? await readRobinIntake(db, found.messages) : found.messages;
+  const messages = await readRobinActionMetadata(db, found.messages);
   return { ok: true, messages };
 }
 

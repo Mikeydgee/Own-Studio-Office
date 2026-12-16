@@ -11,6 +11,7 @@ import {
   createTaskFromChat, loadChatMessage, markChatRead, prepareChatUpload, retryChatReply, searchChatMessages, sendChatMessage
 } from './actions';
 import { RobinIntakeCard } from './intake-card';
+import { RobinClientEmailCard } from './client-email-card';
 import './chat.css';
 
 const accepted = 'image/*,video/*,.zip,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.json';
@@ -80,8 +81,10 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, 
             </button>
           </div>
           : <p className="chat-text">{message.body}</p>}
-      {!mine && message.state === 'sent' && message.intake &&
+      {!mine && message.state === 'sent' && message.intake && !message.clientEmailChange &&
         <RobinIntakeCard key={message.id} replyId={message.id} intake={message.intake} />}
+      {!mine && message.state === 'sent' && message.clientEmailChange && !message.intake &&
+        <RobinClientEmailCard key={message.id} replyId={message.id} change={message.clientEmailChange} />}
       {message.attachments.length > 0 && <ul className="chat-files">
         {message.attachments.map((file) => <li key={file.path}>
           {file.type.startsWith('image/')
