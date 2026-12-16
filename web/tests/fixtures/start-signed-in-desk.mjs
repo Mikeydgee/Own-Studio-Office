@@ -21,6 +21,7 @@ const desk = spawn(process.execPath, [fileURLToPath(import.meta.resolve('next/di
   cwd: root,
   stdio: 'inherit',
   env: { ...env, ...providerEnvironment, NEXT_TELEMETRY_DISABLED: '1', NEXT_DIST_DIR: '.next/signed-in-fixture',
+    RESEND_API_KEY: 'fixture-render-settings-only',
     STUDIO_CLIENT_VIEWER_ENABLED: 'true', STUDIO_CLIENT_VIEWER_OTP_ENABLED: 'true' }
 });
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => desk.kill(signal));

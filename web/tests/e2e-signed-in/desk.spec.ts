@@ -36,7 +36,8 @@ for (const [role, email] of [['owner', fixture.ownerEmail], ['staff', fixture.st
     await expect(hit).toBeVisible();
     await hit.focus();
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(fixture.appOrigin + exactRecord);
+    // The loopback Next dev server compiles this dynamic route on its first navigation.
+    await expect(page).toHaveURL(fixture.appOrigin + exactRecord, { timeout: 20_000 });
     await expect(page.getByRole('heading', { name: 'Foundry materials specification' })).toBeVisible();
     await expect(page.getByText(/Revision 1.*superseded/)).toBeVisible();
     await expect(page.getByText(`${fixture.archivedPhrase}. Original specification.`)).toBeVisible();
@@ -57,6 +58,55 @@ for (const [role, email] of [['owner', fixture.ownerEmail], ['staff', fixture.st
       await page.goto(ownerQuestion);
       await expect(page.getByRole('heading', { name: 'This page is not here.' })).toBeVisible();
       await expect(page.getByText('Internal owner note')).toHaveCount(0);
+    }
+  });
+}
+
+for (const [role, email] of [['owner', fixture.ownerEmail], ['staff', fixture.staffEmail]] as const) {
+  test(`${role} email review stays within its role at phone width`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIntoStudio(page, email);
+    const review = (id: string) => page.goto(`/?task=${id}#review`);
+    const mailControl = /Use this reply|Prepare an email|Send from a template|Approve and queue send|Retry send/i;
+    await review(fixture.draftTaskId);
+    const task = page.getByRole('region', { name: 'Review the Foundry sample email' });
+    await expect(task.getByRole('region', { name: 'Suggested email response' })
+      .getByText('Please check the samples before Friday.', { exact: true })).toBeVisible();
+    if (role === 'owner') {
+      const use = task.getByRole('link', { name: 'Use this reply' });
+      await use.focus();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/#prepare-email$/);
+      const prepare = task.locator('#prepare-email');
+      await expect(prepare.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Please check the samples before Friday.');
+      await expect(prepare.getByRole('button', { name: 'Approve and queue send' })).toBeVisible();
+      await expect(task.getByText('Send from a template', { exact: true })).toBeVisible();
+    } else {
+      await expect(task.getByText('Read-only email draft. Only the studio owner can prepare, approve or send a client email.')).toBeVisible();
+      await expect(task.locator('summary, button, a').filter({ hasText: mailControl })).toHaveCount(0);
+      await expect(task.getByRole('button', { name: 'Copy draft' })).toBeVisible();
+      await expect(task.getByText('Edit, reassign or reschedule', { exact: true })).toBeVisible();
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+
+    await review(fixture.mailTaskId);
+    const historyTask = page.getByRole('region', { name: 'Check the Foundry status email' });
+    if (role === 'owner') {
+      await expect(historyTask.getByText('Exact previously approved email.')).toBeVisible();
+      await expect(historyTask.getByRole('button', { name: 'Retry send' })).toBeVisible();
+      await review(fixture.staleTaskId);
+      const stale = page.getByRole('region', { name: 'Recheck the Foundry schedule email' });
+      await expect(stale.getByText('The prior approval stays in history, but the old email cannot be retried.')).toBeVisible();
+      await expect(stale.locator('summary, button, a').filter({ hasText: mailControl })).toHaveCount(0);
+    } else {
+      const history = historyTask.locator('summary').filter({ hasText: /^History$/ });
+      await history.focus();
+      await page.keyboard.press('Enter');
+      await expect(historyTask.getByText('Email needs attention', { exact: true })).toBeVisible();
+      await expect(historyTask.getByText('Only the studio owner can see delivery details or retry an email.')).toBeVisible();
+      await expect(historyTask.getByText('Exact previously approved email.')).toHaveCount(0);
+      await expect(historyTask.getByText('Private sending record')).toHaveCount(0);
+      await expect(historyTask.locator('summary, button, a').filter({ hasText: mailControl })).toHaveCount(0);
     }
   });
 }
@@ -102,14 +152,26 @@ test('client uses the email form, sees exact shared records, and loses access wi
   };
   await deniedPack(1);
 
-  await page.goto(`/client/projects/${fixture.otherProjectId}`);
-  await expect(page.getByRole('heading', { name: 'This page is not here.' })).toBeVisible();
+  const unavailable = async (path: string) => {
+    const response = await page.goto(path);
+    expect(response?.status()).toBe(404);
+    expect(response?.headers()['cache-control']).toContain('no-store');
+    await expect(page.getByRole('heading', { name: 'This project is unavailable.' })).toBeVisible();
+    await expect(page.getByText('The link may be out of date, or this account may not have access.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Your projects' })).toHaveAttribute('href', '/client/projects');
+    await expect(page.getByRole('link', { name: 'Go to Today' })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCount(0);
+    await expect(page.getByText('Foundry flat', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Shared design summary.')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  };
+  await unavailable('/client/projects/not-a-record');
+  await unavailable(`/client/projects/${fixture.otherProjectId}`);
   expect((await access('revoked')).ok()).toBeTruthy();
   await deniedPack(2);
-  await page.goto(clientProject);
-  await expect(page.getByRole('heading', { name: 'This page is not here.' })).toBeVisible();
-  await expect(page.getByText('Shared design summary.')).toHaveCount(0);
-  await page.goto('/client/projects');
+  await unavailable(clientProject);
+  await page.getByRole('link', { name: 'Your projects' }).focus();
+  await page.keyboard.press('Enter');
   await expect(page.getByText('No projects are shared with this account.', { exact: false })).toBeVisible();
   expect((await access('active')).ok()).toBeTruthy();
   expect((await access('ended')).ok()).toBeTruthy(); // Membership is still active; only Auth ended.
