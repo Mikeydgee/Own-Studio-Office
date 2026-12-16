@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { HandoverAdmin } from './handover';
 import type { ClientHandoverBundle } from '../../../../lib/client-handover';
+import type { ClientEstimateAdmin } from '../../../../lib/client-estimate';
 import { ReviewAdmin } from './reviews';
 import type { ClientCommercialQuote, ClientReviewBundle } from '../../../../lib/client-review';
 import { requireMember } from '../../../../lib/access';
@@ -29,7 +30,9 @@ const messages: Record<string, string> = {
   revoked: 'Access revoked.',
   invalid: 'The change could not be saved. Check the fields and try again.',
   'review-issued': 'Client-facing revision published. No email was sent.',
-  'estimate-saved': 'Provisional estimate published. It does not authorise work.',
+  'estimate-invalid': 'Provisional pricing was not changed. Verify the exact item, policy, evidence and dates.',
+  'estimate-policy-saved': 'Estimate policy recorded. Earlier evidence needs rechecking against this revision.',
+  'estimate-inputs-verified': 'Inputs verified. A range appears only while all evidence remains current. No firm quote was sent.',
   'variation-confirmed': 'Accepted revision recorded as cleared to proceed. No order or payment was placed.',
   'trace-invalid': 'This quote no longer matches the named acceptance, exact revision or issued terms. Check evidence before proceeding.',
   'trace-linked': 'Existing commercial quote linked. No invoice, order, payment or message was created.',
@@ -68,11 +71,12 @@ export default async function ClientViewerAdmin({ params, searchParams }: {
   const result = await db.rpc('studio_client_viewer_admin', { p_project: id });
   if (result.error || !result.data) notFound();
   const view = result.data as ClientAdminView;
-  const [reviewResult, handoverResult, commercialResult] = view.title ? await Promise.all([
+  const [reviewResult, handoverResult, commercialResult, estimateResult] = view.title ? await Promise.all([
     db.rpc('studio_client_review_bundle',{p_project:id,p_owner:true}),
     db.rpc('studio_client_handover_bundle',{p_project:id,p_owner:true}),
-    db.rpc('studio_client_variation_commercial_trace',{p_project:id})
-  ]) : [null,null,null];
+    db.rpc('studio_client_variation_commercial_trace',{p_project:id}),
+    db.rpc('studio_client_estimate_admin',{p_project:id})
+  ]) : [null,null,null,null];
   const reviews = reviewResult && !reviewResult.error ? reviewResult.data as ClientReviewBundle | null : null;
 
   return <Shell active="projects" owner>
@@ -123,6 +127,7 @@ export default async function ClientViewerAdmin({ params, searchParams }: {
         <MilestoneForm project={id} />
       </section>
       <ReviewAdmin project={id} bundle={reviews}
+        estimates={estimateResult && !estimateResult.error ? estimateResult.data as ClientEstimateAdmin | null : null}
         commercial={commercialResult && !commercialResult.error ? commercialResult.data as ClientCommercialQuote[] : null} />
       <HandoverAdmin project={id} members={view.members} published={view.published}
         bundle={handoverResult && !handoverResult.error ? handoverResult.data as ClientHandoverBundle | null : null} />

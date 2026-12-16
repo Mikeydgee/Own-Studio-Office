@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { clientPromiseLabels, type SharedPromise } from '../../../../lib/client-promises';
 import { ClientHandoverPanel } from './handover';
 import type { ClientHandoverBundle } from '../../../../lib/client-handover';
 import { ClientReviews } from './reviews';
@@ -39,13 +40,15 @@ export default async function ClientProject({ params, searchParams }: {
   const viewer = result.data as ClientView;
   // Separate fail-closed DTO with the same named access check. Do not impersonate
   // a studio owner or fall back to selecting private finance tables.
-  const [invoiceResult, reviewResult, handoverResult] = await Promise.all([
+  const [invoiceResult, reviewResult, handoverResult, promiseResult] = await Promise.all([
     db.rpc('studio_client_invoice_summary', { p_project: id }),
     db.rpc('studio_client_review_bundle', { p_project: id, p_owner: false }),
-    db.rpc('studio_client_handover_bundle', { p_project: id, p_owner: false })
+    db.rpc('studio_client_handover_bundle', { p_project: id, p_owner: false }),
+    db.rpc('studio_client_viewer_promises', { p_project: id })
   ]);
   const reviews = reviewResult.error ? null : reviewResult.data as ClientReviewBundle | null;
   const invoices = (invoiceResult.data ?? []) as ClientInvoice[];
+  const promises = (promiseResult.data ?? []) as SharedPromise[];
 
   return <AuthShell>
     <Link className="text-link" href="/client/projects">Your projects</Link>
@@ -66,6 +69,14 @@ export default async function ClientProject({ params, searchParams }: {
         </li>)}
       </ul> : <p>The studio hasn’t shared any milestone dates yet.</p>}
     </section>
+    {promiseResult.error ? <p role="status">Shared promises are temporarily unavailable.</p> :
+      promises.length > 0 && <section className="panel" aria-labelledby="client-promises">
+        <h2 id="client-promises">Studio commitments</h2>
+        <ul className="enquiry-list">{promises.map((promise, index) => <li key={index}>
+          <strong>{promise.title}</strong>
+          <p>{promise.next_step}</p><small>{clientPromiseLabels[promise.state]} · Due {displayDate(promise.due_on)}</small>
+        </li>)}</ul>
+      </section>}
     <ClientReviews project={id} bundle={reviews} />
     <section className="panel" aria-labelledby="client-invoices"><h2 id="client-invoices">Invoices</h2>
       {invoiceResult.error ? <p role="status">Invoice information is temporarily unavailable.</p>

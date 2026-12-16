@@ -1,6 +1,8 @@
 import Link from 'next/link';
+import type { ClientEstimateAdmin } from '../../../../lib/client-estimate';
+import { EstimatePolicyControls, EstimateInputControls } from './estimates';
 import { changeStatus, clientReviewPrice, type ClientCommercialQuote, type ClientReviewBundle, type ClientReviewItem } from '../../../../lib/client-review';
-import { confirmVariation, issueReview, linkVariationQuote, recordVariationEstimate } from './actions';
+import { confirmVariation, issueReview, linkVariationQuote } from './actions';
 
 function ReviewIssue({ project, review, variation }: { project: string; review?: ClientReviewItem; variation?: string }) {
   return <form className="stack" action={issueReview}>
@@ -30,11 +32,12 @@ function ReviewIssue({ project, review, variation }: { project: string; review?:
   </form>;
 }
 
-export function ReviewAdmin({ project, bundle, commercial }: {
-  project: string; bundle: ClientReviewBundle | null; commercial: ClientCommercialQuote[] | null;
+export function ReviewAdmin({ project, bundle, commercial, estimates }: {
+  project: string; bundle: ClientReviewBundle | null; commercial: ClientCommercialQuote[] | null; estimates: ClientEstimateAdmin | null;
 }) {
   return <section className="panel" aria-labelledby="studio-client-reviews"><h2 id="studio-client-reviews">Design approvals and variation quotes</h2>
     {!bundle ? <p>Client review records are temporarily unavailable.</p> : <>
+      <EstimatePolicyControls project={project} admin={estimates} />
       <details><summary>Issue a design decision</summary><ReviewIssue project={project} /></details>
       {bundle.reviews.filter((review) => !review.variation_id).map((review) => <details key={review.id}>
         <summary>{review.title} · Revision {review.revision} · {review.outcome ?? 'Awaiting response'}</summary>
@@ -48,18 +51,8 @@ export function ReviewAdmin({ project, bundle, commercial }: {
         return <li key={variation.id}>
           <h4>{changeStatus[variation.status]}</h4>
           <p>{variation.note} · Source revision {variation.source_revision}</p>
-          {variation.estimate_pence !== null && <p>Provisional estimate: {clientReviewPrice.format(variation.estimate_pence / 100)}.</p>}
-          {variation.status === 'requested' && <details>
-            <summary>Record a verified-input estimate</summary>
-            <form className="stack" action={recordVariationEstimate}>
-              <input type="hidden" name="project" value={project} />
-              <input type="hidden" name="request" value={variation.id} />
-              <label>Provisional GBP <input name="amount" required inputMode="decimal" /></label>
-              <label>Private evidence reference <input name="evidence" required maxLength={500} /></label>
-              <p>Never publish an estimate based on a guess. Estimates cannot authorise costs or work.</p>
-              <button className="button secondary">Show provisional estimate</button>
-            </form>
-          </details>}
+          {variation.estimate_pence !== null && <p>Archived manually entered estimate: {clientReviewPrice.format(variation.estimate_pence / 100)} (not current).</p>}
+          {variation.status === 'requested' && <EstimateInputControls project={project} request={variation.id} admin={estimates} />}
           {['requested','quoted','declined'].includes(variation.status) && <details>
             <summary>{quote ? 'Issue revised firm quote' : 'Issue a firm quote'}</summary>
             <ReviewIssue project={project} review={quote} variation={variation.id} />

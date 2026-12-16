@@ -69,6 +69,7 @@ export default async function ProjectDetail({ params, searchParams }: {
   return <Shell active="projects" owner={owner}>
     <ProjectOverview project={project.data as Project} activity={(activity.data ?? []) as ProjectActivity[]}
       review={review.data as ProjectReview | null} model={modelConfigured()} owner={owner} notice={notice} />
+    <Link className="button secondary" href={`/projects/${id}/promises`}>Client promises and due dates</Link>
     <Link className="text-link" href={`/projects/${id}/design-context`}>Design evidence and measurements</Link>
     <DecisionRegister project={id} entries={decisionRows.error ? null : decisionRows.data ?? []} drawings={drawingOptions.data ?? []}
       preferred={selectedDrawing?.data ?? null} owner={owner} notice={decisionNotice} page={decisionPage} />
