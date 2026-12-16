@@ -201,6 +201,15 @@ test('client uses the email form, sees exact shared records, and loses access wi
   await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('Confirmed: 15 Jan 2028');
   await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('Estimated: 23 Jan 2028 to 25 Jan 2028');
   await expect(page.getByRole('region', { name: 'Invoices' })).toContainText('£400.00 outstanding');
+  const decisions = page.getByRole('region', { name: 'Design decisions and quotes' });
+  const expired = decisions.getByRole('listitem').filter({ has: page.getByRole('heading', { name: /Expired joinery quote/ }) });
+  await expect(expired.getByRole('button', { name: /^(Accept|Decline) revision/ })).toHaveCount(0);
+  await expect(expired.getByText('The response deadline has passed. Ask the studio for an updated revision.')).toBeVisible();
+  await expect(expired.getByText('DETAIL-02')).toBeVisible();
+  const dueToday = decisions.getByRole('listitem').filter({ has: page.getByRole('heading', { name: /Finishes decision due today/ }) });
+  await expect(dueToday.getByRole('button', { name: 'Accept revision 4' })).toBeVisible();
+  await expect(dueToday.getByRole('button', { name: 'Decline revision 4' })).toBeVisible();
+  await expect(decisions.getByRole('button', { name: 'Accept revision 5' })).toBeVisible();
   const receipt = page.getByRole('region', { name: 'Decision receipts' });
   await receipt.getByText('Drawing choice · Revision 2 · accepted').click();
   await expect(receipt.getByText('DETAIL-02')).toBeVisible();

@@ -79,6 +79,16 @@ export async function startProvider() {
   const makeReview = () => ({ id: 'r1', revision: 2, title: 'Drawing choice', scope: 'Limestone finish',
     drawing_ref: 'DETAIL-02', schedule_effect: 'No date change', amount_pence: null, vat_basis: null,
     response_by: null, outcome: 'accepted' });
+  function openReviewWindows() {
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London',
+      year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    const { year, month, day } = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+    return [
+      { ...makeReview(), id: 'r2', revision: 3, title: 'Expired joinery quote', response_by: '2000-01-01', outcome: null },
+      { ...makeReview(), id: 'r3', revision: 4, title: 'Finishes decision due today', response_by: `${year}-${month}-${day}`, outcome: null },
+      { ...makeReview(), id: 'r4', revision: 5, title: 'Layout decision without deadline', outcome: null }
+    ];
+  }
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', providerOrigin);
     const path = url.pathname;
@@ -208,7 +218,7 @@ export async function startProvider() {
             total_pence: 120000, settled_pence: 80000, outstanding_pence: 40000, status: 'part_paid'
           }] : []);
           case 'studio_client_review_bundle': return put(client && input.p_project === projectId && input.p_owner === false ? {
-            reviews: [makeReview()], variations: [], receipts: [{ ...makeReview(), client_name: 'Example client', responded_at: time }]
+            reviews: [makeReview(), ...openReviewWindows()], variations: [], receipts: [{ ...makeReview(), client_name: 'Example client', responded_at: time }]
           } : null);
           case 'studio_client_handover_bundle': return put(client && input.p_project === projectId && input.p_owner === false ? {
             snags: [], aftercare: [], handover: { revision: 2, issued_at: time, final_schedule: 'Drawing DETAIL-02',
