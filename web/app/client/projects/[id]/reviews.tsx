@@ -1,3 +1,5 @@
+import { estimatePrompt, type ClientEstimateRange } from '../../../../lib/client-estimate';
+import { sessionClient } from '../../../../lib/supabase';
 import { changeStatus, clientReviewPrice, quoteVat, type ClientReviewBundle, type ClientReviewItem } from '../../../../lib/client-review';
 import { requestVariation, respondReview } from './actions';
 
@@ -12,7 +14,23 @@ function ExactTerms({ review }: { review: Pick<ClientReviewItem, 'scope' | 'draw
   </dl>;
 }
 
-export function ClientReviews({ project, bundle }: { project: string; bundle: ClientReviewBundle | null }) {
+const estimateDate = new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'UTC'});
+function showEstimateDate(value: string | null) {
+  const time = value ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(time) ? estimateDate.format(time) : 'date unavailable';
+}
+
+export async function ClientReviews({ project, bundle }: { project: string; bundle: ClientReviewBundle | null }) {
+  const estimates = new Map<string,ClientEstimateRange>();
+  if (bundle?.variations.some((request) => request.status === 'requested')) {
+    try {
+      const db = await sessionClient();
+      const { data,error } = await db.rpc('studio_client_variation_estimates',{p_project:project});
+      if (!error) for (const range of (data ?? []) as ClientEstimateRange[]) estimates.set(range.variation_id,range);
+    } catch {
+      // An optional estimate read must not conceal the actual decision record.
+    }
+  }
   return <>
     <section className="panel" id="client-decisions" aria-labelledby="client-decisions-heading">
       <h2 id="client-decisions-heading">Design decisions and quotes</h2>
@@ -44,12 +62,18 @@ export function ClientReviews({ project, bundle }: { project: string; bundle: Cl
         </li>)}</ul> : <p>No decisions or firm quotes have been shared.</p>}
       {!!bundle?.variations.length && <>
         <h3>Your change requests</h3>
-        <ul className="enquiry-list">{bundle.variations.map((variation) => <li key={variation.id}>
-          <strong>{changeStatus[variation.status]}</strong><p>{variation.note}</p>
-          {variation.estimate_pence !== null && <p>
-            Provisional estimate: {clientReviewPrice.format(variation.estimate_pence / 100)}. Not a quote or permission to proceed.
-          </p>}
-        </li>)}</ul>
+        <ul className="enquiry-list">{bundle.variations.map((variation) => {
+          const range = estimates.get(variation.id);
+          return <li key={variation.id}>
+            <strong>{changeStatus[variation.status]}</strong><p>{variation.note}</p>
+            {variation.status === 'requested' && (range?.state === 'ready' && range.low_pence !== null && range.high_pence !== null
+              ? <div>
+                <p><strong>Provisional supply-only estimate:</strong> {clientReviewPrice.format(range.low_pence / 100)} to {clientReviewPrice.format(range.high_pence / 100)} ({range.vat_treatment === 'included' ? 'VAT included' : 'VAT not applicable'}).</p>
+                <p>Current item price checked {showEstimateDate(range.checked_on)}; recheck after {showEstimateDate(range.valid_until)}. Delivery and installation are not included. Not a firm quote or approval to proceed.</p>
+              </div>
+              : <p><strong>Price pending.</strong> {range ? estimatePrompt[range.reason] : 'The studio has not shared a verified estimate.'}</p>)}
+          </li>;
+        })}</ul>
       </>}
     </section>
     {!!bundle?.receipts.length && <section className="panel" aria-labelledby="client-receipts">

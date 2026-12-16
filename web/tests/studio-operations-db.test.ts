@@ -6,6 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 const owner = '10000000-0000-4000-8000-000000000001';
 const staff = '10000000-0000-4000-8000-000000000002';
 const client = '10000000-0000-4000-8000-000000000003';
+const clientSession = '50000000-0000-4000-8000-000000000003';
 const enquiry = '20000000-0000-4000-8000-000000000004';
 
 async function install() {
@@ -38,9 +39,9 @@ async function install() {
   return db;
 }
 
-async function role(db: PGlite, name: 'service_role' | 'authenticated', user?: string) {
+async function role(db: PGlite, name: 'service_role' | 'authenticated', user?: string, sessionId?: string) {
   await db.exec(`set role ${name}`);
-  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub: user, aal: 'aal2' })]);
+  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub: user, aal: 'aal2', session_id: sessionId })]);
 }
 
 test('studio operations deterministically cover verified intake, construction, learning and private feedback', async () => {
@@ -122,14 +123,19 @@ test('studio operations deterministically cover verified intake, construction, l
       // Integrated contract check with lane C's actual named-client membership gate.
       await db.query("insert into studio_client_views(project_id,title,published_at) values($1,'Fixture viewer',now())", [project]);
       await db.query("insert into studio_client_memberships(project_id,user_id,email,display_name,expires_at) values($1,$2,'fixture@example.com','Fictional Client',now()+interval '1 day')", [project, client]);
+      await db.query('insert into auth.sessions(id,user_id) values($1,$2)', [clientSession, client]);
       await role(db, 'authenticated', client);
+      assert.deepEqual((await db.query("select studio_client_submit_feedback($1,'Missing session') as id", [project])).rows,
+        [{ id: null }], 'an active grant does not replace an authenticated session');
+      await role(db, 'authenticated', client, clientSession);
       const submitted = (await db.query<{id: string}>("select studio_client_submit_feedback($1,'Viewer note') as id", [project])).rows[0].id;
       assert.ok(submitted);
       assert.deepEqual((await db.query("select id from studio_client_feedback where id=$1", [submitted])).rows, []);
       await db.exec('reset role');
       await db.query("update studio_client_memberships set revoked_at=now() where project_id=$1 and user_id=$2", [project, client]);
-      await role(db, 'authenticated', client);
-      assert.deepEqual((await db.query("select studio_client_submit_feedback($1,'Later note') as id", [project])).rows, [{ id: null }]);
+      await role(db, 'authenticated', client, clientSession);
+      assert.deepEqual((await db.query("select studio_client_submit_feedback($1,'Later note') as id", [project])).rows,
+        [{ id: null }], 'an active session does not replace a revoked grant');
     }
     await role(db, 'service_role');
     assert.deepEqual((await db.query('select id from studio_outbox')).rows, [], 'internal feedback and knowledge do not queue outbound messages');

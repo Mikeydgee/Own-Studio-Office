@@ -1,6 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
+import { toBasisPoints } from '../../../../lib/client-estimate';
 import { clientViewerEnabled } from '../../../../lib/client-viewer';
 import { isUuid } from '../../../../lib/client-portal';
 import { requireMember } from '../../../../lib/access';
@@ -80,17 +81,6 @@ export async function issueReview(form: FormData) {
   redirect(adminPath(project,error || !data ? 'invalid' : 'review-issued'));
 }
 
-export async function recordVariationEstimate(form: FormData) {
-  const { db, project } = await ownerOfViewer(form);
-  const request = value(form, 'request');
-  const amount = incomePence(value(form,'amount'));
-  if (!isUuid(request) || amount == null) redirect(adminPath(project,'invalid'));
-  const { data, error } = await db.rpc('studio_client_record_estimate', {
-    p_project: project,p_request: request,p_amount: amount,p_evidence: value(form,'evidence')
-  });
-  redirect(adminPath(project,error || data !== true ? 'invalid' : 'estimate-saved'));
-}
-
 export async function confirmVariation(form: FormData) {
   const { db, project } = await ownerOfViewer(form);
   const request = value(form,'request');
@@ -145,4 +135,42 @@ export async function linkVariationQuote(form: FormData) {
     p_project:project,p_request:request,p_revision:revision,p_quote:quote
   });
   redirect(adminPath(project,error || data !== true ? 'trace-invalid' : 'trace-linked'));
+}
+
+export async function approveEstimatePolicy(form: FormData) {
+  const { db, project } = await ownerOfViewer(form);
+  const rawVersion = value(form,'version');
+  const version = rawVersion === '0' ? 0 : formRevision(form.get('version'));
+  const low = toBasisPoints(value(form,'low'));
+  const high = toBasisPoints(value(form,'high'));
+  const vat = toBasisPoints(value(form,'rate'));
+  const starts = value(form,'starts');
+  const expires = value(form,'expires');
+  if (version === null || low === null || high === null || vat === null || !isFinanceDate(starts) || !isFinanceDate(expires))
+    redirect(adminPath(project,'estimate-invalid'));
+  const { data,error } = await db.rpc('studio_approve_variation_estimate_policy',{
+    p_project:project,p_expected:version,p_low_bps:low,p_high_bps:high,p_vat_treatment:value(form,'vat'),
+    p_vat_bps:vat,p_starts:starts,p_expires:expires,p_evidence:value(form,'evidence')
+  });
+  redirect(adminPath(project,error || !data ? 'estimate-invalid' : 'estimate-policy-saved'));
+}
+
+export async function verifyEstimateInputs(form: FormData) {
+  const { db, project } = await ownerOfViewer(form);
+  const split = value(form,'item').split(':');
+  const [item, revision] = split;
+  const sourcingRevision = formRevision(revision ?? null);
+  const request = value(form,'request');
+  const policy = formRevision(form.get('policy'));
+  const netUnit = incomePence(value(form,'net_unit'));
+  const checked = value(form,'checked_on');
+  const expires = value(form,'expires');
+  if (split.length !== 2 || !isUuid(item) || sourcingRevision === null || !isUuid(request) || policy === null
+    || netUnit == null || netUnit < 1 || !isFinanceDate(checked) || !isFinanceDate(expires) || value(form,'attested') !== 'yes')
+    redirect(adminPath(project,'estimate-invalid'));
+  const { data,error } = await db.rpc('studio_verify_variation_estimate_inputs',{
+    p_project:project,p_request:request,p_item:item,p_terms_revision:sourcingRevision,p_policy_version:policy,
+    p_private_net_unit_pence:netUnit,p_checked_on:checked,p_expires:expires,p_evidence:value(form,'evidence')
+  });
+  redirect(adminPath(project,error || !data ? 'estimate-invalid' : 'estimate-inputs-verified'));
 }
