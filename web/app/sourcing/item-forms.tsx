@@ -8,7 +8,7 @@ import {
 } from './actions';
 import styles from './sourcing.module.css';
 
-export function ItemForms({ item, decisions, today, owner, canSample, canDeliver, canInstall }: {
+export function ItemForms({ item, decisions, today, owner, canSample, canDeliver, canInstall, preserveCurrentDecision }: {
   item: SourcingItem;
   decisions: SourcingDecisionOption[];
   today: string;
@@ -16,6 +16,7 @@ export function ItemForms({ item, decisions, today, owner, canSample, canDeliver
   canSample: boolean;
   canDeliver: boolean;
   canInstall: boolean;
+  preserveCurrentDecision?: boolean;
 }) {
   const [orderState, orderAction, orderPending] = useActionState(orderSourcingItem, {} as SourcingFormState);
   const [updateState, updateAction, updatePending] = useActionState(updateSourcingItem, {} as SourcingFormState);
@@ -25,6 +26,10 @@ export function ItemForms({ item, decisions, today, owner, canSample, canDeliver
   const voided = voidState.values ?? {};
   const committed = ['ordered', 'delivered', 'installed'].includes(item.status);
   const projectDecisions = decisions.filter((decision) => decision.project_id === item.project_id);
+  const currentDecision = details.decision_id ?? item.decision_id ?? '';
+  // Keep a current choice selected when it is no longer offered by the
+  // bounded picker. Expanding details must not silently submit an unlink.
+  const keepCurrent = preserveCurrentDecision && currentDecision && !projectDecisions.some(({ id }) => id === currentDecision);
 
   return <>
     {hasCurrentSourcingApproval(item) && <form key={orderState.values ? JSON.stringify(orderState.values) : 'initial'}
@@ -81,13 +86,15 @@ export function ItemForms({ item, decisions, today, owner, canSample, canDeliver
             defaultValue={details.expected_on ?? item.expected_on ?? ''} /></label>
           <label>Delivery confirmed<input name="delivery_confirmed_on" type="date" max={today}
             defaultValue={details.delivery_confirmed_on ?? item.delivery_confirmed_on ?? ''} /></label>
-          <label>Linked decision<select name="decision_id" defaultValue={details.decision_id ?? item.decision_id ?? ''}>
+          <label>Linked decision<select name="decision_id" defaultValue={currentDecision}>
             <option value="">No linked decision</option>
+            {keepCurrent && <option value={currentDecision}>Current linked decision (not in available choices)</option>}
             {projectDecisions.map((decision) => <option value={decision.id} key={decision.id}>
               {decision.title} · {decision.status}
             </option>)}
           </select></label>
         </div>
+        {keepCurrent && <p className="muted">The current link is retained here. If it is no longer eligible, choose another decision or explicitly remove the link before saving.</p>}
         {committed
           ? <p className="muted">Order details are locked. Ask the owner to void and replace the item if the quantity or finish changed.</p>
           : <p className="muted">Changing the quantity or finish requires a new approval before this item can be ordered.</p>}

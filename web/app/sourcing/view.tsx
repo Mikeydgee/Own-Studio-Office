@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { ExternalLink, Image as ImageIcon } from 'lucide-react';
 import {
   buyingGroups, canAdvanceSourcing, canDecideSourcing, formatSourcingDate, formatSourcingLine,
@@ -11,6 +12,7 @@ import { AddSourcingForm } from './add-form';
 import { ItemForms } from './item-forms';
 import { ShareForm } from './share-form';
 import styles from './sourcing.module.css';
+import { procurementPageHref, type ScopedProcurement } from './scoped-read';
 
 const notices: Record<string, string> = {
   added: 'Product saved to the schedule.',
@@ -31,13 +33,14 @@ const notices: Record<string, string> = {
 const goodNotice = (notice?: string) => notice === 'added' || notice === 'updated' || notice === 'ordered' ||
   notice === 'details' || notice === 'sample' || notice === 'delivered' || notice === 'installed' || notice === 'voided';
 
-function ItemCard({ item, decisions, today, owner }: {
+function ItemCard({ item, decisions, today, owner, scoped }: {
   item: SourcingItem;
   decisions: SourcingDecisionOption[];
   today: string;
   owner: boolean;
+  scoped?: ScopedProcurement;
 }) {
-  const decision = decisions.find((row) => row.id === item.decision_id);
+  const decision = (scoped ? scoped.linkedDecisions ?? [] : decisions).find((row) => row.id === item.decision_id);
   const lateReason = sourcingLateReason(item, today);
   const unconfirmed = sourcingDeliveryUnconfirmed(item);
 
@@ -67,6 +70,7 @@ function ItemCard({ item, decisions, today, owner }: {
       </dl>
       {item.finish && <p className={styles.note}>Finish: {item.finish}</p>}
       {decision && <p className={styles.note}>Decision: <a href={`/projects/${item.project_id}#decisions`}>{decision.title}</a> · {decision.status === 'open' ? 'waiting' : decision.status}</p>}
+      {scoped && item.decision_id && !decision && <p className={styles.note}>Current decision link could not be checked.</p>}
       {lateReason && <p className={styles.flag} data-tone="failed">{lateReason}</p>}
       {unconfirmed && <p className={styles.flag} data-tone="review">Supplier has not confirmed delivery.</p>}
       {item.client_note && <p className={styles.note}>Client note: {item.client_note}</p>}
@@ -97,7 +101,7 @@ function ItemCard({ item, decisions, today, owner }: {
         <button className="text-link" name="decision" value="approved">Studio approve</button>
         <button className="text-link" name="decision" value="declined">Studio decline</button>
       </form>}
-      <ItemForms item={item} decisions={decisions} today={today} owner={owner}
+      <ItemForms item={item} decisions={decisions} today={today} owner={owner} preserveCurrentDecision={Boolean(scoped)}
         canSample={canAdvanceSourcing(item.status, 'sample_ordered')}
         canDeliver={canAdvanceSourcing(item.status, 'delivered')}
         canInstall={canAdvanceSourcing(item.status, 'installed')} />
@@ -105,24 +109,25 @@ function ItemCard({ item, decisions, today, owner }: {
   </li>;
 }
 
-export function SourcingView({ projects, items, decisions, links, owner, notice, focus, today, unavailable }: {
+export function SourcingView({ projects, items, decisions, links, owner, notice, today, unavailable, scoped }: {
   projects: SourcingProject[];
   items: SourcingItem[];
   decisions: SourcingDecisionOption[];
   links: { project_id: string; expires_at: string }[];
   owner: boolean;
   notice?: string;
-  focus?: string;
   today: string;
   unavailable?: boolean;
+  scoped?: ScopedProcurement;
 }) {
   const activeItems = items.filter((item) => !item.voided_at);
-  const voidedItems = items.filter((item) => item.voided_at);
+  const voidedItems = scoped ? scoped.voided?.rows ?? [] : items.filter((item) => item.voided_at);
   const boards = projects
     .map((project) => ({ ...project, items: activeItems.filter((item) => item.project_id === project.id) }))
-    .filter((board) => board.items.length > 0)
-    .sort((a, b) => (a.id === focus ? -1 : b.id === focus ? 1 : 0));
-  const defaultProject = focus && projects.some((project) => project.id === focus) ? focus : projects[0]?.id;
+    .filter((board) => board.items.length > 0);
+  const defaultProject = scoped?.project.id ?? projects[0]?.id;
+  const scheduleUnavailable = scoped?.active.rows === null;
+  const pageOnly = Boolean(scoped && (scoped.active.page > 1 || scoped.active.hasNext || scoped.active.limited));
   const summary = procurementSummary(activeItems, today);
   const groups = buyingGroups(activeItems);
   const projectNames = new Map(projects.map((project) => [project.id, project.title]));
@@ -132,45 +137,66 @@ export function SourcingView({ projects, items, decisions, links, owner, notice,
       <div>
         <p className="eyebrow">Procurement</p>
         <h1>Furniture and finishes<span className="period">.</span></h1>
-        <p>Plan quantities, samples, orders and delivery dates. See what is late and what is ready to buy.</p>
+        {scoped
+          ? <p>Project: <strong>{scoped.project.title}</strong></p>
+          : <p>Plan quantities, samples, orders and delivery dates. See what is late and what is ready to buy.</p>}
       </div>
+      {scoped && <div className="project-buttons">
+        <Link className="text-link" href={`/projects/${scoped.project.id}`}>Back to project</Link>
+        <Link className="text-link" href="/sourcing">View all procurement</Link>
+      </div>}
     </header>
 
     {unavailable && <p className="notice" role="alert">Some procurement records could not be loaded. Refresh to try again.</p>}
     {notice && notices[notice] && <p className="notice" role={goodNotice(notice) ? 'status' : 'alert'}>{notices[notice]}</p>}
 
-    <section className={styles.summary} aria-label="Procurement summary">
+    {scoped && scoped.links === null && <p className="notice" role="status">Share status could not be checked.</p>}
+    {pageOnly && !scheduleUnavailable && <p className="muted">Summary and buying view cover only items on this page.</p>}
+    {!scheduleUnavailable && <section className={styles.summary} aria-label={pageOnly ? 'Current page procurement summary' : 'Procurement summary'}>
       <div><small>Open items</small><strong>{summary.open}</strong></div>
       <div data-tone={summary.late ? 'failed' : undefined}><small>Late</small><strong>{summary.late}</strong></div>
       <div data-tone={summary.unconfirmed ? 'review' : undefined}><small>Delivery not confirmed</small><strong>{summary.unconfirmed}</strong></div>
       <div><small>Committed value</small><strong>{formatSourcingTotal(summary.committedPence, summary.committedUnpriced)}</strong></div>
-    </section>
+    </section>}
 
     <section className="panel" id="add">
-      <AddSourcingForm projects={projects} decisions={decisions} defaultProject={defaultProject} startOpen={!activeItems.length} />
+      <AddSourcingForm projects={projects} decisions={decisions} defaultProject={defaultProject} startOpen={!activeItems.length && !scheduleUnavailable} />
     </section>
+    {scoped?.decisionOptionsUnavailable && <p className="notice" role="status">New decision choices could not be checked. Existing links are not removed.</p>}
+    {scoped?.decisionsPartial && <p className="muted">The picker shows recent eligible decisions and eligible links from this page. Older choices may not appear.</p>}
 
     {boards.length === 0
-      ? <section className="panel"><div className="empty">
-        <h2>No products yet.</h2>
-        <p>Add the first product link above. It will appear here under its project and room.</p>
+      ? <section className="panel" id={scoped ? `project-${scoped.project.id}` : undefined}><div className="empty">
+        {scheduleUnavailable ? <p role="alert">The project schedule could not be loaded.</p>
+          : scoped && scoped.active.page > 1 ? <p>No active product records on this page.</p>
+          : <><h2>{scoped ? 'No active products recorded for this project.' : 'No products yet.'}</h2>
+            <p>Add a product link above. It will appear here under its project and room.</p></>}
+        {scoped && owner && links.length > 0 && <ShareForm project={scoped.project.id} active />}
       </div></section>
       : boards.map((board) => <section className="panel" id={`project-${board.id}`} key={board.id}>
         <div className="panel-heading">
           <div><p className="eyebrow">Procurement schedule</p><h2>{board.title}</h2></div>
-          <span className="status">{board.items.length} {board.items.length === 1 ? 'item' : 'items'}</span>
+          <span className="status">{board.items.length} {board.items.length === 1 ? 'item' : 'items'}{pageOnly ? ' on this page' : ''}</span>
         </div>
         <div className="project-card-body">
-          {owner && <ShareForm project={board.id} active={links.some((link) => link.project_id === board.id)} />}
+          {owner && scoped?.links !== null && <ShareForm project={board.id} active={links.some((link) => link.project_id === board.id)} />}
           {[...new Set(board.items.map((item) => item.room))].map((room) => <div className={styles.room} key={room}>
             <h3>{room}</h3>
             <ul className={styles.items}>
               {board.items.filter((item) => item.room === room).map((item) =>
-                <ItemCard item={item} decisions={decisions} today={today} owner={owner} key={item.id} />)}
+                <ItemCard item={item} decisions={decisions} today={today} owner={owner} scoped={scoped} key={item.id} />)}
             </ul>
           </div>)}
         </div>
       </section>)}
+
+    {scoped && (scoped.active.page > 1 || scoped.active.hasNext) && <nav className="project-buttons" aria-label="Project procurement pages">
+      {scoped.active.page > 1 && <Link className="text-link" prefetch={false}
+        href={procurementPageHref(scoped.project.id, scoped.active.page - 1, scoped.voided?.page ?? 1, 'project')}>Previous page</Link>}
+      {scoped.active.hasNext && <Link className="text-link" prefetch={false}
+        href={procurementPageHref(scoped.project.id, scoped.active.page + 1, scoped.voided?.page ?? 1, 'project')}>Next page</Link>}
+    </nav>}
+    {scoped?.active.limited && <p className="notice" role="status">More project items exist beyond the browsing limit.</p>}
 
     {groups.length > 0 && <section className="panel" id="buying">
       <div className="panel-heading">
@@ -201,16 +227,26 @@ export function SourcingView({ projects, items, decisions, links, owner, notice,
       </div>
     </section>}
 
-    {owner && voidedItems.length > 0 && <details className={`panel ${styles.voided}`} id="voided">
-      <summary>Voided items ({voidedItems.length})</summary>
+    {owner && scoped?.voided?.rows === null && <p className="notice" role="status">Voided item records could not be loaded.</p>}
+    {owner && (voidedItems.length > 0 || Boolean(scoped?.voided && scoped.voided.page > 1)) &&
+    <details className={`panel ${styles.voided}`} id="voided" open={scoped?.voidedExpanded}>
+      <summary>Voided items ({voidedItems.length}{scoped?.voided && (scoped.voided.hasNext || scoped.voided.page > 1 || scoped.voided.limited) ? ' on this page' : ''})</summary>
       <div className="project-card-body">
-        <ul className={styles.voidedList}>
+        {voidedItems.length ? <ul className={styles.voidedList}>
           {voidedItems.map((item) => <li key={item.id}>
             <strong>{item.title}</strong>
             <span>{projectNames.get(item.project_id) ?? 'Project'} · {item.room}</span>
             <small>{item.void_reason}</small>
           </li>)}
-        </ul>
+        </ul> : <p>No voided product records on this page.</p>}
+        {scoped?.voided && (scoped.voided.page > 1 || scoped.voided.hasNext) &&
+          <nav className="project-buttons" aria-label="Voided procurement pages">
+            {scoped.voided.page > 1 && <Link className="text-link" prefetch={false}
+              href={procurementPageHref(scoped.project.id, scoped.active.page, scoped.voided.page - 1, 'voided')}>Previous voided page</Link>}
+            {scoped.voided.hasNext && <Link className="text-link" prefetch={false}
+              href={procurementPageHref(scoped.project.id, scoped.active.page, scoped.voided.page + 1, 'voided')}>Next voided page</Link>}
+          </nav>}
+        {scoped?.voided?.limited && <p className="notice" role="status">More voided items exist beyond the browsing limit.</p>}
       </div>
     </details>}
   </>;
