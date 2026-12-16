@@ -100,7 +100,7 @@ export function MobileNav({ primary, groups, active, email, preview, compact }: 
         <form className="mobile-search" action={preview ? '/preview' : '/search'} method="get" role="search">
           {preview && <input type="hidden" name="view" value="search" />}
           <Search size={15} aria-hidden />
-          <input name="q" type="search" maxLength={80} placeholder="Search the Desk" aria-label="Search the Desk" />
+          <input data-desk-search name="q" type="search" maxLength={80} placeholder="Search the Desk" aria-label="Search the Desk" />
         </form>
         <div className="mobile-sheet-body">
           {groups.map(({ label, items }) => <section key={label} aria-label={label}>
