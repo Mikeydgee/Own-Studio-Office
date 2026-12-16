@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import { ArrowRight, BriefcaseBusiness, ListTodo, ReceiptText, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { waitingTotal, type WaitingCounts } from '../lib/waiting';
+import type { WaitingCounts } from '../lib/waiting';
+import { describeDeskNeeds, type DeskWorkChecks } from '../lib/robin-desk-needs';
 import { ResumeWorkspace } from './workspace-return';
 import './robin-home.css';
 
-export function RobinHome({ waiting, conversation, viewer, deliveryExceptions, sample = false }: {
-  waiting: WaitingCounts | null; conversation: ReactNode; viewer?: string; deliveryExceptions?: number | null; sample?: boolean;
+export function RobinHome({ waiting, conversation, viewer, workChecks, sample = false }: {
+  waiting: WaitingCounts | null; conversation: ReactNode; viewer?: string; workChecks?: DeskWorkChecks; sample?: boolean;
 }) {
   const queue = sample ? '/preview?filter=all#work-queue' : '/?filter=all#work-queue';
   const shortcuts = [
@@ -15,16 +16,11 @@ export function RobinHome({ waiting, conversation, viewer, deliveryExceptions, s
     { icon: Users, label: 'Clients', href: sample ? '/preview?view=customer' : '/customers' },
     ...(!sample ? [{ icon: ReceiptText, label: 'Finance', href: '/finance' }] : [])
   ];
-  const records = waiting && [
-    { label: 'Work to review', count: waiting.reviewTasks, href: sample ? '/preview?filter=review#work-queue' : '/?filter=review#work-queue' },
-    ...(!sample ? [
-      { label: 'Documents to approve', count: waiting.documents, href: '/knowledge' },
-      { label: 'Templates to approve', count: waiting.templates, href: '/templates' }
-    ] : []),
-    { label: 'Customer questions', count: waiting.questions, href: sample ? '/preview?view=questions' : '/questions' },
-    { label: 'Follow-ups due', count: waiting.followups, href: sample ? '/preview?view=follow-ups' : '/follow-ups' }
-  ].filter((item) => item.count > 0);
-  const total = waiting ? waitingTotal(waiting) : null;
+  const needs = describeDeskNeeds(waiting, workChecks, sample);
+  const groups = [
+    { label: 'Decisions and approvals', items: needs.decisions, clear: 'Nothing awaiting review or approval.' },
+    { label: 'Work and delivery', items: needs.work, clear: 'No issues found in these checks.' },
+  ];
 
   return <div className="robin-desk">
     <header className="robin-desk-heading">
@@ -38,17 +34,20 @@ export function RobinHome({ waiting, conversation, viewer, deliveryExceptions, s
       <details className="robin-desk-waiting">
         <summary>
           Needs you
-          <span className="robin-desk-count">{total === null ? 'Unavailable' : total === 0 ? 'Clear' : `${total} open`}</span>
+          <span className="robin-desk-count">{needs.summary}</span>
         </summary>
         <div className="robin-desk-waiting-content">
-          {!records ? <p>Open items could not be checked. Open the work queue or reload to try again.</p>
-            : records.length ? <ul>{records.map(({ label, href, count }) => <li key={href}>
-                <Link href={href}><span>{label}</span><span className="robin-desk-count">{count}</span><ArrowRight aria-hidden size={14} /></Link>
-              </li>)}</ul>
-            : <p>Nothing needs a decision right now.</p>}
-          {deliveryExceptions !== undefined && <Link className="robin-desk-queue" href="/follow-ups#exceptions">
-            Delivery checks <span className="robin-desk-count">{deliveryExceptions ?? 'Unavailable'}</span>
-          </Link>}
+          {needs.incomplete && <p>Some checks could not be completed. Refresh to try again.</p>}
+          {groups.map(({ label, items, clear }) => {
+            const visible = items.filter(({ count }) => count !== 0);
+            return <section key={label} className="robin-desk-check-group" aria-label={label}>
+              <h2>{label}</h2>
+              {visible.length ? <ul>{visible.map(({ label, href, count }) => <li key={label}>
+                <Link href={href}><span>{label}</span><span className="robin-desk-count">{count ?? 'Unavailable'}</span>
+                  <ArrowRight aria-hidden size={14} /></Link>
+              </li>)}</ul> : <p>{clear}</p>}
+            </section>;
+          })}
           <Link className="robin-desk-queue" href={queue}>See all work <ArrowRight aria-hidden size={14} /></Link>
         </div>
       </details>

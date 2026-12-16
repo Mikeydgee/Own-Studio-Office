@@ -18,7 +18,7 @@ import { readStudioFeed } from '../lib/studio-feed';
 import { StudioFeed } from './studio-feed';
 import { Shell } from './shell';
 import { showRobinHome, showWorkQueue } from '../lib/robin-home';
-import { heldClientMail } from '../lib/promise-inbox';
+import { readDeskWorkChecks } from '../lib/robin-desk-needs';
 import { RobinHome } from './robin-home';
 import { MichaelChatPanel } from './michael-chat/panel';
 
@@ -28,12 +28,12 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
   const { db, owner, uid, email } = await requireMember();
   const params = await searchParams;
   if (showRobinHome(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, params)) {
-    const [waiting, deliveryExceptions] = await Promise.all([
-      readWaitingCounts(db).catch(() => null), heldClientMail(db).catch(() => null)
+    const [waiting, workChecks] = await Promise.all([
+      readWaitingCounts(db, { requireComplete: true }).catch(() => null), readDeskWorkChecks(db)
     ]);
     return <Shell active="desk" owner={owner} inlineChat email={email} viewer={uid}>
       <RefreshWorkspace />
-      <RobinHome viewer={uid} deliveryExceptions={deliveryExceptions} waiting={waiting && !waiting.error ? waiting.counts : null}
+      <RobinHome viewer={uid} workChecks={workChecks} waiting={waiting && !waiting.error ? waiting.counts : null}
         conversation={<MichaelChatPanel presentation="inline" draftScope={uid}
           messageId={typeof params.chat === 'string' ? params.chat : undefined} />} />
     </Shell>;
