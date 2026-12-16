@@ -6,7 +6,7 @@ import {
   nextOpportunities, shiftDate, socialPlan,
   type Campaign, type Opportunity, type SocialPost
 } from '../lib/growth.ts';
-import { briefingLine, ownerBriefing, type BriefingCounts } from '../lib/briefing.ts';
+import { briefingLine, briefingReadsFailed, ownerBriefing, type BriefingCounts } from '../lib/briefing.ts';
 
 const base = {
   contact_name: null, source_note: null, next_step: null, next_on: null,
@@ -184,4 +184,41 @@ test('owner briefing names the next useful actions in plain English', () => {
   assert.equal(briefingLine(withQuestions), 'You have 2 work decisions, 1 approval, 2 customer questions to answer and 1 lead to follow up.');
   assert.deepEqual(ownerBriefing({ ...counts, reviewTasks: 0, pendingDocuments: 0, dueOpportunities: 0,
     liveCampaigns: 0, siteIdeas: 0 }).map((item) => item.key), ['clear']);
+});
+
+const quietBriefing: BriefingCounts = {
+  reviewTasks: 0, reviewTitle: null, pendingDocuments: 0, pendingTemplates: 0,
+  waitingQuestions: 0, dueFollowups: 0, openOpportunities: 0, openPipelinePence: 0,
+  dueOpportunities: 0, liveCampaigns: 0, siteIdeas: 0, sentThisWeek: 0, completedThisWeek: 0
+};
+
+test('briefing shows campaign totals only when the card is about campaigns', () => {
+  const running = { ...quietBriefing, liveCampaigns: 3 };
+  assert.equal(ownerBriefing(running)[0].count, 3);
+  assert.equal(briefingLine(running), 'You have 3 live campaigns.');
+  const leads = { ...running, dueOpportunities: 2 };
+  assert.equal(ownerBriefing(leads)[0].count, 2);
+  assert.equal(briefingLine(leads), 'You have 2 leads to follow up.');
+});
+
+test('briefing avoids an all-clear when a website decision or internal question is waiting', () => {
+  assert.equal(briefingLine({ ...quietBriefing, siteIdeas: 1 }), 'You have 1 website idea to review.');
+  assert.equal(briefingLine(quietBriefing, 2), 'You have 2 task questions to answer.');
+  assert.deepEqual(ownerBriefing(quietBriefing, 2), []);
+  assert.match(ownerBriefing({ ...quietBriefing, pendingDocuments: 1 })[0].detail, /^1 document needs /);
+});
+
+test('a failed count or missing data cannot turn into an all-clear', () => {
+  const waiting = { error: false };
+  const leads = { error: null, data: [] };
+  const total = { error: null, count: 0 };
+  assert.equal(briefingReadsFailed(waiting, leads, total), false);
+  assert.equal(briefingReadsFailed({ error: true }, leads, total), true);
+  assert.equal(briefingReadsFailed(waiting, { error: null, data: null }, total), true);
+  assert.equal(briefingReadsFailed(waiting, { ...leads, error: 'offline' }, total), true);
+  assert.equal(briefingReadsFailed(waiting, leads, total, { error: null, count: null }), true);
+  assert.equal(briefingReadsFailed(waiting, leads, { ...total, error: 'offline' }), true);
+  const unavailable = { ...quietBriefing, unavailable: true };
+  assert.deepEqual(ownerBriefing(unavailable), []);
+  assert.match(briefingLine(unavailable), /unavailable/i);
 });

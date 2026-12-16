@@ -9,7 +9,7 @@ for (const width of widths) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto(`${preview}/preview`);
     await expect(page.locator('main#main')).toBeVisible();
-    await expect(page.getByText('Sample workspace')).toBeVisible();
+    await expect(page.getByRole('main').getByText('Sample workspace', { exact: true })).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
     const results = await new AxeBuilder({ page }).analyze();
@@ -26,10 +26,31 @@ test('mobile More sheet opens, traps focus, closes on Escape and returns focus',
   await more.click();
   const sheet = page.getByRole('dialog', { name: 'Workspace menu' });
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole('link', { name: /Security/ })).toBeVisible();
+  const close = sheet.getByRole('button', { name: 'Close menu' });
+  await expect(close).toBeFocused();
+  await expect(sheet.getByRole('link', { name: 'Integrations' })).toHaveAttribute('href', '/preview?view=integrations');
+  await expect(sheet.getByRole('link', { name: 'Security' })).toHaveCount(0);
+  await page.keyboard.press('Shift+Tab');
+  await expect(sheet.getByRole('link').last()).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();
   await expect(more).toBeFocused();
   const hiddenSidebar = await page.locator('aside.sidebar').evaluate((node) => getComputedStyle(node).display);
   expect(hiddenSidebar).toBe('none');
+});
+
+test('work queue retains the selected team member across tabs and task links', async ({ page }) => {
+  await page.goto(`${preview}/preview`);
+  await page.getByRole('link', { name: /Ella Vator.*Client & Briefs/ }).click();
+  const queue = page.getByRole('region', { name: 'Work queue' });
+  await expect(queue.getByText('Showing Ella Vator', { exact: false })).toBeVisible();
+  await queue.getByRole('link', { name: 'Decisions' }).click();
+  await expect(queue.getByRole('link', { name: /Review the bedroom brief/ })).toBeVisible();
+  await expect(queue.getByRole('link', { name: /Review the portal release notes/ })).toHaveCount(0);
+  await queue.getByRole('link', { name: /Review the bedroom brief/ }).click();
+  await expect(page).toHaveURL(/[?&]agent=pam(?:[&#]|$)/);
+  await queue.getByRole('link', { name: 'Show all agents' }).click();
+  await expect(queue.getByRole('link', { name: /Review the portal release notes/ })).toBeVisible();
 });

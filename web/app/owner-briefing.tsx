@@ -15,7 +15,7 @@ const hour = new Intl.DateTimeFormat('en-GB', {
 export function OwnerBriefing({ counts, waitingTaskQuestions = [], tasks = [], root = '/' }: {
   counts: BriefingCounts; waitingTaskQuestions?: WaitingTaskQuestion[]; tasks?: Task[]; root?: string;
 }) {
-  const items = ownerBriefing(counts);
+  const items = ownerBriefing(counts, waitingTaskQuestions.length);
   const now = new Date();
   const time = Number(hour.format(now));
   const greeting = time < 12 ? 'Good morning' : time < 18 ? 'Good afternoon' : 'Good evening';
@@ -24,12 +24,14 @@ export function OwnerBriefing({ counts, waitingTaskQuestions = [], tasks = [], r
     <div className="briefing-intro">
       <p className="eyebrow">Owner briefing · {day.format(now)}</p>
       <h2 id="briefing-title">{greeting}, John.</h2>
-      <p className="briefing-line">{briefingLine(counts)}</p>
-      <dl className="briefing-week">
+      <p className="briefing-line" role={counts.unavailable ? 'alert' : undefined}>
+        {briefingLine(counts, waitingTaskQuestions.length)}
+      </p>
+      {!counts.unavailable && <dl className="briefing-week">
         <div><dt>Finished this week</dt><dd>{counts.completedThisWeek}</dd></div>
         <div><dt>Emails sent</dt><dd>{counts.sentThisWeek}</dd></div>
         <div><dt>Possible work</dt><dd>{formatPounds(counts.openPipelinePence)}</dd></div>
-      </dl>
+      </dl>}
       {waitingTaskQuestions.length > 0 && <div className="briefing-questions" aria-labelledby="briefing-questions-title">
         <p className="eyebrow">Needs you · {waitingTaskQuestions.length}</p>
         <h3 id="briefing-questions-title">Waiting on Robin Banks</h3>
@@ -48,7 +50,7 @@ export function OwnerBriefing({ counts, waitingTaskQuestions = [], tasks = [], r
         })}</ul>
       </div>}
     </div>
-    <ol className="briefing-actions">
+    {items.length > 0 && <ol className="briefing-actions">
       {items.map((item) => <li key={item.key}>
         <Link className="briefing-action" href={item.href} data-tone={item.tone}>
           <span className="briefing-count" aria-hidden>{item.key === 'clear' ? <Check size={17} /> : item.count}</span>
@@ -56,6 +58,6 @@ export function OwnerBriefing({ counts, waitingTaskQuestions = [], tasks = [], r
           <span className="briefing-go">{item.action}<ArrowRight size={14} aria-hidden /></span>
         </Link>
       </li>)}
-    </ol>
+    </ol>}
   </section>;
 }

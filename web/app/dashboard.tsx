@@ -34,6 +34,7 @@ const notices: Record<string, string> = {
 
 export interface DashboardParams {
   task?: string;
+  page?: string;
   view?: string;
   filter?: string;
   agent?: string;
@@ -47,28 +48,38 @@ export interface DashboardParams {
   chat?: string;
 }
 
-export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer, files = [], templates = [], handoffs = [], handoffTasks = {}, mailboxes = [], briefing, taskQuestions = {}, waitingTaskQuestions = [], feed, feedUnavailable, chatMessageId }: {
+export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer, files = [], templates = [], handoffs = [], handoffTasks = {}, mailboxes = [], briefing, taskQuestions = {}, waitingTaskQuestions = [], feed, feedUnavailable, chatMessageId, scopedQueue, scopedTotal, queuePage = 1, pageSize = 50, selectedTask, metricCounts }: {
   tasks: Task[]; complete?: Task[]; mail: Mail[]; params: DashboardParams; owner: boolean; model: boolean; outbound: boolean; preview?: boolean; unavailable?: boolean;
   history?: StudioEvent[]; viewer?: string; files?: StudioFile[]; templates?: EmailTemplate[]; handoffs?: Handoff[]; handoffTasks?: HandoffMapTasks; mailboxes?: Mailbox[];
   briefing?: BriefingCounts | null; taskQuestions?: Record<string, TaskQuestion>; waitingTaskQuestions?: WaitingTaskQuestion[];
+  selectedTask?: Task | null; metricCounts?: Record<'review' | 'due' | 'queue', number | null>;
+  scopedQueue?: Task[]; scopedTotal?: number | null; queuePage?: number; pageSize?: number;
   feed?: StudioFeedData | null; feedUnavailable?: boolean; chatMessageId?: string | null;
 }) {
   const open = tasks.filter((t) => t.status !== 'done');
   const decisions = open.filter((t) => t.status === 'review' || t.status === 'failed');
   const due = open.filter((t) => t.due_at).sort((a, b) => a.due_at!.localeCompare(b.due_at!));
   const queued = open.filter((t) => t.status === 'queued' || t.status === 'running');
-  const selected = tasks.find((task) => task.id === params.task);
+  const selected = preview ? tasks.find((task) => task.id === params.task) : selectedTask;
   const root = preview ? '/preview' : '/';
   const filter = params.filter === 'review' || params.filter === 'due' || params.filter === 'queue' || params.filter === 'done' ? params.filter : 'all';
   const shown = filter === 'review' ? decisions : filter === 'due' ? due : filter === 'queue' ? queued : filter === 'done' ? complete : open;
-  const filtered = Object.hasOwn(team, params.agent ?? '') ? shown.filter((t) => t.agent === params.agent) : shown;
+  const agent = params.agent && Object.hasOwn(team, params.agent) && (owner || params.agent !== 'oscar') ? params.agent : undefined;
+  const filtered = scopedQueue ?? (agent ? shown.filter((t) => t.agent === agent) : shown);
+  const queueUrl = (nextFilter: string, nextAgent?: string, task?: string, nextPage = 1) => {
+    const query = new URLSearchParams({ filter: nextFilter });
+    if (nextAgent) query.set('agent', nextAgent);
+    if (nextPage > 1) query.set('page', String(nextPage));
+    if (task) query.set('task', task);
+    return `${root}?${query.toString()}#${task ? 'review' : 'work-queue'}`;
+  };
   const today = new Intl.DateTimeFormat('en-GB', {
     weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London'
   }).format(preview ? new Date('2026-12-11T10:00:00Z') : new Date());
   const metrics = [
-    { id: 'review', label: 'Needs a decision', count: decisions.length, icon: CircleAlert, note: decisions[0]?.title ?? 'Awaiting a studio decision' },
-    { id: 'due', label: 'Due next', count: due.length, icon: CalendarClock, note: due[0]?.due_at ? ukDate.format(new Date(due[0].due_at)) : 'No review deadlines' },
-    { id: 'queue', label: 'In the queue', count: queued.length, icon: Clock3, note: queued[0] ? team[queued[0].agent].role : 'No tasks in progress' }
+    { id: 'review', label: 'Needs a decision', count: decisions.length, icon: CircleAlert, note: decisions[0]?.title ?? 'View work decisions' },
+    { id: 'due', label: 'Due next', count: due.length, icon: CalendarClock, note: due[0]?.due_at ? ukDate.format(new Date(due[0].due_at)) : 'View review deadlines' },
+    { id: 'queue', label: 'In the queue', count: queued.length, icon: Clock3, note: queued[0] ? team[queued[0].agent].role : 'View tasks in progress' }
   ];
   return <>
     <header className="page-heading">
@@ -89,7 +100,7 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
       {metrics.map(({ id, label, count, icon: Icon, note }) =>
         <Link href={`${root}?filter=${id}#work-queue`} className="metric" key={id} data-tone={id}>
           <span className="metric-label"><Icon size={18} strokeWidth={1.6} aria-hidden /> {label} <ArrowRight size={15} className="metric-arrow" aria-hidden /></span>
-          <span className="metric-count">{unavailable ? '—' : count}</span>
+          <span className="metric-count">{metricCounts ? (metricCounts[id as keyof typeof metricCounts] ?? '—') : unavailable ? '—' : count}</span>
           <small>{note}</small>
         </Link>
       )}
@@ -99,11 +110,12 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
         <div className="panel-heading"><div><p className="eyebrow">Studio work</p><h2 id="work-title">Work queue</h2></div><Inbox size={19} strokeWidth={1.5} aria-hidden /></div>
         <nav className="filters" aria-label="Filter tasks">
           {[['all', 'All work'], ['review', 'Decisions'], ['due', 'Due next'], ['queue', 'In progress'], ['done', 'Complete']].map(([id, label]) =>
-            <Link key={id} href={`${root}?filter=${id}#work-queue`} aria-current={id === filter ? 'page' : undefined}>{label}</Link>)}
+            <Link key={id} href={queueUrl(id, agent)} aria-current={id === filter ? 'page' : undefined}>{label}</Link>)}
         </nav>
+        {agent && <p className="muted">Showing {team[agent as keyof typeof team].name} · <Link className="text-link" href={queueUrl(filter)}>Show all agents</Link></p>}
         {filtered.length ? <ul className="task-list">{filtered.map((t) => (
           <li key={t.id}>
-            <Link className="task-row" href={`${root}?filter=${filter}&task=${t.id}#review`} prefetch={false}>
+            <Link className="task-row" href={queueUrl(filter, agent, t.id, queuePage)} prefetch={false}>
               <div className="task-text"><small>{t.lane} · {team[t.agent].name}</small><strong>{t.title}</strong>
                 {taskQuestions[t.id] && <small className="task-question-chip" data-state={taskQuestions[t.id].status}>{taskQuestionState(taskQuestions[t.id])}</small>}
                 {t.due_at && <small>Review by {ukDate.format(new Date(t.due_at))}</small>}</div>
@@ -111,14 +123,19 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
             </Link>
           </li>
         ))}</ul> : <p className="empty">{unavailable ? 'Records unavailable.' : 'Nothing in this view.'}</p>}
+        {scopedTotal != null && (queuePage > 1 || scopedTotal > pageSize) && <nav className="filters" aria-label="Work queue pages">
+          {queuePage > 1 && <Link href={queueUrl(filter, agent, undefined, queuePage - 1)}>Previous page</Link>}
+          <span>Page {queuePage} of {Math.max(1, Math.ceil(scopedTotal / pageSize))}</span>
+          {queuePage * pageSize < scopedTotal && <Link href={queueUrl(filter, agent, undefined, queuePage + 1)}>Next page</Link>}
+        </nav>}
       </section>
       <section className="panel team" aria-labelledby="team-title">
         <div className="panel-heading"><div><p className="eyebrow">Studio roles</p><h2 id="team-title">Your team</h2></div><Sparkles size={19} strokeWidth={1.5} aria-hidden /></div>
         <ul>{Object.entries(team).filter(([id]) => owner || id !== 'oscar').map(([id, p]) =>
-          <li key={id}><Link href={`${root}?agent=${id}#work-queue`}>
+          <li key={id}><Link href={queueUrl(filter, id)} aria-current={agent === id ? 'true' : undefined}>
             <span className="initial" aria-hidden>{p.name[0]}</span>
             <span><strong>{p.name}</strong><small>{p.role}</small></span>
-            {params.agent === id && <Check className="selected-agent" size={15} aria-hidden />}
+            {agent === id && <Check className="selected-agent" size={15} aria-hidden />}
           </Link></li>)}</ul>
       </section>
     </div>

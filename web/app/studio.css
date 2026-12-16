@@ -20,7 +20,7 @@ h3{font-size:1.55rem}
 .period{color:var(--clay)}
 .eyebrow{margin:0 0 9px;color:var(--accent);font-size:11px;font-weight:600;letter-spacing:.145em;text-transform:uppercase}
 .skip-link{position:absolute;z-index:5;left:12px;top:12px;padding:10px 16px;background:var(--paper);transform:translateY(-160%)}
-.skip-link:focus-visible{transform:none}
+.skip-link:focus-visible{transform:none;z-index:50}
 .shell{display:grid;grid-template-columns:238px minmax(0,1fr);min-height:100vh}
 .sidebar{background:var(--night);color:var(--paper);display:flex;flex-direction:column;gap:48px;padding:38px 24px 25px;min-height:100vh;position:sticky;top:0;height:100vh}
 .brand-link{display:inline-flex;justify-self:start;align-self:start}
@@ -58,7 +58,7 @@ h3{font-size:1.55rem}
 .sidebar-footer a,.sign-out{display:inline-flex;align-items:center;gap:6px;min-height:32px}
 .sidebar-footer a:hover{text-decoration:underline}
 .quiet{border:0;background:transparent;padding:0;color:inherit}
-.preview-label{font-size:11px;text-transform:uppercase;letter-spacing:.13em;color:#d6a984;margin-top:6px}
+.preview-label{font-size:11px;text-transform:uppercase;letter-spacing:.13em;color:var(--accent);margin-top:6px}
 .workspace{width:100%;max-width:1500px;margin-inline:auto;padding:45px clamp(28px,5vw,72px) 64px;min-width:0}
 .page-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;border-bottom:1px solid var(--rule);padding-bottom:26px;margin-bottom:26px}
 .page-heading h1{margin-bottom:13px}
@@ -455,7 +455,6 @@ h3{font-size:1.55rem}
 .growth-lesson{margin-top:8px;padding:8px 10px;background:var(--blush);font-size:12px;color:#6b4a38;overflow-wrap:anywhere}
 @media(max-width:1050px){.briefing{grid-template-columns:1fr}.growth-figures{grid-template-columns:repeat(2,minmax(0,1fr))}.growth-board{grid-template-columns:1fr}.growth-split{grid-template-columns:1fr}}
 @media(max-width:680px){.briefing{padding:18px}.growth-figures{grid-template-columns:1fr}.briefing-actions{gap:8px}.growth-table{font-size:12px}.growth-table th,.growth-table td{padding:8px 6px}}
-@media(max-width:900px){.sidebar-footer .preview-label{display:none}}
 @media(max-width:680px){
   .growth-table th:nth-child(3),.growth-table td:nth-child(3){display:none}
   .growth-table th,.growth-table td{padding:8px 4px}
@@ -846,7 +845,7 @@ h3{font-size:1.55rem}
 .quick-add-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 14px}
 .quick-add-tabs button{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border:1px solid var(--rule);border-radius:999px;background:transparent;color:var(--ink);font:inherit;font-size:11px;cursor:pointer}
 .quick-add-tabs button[data-active="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
-.quick-add-context{margin:0 0 12px;font-size:11px;color:var(--stone)}
+.quick-add-context{margin:0 0 12px;font-size:11px;color:var(--soft)}
 .quick-add-ok{margin:0;padding:9px 12px;border-radius:8px;background:rgba(96,124,92,.12);color:#3f5a3c;font-size:12px}
 .quick-add-error{margin:0;padding:9px 12px;border-radius:8px;background:rgba(160,74,54,.1);color:#8a3a2a;font-size:12px}
 @media (max-width:560px){
@@ -1223,6 +1222,8 @@ a.feed-blocker:hover{background:var(--blush)}
 .mobile-header{display:none}
 @media(max-width:680px){
   .mobile-header{display:block;position:sticky;top:0;z-index:40;background:var(--night);color:var(--paper)}
+  /* The sticky header creates a stacking context. Raise the entire open sheet above both launchers. */
+  .mobile-header[data-open='true']{z-index:100}
   .mobile-bar{display:flex;align-items:center;gap:6px;min-height:56px;padding:6px 10px}
   .mobile-brand{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-right:auto;font-size:13px;font-weight:500;white-space:nowrap}
   .mobile-brand img{object-fit:contain}

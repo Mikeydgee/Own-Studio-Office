@@ -259,6 +259,10 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
 
   useEffect(() => {
     if (!open) return;
+    // On wide screens chat is a permanent rail, not a modal.
+    const overlay = window.matchMedia('(max-width: 1180px)');
+    const leaveOverlay = () => { if (!overlay.matches) setOpen(false); };
+    overlay.addEventListener('change', leaveOverlay);
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 30);
@@ -286,8 +290,9 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
     return () => {
       window.clearTimeout(focusTimer);
       document.removeEventListener('keydown', onKey);
+      overlay.removeEventListener('change', leaveOverlay);
       document.body.style.overflow = previous;
-      window.setTimeout(() => launcherRef.current?.focus(), 0);
+      if (overlay.matches) window.setTimeout(() => launcherRef.current?.focus(), 0);
     };
   }, [open]);
 

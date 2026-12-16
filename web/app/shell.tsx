@@ -113,7 +113,7 @@ export async function Shell({ active, owner, preview, email, children }: {
       <div className="sidebar-footer">
         <p>Own. Interior Design</p>
         <a href="https://www.own-id.co.uk/" target="_blank" rel="noreferrer">Studio website <ArrowUpRight size={13} aria-hidden /></a>
-        {preview ? <span className="preview-label">Sample workspace</span> : <>
+        {!preview && <>
           <div className="sidebar-account">
             {accountEmail && <p className="sidebar-account-email">{accountEmail}</p>}
             <Link className="sidebar-account-link" href="/security"><ShieldCheck size={14} aria-hidden /> Security</Link>
@@ -125,6 +125,7 @@ export async function Shell({ active, owner, preview, email, children }: {
       </div>
     </aside>
     <main id="main" className="workspace" tabIndex={-1}>
+      {preview && <p className="notice">Sample workspace</p>}
       {owner && !preview && <OwnerNoticeBar />}
       {children}
     </main>

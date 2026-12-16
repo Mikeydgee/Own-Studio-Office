@@ -1,6 +1,7 @@
 import { formatPounds } from './growth.ts';
 
 export interface BriefingCounts {
+  unavailable?: boolean;
   reviewTasks: number;
   reviewTitle: string | null;
   pendingDocuments: number;
@@ -28,7 +29,18 @@ export interface BriefingItem {
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-export function ownerBriefing(counts: BriefingCounts): BriefingItem[] {
+// A missing exact count is not the same as a successful count of zero.
+export function briefingReadsFailed(
+  waiting: { error: boolean },
+  leads: { error: unknown; data: unknown },
+  ...totals: { error: unknown; count: number | null }[]
+) {
+  return waiting.error || Boolean(leads.error) || !Array.isArray(leads.data)
+    || totals.some(({ error, count }) => Boolean(error) || count === null);
+}
+
+export function ownerBriefing(counts: BriefingCounts, taskQuestions = 0): BriefingItem[] {
+  if (counts.unavailable) return [];
   const items: BriefingItem[] = [];
   const approvals = counts.pendingDocuments + counts.pendingTemplates;
 
@@ -49,7 +61,7 @@ export function ownerBriefing(counts: BriefingCounts): BriefingItem[] {
     ].filter(Boolean);
     items.push({
       key: 'approvals', count: approvals, label: 'Words to approve',
-      detail: `${parts.join(' and ')} need your sign-off before the team can use ${approvals === 1 ? 'it' : 'them'}.`,
+      detail: `${parts.join(' and ')} ${approvals === 1 ? 'needs' : 'need'} your sign-off before the team can use ${approvals === 1 ? 'it' : 'them'}.`,
       action: counts.pendingDocuments ? 'Review documents' : 'Review templates',
       href: counts.pendingDocuments ? '/knowledge' : '/templates', tone: 'now'
     });
@@ -74,7 +86,7 @@ export function ownerBriefing(counts: BriefingCounts): BriefingItem[] {
   if (counts.dueOpportunities > 0 || counts.liveCampaigns > 0) {
     const value = counts.openPipelinePence > 0 ? ` Possible work is worth ${formatPounds(counts.openPipelinePence)}.` : '';
     items.push({
-      key: 'growth', count: counts.dueOpportunities,
+      key: 'growth', count: counts.dueOpportunities || counts.liveCampaigns,
       label: counts.dueOpportunities > 0 ? 'Leads to follow up' : 'Campaigns running',
       detail: counts.dueOpportunities > 0
         ? `${plural(counts.dueOpportunities, 'lead needs', 'leads need')} a next step this week.${value}`
@@ -91,7 +103,7 @@ export function ownerBriefing(counts: BriefingCounts): BriefingItem[] {
     });
   }
 
-  if (!items.length) {
+  if (!items.length && !taskQuestions) {
     items.push({
       key: 'clear', count: 0, label: 'All clear',
       detail: 'No decisions, approvals or follow-ups are waiting. Check the queue for new work.',
@@ -102,7 +114,8 @@ export function ownerBriefing(counts: BriefingCounts): BriefingItem[] {
   return items;
 }
 
-export function briefingLine(counts: BriefingCounts) {
+export function briefingLine(counts: BriefingCounts, taskQuestions = 0) {
+  if (counts.unavailable) return 'The briefing totals are unavailable. Refresh to try again.';
   const approvals = counts.pendingDocuments + counts.pendingTemplates;
   const parts: string[] = [];
   if (counts.reviewTasks) parts.push(plural(counts.reviewTasks, 'work decision', 'work decisions'));
@@ -110,6 +123,9 @@ export function briefingLine(counts: BriefingCounts) {
   if (counts.waitingQuestions) parts.push(plural(counts.waitingQuestions, 'customer question to answer', 'customer questions to answer'));
   if (counts.dueFollowups) parts.push(plural(counts.dueFollowups, 'customer to follow up', 'customers to follow up'));
   if (counts.dueOpportunities) parts.push(plural(counts.dueOpportunities, 'lead to follow up', 'leads to follow up'));
+  else if (counts.liveCampaigns) parts.push(plural(counts.liveCampaigns, 'live campaign', 'live campaigns'));
+  if (counts.siteIdeas) parts.push(plural(counts.siteIdeas, 'website idea to review', 'website ideas to review'));
+  if (taskQuestions) parts.push(plural(taskQuestions, 'task question to answer', 'task questions to answer'));
   if (!parts.length) return 'The studio is up to date. Nothing needs your decision today.';
   return `You have ${parts.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`;
 }

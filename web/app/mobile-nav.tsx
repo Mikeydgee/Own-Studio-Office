@@ -33,6 +33,10 @@ export function MobileNav({ items, active, email, preview }: {
 
   useEffect(() => {
     if (!open) return;
+    // The sheet disappears above the phone breakpoint. Release its focus and scroll lock too.
+    const phone = window.matchMedia('(max-width: 680px)');
+    const leavePhone = () => { if (!phone.matches) close(false); };
+    phone.addEventListener('change', leavePhone);
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (event: KeyboardEvent) => {
@@ -50,6 +54,7 @@ export function MobileNav({ items, active, email, preview }: {
     document.addEventListener('keydown', onKey);
     sheet.current?.querySelector<HTMLElement>('button, a[href]')?.focus();
     return () => {
+      phone.removeEventListener('change', leavePhone);
       document.body.style.overflow = previous;
       document.removeEventListener('keydown', onKey);
     };
@@ -65,7 +70,7 @@ export function MobileNav({ items, active, email, preview }: {
 
   const groups = Array.from(new Set(rest.map((item) => item.group ?? 'More')));
 
-  return <div className="mobile-header">
+  return <div className="mobile-header" data-open={open}>
     <div className="mobile-bar">
       <Link className="mobile-brand" href={preview ? '/preview' : '/'} aria-label="Own. Studio Desk home">
         <img src="/wordmark.png" alt="" width={64} height={16} />
