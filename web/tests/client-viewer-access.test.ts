@@ -5,6 +5,9 @@ import { PGlite } from '@electric-sql/pglite';
 
 const owner = '10000000-0000-4000-8000-000000000001';
 const client = '10000000-0000-4000-8000-000000000002';
+const clientSession = '50000000-0000-4000-8000-000000000001';
+const anotherSession = '50000000-0000-4000-8000-000000000002';
+const ambiguous = '10000000-0000-4000-8000-000000000004';
 const other = '10000000-0000-4000-8000-000000000003';
 const project = '20000000-0000-4000-8000-000000000001';
 const commercialQuote = '30000000-0000-4000-8000-000000000001';
@@ -19,6 +22,10 @@ test('named access, exact reviews and handover enforce the scoped, auditable wor
       create role anon; create role authenticated; create role service_role bypassrls;
       create schema auth; create schema studio_private;
       create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz);
+      create table auth.sessions(id uuid primary key, user_id uuid not null references auth.users(id));
+      create function auth.jwt() returns jsonb language sql stable as $$
+        select jsonb_build_object('session_id', current_setting('studio.test_session',true))
+      $$;
       create function auth.uid() returns uuid language sql stable as $$
         select nullif(current_setting('studio.test_user', true), '')::uuid
       $$;
@@ -48,17 +55,33 @@ test('named access, exact reviews and handover enforce the scoped, auditable wor
         ('${commercialQuote}','sent',now()-interval '1 minute','client@example.com','delivered'),
         ('${wrongQuote}','sent',now()-interval '1 minute','other@example.com','delivered');
       insert into studio_members values ('${owner}',true);
+      insert into auth.sessions values ('${clientSession}','${client}'), ('${anotherSession}','${other}');
+      create table fixture_feedback(id uuid primary key,project uuid,note text,actor uuid);
+      create function studio_private.record_client_feedback(p_project uuid,p_body text,p_source text)
+      returns uuid language sql security definer set search_path='' as $$
+        insert into public.fixture_feedback values (gen_random_uuid(),p_project,p_body,auth.uid()) returning id
+      $$;
     `);
+    const authSource = await readFile(new URL('../supabase/migrations/20261215220000_auth_sessions.sql', import.meta.url), 'utf8');
+    const activeSession = authSource.match(/create function public\.studio_auth_session_active\(\)[\s\S]*?\$\$;/)?.[0];
+    assert.ok(activeSession, 'use the actual Auth session check in the fixture');
+    await db.exec(activeSession);
     await db.exec(await readFile(new URL('../supabase/migrations/20261218030100_client_viewer.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261218030200_client_review_receipts.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261218030300_client_handover_aftercare.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261218030400_client_variation_quote_trace.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261218071000_client_identity_session_lock.sql', import.meta.url), 'utf8'));
+    await db.exec(`set studio.test_session = '${clientSession}'`);
     const result = async (expression: string) => (await db.query<{ result: unknown }>(`select ${expression} as result`)).rows[0].result;
     await db.exec(`set role authenticated; set studio.test_user = '${owner}'`);
     assert.equal(await result(`studio_client_viewer_publish('${project}','Shared title','Shared summary','Meet us','client',true)`), true);
     assert.equal(await result(`studio_client_viewer_publish('${otherProject}','Other job','','','studio',true)`), true);
     assert.equal(await result(`studio_client_viewer_grant('${project}','owner@example.com','Not a client',now()+interval '7 days')`), false);
     assert.equal(await result(`studio_client_viewer_grant('${project}','other@example.com','Unverified',now()+interval '7 days')`), false);
+    await db.exec(`reset role; insert into auth.users values ('${ambiguous}', ' CLIENT@example.COM ', now());
+      set role authenticated; set studio.test_user='${owner}'`);
+    assert.equal(await result(`studio_client_viewer_grant('${project}','client@example.com','Ambiguous',now()+interval '7 days')`), false);
+    await db.exec(`reset role; delete from auth.users where id='${ambiguous}'; set role authenticated`);
     assert.equal(await result(`studio_client_viewer_grant('${project}','client@example.com','Named client',now()+interval '7 days')`), true);
     assert.equal(await result(`studio_client_viewer_milestone('${project}',null,'Survey',date '2028-01-15',
       date '2028-01-17','estimated','studio','Weather dependent')`), true);
@@ -82,6 +105,26 @@ test('named access, exact reviews and handover enforce the scoped, auditable wor
     assert.equal(await result(`studio_client_respond_review('${project}','${design}',1,'accepted')`), false);
     assert.equal(await result(`studio_client_respond_review('${otherProject}','${design}',2,'accepted')`), false);
     assert.equal(await result(`studio_client_respond_review('${project}','${design}',2,'accepted')`), true);
+    assert.match(String(await result(`studio_client_submit_feedback('${project}','Verified note')`)), /^[a-f0-9-]{36}$/);
+    await db.exec(`set studio.test_session='${anotherSession}'`);
+    assert.equal(await result(`studio_client_viewer('${project}')`), null, 'a different Auth user owns this session');
+    await db.exec("set studio.test_session='invalid-test-value'");
+    assert.equal(await result(`studio_client_viewer('${project}')`), null, 'malformed session id denies without error');
+    await db.exec(`reset role; delete from auth.sessions where id='${clientSession}';
+      set role service_role; set studio.test_session=''; set studio.test_user=''`);
+    assert.equal(await result("studio_client_access_request_allowed('client@example.com')"), true,
+      'verified OTP eligibility does not need an existing Auth session');
+    await db.exec(`set role authenticated; set studio.test_session='${clientSession}'; set studio.test_user='${client}'`);
+    assert.equal(await result(`studio_client_viewer('${project}')`), null, 'ended Auth session denies even with a live grant');
+    assert.deepEqual((await db.query('select project_id from studio_client_viewer_list()')).rows,[]);
+    assert.equal(await result(`studio_client_handover_bundle('${project}',false)`), null);
+    assert.equal(await result(`studio_client_request_variation('${project}','${design}',2,'Denied without a session')`), null);
+    assert.equal(await result(`studio_client_submit_feedback('${project}','Denied without a session')`), null);
+    assert.equal(await result(`studio_client_respond_review('${project}','${design}',2,'declined')`), false);
+    assert.equal(await result(`studio_client_accept_handover('${project}',1)`), false);
+    await db.exec(`reset role; insert into auth.sessions values ('${clientSession}','${client}');
+      set role authenticated`);
+
     assert.equal(await result(`studio_client_respond_review('${project}','${design}',2,'declined')`), false);
     const request = String(await result(`studio_client_request_variation('${project}','${design}',2,'Move the chair')`));
     assert.match(request, /^[a-f0-9-]{36}$/);
@@ -142,6 +185,12 @@ test('named access, exact reviews and handover enforce the scoped, auditable wor
     assert.equal(await result(`studio_client_viewer_revoke('${project}','${client}')`), true);
     await db.exec(`set studio.test_user = '${client}'`);
     assert.equal(await result(`studio_client_viewer('${project}')`), null);
+    assert.equal(await result(`studio_client_request_variation('${project}','${design}',2,'Revoked account')`), null);
+    assert.equal(await result(`studio_client_submit_feedback('${project}','Revoked account')`), null);
+    await db.exec('reset role');
+    assert.equal((await db.query<{ n: number }>('select count(*)::int as n from fixture_feedback')).rows[0].n,1);
+    await db.exec('set role authenticated');
+
     await db.exec(`reset role; update studio_client_memberships set revoked_at=null, expires_at=now()-interval '1 day';
       set role authenticated; set studio.test_user='${client}'`);
     assert.equal(await result(`studio_client_viewer('${project}')`), null);

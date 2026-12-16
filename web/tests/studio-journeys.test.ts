@@ -40,12 +40,14 @@ async function database() {
       ($3,'customer@example.com',now()),($4,'other@example.com',now())
   `, [owner, staff, client, other]);
   await db.query("insert into studio_members (user_id,role) values ($1,'owner'),($2,'staff')", [owner, staff]);
+  await db.exec(`insert into auth.sessions(id,user_id)
+    select regexp_replace(id::text,'^10000000','50000000')::uuid,id from auth.users`);
   return db;
 }
 
 async function actor(db: PGlite, sub: string | null, aal = 'aal2') {
   await db.exec(sub ? 'set role authenticated' : 'set role service_role');
-  await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub, aal })]);
+  await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub, aal, session_id: sub?.replace(/^10000000/, '50000000') })]);
 }
 
 async function decision<T>(db: PGlite, expression: string, args: unknown[]) {

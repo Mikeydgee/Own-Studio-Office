@@ -4,10 +4,8 @@ import layouts from '../../../../../../brand/documents/Desk/catalogue.json';
 import type { ClientHandoverBundle } from '../../../../../../lib/client-handover';
 import { handoverReference, renderClientHandoverPdf } from '../../../../../../lib/client-handover-pdf';
 import { isUuid } from '../../../../../../lib/client-portal';
-import { clientViewerEnabled } from '../../../../../../lib/client-viewer';
-import { studioAuthConfigured } from '../../../../../../lib/config';
 import { formRevision } from '../../../../../../lib/record-revision';
-import { sessionClient } from '../../../../../../lib/supabase';
+import { activeClientViewerSession } from '../../../access';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -17,10 +15,9 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const { id, revision } = await params;
   const expected = formRevision(revision);
   const missing = () => new Response(null, { status: 404, headers });
-  if (!clientViewerEnabled() || !studioAuthConfigured() || !isUuid(id) || expected === null) return missing();
-  const db = await sessionClient();
-  const auth = await db.auth.getClaims();
-  if (auth.error || !auth.data?.claims?.sub) return missing();
+  if (!isUuid(id) || expected === null) return missing();
+  const db = await activeClientViewerSession();
+  if (!db) return missing();
   const view = await db.rpc('studio_client_handover_bundle', { p_project: id, p_owner: false });
   const handover = (view.data as ClientHandoverBundle | null)?.handover;
   if (view.error || !handover || handover.revision !== expected) return missing();
