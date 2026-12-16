@@ -35,7 +35,13 @@ export const waitingTotal = (counts: WaitingCounts) =>
  * The only reader of the waiting-count function. Today, the weekly brief and
  * the nav badges all take their numbers from here, so the numbers cannot drift.
  */
-export async function readWaitingCounts(db: Pick<SupabaseClient, 'rpc'>) {
+export async function readWaitingCounts(
+  db: Pick<SupabaseClient, 'rpc'>, { requireComplete = false } = {},
+) {
   const { data, error } = await db.rpc('studio_waiting_counts');
-  return { counts: parseWaitingCounts(data), error: Boolean(error) };
+  const incomplete = requireComplete && !['review_tasks', 'documents', 'templates', 'questions', 'followups'].every((key) => {
+    const value: unknown = data?.[key];
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  });
+  return { counts: parseWaitingCounts(data), error: Boolean(error || incomplete) };
 }

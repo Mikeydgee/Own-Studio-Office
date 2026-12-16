@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Radio } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { FeedItem, StudioFeed as StudioFeedData } from '../lib/studio-feed';
+import { feedBlockerPresentation, type FeedItem, type StudioFeed as StudioFeedData } from '../lib/studio-feed';
 import { completeFeedTask, dismissFeedItem, reportFeedIssue, type FeedActionResult } from './feed-actions';
 
 const timeFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
@@ -27,6 +27,7 @@ function feedKey(items: FeedItem[]) {
 export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; unavailable?: boolean }) {
   const [feed, setFeed] = useState(initial);
   const [fresh, setFresh] = useState(false);
+  const [feedUnavailable, setFeedUnavailable] = useState(Boolean(unavailable));
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [issueFor, setIssueFor] = useState<FeedItem | null>(null);
@@ -40,9 +41,11 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
       if (document.visibilityState !== 'visible') return;
       try {
         const response = await fetch('/api/studio-feed', { cache: 'no-store' });
-        if (!response.ok) return;
-        const data = await response.json() as { feed?: StudioFeedData };
-        if (!alive || !data.feed || !Array.isArray(data.feed.items)) return;
+        if (!response.ok) { if (alive) setFeedUnavailable(true); return; }
+        const data = await response.json() as { feed?: StudioFeedData; unavailable?: boolean };
+        if (!alive) return;
+        if (!data.feed || !Array.isArray(data.feed.items)) { setFeedUnavailable(true); return; }
+        setFeedUnavailable(data.unavailable === true);
         const next = feedKey(data.feed.items);
         if (next !== latest.current) {
           latest.current = next;
@@ -52,7 +55,8 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
         }
         setFeed(data.feed);
       } catch {
-        // Keep the last feed on screen. The next poll tries again.
+        // Keep the last feed on screen without treating it as a fresh complete check.
+        if (alive) setFeedUnavailable(true);
       }
     };
     const timer = window.setInterval(load, 5000);
@@ -116,6 +120,7 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
     }
   };
 
+  const blockerDisplay = feedBlockerPresentation(feedUnavailable);
   const chips = [
     feed.blockers.review > 0 && {
       key: 'review', tone: 'action', href: '/?filter=review#work-queue',
@@ -130,7 +135,7 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
       label: `${feed.blockers.queue} with the agents`
     },
     feed.blockers.failed > 0 && {
-      key: 'failed', tone: 'alert', href: '/?filter=queue#work-queue',
+      key: 'failed', tone: 'alert', href: blockerDisplay.failedHref,
       label: `${feed.blockers.failed} need${feed.blockers.failed === 1 ? 's' : ''} a check`
     },
     feed.blockers.mail > 0 && {
@@ -152,9 +157,9 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
         ? chips.map((chip) => chip.href
           ? <Link key={chip.key} className="feed-blocker" data-tone={chip.tone} href={chip.href}>{chip.label}</Link>
           : <span key={chip.key} className="feed-blocker" data-tone={chip.tone}>{chip.label}</span>)
-        : <span className="feed-blocker" data-tone="done">Nothing is blocked.</span>}
+        : <span className="feed-blocker">{blockerDisplay.emptyText}</span>}
     </div>
-    {unavailable && <p className="studio-feed-warn muted" role="status">Some activity could not be loaded. The next update will try again.</p>}
+    {feedUnavailable && <p className="studio-feed-warn muted" role="status">Some activity could not be loaded. The next update will try again.</p>}
     <p className="sr-only" role="status">{fresh ? 'New activity in the agent feed.' : ''}</p>
     {notice && <p className="feed-notice" role="status">{notice}</p>}
     {feed.items.length

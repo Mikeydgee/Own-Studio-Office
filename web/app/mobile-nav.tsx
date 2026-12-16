@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { LogOut, Menu, Search, ShieldCheck, X } from 'lucide-react';
+import { LogOut, Menu, Search, X } from 'lucide-react';
 import { signOut } from './auth-actions';
 
 export interface MobileNavItem {
@@ -10,23 +10,21 @@ export interface MobileNavItem {
   label: string;
   path: string;
   badge: number;
-  group?: string;
 }
 
-/** Compact phone header with two stable shortcuts and a More sheet. */
-export function MobileNav({ items, active, email, preview }: {
-  items: MobileNavItem[];
+/** Stable studio destinations, with other permitted tools in one phone sheet. */
+export function MobileNav({ primary, groups, active, email, preview, compact }: {
+  primary: MobileNavItem[];
+  groups: { label: string; items: MobileNavItem[] }[];
   active: string;
   email?: string;
   preview?: boolean;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
-  const robinNavigation = items.some((item) => item.key === 'desk');
-  const pinned = robinNavigation ? ['desk', 'work-queue'] : ['today', 'handoffs'];
-  const quick = items.filter((item) => pinned.includes(item.key));
-  const rest = items.filter((item) => !pinned.includes(item.key));
+  const toolsLabel = preview ? 'More' : 'Studio tools';
 
   function close(returnFocus = true) {
     setOpen(false);
@@ -70,33 +68,31 @@ export function MobileNav({ items, active, email, preview }: {
     {item.badge > 0 && <span className="nav-badge" aria-hidden="true">{item.badge > 9 ? '9+' : item.badge}</span>}
   </Link>;
 
-  const groups = Array.from(new Set(rest.map((item) => item.group ?? 'More')));
-
-  return <div className="mobile-header" data-open={open} data-robin-navigation={robinNavigation || undefined}>
+  return <div className="mobile-header" data-open={open} data-compact-navigation={compact || undefined}>
     <div className="mobile-bar">
       <Link className="mobile-brand" href={preview ? '/preview' : '/'} aria-label="Own. Studio Desk home">
         <img src="/wordmark.png" alt="" width={64} height={16} />
         <span>Studio Desk</span>
       </Link>
       <nav className="mobile-quick" aria-label="Primary">
-        {quick.map((item) => <Link key={item.key} href={item.path}
+        {primary.map((item) => <Link key={item.key} href={item.path}
           aria-current={active === item.key ? 'page' : undefined}
           aria-label={item.badge ? `${item.label}, ${item.badge} waiting` : undefined}>
-          {item.label}
+          <span className="mobile-quick-label">{item.label}</span>
           {item.badge > 0 && <span className="nav-badge" aria-hidden="true">{item.badge > 9 ? '9+' : item.badge}</span>}
         </Link>)}
       </nav>
-      <button className="mobile-more" type="button" ref={trigger}
+      <button className="mobile-more" type="button" ref={trigger} aria-label={toolsLabel}
         aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-        <Menu size={17} aria-hidden /> <span>More</span>
+        <Menu size={17} aria-hidden /> <span>{preview ? 'More' : 'Tools'}</span>
       </button>
     </div>
 
     {open && <>
       <div className="mobile-backdrop" onClick={() => close()} aria-hidden="true" />
-      <div className="mobile-sheet" role="dialog" aria-modal="true" aria-label="Workspace menu" ref={sheet}>
+      <div className="mobile-sheet" role="dialog" aria-modal="true" aria-label={preview ? 'Workspace menu' : toolsLabel} ref={sheet}>
         <header className="mobile-sheet-head">
-          <strong>Workspace</strong>
+          <strong>{preview ? 'Workspace' : toolsLabel}</strong>
           <button className="quiet mobile-sheet-close" type="button" onClick={() => close()} aria-label="Close menu">
             <X size={18} aria-hidden />
           </button>
@@ -104,20 +100,17 @@ export function MobileNav({ items, active, email, preview }: {
         <form className="mobile-search" action={preview ? '/preview' : '/search'} method="get" role="search">
           {preview && <input type="hidden" name="view" value="search" />}
           <Search size={15} aria-hidden />
-          <input name="q" type="search" maxLength={80} placeholder="Search the Desk" aria-label="Search the Desk" />
+          <input data-desk-search name="q" type="search" maxLength={80} placeholder="Search the Desk" aria-label="Search the Desk" />
         </form>
         <div className="mobile-sheet-body">
-          {groups.map((group) => <section key={group} aria-label={group}>
-            <p className="eyebrow">{group}</p>
-            <div className="mobile-nav-list">{rest.filter((item) => (item.group ?? 'More') === group).map(link)}</div>
+          {groups.map(({ label, items }) => <section key={label} aria-label={label}>
+            <p className="eyebrow">{label}</p>
+            <div className="mobile-nav-list">{items.map(link)}</div>
           </section>)}
         </div>
         <footer className="mobile-account">
           {preview ? <span className="preview-label">Sample workspace</span> : <>
             {email && <p className="mobile-account-email">{email}</p>}
-            <Link className="mobile-nav-link" href="/security" onClick={() => close(false)}>
-              <ShieldCheck size={16} aria-hidden /> Security
-            </Link>
             <form action={signOut}>
               <button className="mobile-nav-link mobile-signout"><LogOut size={16} aria-hidden /> Sign out</button>
             </form>

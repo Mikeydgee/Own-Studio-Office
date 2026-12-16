@@ -1,0 +1,24 @@
+.contextPanel { margin-block: 0 18px; }
+.statusGrid, .costGrid { display: grid; gap: 18px 26px; }
+.statusGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+.statusGrid dt, .blocker p { color: var(--soft); }
+.statusGrid dd { margin: 5px 0 0; font-weight: 600; }
+.statusGrid dd span { color: var(--ink); }
+.blocker {
+  display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px 20px;
+  border-top: 1px solid var(--rule); padding: 14px 22px; overflow-wrap: anywhere;
+}
+.blocker h3, .costGrid h3 { margin: 0 0 5px; }
+.blocker p, .outcome p { margin: 3px 0; }
+.blockedTitle { display: flex; align-items: center; gap: 6px; }
+.blockedTitle svg { flex-shrink: 0; }
+.history summary { padding: 16px 22px; cursor: pointer; font-weight: 650; }
+.history[open] summary { border-bottom: 1px solid var(--rule); }
+.outcome a { width: fit-content; }
+.costGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.costGrid section { min-width: 0; }
+.costGrid ul { margin-block: 8px 12px; }
+
+@media (max-width: 620px) {
+  .statusGrid, .costGrid { grid-template-columns: minmax(0, 1fr); }
+}

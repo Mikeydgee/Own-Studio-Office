@@ -1,19 +1,34 @@
+import Link from 'next/link';
 import { requireMember } from '../../lib/access';
 import { sourcingToday, type SourcingDecisionOption, type SourcingItem, type SourcingProject } from '../../lib/sourcing';
 import { Shell } from '../shell';
 import { SourcingView } from './view';
+import { readProjectProcurement, sourcingItemFields } from './scoped-read';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Sourcing({ searchParams }: {
-  searchParams: Promise<{ notice?: string; project?: string }>;
+  searchParams: Promise<{ notice?: string; project?: string; page?: string; voidedPage?: string }>;
 }) {
   const { db, owner } = await requireMember();
-  const { notice, project } = await searchParams;
+  const { notice, project, page, voidedPage } = await searchParams;
+  if (project !== undefined) {
+    const scoped = await readProjectProcurement(db, { project, page, voidedPage, owner });
+    return <Shell active="sourcing" owner={owner}>
+      {scoped.status === 'visible'
+        ? <SourcingView projects={[scoped.project]} items={scoped.active.rows ?? []} decisions={scoped.decisionOptions}
+          links={scoped.links ?? []} owner={owner} notice={notice} scoped={scoped} today={sourcingToday()} />
+        : <section className="panel"><div className="empty">
+          <h1>Project procurement unavailable</h1>
+          <p>{scoped.status === 'missing' ? 'This project could not be opened.' : 'The Desk could not check this project. Refresh to try again.'}</p>
+          <Link className="text-link" href="/sourcing">View all procurement</Link>
+        </div></section>}
+    </Shell>;
+  }
   const [projects, items, decisions, links] = await Promise.all([
     db.from('studio_projects').select('id,title').order('updated_at', { ascending: false }).limit(200),
     db.from('studio_sourcing_items')
-      .select('id,project_id,room,title,url,image_url,supplier,price_pence,lead_time,quantity,finish,needed_on,expected_on,delivery_confirmed_on,committed_on,decision_id,status,order_ref,client_note,decided_at,decided_by_name,voided_at,voided_by,void_reason,created_at,terms_revision,decision_revision,decision_history:studio_sourcing_decisions(revision,source,outcome,actor,decided_at,shown_terms)')
+      .select(sourcingItemFields)
       .order('revision', { referencedTable: 'decision_history', ascending: false })
       .limit(5, { referencedTable: 'decision_history' })
       .order('created_at', { ascending: false }).limit(500),
@@ -31,7 +46,6 @@ export default async function Sourcing({ searchParams }: {
       links={(links?.data ?? []) as { project_id: string; expires_at: string }[]}
       owner={owner}
       notice={notice}
-      focus={project}
       today={sourcingToday()}
       unavailable={Boolean(projects.error || items.error || decisions.error || links?.error)}
     />
