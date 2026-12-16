@@ -1,3 +1,4 @@
+import { measurementReviewBlocker, validateMeasurementClaims, type SuppliedMeasurement, type UsedMeasurement } from './studio-measurement-claims.ts';
 import { parseProjectAssumptions, type ProjectAssumption } from './studio-project-context.ts';
 
 export interface StudioDraft {
@@ -7,6 +8,7 @@ export interface StudioDraft {
   draft: string;
   assumptions?: ProjectAssumption[];
   heldForVerification?: true;
+  measurementReferences?: UsedMeasurement[];
 }
 
 export interface WorkerFinalInput {
@@ -40,7 +42,11 @@ function isUnverifiedDraftClaim(draft: string): boolean {
       /\b(?:pending|subject to|until)\b[^.!?\n]{0,60}\b(?:measured survey|site survey|site measurement|measurements? (?:are )?(?:verified|confirmed))\b/i.test(draft));
 }
 
-export function parseDraft(text: string, { internal = false } = {}): StudioDraft | null {
+export function parseDraft(text: string, { internal = false, measurementEvidence, requireIssueEvidence = false }: {
+  internal?: boolean;
+  measurementEvidence?: readonly SuppliedMeasurement[];
+  requireIssueEvidence?: boolean;
+} = {}): StudioDraft | null {
   try {
     const data = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
     if (!data || typeof data.summary !== 'string' || !data.summary.trim() ||
@@ -48,14 +54,17 @@ export function parseDraft(text: string, { internal = false } = {}): StudioDraft
         !Array.isArray(data.missing) || !data.missing.every((item: unknown) => typeof item === 'string')) return null;
     const assumptions = data.assumptions === undefined ? [] : parseProjectAssumptions(data.assumptions);
     if (!assumptions) return null;
-    const missing = data.missing.map((item: string) => item.trim().slice(0, 400)).filter(Boolean).slice(0, 8);
-    const proposed = data.draft.trim();
-    const heldForVerification = !internal && Boolean(proposed) &&
-      (assumptions.length > 0 || missing.length > 0 || isUnverifiedDraftClaim(proposed));
+    const missing: string[] = data.missing.map((item: string) => item.trim().slice(0, 400)).filter(Boolean).slice(0, 8);
+    const review = { summary: data.summary.trim().slice(0, 1800), nextAction: data.nextAction.trim().slice(0, 600),
+      draft: data.draft.trim().slice(0, 10000) };
+    const measurements = measurementEvidence && validateMeasurementClaims(data.measurementReferences, measurementEvidence, review, internal, requireIssueEvidence);
+    const heldForVerification = measurements?.held || (!internal && Boolean(review.draft) &&
+      (assumptions.length > 0 || missing.length > 0 || isUnverifiedDraftClaim(review.draft)));
     return {
-      summary: data.summary.trim().slice(0, 1800), nextAction: data.nextAction.trim().slice(0, 600),
-      missing,
-      draft: heldForVerification ? '' : proposed.slice(0, 10000),
+      ...review,
+      missing: measurements?.held ? [measurementReviewBlocker, ...missing.filter((item) => item !== measurementReviewBlocker)].slice(0, 8) : missing,
+      draft: heldForVerification && !measurements?.keepConcept ? '' : review.draft,
+      ...(measurements?.references.length ? { measurementReferences: measurements.references } : {}),
       ...(heldForVerification ? { heldForVerification: true as const } : {}),
       ...(assumptions.length ? { assumptions } : {})
     };

@@ -2,19 +2,21 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WorkContext } from './studio-work-context.ts';
 import { projectBriefColumns, scopedProjectBrief } from './studio-project-context.ts';
-import { relevantPolicyTerms, selectMeasuredEvidence, type PolicyEvidence } from './studio-work-evidence.ts';
+import { constrainMeasurementCandidates, relevantPolicyTerms, selectMeasuredEvidence, type PolicyEvidence } from './studio-work-evidence.ts';
 import { projectBuildingTypes, ukJurisdictions, ukPlaybook, type UkJurisdiction, type ProjectBuildingType } from './studio-uk-playbooks.ts';
 
 export async function readWorkEvidence(db: SupabaseClient, scope: WorkContext, task: string, acceptance?: {
   goal?: string | null; doneWhen?: string | null; forIssue?: boolean;
 }, { includePolicy = false } = {}) {
   const queries = relevantPolicyTerms(task);
+  const projectRooms = db.from('studio_project_rooms').select('id,name,active').eq('project_id', scope.projectId).eq('active', true);
+  const measurementsQuery = db.from('studio_project_measurements').select('id,room_id,measurement_key,value_mm,revision,source_drawing_id,source_drawing_revision,source_note,verified_at');
   const [project, design, rooms, measurements, policy] = await Promise.all([
     db.from('studio_projects').select(projectBriefColumns).eq('id', scope.projectId).maybeSingle(),
     db.from('studio_project_design_inputs').select('jurisdiction,building_type,unusual_geometry').eq('project_id', scope.projectId).maybeSingle(),
-    db.from('studio_project_rooms').select('id,name,active').eq('project_id', scope.projectId).eq('active', true).limit(100),
-    db.from('studio_project_measurements').select('id,room_id,measurement_key,value_mm,revision,source_drawing_id,source_drawing_revision,source_note,verified_at')
-      .eq('project_id', scope.projectId).order('verified_at', { ascending: false }).limit(80),
+    (scope.roomId ? projectRooms.eq('id', scope.roomId) : projectRooms).order('id').limit(100),
+    constrainMeasurementCandidates(measurementsQuery, scope, task)
+      .order('verified_at', { ascending: false }).order('id').limit(80),
     includePolicy ? Promise.all(queries.map((term) => db.rpc('studio_search_documents', { term }))) : []
   ]);
   const sourceIds = [...new Set((measurements.data ?? []).map((item) => item.source_drawing_id))];
@@ -33,6 +35,9 @@ export async function readWorkEvidence(db: SupabaseClient, scope: WorkContext, t
     ? design.data?.jurisdiction as UkJurisdiction : null;
   const building: ProjectBuildingType | null = Object.hasOwn(projectBuildingTypes, design.data?.building_type ?? '')
     ? design.data?.building_type as ProjectBuildingType : null;
+  const forIssue = Boolean(acceptance?.forIssue ||
+    /\b(?:for construction|construction drawings?|dimensioned issue|fitted joinery|place (?:an|the) order|order approval)\b/i
+      .test(`${task} ${acceptance?.goal ?? ''} ${acceptance?.doneWhen ?? ''}`));
   return {
     available: !unavailable,
     project: project.data ? scopedProjectBrief(project.data) : null,
@@ -41,10 +46,9 @@ export async function readWorkEvidence(db: SupabaseClient, scope: WorkContext, t
     doneWhen: acceptance?.doneWhen ?? null,
     verifiedMeasurements: evidence,
     approvedInternalPolicies: policies,
+    requiresIssueEvidence: forIssue,
     playbook: ukPlaybook({ jurisdiction, building, stage: project.data?.current_stage ?? 0,
-      unusualGeometry: design.data?.unusual_geometry, forIssue: acceptance?.forIssue ||
-        /\b(?:for construction|construction drawings?|dimensioned issue|fitted joinery|place (?:an|the) order|order approval)\b/i
-          .test(`${task} ${acceptance?.goal ?? ''} ${acceptance?.doneWhen ?? ''}`) }),
+      unusualGeometry: design.data?.unusual_geometry, forIssue }),
     caveat: unavailable ? 'Evidence could not be checked in full. Do not call this work ready to issue.' : null
   };
 }

@@ -19,18 +19,32 @@ const terms: Record<MeasurementKey, RegExp> = {
   'clear-width': /width|wide|doorway|circulation/i,
   'room-length': /length|wall run|room depth/i
 };
+function taskMeasurementKeys(task: string): MeasurementKey[] {
+  return (Object.keys(terms) as MeasurementKey[]).filter((key) => terms[key].test(task));
+}
+
+export function constrainMeasurementCandidates<T extends {
+  eq(key: 'project_id' | 'room_id', value: string): T;
+  in(key: 'measurement_key', values: ReadonlyArray<MeasurementKey>): T;
+}>(query: T, scope: { projectId: string; roomId: string | null }, task: string): T {
+  const keys = taskMeasurementKeys(task);
+  const project = query.eq('project_id', scope.projectId);
+  const room = scope.roomId ? project.eq('room_id', scope.roomId) : project;
+  return keys.length ? room.in('measurement_key', keys) : room;
+}
+
 export function selectMeasuredEvidence({ records, drawings, rooms, selectedRoom, task }: {
   records: MeasurementRow[]; drawings: DrawingEvidence[]; rooms: RoomEvidence[];
   selectedRoom: string | null; task: string;
 }) {
   const usableRooms = new Map(rooms.filter((room) => room.active).map((room) => [room.id, room.name]));
   const currentDrawings = new Map(drawings.filter((drawing) => !drawing.voided_at).map((drawing) => [drawing.id, drawing]));
-  const selectedKeys = Object.entries(terms).filter(([, pattern]) => pattern.test(task)).map(([key]) => key);
+  const selectedKeys = taskMeasurementKeys(task);
   return records.flatMap((row) => {
     const room = usableRooms.get(row.room_id);
     const source = currentDrawings.get(row.source_drawing_id);
     if (!room || (selectedRoom && row.room_id !== selectedRoom) || !source || source.revision !== row.source_drawing_revision
-      || !Object.hasOwn(measurementLabels, row.measurement_key) || (selectedKeys.length && !selectedKeys.includes(row.measurement_key))) return [];
+      || !Object.hasOwn(measurementLabels, row.measurement_key) || (selectedKeys.length && !selectedKeys.includes(row.measurement_key as MeasurementKey))) return [];
     return [{ id: row.id, revision: row.revision, roomId: row.room_id, room,
       metric: row.measurement_key, valueMm: row.value_mm, verifiedAt: row.verified_at,
       evidence: row.source_note, source: { id: source.id, reference: source.drawing_ref, revision: source.revision } }];
@@ -45,4 +59,9 @@ const policyTopics = [
 ] as const;
 export function relevantPolicyTerms(task: string): string[] {
   return policyTopics.filter(([phrase]) => phrase.test(task)).map(([, term]) => term).slice(0, 2);
+}
+
+/** Do not even initiate global reads when preparing work for a named project. */
+export async function loadUnscopedDraftBackground<T>(scoped: boolean, read: () => Promise<T>): Promise<T | null> {
+  return scoped ? null : read();
 }
