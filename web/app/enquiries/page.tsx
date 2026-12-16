@@ -2,7 +2,6 @@ import { Enquiries } from './view';
 import { requireMember } from '../../lib/access';
 import { outboundConfigured, outboundProblem } from '../../lib/config';
 import { enquiryFeedConfigured, getEnquiries, getEnquiry } from '../../lib/enquiries';
-import { syncEnquiryLeads } from '../../lib/enquiry-lead-sync';
 import { londonToday } from '../../lib/growth';
 import type { EnquiryProgress } from '../../lib/enquiry-pipeline';
 import type { QuoteDocumentRecord } from '../../lib/quote-document';
@@ -14,7 +13,6 @@ export const dynamic = 'force-dynamic';
 export default async function EnquiryPage({ searchParams }: { searchParams: Promise<{ enquiry?: string; notice?: string; mail?: string }> }) {
   const { db, owner } = await requireMember();
   const { enquiry, notice, mail } = await searchParams;
-  await syncEnquiryLeads();
   let rows: EnquirySummary[] = [];
   let selected: Enquiry | null = null;
   let unavailable = false;

@@ -15,9 +15,13 @@ export function isInternalTask(task: { agent: string; source_email?: string | nu
 }
 
 /** The words for the chat. The draft is used first, with the summary as a fallback. */
-export function internalChatBody(sections: Pick<StudioDraft, 'draft' | 'summary' | 'nextAction'> | null | undefined) {
+export function internalChatBody(sections: Pick<StudioDraft, 'draft' | 'summary' | 'nextAction' | 'assumptions'> | null | undefined) {
   if (!sections) return '';
   const draft = sections.draft.trim();
   const fallback = [sections.summary.trim(), sections.nextAction.trim()].filter(Boolean).join('\n\n');
-  return (draft || fallback).slice(0, chatBodyLimit);
+  if (!sections.assumptions?.length) return (draft || fallback).slice(0, chatBodyLimit);
+  const checks = sections.assumptions.map((item) =>
+    `Provisional: ${item.statement}. Verify: ${item.verify}. Recheck: ${item.affects}.`);
+  // Put the caveats first; the chat's body limit must not cut them off.
+  return [...checks, fallback].filter(Boolean).join('\n\n').slice(0, chatBodyLimit);
 }

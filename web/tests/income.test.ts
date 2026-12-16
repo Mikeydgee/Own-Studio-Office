@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { incomePence, incomeSummary, projectMargin, type Income } from '../lib/income.ts';
+import { canApplyCredit, incomePence, incomeSummary, projectMargin, type Income } from '../lib/income.ts';
 
 function row(overrides: Partial<Income>): Income {
   return {
@@ -12,6 +12,9 @@ function row(overrides: Partial<Income>): Income {
     status: 'due',
     amount_pence: 100_000,
     paid_pence: 0,
+    credit_pence: 0,
+    undated_pence: 0,
+    movements: [],
     issued_on: '2026-12-01',
     due_on: '2026-12-14',
     paid_on: null,
@@ -23,8 +26,15 @@ function row(overrides: Partial<Income>): Income {
     voided_at: null,
     voided_by: null,
     void_reason: null,
-    ...overrides
+    ...overrides,
+    ...(overrides.movements === undefined && overrides.paid_pence && overrides.paid_on ? {
+      movements: [payment(overrides.id ?? 'm', overrides.paid_pence, overrides.paid_on)]
+    } : {})
   };
+}
+
+function payment(id: string, amount_pence: number, effective_on: string) {
+  return { id, amount_pence, effective_on, kind: 'payment' as const, evidence: null };
 }
 
 test('pounds input becomes pence and keeps the same rules as expenses', () => {
@@ -32,6 +42,7 @@ test('pounds input becomes pence and keeps the same rules as expenses', () => {
   assert.equal(incomePence('£1,200'), 120_000);
   assert.equal(incomePence(''), null);
   assert.equal(incomePence('12.345'), undefined);
+  assert.equal(incomePence('12,50'), undefined);
   assert.equal(incomePence('-5'), undefined);
 });
 
@@ -81,4 +92,49 @@ test('project margin is money received minus paid spend', () => {
     projectId: 'p2', receivedPence: 0, spentPence: 90_000, marginPence: -90_000
   });
   assert.equal(margins.length, 2);
+});
+
+test('date each instalment and show credits separately from cash and invoice revenue', () => {
+  const invoice = row({ id: 'inv', amount_pence: 70_000, paid_pence: 70_000, credit_pence: 20_000,
+    status: 'paid', issued_on: '2026-11-01', paid_on: '2026-12-03',
+    movements: [payment('first', 20_000, '2026-11-10'), payment('second', 30_000, '2026-12-03'),
+      { id: 'credit', kind: 'credit', amount_pence: 20_000, effective_on: '2026-12-03', evidence: null }]
+  });
+  const credit = row({ id: 'cred', kind: 'credit_note', amount_pence: 20_000, paid_pence: 20_000,
+    credit_pence: 20_000, status: 'paid', movements: [] });
+  const nov = incomeSummary([invoice, credit], '2026-11-01', '2026-11-30', '2026-12-13');
+  const dec = incomeSummary([invoice, credit], '2026-12-01', '2026-12-31', '2026-12-13');
+  assert.equal(nov.receivedPence, 20_000);
+  assert.equal(dec.receivedPence, 30_000);
+  assert.equal(nov.invoicedPence, 70_000);
+  assert.equal(dec.invoicedPence, 0);
+  assert.equal(dec.creditsIssuedPence, 20_000);
+  assert.equal(dec.creditsAppliedPence, 20_000);
+  assert.equal(dec.outstandingPence, 0);
+  assert.equal(projectMargin([invoice, credit], [])[0].receivedPence, 50_000);
+});
+
+test('unreconciled receipts keep their value but never inherit the legacy latest date', () => {
+  const invoice = row({ paid_pence: 50_000, undated_pence: 30_000, status: 'part_paid', paid_on: '2026-12-02',
+    movements: [payment('evidence-backed', 20_000, '2026-12-02')] });
+  const summary = incomeSummary([invoice], '2026-12-01', '2026-12-31', '2026-12-13');
+  assert.equal(summary.receivedPence, 20_000);
+  assert.equal(summary.undatedPence, 30_000);
+  assert.equal(summary.outstandingPence, 50_000);
+  assert.equal(projectMargin([invoice], [])[0].receivedPence, 50_000);
+});
+
+test('project margin uses the requested project for income and expenses', () => {
+  const expenses = [{ project_id: 'other', amount_pence: 50_000, status: 'paid', voided_at: null }];
+  assert.deepEqual(projectMargin([row({})], expenses, 'project-1'), [
+    { projectId: 'project-1', receivedPence: 0, spentPence: 0, marginPence: 0 }
+  ]);
+});
+
+test('credit matching requires the selected invoice, project and customer', () => {
+  const credit = row({ kind: 'credit_note' });
+  assert.equal(canApplyCredit(credit, row({ customer: 'ada Lovelace ' })), true);
+  assert.equal(canApplyCredit(credit, row({ customer: 'Ada Wilson' })), false);
+  assert.equal(canApplyCredit(credit, row({ project_id: 'other' })), false);
+  assert.equal(canApplyCredit(row({ ...credit, status: 'part_paid', paid_pence: 50 }), row({})), false);
 });

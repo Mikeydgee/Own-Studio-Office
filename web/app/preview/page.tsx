@@ -13,6 +13,8 @@ import { SearchView } from '../search/view';
 import { ProjectIndex, ProjectOverview } from '../projects/views';
 import type { Project } from '../../lib/project';
 import { Shell } from '../shell';
+import { RobinHome } from '../robin-home';
+import { MichaelChat } from '../michael-chat/chat';
 import { sampleEnabled } from '../../lib/web-security';
 import { studioAuthConfigured } from '../../lib/config';
 import type { Enquiry, Task } from '../../lib/studio';
@@ -248,6 +250,10 @@ export default async function Preview({ searchParams }: {
   if (!sampleEnabled(process.env.NODE_ENV, process.env.STUDIO_DEMO_ENABLED, studioAuthConfigured())) notFound();
   await syncFollowups(await getFollowupRepository());
   const params = await searchParams;
+  if (params.view === 'desk') return <Shell active="today" owner preview inlineChat>
+    <RobinHome sample waiting={{ reviewTasks: 2, documents: 0, templates: 0, questions: 1, followups: 1 }}
+      conversation={<MichaelChat initial={[]} presentation="inline" sample draftScope="sample" />} />
+  </Shell>;
   const chainIds = new Set(sampleHandoffs
     .filter((row) => row.source_task_id === params.task || row.task_id === params.task)
     .map((row) => row.chain_id));

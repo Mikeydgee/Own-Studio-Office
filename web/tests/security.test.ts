@@ -41,7 +41,7 @@ const ids = {
   customer: '10000000-0000-4000-8000-000000000003'
 };
 
-async function install() {
+async function install(before?: string) {
   const db = new PGlite();
   await db.exec(`
     create role anon;
@@ -72,7 +72,10 @@ async function install() {
   const versions = migrations.map((file) => file.match(/^(\d{14})_[a-z0-9_]+\.sql$/)?.[1]);
   assert.ok(versions.every(Boolean), 'migrations use Supabase CLI filenames');
   assert.equal(new Set(versions).size, versions.length, 'migration versions are unique');
-  for (const file of migrations) await db.exec(await readFile(new URL(file, directory), 'utf8'));
+  for (const file of migrations) {
+    if (before && file >= before) break;
+    await db.exec(await readFile(new URL(file, directory), 'utf8'));
+  }
   await db.query("insert into studio_members(user_id, role) values ($1,'owner'), ($2,'staff')", [ids.owner, ids.staff]);
   return db;
 }
@@ -88,7 +91,7 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_documents', 'studio_document_revisions', 'studio_email_templates', 'studio_email_template_revisions',
       'studio_opportunities', 'studio_campaigns', 'studio_questions', 'studio_followups',
       'studio_social_posts', 'studio_growth_reviews', 'studio_enquiry_lead_skips',
-      'studio_email_suppressions', 'studio_project_updates', 'studio_sourcing_items', 'studio_bookings',
+      'studio_email_suppressions', 'studio_project_updates', 'studio_sourcing_items', 'studio_sourcing_decisions', 'studio_bookings',
       'studio_webhook_endpoints', 'studio_webhook_deliveries', 'studio_webhook_attempts',
       'studio_api_tokens', 'studio_api_activity', 'studio_api_idempotency', 'studio_inbound_events',
       'studio_expenses', 'studio_handoffs', 'studio_social_plans', 'studio_task_questions',
@@ -181,9 +184,9 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'needed_on', 'quantity', 'void_reason', 'voided_at', 'voided_by'
     ]);
     assert.deepEqual((await db.query<{ routine_name: string }>(
-      "select routine_name from information_schema.routines where routine_name in ('studio_sourcing_board','studio_sourcing_decide','studio_void_sourcing_item') order by routine_name"
+      "select distinct routine_name from information_schema.routines where routine_name in ('studio_sourcing_board','studio_sourcing_decide','studio_sourcing_studio_decide','studio_void_sourcing_item') order by routine_name"
     )).rows.map((row) => row.routine_name), [
-      'studio_sourcing_board', 'studio_sourcing_decide', 'studio_void_sourcing_item'
+      'studio_sourcing_board', 'studio_sourcing_decide', 'studio_sourcing_studio_decide', 'studio_void_sourcing_item'
     ]);
     assert.deepEqual((await db.query<{ routine_name: string }>(
       "select routine_name from information_schema.routines where routine_name in ('studio_send_handoff','studio_task_handoffs','studio_worker_handoff') order by routine_name"
@@ -4376,10 +4379,21 @@ test('staff submit expenses and only owners see and settle the ledger', async ()
       "insert into studio_projects(title, project_type) values ('Other project', 'Commercial') returning id"
     )).rows[0].id;
     const item = (await db.query<{ id: string }>(
-      "insert into studio_sourcing_items(project_id, room, title, url, status) values ($1, 'Office', 'Oak chair', 'https://example.com/chair', 'approved') returning id",
+      "insert into studio_sourcing_items(project_id, room, title, url) values ($1, 'Office', 'Oak chair', 'https://example.com/chair') returning id",
       [project]
     )).rows[0].id;
     await db.query("insert into studio_members(user_id, role) values ($1, 'staff')", [staff2]);
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    const unapproved = await db.query<{ id: string | null }>(
+      "select studio_submit_expense($1::uuid, $2::uuid, null::uuid, 'Fabric house', 'INV-before', 'materials', '2020-01-01'::date, 12000, 2000, 'invoiced', null, null) as id",
+      [project, item]
+    );
+    assert.equal(unapproved.rows[0].id, null);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ approved: boolean }>(
+      "select studio_sourcing_studio_decide($1,$2,1,'approved') as approved", [project, item]
+    )).rows[0].approved, true);
 
     await assume(db, 'authenticated', ids.staff, 'aal2');
     const first = (await db.query<{ id: string | null }>(
@@ -4479,14 +4493,19 @@ test('procurement scheduling keeps staff edits and owner voiding inside the data
       [project]
     )).rows[0].id;
     const item = (await db.query<{ id: string }>(
-      "insert into studio_sourcing_items(project_id,room,title,url,status,quantity,finish,needed_on,expected_on,delivery_confirmed_on,committed_on,decision_id,order_ref) values ($1,'Living room','Oak chair','https://example.com/chair','ordered',2,'Natural oak','2026-12-20','2026-12-18','2026-12-10','2026-12-01',$2,'PO-1') returning id",
+      "insert into studio_sourcing_items(project_id,room,title,url,quantity,finish,needed_on,expected_on,decision_id) values ($1,'Living room','Oak chair','https://example.com/chair',2,'Natural oak','2026-12-20','2026-12-18',$2) returning id",
       [project, decision]
     )).rows[0].id;
 
     await assume(db, 'authenticated', ids.staff, 'aal2');
+    assert.equal((await db.query<{ decided: boolean }>(
+      "select studio_sourcing_studio_decide($1,$2,1,'approved') as decided", [project, item]
+    )).rows[0].decided, true);
+    await db.query("update studio_sourcing_items set status='ordered', order_ref='PO-1', committed_on='2026-12-01' where id=$1", [item]);
+    await assert.rejects(db.query("update studio_sourcing_items set quantity=3, finish='Walnut' where id=$1", [item]), /keep their original terms/);
     assert.equal((await db.query(
-      "update studio_sourcing_items set quantity=3, finish='Walnut', needed_on='2026-12-22', expected_on='2026-12-20', delivery_confirmed_on='2026-12-11', committed_on='2026-12-02', decision_id=$2, status='delivered', order_ref='PO-2', updated_at=now() where id=$1 returning id",
-      [item, decision]
+      "update studio_sourcing_items set needed_on='2026-12-22', expected_on='2026-12-20', delivery_confirmed_on='2026-12-11', status='delivered', updated_at=now() where id=$1 returning id",
+      [item]
     )).rows.length, 1);
     await assert.rejects(() => db.query(
       "update studio_sourcing_items set voided_at=now(), voided_by=$1, void_reason='Mistake' where id=$2",
@@ -4575,10 +4594,10 @@ test('procurement scheduling keeps staff edits and owner voiding inside the data
       assert.equal(Object.hasOwn(publicSample, key), false, `public board omits ${key}`);
     }
     assert.deepEqual((await db.query<{ decided: boolean }>(
-      "select studio_sourcing_decide($1,$2,'approved','Client','Looks good') as decided", [tokenHash, sample]
+      "select studio_sourcing_decide($1,$2,'approved','Client','Looks good',1) as decided", [tokenHash, sample]
     )).rows[0], { decided: true });
     assert.deepEqual((await db.query<{ decided: boolean }>(
-      "select studio_sourcing_decide($1,$2,'approved','Client','No') as decided", [tokenHash, item]
+      "select studio_sourcing_decide($1,$2,'approved','Client','No',1) as decided", [tokenHash, item]
     )).rows[0], { decided: false });
 
     const voidedProposed = (await db.query<{ id: string }>(
@@ -4591,7 +4610,7 @@ test('procurement scheduling keeps staff edits and owner voiding inside the data
     )).rows[0], { voided: true });
     await assume(db, 'service_role');
     assert.deepEqual((await db.query<{ decided: boolean }>(
-      "select studio_sourcing_decide($1,$2,'approved','Client','No') as decided", [tokenHash, voidedProposed]
+      "select studio_sourcing_decide($1,$2,'approved','Client','No',1) as decided", [tokenHash, voidedProposed]
     )).rows[0], { decided: false });
 
     await assert.rejects(() => db.query(
@@ -5359,4 +5378,169 @@ test('security failure counter alerts once at the threshold and notice claims de
   } finally {
     await db.close();
   }
+});
+
+test('worker migrations persist retry timing and real maintenance failures', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const { rows: [older, newer] } = await db.query<{ id: string }>(`
+      insert into studio_tasks(title, detail, lane, agent, created_at) values
+        ('Oldest sample', 'Test', 'Home', 'pam', now() - interval '2 days'),
+        ('Newer sample', 'Test', 'Home', 'pam', now() - interval '1 day')
+      returning id
+    `);
+    await db.query(`update studio_tasks set defer_reason = 'monthly_budget', not_before = now() + interval '30 minutes'
+      where id = $1`, [older.id]);
+    assert.deepEqual((await db.query('select id from studio_claim_task()')).rows, [newer]);
+    assert.deepEqual((await db.query('select id from studio_claim_task($1::uuid)', [older.id])).rows, []);
+    await db.query("update studio_tasks set not_before = now() - interval '1 minute' where id = $1", [older.id]);
+    assert.deepEqual((await db.query('select id, attempts, defer_reason from studio_claim_task()', [])).rows,
+      [{ id: older.id, attempts: 1, defer_reason: null }]);
+    const { rows: [{ run }] } = await db.query<{ run: string }>('select studio_start_run() as run');
+    await db.query('select studio_finish_run($1, $2::text[], 1, 0, 0)', [run, ['enquiry_leads', 'session_retention']]);
+    assert.deepEqual((await db.query('select status, last_error, reviews from studio_runs where id = $1', [run])).rows,
+      [{ status: 'failed', last_error: ['enquiry_leads', 'session_retention'], reviews: 1 }]);
+  } finally {
+    await db.close();
+  }
+});
+
+test('enquiry cursor, lead and owner notices are idempotent and maintain distinct source positions', async () => {
+  const db = await install();
+  const older = '10000000-0000-4000-8000-000000001001';
+  const recent = '10000000-0000-4000-8000-000000001002';
+  const lateArrival = '10000000-0000-4000-8000-000000000999';
+  const row = (id: string, notify = false) => ({ id, name: 'Sample', reference: 'ABC', notify });
+  const ingest = (source: string, revision: number, position: string | null, batch: ReturnType<typeof row>[]) =>
+    db.query<{ added: number | null }>('select studio_ingest_enquiry_leads($1, $2, $3, $4::jsonb, $5) as added',
+      [source, revision, position, JSON.stringify(batch), '2026-12-16']);
+  try {
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    await assert.rejects(ingest('snapshot', 0, null, []), /permission denied/);
+    await assume(db, 'service_role');
+    assert.deepEqual((await ingest('snapshot', 0, older, [row(older), row(recent, true)])).rows, [{ added: 2 }]);
+    assert.deepEqual((await ingest('snapshot', 0, null, [row(lateArrival)])).rows, [{ added: null }]);
+    assert.deepEqual((await db.query('select after_id from studio_enquiry_sync_state where source = $1', ['bridge'])).rows,
+      [{ after_id: null }]);
+    assert.deepEqual((await ingest('snapshot', 1, null, [row(recent, true)])).rows, [{ added: 0 }]);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query('select studio_skip_enquiry_lead($1) as skipped', [older])).rows, [{ skipped: true }]);
+    await assume(db, 'service_role');
+    assert.deepEqual((await ingest('snapshot', 2, null, [row(lateArrival), row(older, true)])).rows, [{ added: 1 }]);
+    assert.deepEqual((await db.query('select source_enquiry_id from studio_opportunities order by source_enquiry_id')).rows,
+      [{ source_enquiry_id: lateArrival }, { source_enquiry_id: recent }]);
+    assert.deepEqual((await db.query("select event_key from studio_notifications where kind='new_enquiry'")).rows,
+      [{ event_key: 'enquiry:' + recent }]);
+    assert.deepEqual((await db.query("select after_id, last_full_scan_at is not null as swept from studio_enquiry_sync_state where source = 'snapshot'")).rows,
+      [{ after_id: null, swept: true }]);
+  } finally {
+    await db.close();
+  }
+});
+
+test('client procurement decisions are fenced to the shown revision and retain the previous receipt', async () => {
+  const migration = '20261217040100_client_decision_evidence.sql';
+  const db = await install(migration);
+  const hash = 'a'.repeat(64);
+  try {
+    await assume(db, 'service_role');
+    const project = (await db.query<{ id: string }>(
+      "insert into studio_projects(title, project_type) values ('Test project', 'Residential') returning id"
+    )).rows[0].id;
+    const item = (await db.query<{ id: string }>(
+      "insert into studio_sourcing_items(project_id,room,title,url,quantity,finish,price_pence,status,client_note) values ($1,'Study','Chair','https://example.com/chair',2,'Oak',14900,'approved','Original note') returning id", [project]
+    )).rows[0].id;
+    await db.exec('reset role');
+    await db.exec(await readFile(new URL(`../supabase/migrations/${migration}`, import.meta.url), 'utf8'));
+    await assume(db, 'service_role');
+    await assert.rejects(db.query("update studio_sourcing_items set status='ordered', committed_on='2026-12-01' where id=$1", [item]), /current approval/);
+    await db.query("insert into studio_sourcing_links(project_id,token_hash,expires_at) values ($1,$2,now() + interval '1 day')", [project, hash]);
+    const decide = async (revision: number, token = hash) => (await db.query<{ ok: boolean }>(
+      "select studio_sourcing_decide($1,$2,'approved','Test client','Yes',$3) as ok", [token, item, revision]
+    )).rows[0].ok;
+    const board = async () => (await db.query<{ items: { terms_revision: number; status: string; decision_source: string | null }[] }>(
+      'select items from studio_sourcing_board($1)', [hash]
+    )).rows[0].items[0];
+    assert.equal((await board()).terms_revision, 1);
+    assert.equal(await decide(1, 'b'.repeat(64)), false);
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_sourcing_decide($1,$2,'approved','Test client','Old form') as ok", [hash, item]
+    )).rows[0].ok, false);
+    assert.equal(await decide(1), true);
+    assert.deepEqual((await db.query("select legacy_decision->>'client_note' as note from studio_sourcing_items where id=$1", [item])).rows[0], { note: 'Original note' });
+    assert.equal(await decide(1), false);
+    assert.equal((await board()).decision_source, 'client_link');
+
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    await db.query("update studio_sourcing_items set needed_on='2026-12-21' where id=$1", [item]);
+    const afterDate = (await db.query<{ terms_revision: number; decision_revision: number }>(
+      'select terms_revision,decision_revision from studio_sourcing_items where id=$1', [item]
+    )).rows[0];
+    assert.deepEqual(afterDate, { terms_revision: 1, decision_revision: 1 });
+    await db.query("update studio_sourcing_items set finish='Walnut', price_pence=24900, quantity=3 where id=$1", [item]);
+    await assert.rejects(db.query("update studio_sourcing_items set status='ordered', committed_on='2026-12-01' where id=$1", [item]), /current approval/);
+
+    await assume(db, 'service_role');
+    assert.deepEqual(await board().then(({ terms_revision, status, decision_source }) => ({ terms_revision, status, decision_source })),
+      { terms_revision: 2, status: 'proposed', decision_source: null });
+    assert.equal(await decide(1), false);
+    assert.equal(await decide(2), true);
+    const receipts = (await db.query<{ revision: number; finish: string; quantity: string; price: string }>(
+      "select revision,shown_terms->>'finish' as finish,shown_terms->>'quantity' as quantity,shown_terms->>'price_pence' as price from studio_sourcing_decisions where item_id=$1 order by revision", [item]
+    )).rows;
+    assert.deepEqual(receipts, [
+      { revision: 1, finish: 'Oak', quantity: '2', price: '14900' },
+      { revision: 2, finish: 'Walnut', quantity: '3', price: '24900' }
+    ]);
+    await assume(db, 'authenticated', ids.staff, 'aal2');
+    await db.query("update studio_sourcing_items set status='ordered', committed_on='2026-12-01' where id=$1 and terms_revision=2", [item]);
+  } finally { await db.close(); }
+});
+
+test('portal sign-off requires current project revision and known zero snags and records the London date once', async () => {
+  const db = await install();
+  const hash = 'c'.repeat(64);
+  try {
+    await assume(db, 'service_role');
+    const project = (await db.query<{ id: string }>(
+      "insert into studio_projects(title,project_type,progress,signoff_status) values ('Test project','Residential',95,'pending') returning id"
+    )).rows[0].id;
+    const legacy = (await db.query<{ id: string }>(
+      "insert into studio_projects(title,project_type,progress,signoff_status,status) values ('Previously signed','Residential',100,'signed','completed') returning id"
+    )).rows[0].id;
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    await db.query("insert into studio_client_links(project_id,token_hash,next_step,expires_at) values ($1,$2,'Review handover',now() + interval '1 day')", [project, hash]);
+    await assume(db, 'service_role');
+    const sign = async (revision: number) => (await db.query<{ ok: boolean }>(
+      "select studio_client_sign($1,'Test client',$2) as ok", [hash, revision]
+    )).rows[0].ok;
+    const portal = async () => (await db.query<{ portal: { project: { signoff_revision: number; can_sign: boolean; completed_on: string | null }; documents: unknown[] } }>(
+      'select * from studio_client_portal($1)', [hash]
+    )).rows[0].portal;
+    const first = await portal();
+    assert.equal(first.project.can_sign, false);
+    assert.deepEqual(first.documents, []);
+    assert.equal(await sign(first.project.signoff_revision), false);
+    await db.query('update studio_projects set open_snags=1 where id=$1', [project]);
+    assert.equal(await sign((await portal()).project.signoff_revision), false);
+    await db.query('update studio_projects set open_snags=0 where id=$1', [project]);
+    const before = (await portal()).project;
+    assert.equal(before.can_sign, true);
+    assert.equal(await sign(first.project.signoff_revision), false);
+    assert.equal((await db.query<{ ok: boolean }>("select studio_client_sign($1,'Test client') as ok", [hash])).rows[0].ok, false);
+    await db.exec("select set_config('TimeZone',case when (now() at time zone 'Pacific/Honolulu')::date = (now() at time zone 'Europe/London')::date then 'Pacific/Kiritimati' else 'Pacific/Honolulu' end,false)");
+    assert.deepEqual((await db.query("select current_date <> (now() at time zone 'Europe/London')::date as differs")).rows[0], { differs: true });
+    assert.equal(await sign(before.signoff_revision), true);
+    const after = (await portal()).project;
+    assert.equal(after.can_sign, false);
+    assert.equal(await sign(after.signoff_revision), false);
+    assert.deepEqual((await db.query("select status,progress,current_stage,completed_on::text as completed_on,(now() at time zone 'Europe/London')::date::text as today from studio_projects where id=$1", [project])).rows[0],
+      { status: 'completed', progress: 100, current_stage: 6, completed_on: after.completed_on, today: after.completed_on });
+    assert.ok(after.completed_on);
+    assert.equal((await db.query("select id from studio_project_activity where project_id=$1 and actor='Test client' and text='Client sign-off via project link.'", [project])).rows.length, 1);
+    assert.deepEqual((await db.query('select completed_on from studio_projects where id=$1', [legacy])).rows[0], { completed_on: null });
+    await assume(db, 'anon');
+    assert.equal((await db.query<{ ok: boolean }>("select has_function_privilege(current_user, 'public.studio_client_sign(text,text,integer)', 'EXECUTE') as ok")).rows[0].ok, false);
+  } finally { await db.close(); }
 });

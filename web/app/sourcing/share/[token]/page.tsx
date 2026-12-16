@@ -15,14 +15,14 @@ export const dynamic = 'force-dynamic';
 
 interface Board {
   project_title: string;
-  items: SourcingItem[] | null;
+  items: (SourcingItem & { decision_source?: 'client_link' | 'studio' | null })[] | null;
 }
 
 const notices: Record<string, string> = {
   approved: 'Thank you. Your approval is saved.',
   declined: 'Thank you. Your note is saved for the studio.',
   invalid: 'Add your name before you choose.',
-  unavailable: 'That choice could not be saved. The item may have already been decided or the link has expired.'
+  unavailable: 'That choice could not be saved. The terms may have changed, the item may already be decided or the link may have expired. Review the current details before trying again.'
 };
 
 export default async function SourcingShare({ params, searchParams }: {
@@ -37,7 +37,7 @@ export default async function SourcingShare({ params, searchParams }: {
   }).maybeSingle<Board>();
   if (error || !data) notFound();
 
-  const items = (data.items ?? []) as SourcingItem[];
+  const items = data.items ?? [];
   const rooms = [...new Set(items.map((item) => item.room))];
 
   return <AuthShell>
@@ -69,12 +69,14 @@ export default async function SourcingShare({ params, searchParams }: {
                 item.finish ? `Finish ${item.finish}` : null,
                 item.lead_time ? `Lead time ${item.lead_time}` : null
               ].filter(Boolean).join(' · ')}</p>
-              {canDecideSourcing(item.status)
+              {item.terms_revision != null && canDecideSourcing(item.status)
                 ? <details className={styles.decision}>
                   <summary>Approve or decline</summary>
                   <form className="stack" action={decideSourcingItem}>
                     <input type="hidden" name="token" value={token} />
                     <input type="hidden" name="item" value={item.id} />
+                    <input type="hidden" name="revision" value={item.terms_revision} />
+                    <p className="muted">Revision {item.terms_revision} · your decision applies to the details above.</p>
                     <label>Your name<input name="name" required maxLength={120} autoComplete="name" /></label>
                     <label>Note (optional)<textarea name="note" maxLength={500} rows={2} /></label>
                     <div className="project-buttons">
@@ -83,9 +85,11 @@ export default async function SourcingShare({ params, searchParams }: {
                     </div>
                   </form>
                 </details>
-                : <p>{sourcingDecisionLabel(item.status)}
-                  {item.decided_by_name ? ` by ${item.decided_by_name}` : ''}.
-                  {item.client_note ? ` “${item.client_note}”` : ''}</p>}
+                : item.decision_source
+                  ? <p>{sourcingDecisionLabel(item.status)}{item.decision_source === 'studio' ? ' by the studio'
+                    : item.decided_by_name ? ` by ${item.decided_by_name}` : ''}.
+                    {item.client_note ? ` “${item.client_note}”` : ''}</p>
+                  : <p>{sourcingStatusLabel[item.status]}. The original decision details are not recorded on this board.</p>}
             </div>
           </li>)}
         </ul>

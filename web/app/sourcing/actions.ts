@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
+import { formRevision } from '../../lib/record-revision';
 import {
   canAdvanceSourcing, canLinkSourcingDecision, isSourcingDate, isSourcingStatus, priceToPence,
   sourcingToday, type SourcingStatus
@@ -116,15 +117,14 @@ export async function setSourcingDecision(form: FormData) {
   const item = text(form, 'item');
   const project = text(form, 'project');
   const decision = text(form, 'decision');
-  if (!isEnquiryId(item) || !isEnquiryId(project) || !['approved', 'declined'].includes(decision)) {
+  const revision = formRevision(form.get('revision'));
+  if (!isEnquiryId(item) || !isEnquiryId(project) || revision === null || !['approved', 'declined'].includes(decision)) {
     redirect(back(project, 'invalid'));
   }
-  const { data, error } = await db.from('studio_sourcing_items').update({
-    status: decision, decided_at: new Date().toISOString(), decided_by_name: 'Studio team',
-    updated_at: new Date().toISOString()
-  }).eq('id', item).eq('project_id', project).in('status', ['proposed', 'sample_ordered'])
-    .is('voided_at', null).select('id');
-  if (error || !data?.length) redirect(back(project, 'invalid', `project-${project}`));
+  const { data, error } = await db.rpc('studio_sourcing_studio_decide', {
+    project, item, expected_revision: revision, decision
+  });
+  if (error || !data) redirect(back(project, 'invalid', `project-${project}`));
   revalidatePath('/sourcing');
   redirect(back(project, 'updated', `project-${project}`));
 }
@@ -135,6 +135,7 @@ export async function orderSourcingItem(_: SourcingFormState, form: FormData): P
   const item = entered.item;
   const project = entered.project;
   const order = entered.order_ref;
+  const revision = formRevision(form.get('revision'));
   const today = sourcingToday();
   const committedOn = entered.committed_on || today;
   const expectedOn = entered.expected_on;
@@ -142,6 +143,7 @@ export async function orderSourcingItem(_: SourcingFormState, form: FormData): P
   if (!isEnquiryId(item) || !isEnquiryId(project) || !order || order.length > 120) {
     return { error: 'Add an order reference before you mark this item as ordered.', values: entered };
   }
+  if (revision === null) return { error: 'Review the current item details before ordering.', values: entered };
   if (!isSourcingDate(committedOn) || committedOn > today) {
     return { error: 'Enter a valid commitment date that is not in the future.', values: entered };
   }
@@ -153,6 +155,7 @@ export async function orderSourcingItem(_: SourcingFormState, form: FormData): P
     status: 'ordered', order_ref: order, committed_on: committedOn,
     expected_on: expectedOn || null, updated_at: new Date().toISOString()
   }).eq('id', item).eq('project_id', project).eq('status', 'approved')
+    .eq('terms_revision', revision).eq('decision_revision', revision)
     .is('voided_at', null).select('id');
   if (error || !data?.length) {
     return { error: 'That item is not ready to order. Refresh and try again.', values: entered };
@@ -169,6 +172,7 @@ export async function updateSourcingItem(_: SourcingFormState, form: FormData): 
   ]);
   const item = entered.item;
   const project = entered.project;
+  const revision = formRevision(form.get('revision'));
   const quantity = Number(entered.quantity || '1');
   const finish = entered.finish;
   const neededOn = entered.needed_on;
@@ -186,6 +190,7 @@ export async function updateSourcingItem(_: SourcingFormState, form: FormData): 
   if (finish.length > 200) {
     return { error: 'The finish or sample is too long.', values: entered };
   }
+  if (revision === null) return { error: 'Refresh the item before editing its details.', values: entered };
   if ((neededOn && !isSourcingDate(neededOn)) || (expectedOn && !isSourcingDate(expectedOn)) ||
       (deliveryConfirmedOn && !isSourcingDate(deliveryConfirmedOn))) {
     return { error: 'Enter valid dates for the schedule.', values: entered };
@@ -224,9 +229,11 @@ export async function updateSourcingItem(_: SourcingFormState, form: FormData): 
     delivery_confirmed_on: deliveryConfirmedOn || null,
     decision_id: decisionId || null,
     updated_at: new Date().toISOString()
-  }).eq('id', item).eq('project_id', project).is('voided_at', null).select('id');
+  }).eq('id', item).eq('project_id', project).eq('terms_revision', revision).is('voided_at', null).select('id');
   if (error || !data?.length) {
-    return { error: 'The schedule details could not be saved. Refresh and try again.', values: entered };
+    return { error: error?.code === '23514'
+      ? 'These changes could not be saved. To change the quantity or finish of an ordered item, ask the owner to void it and add a replacement.'
+      : 'The schedule details could not be saved. Refresh and try again.', values: entered };
   }
   revalidatePath('/sourcing');
   redirect(back(project, 'details', `project-${project}`));
@@ -237,7 +244,8 @@ export async function advanceSourcingItem(form: FormData) {
   const item = text(form, 'item');
   const project = text(form, 'project');
   const next = text(form, 'next');
-  if (!isEnquiryId(item) || !isEnquiryId(project) || !isSourcingStatus(next) ||
+  const revision = formRevision(form.get('revision'));
+  if (revision === null || !isEnquiryId(item) || !isEnquiryId(project) || !isSourcingStatus(next) ||
       !['sample_ordered', 'delivered', 'installed'].includes(next)) {
     redirect(back(project, 'invalid'));
   }
@@ -252,7 +260,7 @@ export async function advanceSourcingItem(form: FormData) {
   const { data, error: updateError } = await db.from('studio_sourcing_items').update({
     status: next, updated_at: new Date().toISOString()
   }).eq('id', item).eq('project_id', project).eq('status', current.status)
-    .is('voided_at', null).select('id');
+    .eq('terms_revision', revision).is('voided_at', null).select('id');
   if (updateError || !data?.length) redirect(back(project, 'invalid', `project-${project}`));
   revalidatePath('/sourcing');
   redirect(back(project, next === 'sample_ordered' ? 'sample' : next, `project-${project}`));

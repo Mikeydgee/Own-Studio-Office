@@ -58,31 +58,35 @@ export function buildAccessDigest(input: AccessDigestInput) {
 }
 
 /** Send one weekly digest per London week, once. Suppresses duplicates and empty weeks. */
-export async function sendWeeklyAccessDigest(today: string): Promise<boolean> {
+export async function sendWeeklyAccessDigest(today: string, strict = false): Promise<boolean> {
   try {
     const [{ systemClient }, { resendSendingToken }, { studioFromAddress }, { brandedMail }, { studioDeskOrigin }, { isLondonMonday }] = await Promise.all([
       import('./supabase'), import('./resend-sending'), import('./config'), import('./brand-mail'), import('./config'), import('./brief')
     ]);
     if (!isLondonMonday(today)) return false;
     const db = systemClient();
-    const [{ data: members }, { data: events }] = await Promise.all([
+    const [{ data: members, error: memberError }, { data: events, error: eventError }] = await Promise.all([
       db.from('studio_members').select('user_id,role,enabled').limit(500),
       db.from('studio_security_events').select('user_id,event,created_at')
         .gte('created_at', new Date(Date.now() - 7 * 86_400_000).toISOString()).limit(5000)
     ]);
+    if (memberError || eventError) throw new Error('Access digest sources unavailable');
     const owner = (members ?? []).find((row: { role: string; enabled: boolean }) => row.role === 'owner' && row.enabled) as
       { user_id: string } | undefined;
     if (!owner) return false;
     const lastSignIn = new Map<string, string | null>();
     let email = '';
     try {
-      const { data: users } = await systemClient().auth.admin.listUsers({ page: 1, perPage: 200 });
+      const { data: users, error } = await db.auth.admin.listUsers({ page: 1, perPage: 200 });
+      if (error) throw new Error('Access digest member lookup failed');
       for (const user of users?.users ?? []) {
         lastSignIn.set(user.id, user.last_sign_in_at ?? null);
         if (user.id === owner.user_id && typeof user.email === 'string') email = user.email.trim().toLowerCase();
       }
-    } catch { /* Missing sign-in dates count as stale. */ }
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return false;
+    } catch (error) {
+      if (strict) throw error;
+    }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Access digest recipient unavailable');
     const digest = buildAccessDigest({
       members: (members ?? []).map((member: AccessDigestMember) => ({
         ...member,
@@ -91,12 +95,13 @@ export async function sendWeeklyAccessDigest(today: string): Promise<boolean> {
       events: (events ?? []) as AccessDigestEvent[]
     });
     if (digest.empty) return false;
-    const { data: claimed } = await db.rpc('studio_security_notify_claim', {
-      p_user: owner.user_id, p_event: 'access_digest', p_bucket: `week:${today}`
-    });
-    if (!claimed) return false;
     const bearer = await resendSendingToken();
     if (!bearer) return false;
+    const { data: claimed, error: claimError } = await db.rpc('studio_security_notify_claim', {
+      p_user: owner.user_id, p_event: 'access_digest', p_bucket: `week:${today}`
+    });
+    if (claimError) throw new Error('Access digest could not be claimed');
+    if (!claimed) return false;
     const origin = studioDeskOrigin();
     const link = origin ? `\n\nOpen Studio Desk: ${origin}/integrations/access` : '';
     const response = await fetch('https://api.resend.com/emails', {
@@ -105,8 +110,10 @@ export async function sendWeeklyAccessDigest(today: string): Promise<boolean> {
       signal: AbortSignal.timeout(15_000),
       body: JSON.stringify({ from: studioFromAddress(), to: [email], ...brandedMail(digest.subject, digest.text.replace(' /integrations/access', '') + link) })
     });
-    return response.ok;
-  } catch {
+    if (!response.ok) throw new Error('Access digest delivery failed');
+    return true;
+  } catch (error) {
+    if (strict) throw error;
     console.error('Studio Desk access digest could not be sent');
     return false;
   }

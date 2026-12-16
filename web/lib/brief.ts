@@ -306,7 +306,7 @@ export async function loadWeeklyBrief(db: SupabaseClient, today = londonToday())
  * The Monday owner email. It queues one notice for this week. The existing
  * notification worker sends it, so there is no second sending path.
  */
-export async function queueWeeklyBriefEmail(today = londonToday()) {
+export async function queueWeeklyBriefEmail(today = londonToday(), strict = false) {
   try {
     if (!isLondonMonday(today)) return false;
     const [{ systemClient }, { workerConfigured }] = await Promise.all([
@@ -316,14 +316,16 @@ export async function queueWeeklyBriefEmail(today = londonToday()) {
     if (!workerConfigured()) return false;
     const db = systemClient();
     const brief = await loadWeeklyBrief(db, today);
-    if (brief.unavailable) return false;
+    if (brief.unavailable) throw new Error('Weekly briefing reads unavailable');
     const { error } = await db.from('studio_notifications').insert({
       event_key: `brief:${brief.window.weekStart}`,
       kind: 'weekly_brief',
       payload: briefPayload(brief)
     });
+    if (error && error.code !== '23505') throw new Error('Weekly briefing could not be queued');
     return !error;
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return false;
   }
 }

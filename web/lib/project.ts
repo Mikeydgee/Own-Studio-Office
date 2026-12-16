@@ -1,4 +1,5 @@
 import { studioDate } from './studio.ts';
+import { isEstablishedProjectQuote, isProvisionalProjectText } from './studio-project-context.ts';
 
 export const projectTypes = ['Residential', 'Commercial', 'eDesign'] as const;
 export const stages = [
@@ -32,6 +33,7 @@ export interface Project {
   renders_url: string | null;
   signoff_status: 'pending' | 'signed' | null;
   signoff_note: string | null;
+  completed_on?: string | null;
   source_ref: string | null;
   source_brief: string | null;
   version: number;
@@ -114,14 +116,14 @@ export function verifiedProposal(raw: unknown, project: Pick<Project, Field | 's
     if (!isField(key) || hasValue(project[key]) || !candidate || typeof candidate !== 'object') continue;
     const { value, evidence } = candidate as { value?: unknown; evidence?: unknown };
     if (typeof evidence !== 'string' || evidence.length < 2 || evidence.length > 2400
-      || !project.source_brief.includes(evidence)) continue;
+      || !isEstablishedProjectQuote(project.source_brief, evidence)) continue;
     if (isListField(key) && Array.isArray(value) && value.length > 0 &&
       value.length <= 24 && value.every((item) => typeof item === 'string' && item.trim() === item &&
-        item.length > 0 && item.length <= fields[key].max && evidence.includes(item))) {
+        item.length > 0 && item.length <= fields[key].max && !isProvisionalProjectText(item) && evidence.includes(item))) {
       const list = [...new Set(value as string[])];
       if (new TextEncoder().encode(list.join('\n')).length <= 3000) proposal[key] = { value: list, evidence };
     } else if (!isListField(key) && typeof value === 'string' && value.trim() === value && value.length > 0 &&
-      value.length <= fields[key].max && (isDateField(key) ? supportsDate(value, evidence) : evidence.includes(value))) {
+      value.length <= fields[key].max && !isProvisionalProjectText(value) && (isDateField(key) ? supportsDate(value, evidence) : evidence.includes(value))) {
       proposal[key] = { value, evidence };
     }
   }

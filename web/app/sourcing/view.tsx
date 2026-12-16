@@ -1,10 +1,11 @@
 import { ExternalLink, Image as ImageIcon } from 'lucide-react';
 import {
   buyingGroups, canAdvanceSourcing, canDecideSourcing, formatSourcingDate, formatSourcingLine,
-  formatSourcingQuantity, formatSourcingTotal, procurementSummary, sourcingDecisionLabel,
+  formatSourcingQuantity, formatSourcingTotal, hasCurrentSourcingApproval, procurementSummary, sourcingDecisionLabel,
   sourcingDeliveryLabel, sourcingDeliveryUnconfirmed, sourcingLateReason, sourcingStatusLabel,
   sourcingStatusTone, type SourcingDecisionOption, type SourcingItem, type SourcingProject
 } from '../../lib/sourcing';
+import { ukDate } from '../../lib/studio';
 import { setSourcingDecision } from './actions';
 import { AddSourcingForm } from './add-form';
 import { ItemForms } from './item-forms';
@@ -72,12 +73,29 @@ function ItemCard({ item, decisions, today, owner }: {
       {item.decided_by_name && item.status !== 'proposed' && <p className={styles.note}>
         {sourcingDecisionLabel(item.status)} by {item.decided_by_name}.
       </p>}
+      {Boolean(item.decision_history?.length) && <details className={styles.edit}>
+        <summary>Decision record · latest five</summary>
+        <ul>{item.decision_history?.map((receipt) => <li key={receipt.revision}>
+          <p className={styles.note}>Revision {receipt.revision} · {sourcingDecisionLabel(receipt.outcome)} by {receipt.actor}
+            {receipt.source === 'studio' ? ' (studio)' : ' (client link)'} · {ukDate.format(new Date(receipt.decided_at))}</p>
+          <p className={styles.note}>{[
+            receipt.shown_terms.room, receipt.shown_terms.title, receipt.shown_terms.supplier,
+            formatSourcingQuantity(receipt.shown_terms), receipt.shown_terms.finish,
+            receipt.shown_terms.lead_time
+          ].filter(Boolean).join(' · ')}</p>
+        </li>)}</ul>
+      </details>}
       {item.order_ref && item.status !== 'approved' && <p className={styles.note}>Order {item.order_ref}</p>}
-      {canDecideSourcing(item.status) && <form className={styles.inlineForm} action={setSourcingDecision}>
+      {item.status === 'approved' && !hasCurrentSourcingApproval(item) &&
+        <p className="muted">The old approval did not capture these terms. Review this revision before ordering.</p>}
+      {item.terms_revision != null &&
+        (canDecideSourcing(item.status) || (item.status === 'approved' && !hasCurrentSourcingApproval(item))) &&
+        <form className={styles.inlineForm} action={setSourcingDecision}>
         <input type="hidden" name="item" value={item.id} />
         <input type="hidden" name="project" value={item.project_id} />
-        <button className="text-link" name="decision" value="approved">Approve</button>
-        <button className="text-link" name="decision" value="declined">Decline</button>
+        <input type="hidden" name="revision" value={item.terms_revision} />
+        <button className="text-link" name="decision" value="approved">Studio approve</button>
+        <button className="text-link" name="decision" value="declined">Studio decline</button>
       </form>}
       <ItemForms item={item} decisions={decisions} today={today} owner={owner}
         canSample={canAdvanceSourcing(item.status, 'sample_ordered')}

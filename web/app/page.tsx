@@ -15,12 +15,24 @@ import type { StudioFile } from '../lib/intake-files';
 import { readWaitingCounts } from '../lib/waiting';
 import { readStudioFeed } from '../lib/studio-feed';
 import { Shell } from './shell';
+import { showRobinHome } from '../lib/robin-home';
+import { RobinHome } from './robin-home';
+import { MichaelChatPanel } from './michael-chat/panel';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Today({ searchParams }: { searchParams: Promise<DashboardParams> }) {
-  const { db, owner, uid } = await requireMember();
+  const { db, owner, uid, email } = await requireMember();
   const params = await searchParams;
+  if (showRobinHome(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, params)) {
+    const waiting = await readWaitingCounts(db).catch(() => null);
+    return <Shell active="today" owner={owner} inlineChat email={email}>
+      <RefreshWorkspace />
+      <RobinHome waiting={waiting && !waiting.error ? waiting.counts : null}
+        conversation={<MichaelChatPanel presentation="inline" draftScope={uid}
+          messageId={typeof params.chat === 'string' ? params.chat : undefined} />} />
+    </Shell>;
+  }
   const mailboxes = mailboxConfigFromEnv();
   const agent = typeof params.agent === 'string' && Object.hasOwn(team, params.agent) && (owner || params.agent !== 'oscar') ? params.agent : undefined;
   const filter = typeof params.filter === 'string' ? params.filter : 'all';

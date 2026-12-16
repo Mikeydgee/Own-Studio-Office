@@ -145,6 +145,7 @@ function SignOff({ project, owner, preview }: { project: Project; owner: boolean
     : 'Record updates to the design stages as the project progresses.');
   return <Panel title="Final sign-off" id="sign-off" aside={<span className="status" data-status={signed ? 'done' : 'review'}>{label}</span>}>
     <p>{message}</p>
+    {signed && project.completed_on && <p className="muted">Completed on {showProjectDate(project.completed_on)}.</p>}
     {!signed && !clean && <p className="project-warning"><CircleAlert aria-hidden size={16} />{project.open_snags === null ? 'Confirm the open snag count before requesting sign-off.' :
       `${project.open_snags} open ${project.open_snags === 1 ? 'snag' : 'snags'}. Resolve them before sign-off.`}</p>}
     {!preview && !signed && clean && (project.signoff_status === 'pending' && owner

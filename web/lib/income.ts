@@ -18,6 +18,14 @@ export const incomeStatuses = {
 
 export type IncomeStatus = keyof typeof incomeStatuses;
 
+export interface IncomeMovement {
+  id: string;
+  kind: 'payment' | 'reconciled_payment' | 'credit';
+  amount_pence: number;
+  effective_on: string;
+  evidence: string | null;
+}
+
 export interface Income {
   id: string;
   project_id: string | null;
@@ -27,6 +35,9 @@ export interface Income {
   status: IncomeStatus;
   amount_pence: number;
   paid_pence: number;
+  credit_pence: number;
+  undated_pence: number;
+  movements: IncomeMovement[];
   issued_on: string;
   due_on: string | null;
   paid_on: string | null;
@@ -49,32 +60,52 @@ export function formatIncomePounds(pence: number | null | undefined) {
 }
 
 // Income uses the same pounds parser as expenses, so both ledgers agree.
-export const incomePence = expensePence;
+export function incomePence(input: string) {
+  // A misplaced comma must never turn £12.50 into £1,250.
+  const cleaned = input.trim().replace(/^£\s*/, '');
+  if (cleaned.includes(',') && !/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(cleaned)) return undefined;
+  return expensePence(input);
+}
 export const isIncomeDate = isFinanceDate;
 export const incomeDate = financeDate;
 
 export interface IncomeSummary {
   invoicedPence: number;
   receivedPence: number;
+  creditsIssuedPence: number;
+  creditsAppliedPence: number;
+  undatedPence: number;
   outstandingPence: number;
   overdueCount: number;
   openCount: number;
 }
 
-/** Invoiced and received use the selected dates. Outstanding is every open
- * row, because money owed today does not belong to one month. */
+export const activeIncome = (row: Income) => !row.voided_at && row.status !== 'void';
+export const incomeCash = (row: Income) => row.kind === 'credit_note' ? 0 : row.paid_pence - row.credit_pence;
+
+export function canApplyCredit(note: Income, invoice: Income) {
+  return note.kind === 'credit_note' && activeIncome(note) && note.paid_pence === note.credit_pence
+    && note.amount_pence > note.paid_pence
+    && invoice.kind === 'invoice' && activeIncome(invoice) && invoice.amount_pence > invoice.paid_pence
+    && note.project_id === invoice.project_id
+    && note.customer.trim().toLowerCase() === invoice.customer.trim().toLowerCase();
+}
+
+/** Period receipts come only from evidence-backed dated movements. Legacy cash
+ * is still in balances and lifetime margins; it never inherits one latest date. */
 export function incomeSummary(rows: Income[], from: string, to: string, today: string): IncomeSummary {
-  const active = rows.filter((row) => !row.voided_at && row.status !== 'void');
-  const invoiced = active
-    .filter((row) => row.issued_on >= from && row.issued_on <= to)
-    .reduce((sum, row) => sum + row.amount_pence, 0);
-  const received = active
-    .filter((row) => row.paid_on !== null && row.paid_on >= from && row.paid_on <= to)
-    .reduce((sum, row) => sum + row.paid_pence, 0);
-  const open = active.filter((row) => row.status === 'due' || row.status === 'part_paid');
+  const active = rows.filter(activeIncome);
+  const inPeriod = (date: string) => date >= from && date <= to;
+  const issued = active.filter((row) => inPeriod(row.issued_on));
+  const charges = active.filter((row) => row.kind !== 'credit_note');
+  const events = charges.flatMap((row) => row.movements).filter((event) => inPeriod(event.effective_on));
+  const open = charges.filter((row) => row.amount_pence > row.paid_pence);
   return {
-    invoicedPence: invoiced,
-    receivedPence: received,
+    invoicedPence: issued.filter((row) => row.kind === 'invoice').reduce((sum, row) => sum + row.amount_pence, 0),
+    creditsIssuedPence: issued.filter((row) => row.kind === 'credit_note').reduce((sum, row) => sum + row.amount_pence, 0),
+    receivedPence: events.filter((event) => event.kind !== 'credit').reduce((sum, event) => sum + event.amount_pence, 0),
+    creditsAppliedPence: events.filter((event) => event.kind === 'credit').reduce((sum, event) => sum + event.amount_pence, 0),
+    undatedPence: charges.reduce((sum, row) => sum + row.undated_pence, 0),
     outstandingPence: open.reduce((sum, row) => sum + (row.amount_pence - row.paid_pence), 0),
     overdueCount: open.filter((row) => row.due_on !== null && row.due_on < today).length,
     openCount: open.length
@@ -97,15 +128,15 @@ interface PaidExpense {
 
 /** Money received minus money paid out, per project. A project with no income
  * or no spend still appears, so a loss is never hidden. */
-export function projectMargin(income: Income[], expenses: PaidExpense[]): ProjectMargin[] {
+export function projectMargin(income: Income[], expenses: PaidExpense[], project?: string): ProjectMargin[] {
   const received = new Map<string, number>();
   for (const row of income) {
-    if (!row.project_id || row.voided_at || row.status === 'void') continue;
-    received.set(row.project_id, (received.get(row.project_id) ?? 0) + row.paid_pence);
+    if (!row.project_id || (project && row.project_id !== project) || !activeIncome(row) || row.kind === 'credit_note') continue;
+    received.set(row.project_id, (received.get(row.project_id) ?? 0) + incomeCash(row));
   }
   const spent = new Map<string, number>();
   for (const row of expenses) {
-    if (!row.project_id || row.voided_at || row.status !== 'paid') continue;
+    if (!row.project_id || (project && row.project_id !== project) || row.voided_at || row.status !== 'paid') continue;
     spent.set(row.project_id, (spent.get(row.project_id) ?? 0) + row.amount_pence);
   }
   return [...new Set([...received.keys(), ...spent.keys()])]

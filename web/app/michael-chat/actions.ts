@@ -17,6 +17,7 @@ import { fileBucket } from '../../lib/intake-files';
 import { deliverInternalMessage, replyAsMichael } from '../../lib/michael-chat';
 import { team, type Agent } from '../../lib/studio';
 import { systemClient } from '../../lib/supabase';
+import { projectReferences, studioProjectContextPilot } from '../../lib/studio-project-context';
 
 export type SendChatResult = { ok: true; messages: ChatMessage[] } | { ok: false; error: string };
 export type ChatSearchResult = { ok: true; messages: ChatMessage[] } | { ok: false; error: string };
@@ -41,7 +42,7 @@ export async function prepareChatUpload(name: string, type: string, bytes: numbe
 }
 
 export async function sendChatMessage(form: FormData): Promise<SendChatResult> {
-  const { uid, owner } = await requireMember();
+  const { db: memberDb, uid, owner } = await requireMember();
   if (!owner) return { ok: false, error: 'The chat with Robin Banks is for the studio owner.' };
 
   const body = String(form.get('message') ?? '').trim();
@@ -49,15 +50,23 @@ export async function sendChatMessage(form: FormData): Promise<SendChatResult> {
   const files = parseChatAttachments(form.get('attachments'), `chat/${uid}`);
   if (!files.ok) return { ok: false, error: files.error };
   if (!body && !files.value.length) return { ok: false, error: 'Write a message or add a file.' };
+  const references = studioProjectContextPilot(process.env.STUDIO_PROJECT_CONTEXT_ENABLED) ? projectReferences(body) : [];
+  if (references.length > 1) return { ok: false, error: 'Send one project link at a time so Robin uses the right brief.' };
+  const projectId = references[0] ?? null;
+  if (projectId) {
+    const { data: project, error: projectError } = await memberDb.from('studio_projects')
+      .select('id').eq('id', projectId).maybeSingle();
+    if (projectError || !project) return { ok: false, error: 'That project could not be opened. Check the link and try again.' };
+  }
 
   const db = systemClient();
   const { data: sent, error } = await db.from('studio_chat_messages').insert({
-    author: 'owner', body, state: 'sent', attachments: files.value
+    author: 'owner', body, state: 'sent', attachments: files.value, studio_project_id: projectId
   }).select(chatColumns).single();
   if (error || !sent) return { ok: false, error: 'The message could not be saved. Try again.' };
 
   const { data: thinking, error: replyError } = await db.from('studio_chat_messages').insert({
-    author: 'michael', body: '', state: 'thinking', attachments: []
+    author: 'michael', body: '', state: 'thinking', attachments: [], reply_to_owner_id: sent.id, studio_project_id: projectId
   }).select(chatColumns).single();
   if (replyError || !thinking) {
     await db.from('studio_chat_messages').delete().eq('id', sent.id);

@@ -2,7 +2,6 @@ import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
 
 import { enquiryFeedConfigured, getEnquiries } from '../../lib/enquiries';
-import { syncEnquiryLeads } from '../../lib/enquiry-lead-sync';
 import {
   londonToday, type Campaign, type GrowthReviewRecord, type Opportunity, type SocialPost
 } from '../../lib/growth';
@@ -16,7 +15,6 @@ export default async function Growth({ searchParams }: { searchParams: Promise<{
   if (!owner) redirect('/?notice=denied');
   const { notice } = await searchParams;
   const today = londonToday();
-  await syncEnquiryLeads(today);
   const feed = getEnquiries()
     .then((rows) => ({ rows, ok: true }))
     .catch(() => ({ rows: [], ok: false }));

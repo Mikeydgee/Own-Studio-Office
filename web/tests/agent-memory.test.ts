@@ -236,7 +236,8 @@ test('the chat reads shared memory, asks for plain text and saves the reply', as
   assert.match(source, /900,\n\s+false/);
   assert.match(source, /parseMemoryReply\(text\)/);
   assert.match(source, /body = parsed\.reply/);
-  assert.match(source, /remember\(db, replyId, local, parsed\)/);
+  assert.match(source, /if \(projectId\) return;[\s\S]{0,80}remember\(db, replyId, local, \{/);
+  assert.match(source, /fact: parsed.fact && !isProvisionalProjectText\(parsed.fact\) \? parsed.fact : null/);
   assert.match(source, /mem0Settings\(process\.env\)/);
   assert.match(source, /recallFacts\(settings, ownerId, query\)/);
   assert.match(source, /flushMemories\(db, settings, ownerId\)/);

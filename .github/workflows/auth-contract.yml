@@ -2,11 +2,6 @@ name: Auth contract check (manual)
 
 on:
   workflow_dispatch:
-    inputs:
-      allow_production:
-        description: Set to 1 only for a deliberate production contract check.
-        required: false
-        default: '0'
 
 permissions:
   contents: read
@@ -14,6 +9,7 @@ permissions:
 jobs:
   contract:
     name: Staging auth contract
+    environment: studio-desk-staging
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -34,5 +30,6 @@ jobs:
           CONTRACT_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.CONTRACT_SUPABASE_PUBLISHABLE_KEY }}
           CONTRACT_EMAIL: ${{ secrets.CONTRACT_EMAIL }}
           CONTRACT_PASSWORD: ${{ secrets.CONTRACT_PASSWORD }}
-          STUDIO_DESK_URL: ${{ vars.STUDIO_DESK_URL }}
-          ALLOW_PRODUCTION_CONTRACT: ${{ inputs.allow_production }}
+          CONTRACT_STAGING_PROJECT_REF: ${{ vars.CONTRACT_STAGING_PROJECT_REF }}
+          CONTRACT_LIVE_PROJECT_REF: ${{ vars.CONTRACT_LIVE_PROJECT_REF }}
+          CONTRACT_AAL2_ACCESS_TOKEN: ${{ secrets.CONTRACT_AAL2_ACCESS_TOKEN }}

@@ -47,37 +47,33 @@ file or a commit.
 
 ## Staging check
 
-1. Set these secrets in the repository (Settings → Secrets and variables →
-   Actions) or in your local shell:
+1. Use the protected `studio-desk-staging` GitHub environment or your
+   local shell. Independently verify both Supabase project references and use
+   only a disposable test member with verified TOTP:
 
    ```sh
    CONTRACT_SUPABASE_URL=https://<staging-ref>.supabase.co
+   CONTRACT_STAGING_PROJECT_REF=<staging-ref>
+   CONTRACT_LIVE_PROJECT_REF=<live-ref>
    CONTRACT_SUPABASE_PUBLISHABLE_KEY=<staging publishable key>
-   CONTRACT_EMAIL=<dedicated test member email>
-   CONTRACT_PASSWORD=<dedicated test member password>
+   CONTRACT_EMAIL=<disposable staging member email>
+   CONTRACT_PASSWORD=<disposable staging member password>
+   CONTRACT_AAL2_ACCESS_TOKEN=<short-lived AAL2 token for that same member>
    ```
 
-2. Run locally from `web/`:
+2. Run `npm run auth:contract` from `web/` or use the manual workflow
+   **Auth contract check (manual)**. The contract requires the supplied
+   AAL2 session and creates one AAL1 fixture session for the same member.
 
-   ```sh
-   npm run auth:contract
-   ```
+3. The list must contain both exact sessions and every expected field.
+   The script revokes only the session it created and checks that the
+   revoked session is no longer active. It never revokes the supplied
+   AAL2 session or signs the member out of all devices. A fixture error or
+   an interrupted run fails. Disabled passkeys are reported as a separate
+   skip and do not prove the passkey feature is working.
 
-   Or run the manual GitHub workflow **Auth contract check (manual)**.
-
-3. Expected result: every check reports `PASS`, or `SKIP` for the passkey
-   aal1 check only if passkeys are still off. The check covers:
-   - two password sessions for the test member;
-   - `studio_auth_session_list()` returning `session_id`, `created_at`,
-     `last_active_at`, `aal`, `ip`, `user_agent`, `city`, `region`, `country`
-     and `is_current`;
-   - `studio_auth_session_revoke()` ending the second session;
-   - `studio_auth_session_active()` returning `false` for that session;
-   - a fresh `aal1` token failing to start passkey registration for a member
-     with verified TOTP.
-
-4. The script refuses the production host unless `ALLOW_PRODUCTION_CONTRACT=1`.
-   Only set that on purpose, and only with the production test member.
+4. The command refuses live and unverified origins. There is no production
+   override. Keep short-lived fixture tokens out of logs and source.
 
 ## Production rollout
 

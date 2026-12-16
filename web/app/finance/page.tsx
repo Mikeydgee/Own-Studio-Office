@@ -22,10 +22,24 @@ export default async function Finance({ searchParams }: {
   const project = isEnquiryId(params.project) ? params.project : undefined;
   const evidence = params.evidence === '1';
 
+  const pageSize = 250;
+  const readExpenses = async () => {
+    const rows: Expense[] = [];
+    for (let offset = 0; ; offset += pageSize) {
+      let query = db.from('studio_expenses')
+        .select('id,project_id,sourcing_item_id,decision_id,supplier,reference,category,document_date,amount_pence,vat_pence,status,paid_on,receipt_url,notes,submitted_by,created_at,updated_at,version,voided_at,voided_by,void_reason')
+        .order('document_date', { ascending: false }).order('created_at', { ascending: false }).order('id')
+        .range(offset, offset + pageSize - 1);
+      if (project) query = query.eq('project_id', project);
+      const { data, error } = await query;
+      if (error || !data) return { rows: [], unavailable: true };
+      rows.push(...data as Expense[]);
+      if (data.length < pageSize) return { rows, unavailable: false };
+    }
+  };
+
   const [expenses, projects, sourcing, decisions] = await Promise.all([
-    db.from('studio_expenses')
-      .select('id,project_id,sourcing_item_id,decision_id,supplier,reference,category,document_date,amount_pence,vat_pence,status,paid_on,receipt_url,notes,submitted_by,created_at,updated_at,version,voided_at,voided_by,void_reason')
-      .order('document_date', { ascending: false }).order('created_at', { ascending: false }).limit(2000),
+    readExpenses(),
     db.from('studio_projects').select('id,title').order('title').limit(500),
     db.from('studio_sourcing_items').select('id,project_id,title,status')
       .in('status', ['approved', 'ordered']).order('title').limit(500),
@@ -33,23 +47,46 @@ export default async function Finance({ searchParams }: {
       .eq('status', 'approved').order('title').limit(500)
   ]);
 
-  const incomeResult = owner
-    ? await db.from('studio_income')
-      .select('id,project_id,customer,reference,kind,status,amount_pence,paid_pence,issued_on,due_on,paid_on,notes,created_by,created_at,updated_at,version,voided_at,voided_by,void_reason')
-      .order('issued_on', { ascending: false }).order('created_at', { ascending: false }).limit(2000)
-    : { data: [] as Income[], error: null };
+  const incomeRows: Income[] = [];
+  let incomeUnavailable = false;
+  if (owner) {
+    // PostgREST may cap a single response. Fetch stable pages before calculating
+    // totals, and filter by project at the database rather than after the cap.
+    for (let offset = 0; ; offset += pageSize) {
+      let query = db.from('studio_income')
+        .select(`id,project_id,customer,reference,kind,status,amount_pence,paid_pence,credit_pence,undated_pence,
+          issued_on,due_on,paid_on,notes,created_by,created_at,updated_at,version,voided_at,voided_by,void_reason,
+          movements:studio_income_movements!studio_income_movements_income_id_fkey(id,kind,amount_pence,effective_on,evidence)`)
+        .order('issued_on', { ascending: false }).order('created_at', { ascending: false }).order('id')
+        .range(offset, offset + pageSize - 1);
+      if (project) query = query.eq('project_id', project);
+      const { data, error } = await query;
+      if (error || !data) {
+        incomeUnavailable = true;
+        break;
+      }
+      const page = data as Income[];
+      // Never show a plausible period number if nested results were truncated
+      // or a settlement changed while reading the ledger.
+      if (page.some((row) => row.kind !== 'credit_note' &&
+        row.movements.reduce((sum, event) => sum + event.amount_pence, 0) !== row.paid_pence - row.undated_pence)) {
+        incomeUnavailable = true;
+        break;
+      }
+      incomeRows.push(...page);
+      if (data.length < pageSize) break;
+    }
+  }
 
-  const allRows = (expenses.data ?? []) as Expense[];
-  const incomeRows = ((incomeResult.data ?? []) as Income[])
-    .filter((row) => !project || row.project_id === project);
-  const incomeFigures = owner ? incomeSummary(incomeRows, start, end, today) : null;
-  const margins = owner ? projectMargin(incomeRows, allRows) : [];
+  const allRows = expenses.rows;
+  const incomeFigures = owner && !incomeUnavailable ? incomeSummary(incomeRows, start, end, today) : null;
+  const margins = owner && !incomeUnavailable && !expenses.unavailable ? projectMargin(incomeRows, allRows, project) : [];
   const periodRows = allRows.filter((row) => row.document_date >= start && row.document_date <= end
     && (!project || row.project_id === project));
   const rows = filterExpenses(periodRows, { evidence });
   const duplicateIds = [...possibleDuplicateIds(allRows)];
   const summaryRows = project ? allRows.filter((row) => row.project_id === project) : allRows;
-  const summary = owner ? {
+  const summary = owner && !expenses.unavailable ? {
     ...expenseSummary(summaryRows, start, end),
     evidenceCount: periodRows.filter((row) => !row.voided_at && row.status !== 'committed' && !row.receipt_url).length
   } : null;
@@ -68,12 +105,12 @@ export default async function Finance({ searchParams }: {
       evidence={evidence}
       duplicateIds={duplicateIds}
       summary={summary}
-      income={incomeRows}
+      income={incomeUnavailable ? [] : incomeRows}
       incomeFigures={incomeFigures}
       margins={margins}
       add={params.add === '1'}
       notice={params.notice}
-      unavailable={Boolean(expenses.error || incomeResult.error)}
+      unavailable={Boolean(expenses.unavailable || incomeUnavailable)}
     />
   </Shell>;
 }

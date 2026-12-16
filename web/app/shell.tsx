@@ -11,6 +11,7 @@ import { RegisterStudioWorker } from './register-studio-worker';
 import { OwnerNoticeBar } from './notifications/notice-bar';
 import { SearchShortcut } from './search-shortcut';
 import { MichaelChatPanel } from './michael-chat/panel';
+import { showRobinHome } from '../lib/robin-home';
 import { MobileNav, type MobileNavItem } from './mobile-nav';
 
 export function Wordmark() {
@@ -30,13 +31,14 @@ async function signedInEmail() {
   }
 }
 
-export async function Shell({ active, owner, preview, email, children }: {
-  active: 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security'; owner: boolean; preview?: boolean; email?: string; children: ReactNode;
+export async function Shell({ active, owner, preview, email, inlineChat = false, children }: {
+  active: 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security'; owner: boolean; preview?: boolean; email?: string; inlineChat?: boolean; children: ReactNode;
 }) {
   const badges: NavBadges = preview ? {} : await loadNavBadges();
   const accountEmail = email ?? (preview ? undefined : await signedInEmail());
   const items = [
-    { key: 'today', label: 'Today', icon: CalendarDays, path: preview ? '/preview' : '/' },
+    { key: 'today', label: inlineChat || (!preview && showRobinHome(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, {})) ? 'Desk' : 'Today',
+      icon: CalendarDays, path: preview ? '/preview' : '/' },
     ...(owner ? [{ key: 'brief' as const, label: 'Studio brief', icon: FileText, path: preview ? '/preview?view=brief' : '/brief' }] : []),
     { key: 'office', label: 'Office', icon: LayoutGrid, path: preview ? '/preview?view=office' : '/office' },
     ...(owner && !preview ? [{ key: 'team' as const, label: 'Team', icon: MessagesSquare, path: '/team' }] : []),
@@ -83,10 +85,10 @@ export async function Shell({ active, owner, preview, email, children }: {
       <item.icon aria-hidden size={17} strokeWidth={1.65} /><span>{item.label}</span>{badge(count)}
     </Link>;
   };
-  return <div className={`shell${owner && !preview ? ' has-chat' : ''}`}>
+  return <div className={`shell${inlineChat ? ' robin-home-shell' : owner && !preview ? ' has-chat' : ''}`}>
     {!preview && <RegisterStudioWorker />}
     <SearchShortcut preview={preview} />
-    {!preview && <QuickAdd owner={owner} today={londonToday()} />}
+    {!preview && !inlineChat && <QuickAdd owner={owner} today={londonToday()} />}
     <a className="skip-link" href="#main">Skip to workspace</a>
     <MobileNav items={mobileItems} active={active} email={accountEmail} preview={preview} />
     <aside className="sidebar">
@@ -129,7 +131,7 @@ export async function Shell({ active, owner, preview, email, children }: {
       {owner && !preview && <OwnerNoticeBar />}
       {children}
     </main>
-    {owner && !preview && <MichaelChatPanel />}
+    {owner && !preview && !inlineChat && <MichaelChatPanel />}
   </div>;
 }
 

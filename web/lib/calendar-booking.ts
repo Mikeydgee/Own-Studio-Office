@@ -1,11 +1,11 @@
 import 'server-only';
 import { getToken, type ConnectTokenParams } from '@vercel/connect';
-import { googleCalendarConfig } from './google-calendar.ts';
+import { googleCalendarFreeBusyScope, type googleCalendarConfig } from './google-calendar.ts';
 import { BOOKING_KINDS, bookingCalendarEventId, type BookingKind, type BusyWindow } from './booking.ts';
 
-const READ_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned.readonly';
 const WRITE_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned';
 const API = 'https://www.googleapis.com/calendar/v3';
+const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 type CalendarConfig = NonNullable<ReturnType<typeof googleCalendarConfig>>;
 
@@ -23,15 +23,11 @@ export interface BookingCalendarEvent {
   notes: string | null;
 }
 
-export async function bookingBusy(config: CalendarConfig, timeMin: string, timeMax: string): Promise<BusyWindow[]> {
-  // A connector may hold the read-only scope or the broader write scope. Try
-  // the narrow grant first, then the write grant after a re-consent.
-  let token: string;
-  try {
-    token = await getToken(config.connector, tokenParams(config, [READ_SCOPE]));
-  } catch {
-    token = await getToken(config.connector, tokenParams(config, [WRITE_SCOPE]), { forceRefresh: true });
-  }
+export async function bookingBusy(
+  config: CalendarConfig, timeMin: string, timeMax: string, forceRefresh = false
+): Promise<BusyWindow[]> {
+  // The events-read and events-write scopes do not authorize Google FreeBusy.
+  const token = await getToken(config.connector, tokenParams(config, [googleCalendarFreeBusyScope]), { forceRefresh });
   const response = await fetch(`${API}/freeBusy`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -44,12 +40,24 @@ export async function bookingBusy(config: CalendarConfig, timeMin: string, timeM
   });
   if (!response.ok) throw new Error('Calendar availability unavailable');
   const body = await response.json() as {
-    calendars?: Record<string, { busy?: { start?: unknown; end?: unknown }[] }>;
-  };
-  const busy = body.calendars?.[config.calendar]?.busy ?? [];
-  return busy.flatMap((span) => typeof span.start === 'string' && typeof span.end === 'string'
-    && Number.isFinite(Date.parse(span.start)) && Number.isFinite(Date.parse(span.end))
-    ? [{ start: span.start, end: span.end }] : []);
+    calendars?: Record<string, { busy?: unknown; errors?: unknown }>;
+  } | null;
+  const result = body?.calendars?.[config.calendar];
+  if (!result || (result.errors !== undefined && (!Array.isArray(result.errors) || result.errors.length))
+      || !Array.isArray(result.busy)) {
+    throw new Error('Calendar availability unavailable');
+  }
+  return result.busy.map((span: { start?: unknown; end?: unknown } | null) => {
+    const start = span?.start;
+    const end = span?.end;
+    if (typeof start !== 'string' || typeof end !== 'string'
+        || !timestamp.test(start) || !timestamp.test(end)
+        || !Number.isFinite(Date.parse(start)) || !Number.isFinite(Date.parse(end))
+        || Date.parse(end) <= Date.parse(start)) {
+      throw new Error('Calendar availability unavailable');
+    }
+    return { start, end };
+  });
 }
 
 function bookingEventData(booking: BookingCalendarEvent) {

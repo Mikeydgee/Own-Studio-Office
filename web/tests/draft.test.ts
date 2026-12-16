@@ -23,3 +23,26 @@ test('draft parsing handles fenced output and rejects malformed sections for pla
   assert.equal(parseDraft('Check the floor plan.'), null);
   assert.equal(parseDraft(JSON.stringify({ ...draft, missing: [{}] })), null);
 });
+
+test('provisional assumptions stay structured, keep the task open, and cannot supply an outgoing draft', () => {
+  const parsed = parseDraft(JSON.stringify({
+    summary: 'Compared lighting layouts.', nextAction: 'Verify the height and revisit the lighting layout.',
+    missing: [], draft: 'The measured ceiling height is 2.4 m.',
+    assumptions: [{ statement: '2.4 m ceiling for concept sketches only', verify: 'Measure finished floor to underside of beam', affects: 'Pendant drop and joinery' }]
+  }));
+  assert.equal(parsed?.draft, '');
+  assert.equal(parsed?.assumptions?.[0].affects, 'Pendant drop and joinery');
+  assert.equal(workerFinalStatus({ project: false, internal: false, internalDelivered: false,
+    handoffRequested: false, handoffQueued: false, handoffFailed: false, sections: parsed }), 'review');
+  assert.equal(parseDraft(JSON.stringify({
+    summary: 'Test', nextAction: 'Confirm access', missing: [], draft: 'Send this',
+    assumptions: [{ statement: 'Missing verification and effect' }]
+  })), null);
+});
+
+test('true blockers also hold the suggested email, but not a clearly internal note', () => {
+  const result = JSON.stringify({ summary: 'Drafted options', nextAction: 'Confirm the dimension',
+    missing: ['Measured height before ordering'], draft: 'Have the owner measure this' });
+  assert.equal(parseDraft(result)?.draft, '');
+  assert.equal(parseDraft(result, { internal: true })?.draft, 'Have the owner measure this');
+});

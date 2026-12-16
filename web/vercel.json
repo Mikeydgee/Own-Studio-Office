@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
+  "git": { "deploymentEnabled": { "own/studio-desk-rollout": false } },
   "crons": [{ "path": "/api/site-scan", "schedule": "0 8 * * *" }]
 }

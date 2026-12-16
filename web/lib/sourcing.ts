@@ -3,6 +3,16 @@ export type SourcingStatus = (typeof sourcingStatuses)[number];
 
 export interface SourcingItem {
   id: string;
+  terms_revision?: number;
+  decision_revision?: number | null;
+  decision_history?: {
+    revision: number;
+    source: 'client_link' | 'studio';
+    outcome: 'approved' | 'declined';
+    actor: string;
+    decided_at: string;
+    shown_terms: Pick<SourcingItem, 'title' | 'room' | 'supplier' | 'quantity' | 'finish' | 'price_pence' | 'lead_time'>;
+  }[];
   project_id: string;
   room: string;
   title: string;
@@ -71,6 +81,10 @@ export function canDecideSourcing(status: SourcingStatus) {
 
 export function canOrderSourcing(status: SourcingStatus) {
   return status === 'approved';
+}
+
+export function hasCurrentSourcingApproval(item: Pick<SourcingItem, 'status' | 'terms_revision' | 'decision_revision'>) {
+  return canOrderSourcing(item.status) && item.terms_revision != null && item.decision_revision === item.terms_revision;
 }
 
 export function canLinkSourcingDecision(status: string) {

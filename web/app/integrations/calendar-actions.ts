@@ -1,6 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
+import { bookingBusy } from '../../lib/calendar-booking';
 import { requireMember } from '../../lib/access';
 import { authorizeGoogleCalendar, disconnectGoogleCalendar, googleCalendarConfig, upcomingStudioCalendar } from '../../lib/google-calendar';
 
@@ -25,8 +26,13 @@ export async function connectCalendar() {
 
 export async function checkCalendar() {
   const config = await requireCalendarOwner();
-  const available = await upcomingStudioCalendar(config, true).then(() => true, () => false);
-  back(available ? 'connected' : 'unavailable');
+  const now = new Date();
+  const tomorrow = new Date(now.getTime() + 86_400_000);
+  const [events, availability] = await Promise.allSettled([
+    upcomingStudioCalendar(config, true),
+    bookingBusy(config, now.toISOString(), tomorrow.toISOString(), true)
+  ]);
+  back(events.status === 'rejected' ? 'unavailable' : availability.status === 'rejected' ? 'availability-unavailable' : 'connected');
 }
 
 export async function revokeCalendar() {

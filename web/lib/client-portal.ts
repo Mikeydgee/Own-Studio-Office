@@ -72,6 +72,8 @@ export interface ClientPortalData {
     payment_status: PaymentStatus;
     signoff_status: 'pending' | 'signed' | null;
     can_sign: boolean;
+    signoff_revision?: number;
+    completed_on?: string;
   };
   updates: PortalUpdate[];
   decisions: PortalDecision[];
@@ -100,6 +102,8 @@ export function safePortal(value: unknown): ClientPortalData | null {
   const stage = whole(p.current_stage, 0, 6);
   const progress = whole(p.progress, 0, 100);
   const nextStep = optionalText(p.next_step, 300);
+  const signoffRevision = whole(p.signoff_revision, 1, 2_147_483_647);
+  const completedOn = typeof p.completed_on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.completed_on) ? p.completed_on : null;
   const signoff = p.signoff_status === 'pending' || p.signoff_status === 'signed' ? p.signoff_status : null;
   if (!title || stage === null || progress === null || nextStep === null) return null;
 
@@ -158,7 +162,9 @@ export function safePortal(value: unknown): ClientPortalData | null {
       next_step: nextStep,
       payment_status: isPaymentStatus(p.payment_status) ? p.payment_status : 'not_set',
       signoff_status: signoff,
-      can_sign: p.can_sign === true
+      can_sign: p.can_sign === true,
+      ...(signoffRevision !== null ? { signoff_revision: signoffRevision } : {}),
+      ...(signoff === 'signed' && completedOn ? { completed_on: completedOn } : {})
     },
     updates,
     decisions,
@@ -222,7 +228,8 @@ export const portalNotices: Record<string, string> = {
   approved: 'Decision approved. The studio can see your answer.',
   declined: 'Decision declined. The studio can see your answer.',
   signed: 'Thank you. The project is signed off.',
+  'signoff-changed': 'Sign-off was not saved. Review the project again or ask the studio to confirm all snags are closed.',
   invalid: 'That action could not be completed. Check the details and try again.'
 };
 
-export const portalNoticeIsError = (code: string | undefined) => code === 'invalid';
+export const portalNoticeIsError = (code: string | undefined) => code === 'invalid' || code === 'signoff-changed';

@@ -64,16 +64,17 @@ export default async function ClientStatus({ params, searchParams }: {
           <div><p className="eyebrow">Final approval</p><h2 id="sign-off-title">Sign off the project</h2></div>
         </div>
         {signed
-          ? <p className="prose">This project is signed off. Thank you. The studio will be in touch about handover.</p>
-          : canClientSign(portal.project)
+          ? <p className="prose">This project was signed off{portal.project.completed_on ? ` on ${dateText(portal.project.completed_on)}` : ''}. Thank you. The studio will be in touch about handover.</p>
+          : portal.project.signoff_revision != null && canClientSign(portal.project)
             ? <form action={signPortalProject} className="stack">
                 <input type="hidden" name="token" value={token} />
+                <input type="hidden" name="revision" value={portal.project.signoff_revision} />
                 <p className="prose">Please check the final details. Signing confirms that you approve the completed work and the handover.</p>
                 <label>Your name<input name="name" required maxLength={120} autoComplete="name" /></label>
                 <label className="checkbox"><input type="checkbox" name="confirm" value="yes" required /> I confirm that I approve the completed project.</label>
                 <button className="button">Sign off this project</button>
               </form>
-            : <p className="muted">The studio will open sign-off when the final details are complete.</p>}
+            : <p className="muted">The studio will open sign-off after confirming there are no open snags.</p>}
       </section>
 
       <section className="panel" aria-labelledby="updates-title">

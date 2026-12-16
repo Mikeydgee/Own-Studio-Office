@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { ArrowUp, Bell, Check, FileArchive, FileText, Image as ImageIcon, Paperclip, RotateCcw, Search, Video, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -94,14 +95,14 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, 
       </ul>}
       {message.state !== 'thinking' && <div className="chat-message-foot">
         {!mine && message.task_id && message.state === 'sent' &&
-          <a className="chat-task" href={`/?task=${message.task_id}#review`}>Open task</a>}
+          <Link className="chat-task" href={`/?task=${message.task_id}#review`}>Open task</Link>}
         <time dateTime={message.created_at}>{dated
           ? `${dateFormat.format(new Date(message.created_at))} · ${timeFormat.format(new Date(message.created_at))}`
           : timeFormat.format(new Date(message.created_at))}</time>
         {mine && message.state === 'sent' && (task
           ? <span className="chat-task-done">
             <Check size={12} aria-hidden /> Task for {team[task.agent].name}
-            <a className="text-link chat-task" href={`/?task=${task.id}#review`}>Open</a>
+            <Link className="text-link chat-task" href={`/?task=${task.id}#review`}>Open</Link>
           </span>
           : picking
             ? <form className="chat-task-form" onSubmit={(event) => {
@@ -129,7 +130,15 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, 
   </li>;
 }
 
-export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatMessage[]; initialNeedsInput?: number }) {
+// A tab can go back from a source record without putting private draft text on disk.
+let draftMemory: { scope: string; text: string; files: File[]; scroll: number | null } | null = null;
+const starterPrompts = ['What needs my decision today?', 'What’s happening on my projects?', 'Help me draft a client follow-up'];
+
+export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable = false, presentation, draftScope, messageId, sample = false }: {
+  initial: ChatMessage[]; initialNeedsInput?: number; initialUnavailable?: boolean; presentation?: 'inline';
+  draftScope?: string; messageId?: string; sample?: boolean;
+}) {
+  const inline = presentation === 'inline';
   const [messages, setMessages] = useState<ChatMessage[]>(initial);
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -139,6 +148,8 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
   const [unread, setUnread] = useState(false);
   const [needsInput, setNeedsInput] = useState(initialNeedsInput);
   const [sending, setSending] = useState(false);
+  const [unavailable, setUnavailable] = useState(initialUnavailable);
+  const [newReply, setNewReply] = useState(false);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [creatingTask, setCreatingTask] = useState<string | null>(null);
   const [taskLinks, setTaskLinks] = useState<Record<string, { id: string; agent: Agent }>>({});
@@ -153,72 +164,115 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
   const fileRef = useRef<HTMLInputElement | null>(null);
   const chatRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const searchButtonRef = useRef<HTMLButtonElement | null>(null);
+  const nearLatest = useRef(true);
+  const restoreScroll = useRef<number | null>(null);
   const launcherRef = useRef<HTMLButtonElement | null>(null);
   const messagesRef = useRef<ChatMessage[]>(messages);
   messagesRef.current = messages;
   const pendingReply = messages.some((message) => message.state === 'thinking');
 
   useEffect(() => {
+    if (!inline || !draftScope) return;
+    if (draftMemory?.scope !== draftScope) draftMemory = { scope: draftScope, text: '', files: [], scroll: null };
+    setText(draftMemory.text);
+    setFiles(draftMemory.files);
+    restoreScroll.current = draftMemory.scroll;
+  }, [draftScope, inline]);
+
+  function updateDraft(nextText: string, nextFiles: File[]) {
+    setText(nextText);
+    setFiles(nextFiles);
+    if (inline && draftMemory && draftMemory.scope === draftScope) {
+      draftMemory.text = nextText;
+      draftMemory.files = nextFiles;
+    }
+  }
+
+  function scrollToLatest() {
+    const list = listRef.current;
+    if (!list) return;
+    list.scrollTop = list.scrollHeight;
+    nearLatest.current = true;
+    setNewReply(false);
+  }
+
+  useEffect(() => {
+    if (sample) return;
     let alive = true;
     const load = async () => {
       if (document.visibilityState !== 'visible') return;
       try {
         const response = await fetch('/api/michael-chat', { cache: 'no-store' });
-        if (!response.ok) return;
+        if (!response.ok) { if (alive && inline) setUnavailable(true); return; }
         const data = await response.json() as { messages?: ChatMessage[]; needsInput?: number };
         if (!alive || !Array.isArray(data.messages)) return;
         const last = data.messages.filter((message) => message.author === 'michael').at(-1);
         const before = messagesRef.current.filter((message) => message.author === 'michael').at(-1);
-        if (!open && last && last.id !== before?.id && !window.matchMedia('(min-width: 1181px)').matches) {
+        setUnavailable(false);
+        if (inline && !nearLatest.current && last && last.id !== before?.id) setNewReply(true);
+        if (!inline && !open && last && last.id !== before?.id && !window.matchMedia('(min-width: 1181px)').matches) {
           setUnread(true);
         }
         setMessages(data.messages);
         setNeedsInput(typeof data.needsInput === 'number' ? data.needsInput : 0);
       } catch {
         // Keep the messages already on screen. The next poll tries again.
+        if (alive && inline) setUnavailable(true);
       }
     };
     void load();
     const timer = window.setInterval(load, pendingReply ? 2500 : 12000);
     return () => { alive = false; window.clearInterval(timer); };
     // `pendingReply` and `open` decide the poll speed and the unread dot.
-  }, [pendingReply, open]);
+  }, [pendingReply, open, sample, inline]);
 
   // An important message clears its wait when the owner can see the chat. The
   // desktop rail is always visible, so it clears there too.
   useEffect(() => {
-    if (needsInput <= 0) return;
-    if (!open && !window.matchMedia('(min-width: 1181px)').matches) return;
+    if (sample || needsInput <= 0) return;
+    if (!inline && !open && !window.matchMedia('(min-width: 1181px)').matches) return;
     setNeedsInput(0);
     void markChatRead().catch(() => {});
-  }, [needsInput, open]);
+  }, [needsInput, open, sample, inline]);
 
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
     // A search or a task link keeps its own place; the normal chat goes to the newest reply.
     if (searchOpen || pinned) return;
-    list.scrollTop = list.scrollHeight;
-  }, [messages.length, phase, open, searchOpen, pinned]);
+    if (restoreScroll.current !== null && inline) {
+      list.scrollTop = restoreScroll.current;
+      restoreScroll.current = null;
+      nearLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    } else if (!inline || nearLatest.current) {
+      list.scrollTop = list.scrollHeight;
+    }
+  }, [messages.length, phase, open, searchOpen, pinned, inline]);
 
   // A task links back here with the message id. The chat opens on that message,
   // even when it is older than the 60 messages already on screen.
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('chat');
+    if (sample) return;
+    const id = inline ? messageId : new URLSearchParams(window.location.search).get('chat');
+    if (inline) setPinned(null);
     if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
-    if (!window.matchMedia('(min-width: 1181px)').matches) setOpen(true);
+    if (!inline && !window.matchMedia('(min-width: 1181px)').matches) setOpen(true);
     const known = messagesRef.current.find((message) => message.id === id);
     if (known) { setPinned(known); return; }
+    let alive = true;
     void (async () => {
       try {
         const found = await loadChatMessage(id);
+        if (!alive) return;
         if (found.ok) setPinned(found.message);
         else setNotice('That task message could not be found.');
       } catch {
-        setNotice('That task message could not be found.');
+        if (alive) setNotice('That task message could not be found.');
       }
     })();
-  }, []);
+    return () => { alive = false; };
+  }, [inline, messageId, sample]);
 
   // The search reads the whole chat, not only the 60 messages on screen, so an
   // older message can still be found. Typing waits a moment before it queries.
@@ -226,6 +280,12 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
     const term = chatSearchTerm(query);
     if (!searchOpen || !term) {
       setResults(null);
+      setSearchState('idle');
+      setSearchError(null);
+      return;
+    }
+    if (sample) {
+      setResults(initial.filter((message) => message.body.toLowerCase().includes(term.toLowerCase())));
       setSearchState('idle');
       setSearchError(null);
       return;
@@ -255,10 +315,10 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
       })();
     }, 220);
     return () => { alive = false; window.clearTimeout(timer); };
-  }, [query, searchOpen]);
+  }, [query, searchOpen, sample, initial]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
     // On wide screens chat is a permanent rail, not a modal.
     const overlay = window.matchMedia('(max-width: 1180px)');
     const leaveOverlay = () => { if (!overlay.matches) setOpen(false); };
@@ -294,7 +354,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
       document.body.style.overflow = previous;
       if (overlay.matches) window.setTimeout(() => launcherRef.current?.focus(), 0);
     };
-  }, [open]);
+  }, [open, inline]);
 
   const addFiles = (list: FileList | null) => {
     if (!list) return;
@@ -305,7 +365,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
       return;
     }
     setNotice(next.length < files.length + list.length ? `Add up to ${chatFileCount} files to one message.` : null);
-    setFiles(next);
+    updateDraft(text, next);
   };
 
   const term = chatSearchTerm(query);
@@ -331,6 +391,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
     if (sending) return;
     const body = text.trim();
     if (!body && !files.length) return;
+    if (sample) { setNotice('Sample workspace. Nothing was sent.'); return; }
     setNotice(null);
     setSending(true);
     try {
@@ -355,8 +416,9 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
       const result = await sendChatMessage(form);
       if (!result.ok) { setNotice(result.error); return; }
       setMessages((current) => [...current, ...result.messages]);
-      setText('');
-      setFiles([]);
+      if (inline) scrollToLatest();
+      updateDraft('', []);
+      if (inline) inputRef.current?.focus({ preventScroll: true });
       setSearchOpen(false);
       clearSearch();
       if (fileRef.current) fileRef.current.value = '';
@@ -407,7 +469,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
   };
 
   return <>
-    <button ref={launcherRef} className="michael-launcher" type="button" onClick={openChat}
+    {!inline && <button ref={launcherRef} className="michael-launcher" type="button" onClick={openChat}
       data-open={open} data-attention={needsInput > 0 ? 'true' : undefined} tabIndex={open ? -1 : 0}
       aria-hidden={open ? true : undefined}
       aria-label={needsInput > 0
@@ -420,10 +482,11 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
           <Bell size={12} />{needsInput > 1 ? <b>{needsInput}</b> : null}
         </span>
         : unread && !open && <span className="michael-launcher-dot" aria-label="New reply from Robin Banks" />}
-    </button>
-    {open && <button className="michael-scrim" type="button" onClick={() => setOpen(false)} aria-label="Close the chat" />}
+    </button>}
+    {!inline && open && <button className="michael-scrim" type="button" onClick={() => setOpen(false)} aria-label="Close the chat" />}
     <section ref={chatRef} id="michael-chat" className="michael-chat" data-open={open}
-      role={open ? 'dialog' : 'region'} aria-modal={open ? true : undefined}
+      data-presentation={inline ? 'inline' : undefined}
+      role={!inline && open ? 'dialog' : 'region'} aria-modal={!inline && open ? true : undefined}
       aria-label="Chat with Robin Banks">
       <header className="michael-chat-head">
         <MichaelPortrait size={38} />
@@ -432,14 +495,14 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
           <small>Studio Coordinator</small>
         </div>
         <span className="michael-chat-live" aria-hidden="true" />
-        <button className="quiet michael-search-toggle" type="button" onClick={toggleSearch}
-          aria-label={searchOpen ? 'Close the search' : 'Search the chat'} aria-expanded={searchOpen}
+        <button ref={searchButtonRef} className="quiet michael-search-toggle" type="button" onClick={toggleSearch}
+          aria-label={searchOpen ? 'Close the search' : inline ? 'Search conversation' : 'Search the chat'} aria-expanded={searchOpen}
           aria-controls="michael-chat-search">
           <Search size={16} aria-hidden="true" />
         </button>
-        <button className="quiet michael-close" type="button" onClick={() => setOpen(false)} aria-label="Close the chat">
+        {!inline && <button className="quiet michael-close" type="button" onClick={() => setOpen(false)} aria-label="Close the chat">
           <X size={18} />
-        </button>
+        </button>}
       </header>
 
       {searchOpen && <div id="michael-chat-search" className="michael-chat-search" role="search">
@@ -450,6 +513,10 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               event.stopPropagation();
+              if (inline) {
+                setSearchOpen(false);
+                searchButtonRef.current?.focus();
+              }
               clearSearch();
             }
           }} />
@@ -458,7 +525,18 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
         </button>}
       </div>}
 
-      <div className="michael-chat-log" ref={listRef} role="log" aria-live="polite"
+      {inline && unavailable && <p className="michael-chat-connection" role="status">Conversation could not be refreshed. The Desk will try again.</p>}
+      {inline && newReply && !searchOpen && !pinned &&
+        <button className="quiet michael-chat-latest" type="button" onClick={scrollToLatest}>Jump to new replies</button>}
+      <div className="michael-chat-log" ref={listRef} role="log" aria-live={!inline || (!searchOpen && !pinned) ? 'polite' : 'off'}
+        tabIndex={inline ? 0 : undefined}
+        onScroll={inline ? (event) => {
+          if (pinned || searchOpen) return;
+          const list = event.currentTarget;
+          nearLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+          if (nearLatest.current) setNewReply(false);
+          if (draftMemory && draftMemory.scope === draftScope) draftMemory.scroll = nearLatest.current ? null : list.scrollTop;
+        } : undefined}
         aria-label={results ? 'Chat search results' : pinned ? 'The message this task came from' : 'Messages with Robin Banks'}>
         {pinned && !results
           ? <div className="michael-chat-found">
@@ -494,7 +572,13 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
             ? <div className="michael-chat-empty">
               <MichaelPortrait size={54} />
               <h2>Start with Robin Banks<span className="period">.</span></h2>
-              <p>He can see the queue, questions, projects and what the studio is doing. Ask what needs you today.</p>
+              {(!inline || !unavailable) && <p>Ask about the work queue, a project or what needs your decision.</p>}
+              {inline && !unavailable && !text && <div className="michael-start-prompts" aria-label="Suggested messages">
+                {starterPrompts.map((prompt) => <button key={prompt} type="button" onClick={() => {
+                  updateDraft(prompt, files);
+                  inputRef.current?.focus();
+                }}>{prompt}</button>)}
+              </div>}
             </div>
             : <ol className="michael-chat-list">
               {messages.map((message) => <Bubble key={message.id} message={message}
@@ -516,14 +600,16 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
             <span>{file.name}</span>
             <small>{bytesLabel(file.size)}</small>
             <button className="quiet" type="button" aria-label={`Remove ${file.name}`}
-              onClick={() => setFiles((current) => current.filter((item) => item !== file))}><X size={13} /></button>
+              onClick={() => updateDraft(text, files.filter((item) => item !== file))}><X size={13} /></button>
           </li>)}
         </ul>}
         <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
-          <textarea ref={inputRef} value={text} onChange={(event) => setText(event.target.value)} rows={1}
+          <textarea ref={inputRef} value={text} onChange={(event) => updateDraft(event.target.value, files)} rows={1}
+            readOnly={inline && sending}
             maxLength={chatBodyLimit} placeholder="Ask Robin Banks anything…" aria-label="Message Robin Banks"
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey) {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229
+                && (!inline || event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
                 void send();
               }
@@ -535,9 +621,9 @@ export function MichaelChat({ initial, initialNeedsInput = 0 }: { initial: ChatM
             </button>
             <input ref={fileRef} type="file" accept={accepted} multiple hidden
               onChange={(event) => { addFiles(event.target.files); event.target.value = ''; }} />
-            <span className="michael-chat-hint">{phase || 'Enter to send · Shift + Enter for a new line'}</span>
+            <span className="michael-chat-hint">{phase || (inline ? 'Ctrl / ⌘ + Enter to send' : 'Enter to send · Shift + Enter for a new line')}</span>
             <button className="button michael-send" type="submit" disabled={sending || (!text.trim() && !files.length)}
-              aria-label="Send message"><ArrowUp size={17} /></button>
+              aria-label="Send message"><ArrowUp size={17} aria-hidden />{inline && <span>Send</span>}</button>
           </div>
         </form>
       </div>

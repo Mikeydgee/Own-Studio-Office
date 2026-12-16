@@ -5,6 +5,8 @@ export interface TaskStart {
   claimed: string | null;
   /** The task this run queued for another agent, when it made one. */
   handoff: string | null;
+  /** A real claim was postponed without consuming an attempt. */
+  deferred?: 'monthly_budget';
 }
 
 export type TaskStarter = (taskId?: string) => Promise<TaskStart>;

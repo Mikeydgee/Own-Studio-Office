@@ -70,7 +70,17 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
           : 'the chat with Robin Banks'}</p>
         : task.source_ref && <p className="muted">Reference {task.source_ref}</p>}<p className="prose">{task.detail}</p></div>
       <div><h3>Studio review</h3>{task.draft_sections ? <dl className="proposal-list">
-        <div><dt>Missing information</dt><dd>{task.draft_sections.missing.length ? <ul>{task.draft_sections.missing.map((item, index) => <li key={index}>{item}</li>)}</ul> : 'None identified'}</dd></div>
+        <div><dt>Blocking the next step</dt><dd>{task.draft_sections.missing.length ? <ul>{task.draft_sections.missing.map((item, index) => <li key={index}>{item}</li>)}</ul> : 'None identified'}</dd></div>
+        {task.draft_sections.heldForVerification && <div>
+          <dt>Suggested reply held</dt>
+          <dd>Verify the evidence and recheck the affected work before preparing a client reply.</dd>
+        </div>}
+        {Boolean(task.draft_sections.assumptions?.length) && <div>
+          <dt>Provisional · internal only</dt>
+          <dd><ul>{task.draft_sections.assumptions?.map((assumption, index) => <li key={index}>
+            {assumption.statement}. Check: {assumption.verify}. Revisit: {assumption.affects}.
+          </li>)}</ul></dd>
+        </div>}
         <div><dt>Summary</dt><dd className="prose">{task.draft_sections.summary}</dd></div>
         <div><dt>Recommended next action</dt><dd className="prose">{task.draft_sections.nextAction}</dd></div>
       </dl> : task.result ? <p className="prose">{task.result}</p> :

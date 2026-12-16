@@ -404,7 +404,7 @@ export function calendarRepairAllNotice(input: { synced?: number; not_connected?
   const notConnected = Math.max(0, Math.trunc(input.not_connected ?? 0));
   const failed = Math.max(0, Math.trunc(input.failed ?? 0));
   if (!synced && !notConnected && !failed) {
-    return { text: 'All bookings are already in sync.', tone: 'status' as const };
+    return { text: 'No calendar repairs were available to run.', tone: 'status' as const };
   }
   const parts = [`${synced} synced`];
   if (notConnected) parts.push(`${notConnected} still not connected`);

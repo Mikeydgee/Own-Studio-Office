@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Auth provider contract check for Studio Desk session review and passkeys.
-// Run on a staging Supabase project with a dedicated test member that has
-// TOTP enabled and at least one passkey-capable session. Never run on
-// production unless ALLOW_PRODUCTION_CONTRACT=1 is set on purpose.
+// Run only on a separately verified staging Supabase project, with a
+// temporary AAL2 session and password for the same disposable test member.
 
 import { fileURLToPath } from 'node:url';
 
@@ -12,12 +11,18 @@ export const SESSION_FIELDS = [
 ];
 
 /** Parse the check list into a pass/fail summary. Failures make the check fail. */
-export function parseContractResults(checks) {
+export function parseContractResults(checks, required = []) {
   const rows = checks.map((check) => ({
     name: String(check.name ?? 'check'),
     status: check.status === 'pass' || check.status === 'skip' ? check.status : 'fail',
     detail: String(check.detail ?? '')
   }));
+  for (const name of required) {
+    if (!rows.some((row) => row.name === name && row.status !== 'skip')) {
+      rows.push({ name, status: 'fail', detail: 'required check did not run' });
+    }
+  }
+  if (!rows.length) rows.push({ name: 'contract run', status: 'fail', detail: 'no checks ran' });
   const failures = rows.filter((row) => row.status === 'fail');
   const skipped = rows.filter((row) => row.status === 'skip');
   return { ok: failures.length === 0, rows, failures, skipped };
@@ -31,96 +36,95 @@ export function formatContractTable(result) {
   return lines.join('\n');
 }
 
-export function isProductionUrl(url, deskUrl = process.env.STUDIO_DESK_URL) {
+/** Both project refs must be independently known. Never accept a live override. */
+export function isIsolatedStaging(url, stagingRef, liveRef) {
+  const validRef = (ref) => /^[a-z0-9]{20}$/.test(ref ?? '');
+  return validRef(stagingRef) && validRef(liveRef) && stagingRef !== liveRef
+    && url === `https://${stagingRef}.supabase.co`;
+}
+
+function isPublishableKey(key) {
+  if (key?.startsWith('sb_publishable_')) return true;
   try {
-    const host = new URL(url).host.toLowerCase();
-    if (host === 'own-studio-desk.vercel.app') return true;
-    if (deskUrl) {
-      try { if (new URL(deskUrl).host.toLowerCase() === host) return true; } catch { /* ignore */ }
-    }
-    return false;
-  } catch {
-    return true;
-  }
+    return JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString('utf8')).role === 'anon';
+  } catch { return false; }
+}
+
+/** Unverified claims are only used to constrain the fixture, never to grant access. */
+export function decodeFixtureSession(token) {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+    const isUuid = (v) => typeof v === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
+    if (!isUuid(payload.sub) || !isUuid(payload.session_id) || !['aal1', 'aal2'].includes(payload.aal)) return null;
+    return { user: payload.sub, session: payload.session_id, aal: payload.aal };
+  } catch { return null; }
 }
 
 async function main() {
-  const url = process.env.CONTRACT_SUPABASE_URL;
-  const key = process.env.CONTRACT_SUPABASE_PUBLISHABLE_KEY;
-  const email = process.env.CONTRACT_EMAIL;
-  const password = process.env.CONTRACT_PASSWORD;
-  if (!url || !key || !email || !password) {
-    console.error('Set CONTRACT_SUPABASE_URL, CONTRACT_SUPABASE_PUBLISHABLE_KEY, CONTRACT_EMAIL and CONTRACT_PASSWORD.');
+  const {
+    CONTRACT_SUPABASE_URL: url, CONTRACT_SUPABASE_PUBLISHABLE_KEY: key,
+    CONTRACT_EMAIL: email, CONTRACT_PASSWORD: password, CONTRACT_AAL2_ACCESS_TOKEN: ownerToken,
+    CONTRACT_STAGING_PROJECT_REF: stagingRef, CONTRACT_LIVE_PROJECT_REF: liveRef
+  } = process.env;
+  if (!isIsolatedStaging(url, stagingRef, liveRef) || !isPublishableKey(key) || !email || !password
+    || !ownerToken) {
+    console.error('An isolated staging origin, separate verified project refs, and disposable member credentials are required.');
     process.exit(2);
   }
-  if (isProductionUrl(url) && process.env.ALLOW_PRODUCTION_CONTRACT !== '1') {
-    console.error('Refusing to run against production. Use staging, or set ALLOW_PRODUCTION_CONTRACT=1 on purpose.');
+  const owner = decodeFixtureSession(ownerToken);
+  if (owner?.aal !== 'aal2') {
+    console.error('A verified staging AAL2 session for the disposable test member is required.');
     process.exit(2);
   }
   const { createClient } = await import('@supabase/supabase-js');
   const checks = [];
   const record = (name, status, detail) => checks.push({ name, status, detail });
-  const makeClient = () => createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-
-  const first = makeClient();
-  const second = makeClient();
+  const first = createClient(url, key, { accessToken: async () => ownerToken });
+  const second = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const required = ['disposable fixture sign-in', 'session list schema', 'revoke the new fixture session', 'revoked session refused'];
   try {
-    const a = await first.auth.signInWithPassword({ email, password });
-    const b = await second.auth.signInWithPassword({ email, password });
-    if (a.error || b.error || !a.data.session || !b.data.session) {
-      record('test member sign-in', 'fail', a.error?.message ?? b.error?.message ?? 'no session');
-      throw new Error('sign-in failed');
+    const { data, error } = await second.auth.signInWithPassword({ email, password });
+    const session = decodeFixtureSession(data.session?.access_token);
+    if (error || !session || session.aal !== 'aal1' || session.user !== owner.user || session.session === owner.session) {
+      throw new Error('Could not establish a second session for the same disposable member.');
     }
-    record('test member sign-in', 'pass', 'two separate password sessions created');
+    record(required[0], 'pass', 'AAL1 fixture session created');
 
     const list = await first.rpc('studio_auth_session_list');
-    if (list.error || !Array.isArray(list.data)) {
-      record('auth.sessions columns through studio_auth_session_list', 'fail', list.error?.message ?? 'not an array');
-    } else {
-      const row = list.data[0] ?? {};
-      const missing = SESSION_FIELDS.filter((field) => !(field in row));
-      if (missing.length) record('auth.sessions columns through studio_auth_session_list', 'fail', `missing: ${missing.join(', ')}`);
-      else record('auth.sessions columns through studio_auth_session_list', 'pass', `${list.data.length} sessions, all fields present`);
+    const current = Array.isArray(list.data) && list.data.find((row) => row.session_id === owner.session && row.is_current === true);
+    const other = Array.isArray(list.data) && list.data.find((row) => row.session_id === session.session && row.is_current === false);
+    if (list.error || !current || !other || SESSION_FIELDS.some((field) => !(field in current) || !(field in other))) {
+      throw new Error('The expected AAL2 session and the newly created fixture session must both appear with all required fields.');
     }
-
-    const other = Array.isArray(list.data) ? list.data.find((row) => row.session_id !== a.data.session.session_id) : null;
-    if (!other) {
-      record('revoke another session by id', 'fail', 'no second session in the list');
-    } else {
-      const revoked = await first.rpc('studio_auth_session_revoke', { p_session: other.session_id });
-      record('revoke another session by id', revoked.data === 'revoked' ? 'pass' : 'fail', `outcome: ${revoked.error?.message ?? String(revoked.data)}`);
-      const active = await second.rpc('studio_auth_session_active');
-      record('revoked session is refused', active.data === false ? 'pass' : 'fail', `active: ${JSON.stringify(active.data)} ${active.error?.message ?? ''}`.trim());
-    }
+    const before = await second.rpc('studio_auth_session_active');
+    if (before.error || before.data !== true) throw new Error('The second session must be active before revocation.');
+    record(required[1], 'pass', 'current and fixture sessions verified');
 
     const factors = await second.auth.mfa.listFactors();
-    const hasTotp = Boolean(factors.data?.totp?.some((factor) => factor.status === 'verified'));
-    if (!hasTotp) {
-      record('aal1 token cannot manage passkeys for an MFA member', 'skip', 'test member has no verified TOTP factor');
+    if (factors.error) {
+      record('AAL1 passkey setup refused', 'fail', 'Could not verify the fixture factors.');
+    } else if (!factors.data?.totp?.some((factor) => factor.status === 'verified')) {
+      record('AAL1 passkey setup refused', 'fail', 'The disposable test member has no verified TOTP factor.');
     } else {
       const start = await second.auth.passkey.startRegistration();
-      if (!start.error) {
-        record('aal1 token cannot manage passkeys for an MFA member', 'fail', 'aal1 registration options were returned');
-      } else {
-        const code = String(start.error.code ?? start.error.name ?? '');
-        if (code === 'passkey_disabled') {
-          record('aal1 token cannot manage passkeys for an MFA member', 'skip', 'passkeys are disabled on this project; enable them before the staging check');
-        } else {
-          record('aal1 token cannot manage passkeys for an MFA member', 'pass', `refused: ${code}`);
-        }
-      }
+      const code = String(start.error?.code ?? '');
+      if (code === 'passkey_disabled') record('AAL1 passkey setup refused', 'skip', 'Passkeys are disabled in staging.');
+      else if (code === 'insufficient_aal') record('AAL1 passkey setup refused', 'pass', 'AAL1 setup refused');
+      else record('AAL1 passkey setup refused', 'fail', 'Expected an MFA assurance refusal.');
     }
 
-    const cleanup = await first.rpc('studio_auth_session_revoke_others');
-    record('cleanup other sessions', cleanup.error ? 'skip' : 'pass', cleanup.error?.message ?? `ended ${Number(cleanup.data ?? 0)}`);
-  } catch (error) {
-    if (checks.length === 0) record('contract run', 'fail', error instanceof Error ? error.message : String(error));
+    // Only revoke the exact session created by this run, never an arbitrary listed
+    // session, the supplied AAL2 session or all other sessions of the member.
+    const revoked = await first.rpc('studio_auth_session_revoke', { p_session: session.session });
+    record(required[2], !revoked.error && revoked.data === 'revoked' ? 'pass' : 'fail', 'exact fixture session only');
+    const active = await second.rpc('studio_auth_session_active');
+    record(required[3], !active.error && active.data === false ? 'pass' : 'fail', 'revoked fixture session checked');
+  } catch {
+    record('contract run interrupted', 'fail', 'No completion is assumed after an unexpected error.');
   } finally {
-    await first.auth.signOut({ scope: 'local' }).catch(() => {});
     await second.auth.signOut({ scope: 'local' }).catch(() => {});
   }
-
-  const result = parseContractResults(checks);
+  const result = parseContractResults(checks, required);
   console.log(formatContractTable(result));
   process.exit(result.ok ? 0 : 1);
 }

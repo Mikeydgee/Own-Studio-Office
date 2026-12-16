@@ -1,9 +1,10 @@
 import Link from 'next/link';
 import { requireMember } from '../../lib/access';
 import {
-  BOOKING_KINDS, bookingCalendarSync, bookingExportOffer, calendarRepairAllNotice, calendarRepairNotice, calendarSyncSummary,
+  BOOKING_KINDS, bookingCalendarSync, bookingExportOffer, calendarRepairAllNotice, calendarRepairNotice,
   formatBookingDate, isBookingKind, rescheduleDecisionNotice
 } from '../../lib/booking';
+import { bookingDiaryHref, bookingDiaryViews, readBookingDiary, type BookingDiaryRow, type BookingDiaryView } from '../../lib/booking-diary';
 import { systemClient } from '../../lib/supabase';
 import { Shell } from '../shell';
 import { decideReschedule, repairAllBookingCalendarSync, repairBookingCalendarSync, updateBooking } from './actions';
@@ -88,29 +89,7 @@ function outcomeNotice(notice?: string, calendar?: string, email?: string) {
   return null;
 }
 
-interface BookingRow {
-  id: string;
-  name: string;
-  email: string;
-  phone: string | null;
-  kind: string;
-  starts_at: string;
-  notes: string | null;
-  status: 'pending' | 'confirmed' | 'cancelled';
-  calendar_event_id: string | null;
-  task_id: string | null;
-  requested_starts_at: string | null;
-  reschedule_status: string | null;
-  cancelled_via: string | null;
-  calendar_cleanup_status: string | null;
-  calendar_move_status: string | null;
-  calendar_sync_reason: string | null;
-  calendar_sync_at: string | null;
-  calendar_move_at: string | null;
-  calendar_sync_attempt_at: string | null;
-}
-
-const statusTone = (status: BookingRow['status']) =>
+const statusTone = (status: BookingDiaryRow['status']) =>
   status === 'confirmed' ? 'done' : status === 'cancelled' ? 'failed' : 'attention';
 
 function countParam(value?: string) {
@@ -121,23 +100,25 @@ function countParam(value?: string) {
 export default async function BookingsPage({ searchParams }: {
   searchParams: Promise<{
     notice?: string; calendar?: string; email?: string; result?: string;
-    synced?: string; not_connected?: string; failed?: string;
+    synced?: string; not_connected?: string; failed?: string; view?: string; page?: string;
   }>;
 }) {
   const { owner } = await requireMember();
-  const { notice, calendar, email, result, synced, not_connected: notConnected, failed } = await searchParams;
+  const { notice, calendar, email, result, synced, not_connected: notConnected, failed, view, page } = await searchParams;
   const outcome = outcomeNotice(notice, calendar, email)
     ?? (notice === 'calendar-repaired' ? calendarRepairNotice(result) : null)
     ?? (notice === 'calendar-synced-all'
       ? calendarRepairAllNotice({ synced: countParam(synced), not_connected: countParam(notConnected), failed: countParam(failed) })
       : null)
-    ?? (notice === 'calendar-sync-none' ? { text: 'All bookings are already in sync.', tone: 'status' as const } : null);
-  const db = systemClient();
-  const { data, error } = await db.from('studio_bookings')
-    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,task_id,requested_starts_at,reschedule_status,cancelled_via,calendar_cleanup_status,calendar_move_status,calendar_sync_reason,calendar_sync_at,calendar_move_at,calendar_sync_attempt_at')
-    .order('starts_at', { ascending: true }).limit(100);
-  const rows = (data ?? []) as BookingRow[];
-  const summary = calendarSyncSummary(rows);
+    ?? (notice === 'calendar-sync-none' ? { text: 'No calendar repairs were available to run.', tone: 'status' as const } : null);
+  const diary = await readBookingDiary(systemClient(), { view, page });
+  const { rows, error, requestCount, repairCount } = diary;
+  const emptyText = {
+    requests: 'No bookings or reschedules are awaiting a decision.',
+    upcoming: 'There are no upcoming confirmed bookings.',
+    history: 'There are no past or cancelled bookings.',
+    sync: 'No bookings are recorded as needing calendar repair.'
+  }[diary.view];
 
   return <Shell active="bookings" owner={owner}>
     <header className="page-heading">
@@ -155,32 +136,39 @@ export default async function BookingsPage({ searchParams }: {
     </p>}
     {error && <p className="notice" role="alert">Bookings could not be loaded. Refresh to try again.</p>}
 
-    {rows.length > 0 && <section className="panel calendar-sync-panel">
+    <section className="panel calendar-sync-panel">
       <div className="panel-heading">
         <div>
           <p className="eyebrow">Calendar sync</p>
-          <h2>{summary.needsSync
-            ? `${summary.needsSync} booking${summary.needsSync === 1 ? '' : 's'} need${summary.needsSync === 1 ? 's' : ''} sync`
-            : 'All bookings in sync'}</h2>
+          <h2>{repairCount === null ? 'Calendar status unavailable' : repairCount > 0
+            ? `${repairCount} booking${repairCount === 1 ? '' : 's'} need${repairCount === 1 ? 's' : ''} calendar repair`
+            : 'No recorded calendar repairs needed'}</h2>
         </div>
-        {owner && summary.needsSync > 0 && <form action={repairAllBookingCalendarSync}>
-          <button className="button">Sync all that need it</button>
+        {owner && repairCount !== null && repairCount > 0 && <form action={repairAllBookingCalendarSync}>
+          <button className="button">Sync next batch</button>
         </form>}
       </div>
       <p className="calendar-sync-summary">
-        {summary.healthy} healthy
-        {summary.notConnected > 0 && ` · ${summary.notConnected} calendar not connected`}
-        {summary.pending > 0 && ` · ${summary.pending} not confirmed yet`}
-        {' · '}A repair never sends a client email.
+        {repairCount === null ? 'The Desk could not check its saved sync status. Refresh to try again. '
+          : 'Status is based on the last saved result, not a live Google Calendar check. '}
+        A repair never sends a client email.
       </p>
-    </section>}
+    </section>
 
-    <section className="panel">
+    <section className="panel" id="booking-diary">
       <div className="panel-heading">
-        <div><p className="eyebrow">Requests</p><h2>{rows.length} in the diary</h2></div>
-        <span className="status">{rows.filter((row) => row.status === 'pending').length} to confirm</span>
+        <div><p className="eyebrow">Diary</p><h2>{bookingDiaryViews[diary.view]}</h2></div>
+        {diary.total !== null && <span className="status">{diary.total} {diary.total === 1 ? 'booking' : 'bookings'}</span>}
       </div>
-      {rows.length ? <div className="project-card-body">
+      <nav className="project-buttons" aria-label="Booking diary views">
+        {(Object.entries(bookingDiaryViews) as [BookingDiaryView, string][]).map(([value, label]) => (
+          <Link key={value} prefetch={false} href={bookingDiaryHref(value)} aria-current={diary.view === value ? 'page' : undefined}
+            className={diary.view === value ? 'button' : 'button secondary'}>
+            {label}{value === 'requests' && requestCount !== null ? ` (${requestCount})` : ''}
+          </Link>
+        ))}
+      </nav>
+      {!error && (rows.length ? <div className="project-card-body">
         <ul className="project-activity">
           {rows.map((row) => {
             const sync = bookingCalendarSync(row);
@@ -259,7 +247,12 @@ export default async function BookingsPage({ searchParams }: {
           </li>;
           })}
         </ul>
-      </div> : <p className="empty">No bookings yet. The public page is at <Link className="text-link" href="/book">/book</Link>.</p>}
+      </div> : <p className="empty">{diary.page > 1 ? 'There are no bookings on this page.' : emptyText}</p>)}
+      {(diary.page > 1 || diary.hasNext) && <nav className="project-buttons" aria-label="Booking pages">
+        {diary.page > 1 && <Link prefetch={false} className="button secondary" href={bookingDiaryHref(diary.view, diary.page - 1)}>Previous page</Link>}
+        <span className="muted">Page {diary.page}</span>
+        {diary.hasNext && <Link prefetch={false} className="button secondary" href={bookingDiaryHref(diary.view, diary.page + 1)}>Next page</Link>}
+      </nav>}
     </section>
   </Shell>;
 }

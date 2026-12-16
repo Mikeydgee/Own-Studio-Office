@@ -5,11 +5,12 @@ import { checkCalendar, connectCalendar, revokeCalendar } from './calendar-actio
 import { SettingsFields } from './settings-fields';
 
 const notices = {
-  returned: 'Check the connection to confirm Desk can read the studio calendar.',
-  connected: 'Desk can read the studio calendar. View upcoming dates on Projects.',
+  returned: 'Check the connection to confirm the Desk can read studio dates and check availability.',
+  connected: 'The Desk can read studio dates and check availability. View upcoming dates on Projects.',
   revoked: 'The Vercel Connect grant was removed.',
   'revoke-failed': 'Vercel could not remove the grant. You can also remove access from your Google account.',
   setup: 'Deploy the connector settings and use the designated Desk owner account.',
+  'availability-unavailable': 'The Desk can read studio dates but cannot check availability. Enable the calendar.events.freebusy scope in Vercel Connect and reconnect Google.',
   unavailable: 'The calendar could not be read. Check the connector’s project access, the calendar ID and ownership, then try again.'
 };
 
@@ -30,6 +31,7 @@ export function CalendarConnection({ settings, uid, notice }: { settings?: Setti
     <details className="integration-settings">
       <summary>Google Calendar setup</summary>
       <p>Create a Google connector in Vercel Connect and link it to the Desk project’s Production environment. In Google Calendar, copy the Calendar ID from the settings of a separate studio calendar you own.</p>
+      <p>Enable <code>calendar.events.owned.readonly</code> for studio dates and <code>calendar.events.freebusy</code> for availability. Booking event changes also need <code>calendar.events.owned</code>. Reconnect Google after changing the scopes.</p>
       <p>Your Desk owner user ID <code className="provider-callback">{uid}</code></p>
       <p><a className="text-link" href="https://vercel.com/connect/google" target="_blank" rel="noreferrer">Google connector setup <ArrowUpRight size={13} aria-hidden /></a></p>
       <SettingsFields group="googleCalendar" settings={settings} title="Enter calendar settings" />

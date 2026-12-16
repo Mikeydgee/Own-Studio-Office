@@ -2,6 +2,7 @@
 
 import { createHash } from 'node:crypto';
 import { redirect } from 'next/navigation';
+import { formRevision } from '../../../lib/record-revision';
 import { isPortalToken, isUuid } from '../../../lib/client-portal';
 import { systemClient } from '../../../lib/supabase';
 
@@ -30,9 +31,11 @@ export async function signPortalProject(form: FormData) {
   const token = String(form.get('token') ?? '');
   if (!isPortalToken(token)) redirect('/');
   const name = String(form.get('name') ?? '').trim();
+  const revision = formRevision(form.get('revision'));
+  if (revision === null) redirect(page(token, 'signoff-changed', '#sign-off'));
   if (!nameIsValid(name) || form.get('confirm') !== 'yes') redirect(page(token, 'invalid', '#sign-off'));
   const { data, error } = await systemClient().rpc('studio_client_sign', {
-    link_hash: hash(token), client_name: name
+    link_hash: hash(token), client_name: name, expected_revision: revision
   });
-  redirect(page(token, error || !data ? 'invalid' : 'signed', '#sign-off'));
+  redirect(page(token, error || !data ? 'signoff-changed' : 'signed', '#sign-off'));
 }

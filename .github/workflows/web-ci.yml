@@ -3,7 +3,7 @@ name: Studio Desk web CI
 on:
   pull_request:
   push:
-    branches: [main, 'own/**']
+    branches: [main, web, 'own/**']
     paths:
       - 'web/**'
       - '.github/workflows/web-ci.yml'

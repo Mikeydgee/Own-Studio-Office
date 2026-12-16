@@ -244,7 +244,7 @@ function demoRepository(): FollowupRepository {
   };
 }
 
-function supabaseRepository(db: SupabaseClient): FollowupRepository {
+function supabaseRepository(db: SupabaseClient, strict = false): FollowupRepository {
   return {
     path: '/follow-ups',
     async load() {
@@ -252,7 +252,7 @@ function supabaseRepository(db: SupabaseClient): FollowupRepository {
         db.from('studio_followups')
           .select('id,customer_name,customer_email,reason,detail,due_on,status,source,source_id,last_contact_on,snoozed_until,closed_on,message_status,message_sent_at,created_at,updated_at')
           .order('due_on', { ascending: true }).limit(300),
-        getEnquiryFollowupSources().catch(() => [])
+        getEnquiryFollowupSources(strict)
       ]);
       const emails = new Map(enquiries.flatMap((row) => row.email ? [[row.id, row.email] as const] : []));
       const rows = ((data ?? []) as Followup[]).map((row) =>
@@ -268,8 +268,9 @@ function supabaseRepository(db: SupabaseClient): FollowupRepository {
         db.from('studio_quote_documents').select('enquiry_id,version,valid_until,status,total_pence')
           .in('status', ['queued', 'sent'])
           .order('version', { ascending: false }).limit(1000),
-        getEnquiryFollowupSources().catch(() => [])
+        getEnquiryFollowupSources(strict)
       ]);
+      if (strict && (projects.error || pipeline.error || documents.error)) throw new Error('Follow-up sources unavailable');
       const latest = latestQuoteDocuments((documents.data ?? []) as {
         enquiry_id: string; version: number; valid_until: string; total_pence: number;
       }[]);
@@ -308,6 +309,7 @@ function supabaseRepository(db: SupabaseClient): FollowupRepository {
         .update({ detail: fields.detail, due_on: fields.due_on })
         .eq('id', id).eq('status', 'open').eq('source', 'enquiry').eq('reason', 'quiet')
         .select('id').maybeSingle();
+      if (strict && error) throw new Error('Automatic follow-up could not be updated');
       return !error && Boolean(data);
     },
     async contact(id) {
@@ -340,5 +342,5 @@ export async function getFollowupRepository(): Promise<FollowupRepository> {
 
 /** The scheduled run has no signed-in owner. It uses the service client only. */
 export function systemFollowupRepository() {
-  return supabaseRepository(systemClient());
+  return supabaseRepository(systemClient(), true);
 }

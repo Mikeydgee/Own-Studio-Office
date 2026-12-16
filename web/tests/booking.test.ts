@@ -236,7 +236,7 @@ test('calendar repair names are stable and the summary reports honest counts', (
   assert.equal(mixed.text, 'Calendar sync finished. 2 synced, 1 still not connected.');
   assert.equal(mixed.tone, 'alert');
   assert.equal(calendarRepairAllNotice({ synced: 2 }).text, 'Calendar sync finished. 2 synced.');
-  assert.equal(calendarRepairAllNotice({}).text, 'All bookings are already in sync.');
+  assert.equal(calendarRepairAllNotice({}).text, 'No calendar repairs were available to run.');
 });
 
 test('calendar event recovery is only offered for confirmed bookings without an event', () => {
