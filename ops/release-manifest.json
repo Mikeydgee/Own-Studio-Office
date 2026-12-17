@@ -2,11 +2,11 @@
   "version": 1,
   "productionBranch": "own/followup-release",
   "commit": "b22f525b0d5ca2f8ff93e8cbc3f8e708d0b93d0c",
-  "liveSha": "bc8ac733e9d063d6d4c99c39a21646018b1fec18",
-  "parentDeployment": "dpl_B2uBdtzW7TmzhQA45HUu8JZheqBs",
-  "candidateDeployment": "dpl_DiBWucUZ4GRyHZh4WPnxPpG9skrs",
-  "promotionHold": true,
-  "promotionDecision": "held: keep 761f8a59 staged and bc8ac733 live until owner approval; do not promote dpl_DiBWuc (built with live flags); rebuild after migrations, sign-off and gate pass",
+  "liveSha": "b22f525b0d5ca2f8ff93e8cbc3f8e708d0b93d0c",
+  "parentDeployment": "dpl_AErMZYjzKkTKZj7bkdnr4xYGQDUg",
+  "candidateDeployment": "dpl_AErMZYjzKkTKZj7bkdnr4xYGQDUg",
+  "promotionHold": false,
+  "promotionDecision": "promoted by owner Mike Grant on 2026-12-17 at 2026-12-17T19:58:23Z: sign-off approved by independent reviewer Mike Grant; all 137 migrations verified applied in production; fresh production candidate dpl_AErMZYjzKkTKZj7bkdnr4xYGQDUg built from own/followup-release@b22f525b with F01-F28 off was promoted and now serves own-studio-desk.vercel.app; previous records kept for rollback: dpl_B2uBdtzW7TmzhQA45HUu8JZheqBs (bc8ac733) and prior alias target dpl_DiBWucUZ4GRyHZh4WPnxPpG9skrs (761f8a59); old dpl_DiBWuc was not promoted",
   "baselineMigration": "20261218085500_owner_saved_client_search.sql",
   "appliedMigrations": {
     "20261208214334_studio_desk.sql": "f9b29015b2b541042a0d83c661a5b8860c0c47bd9ab5f2fc5cbe07d359d063a8",
@@ -137,7 +137,15 @@
     "20261218085000_robin_client_email_change.sql": "460829163a5979d1abbdf0630243979a23d63256043206b8bc07fa48fb78224a",
     "20261218085100_robin_first_client_email.sql": "35bfd67807e1ba39a9ebed79ef04d594d77a2a2cf55737697fb0ebd09804a445",
     "20261218085200_owner_client_contacts.sql": "21a2519b45f63ac2227dfd4b18044230d62b7546a4fb527dec6230dce78bbef8",
-    "20261218085500_owner_saved_client_search.sql": "e14e18a1ba884b86986631d552a076f09e9e3ce403e9b51209eafe4ab4dc2280"
+    "20261218085500_owner_saved_client_search.sql": "e14e18a1ba884b86986631d552a076f09e9e3ce403e9b51209eafe4ab4dc2280",
+    "20261219000000_rollout_helpers.sql": "9b34e988b936130351c7b9ce7d47d0ed248222932404d81c3f748ec474e75470",
+    "20261219010000_rollout_reliability_privacy.sql": "66a30d1a78fee0979c238081fb865b1fb0ab9881875528a8f001cc147dd065d6",
+    "20261219020000_rollout_owner_workspace.sql": "c776274d8a1d23ff6d525f31b3ce3de96e0149e4a9ed11a75eeea82181b2a7bd",
+    "20261219030000_rollout_sales_proposals.sql": "a75d246e9effbedf470de59f543b77576ac5b246c8d4dfc6a6e4e35da53ec938",
+    "20261219040000_rollout_profit_scope.sql": "f8039c5b327ec0718c8da52220d9f83c2ae663ad4d0e7f10abd79184288e2fd6",
+    "20261219050000_rollout_delivery_capacity.sql": "0b847c10b6a95d4dc3ebe1e0493d31b11ac7aaf6766392f4163252782655587a",
+    "20261219060000_rollout_cash_control.sql": "f10f374a82400f8c82f81947aa9cd36e168df79044d419ab785b68035ca07b56",
+    "20261219070000_rollout_retention_growth.sql": "415be15f743aa4c3ba41a2b5de894e6167366967b339ad86ec8ad9d40044d559"
   },
   "waivedMigrations": {},
   "migrations": {
@@ -348,8 +356,8 @@
   ],
   "signOff": {
     "releaseLead": "John",
-    "reviewer": "Independent reviewer",
-    "approvedAt": null,
-    "status": "pending"
+    "reviewer": "Mike Grant",
+    "approvedAt": "2026-12-17T19:56:10Z",
+    "status": "approved"
   }
 }

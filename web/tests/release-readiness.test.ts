@@ -62,20 +62,22 @@ test('the CI release gate fails closed when the production env flag variable is 
   assert.match(workflow, /Repository variable RELEASE_ENV_FLAGS_JSON is missing or empty\./);
 });
 
-test('the release manifest keeps the rollout held and records the branch and deployments', () => {
+test('the release manifest records the approved rollout and promoted deployments', () => {
   const manifest = JSON.parse(read('ops/release-manifest.json'));
   assert.equal(manifest.productionBranch, 'own/followup-release');
   assert.equal(manifest.commit, 'b22f525b0d5ca2f8ff93e8cbc3f8e708d0b93d0c');
-  assert.equal(manifest.liveSha, 'bc8ac733e9d063d6d4c99c39a21646018b1fec18');
-  assert.equal(manifest.parentDeployment, 'dpl_B2uBdtzW7TmzhQA45HUu8JZheqBs');
-  assert.equal(manifest.candidateDeployment, 'dpl_DiBWucUZ4GRyHZh4WPnxPpG9skrs');
-  assert.equal(manifest.promotionHold, true);
-  assert.match(manifest.promotionDecision, /held/);
-  assert.equal(manifest.signOff.status, 'pending');
-  assert.equal(manifest.signOff.approvedAt, null);
+  assert.equal(manifest.liveSha, 'b22f525b0d5ca2f8ff93e8cbc3f8e708d0b93d0c');
+  assert.equal(manifest.parentDeployment, 'dpl_AErMZYjzKkTKZj7bkdnr4xYGQDUg');
+  assert.equal(manifest.candidateDeployment, 'dpl_AErMZYjzKkTKZj7bkdnr4xYGQDUg');
+  assert.equal(manifest.promotionHold, false);
+  assert.match(manifest.promotionDecision, /promoted/);
+  assert.equal(manifest.signOff.status, 'approved');
+  assert.equal(manifest.signOff.reviewer, 'Mike Grant');
+  assert.notEqual(manifest.signOff.reviewer, manifest.signOff.releaseLead);
+  assert.ok(Number.isFinite(Date.parse(manifest.signOff.approvedAt)));
   assert.deepEqual(manifest.productionFlags, manifest.flagDefaults);
   assert.deepEqual(manifest.waivedMigrations, {});
   for (const name of Object.keys(manifest.migrations).filter((entry) => entry.startsWith('20261219'))) {
-    assert.equal(name in manifest.appliedMigrations, false, name);
+    assert.equal(manifest.appliedMigrations[name], manifest.migrations[name], name);
   }
 });
