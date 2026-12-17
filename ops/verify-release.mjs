@@ -3,7 +3,14 @@
  * F01 release manifest gate.
  * No dependencies, no network. Run from anywhere:
  *   node ops/verify-release.mjs
+ *   node ops/verify-release.mjs --json
  *   node ops/verify-release.mjs --write
+ *   RELEASE_CHECK_ENV_FLAGS=1 RELEASE_ENV_FLAGS_FILE=flags.json node ops/verify-release.mjs
+ *
+ * Verification requires an approved sign-off with approvedAt, every migration
+ * recorded as applied or explicitly waived, productionFlags matching
+ * flagDefaults, an actual environment comparison when requested or supplied,
+ * and promotionHold cleared by the owner.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -24,6 +31,7 @@ const FEATURES = [
 const MODES = ['off', 'shadow', 'pilot', 'live'];
 const BASELINE_MIGRATION = '20261218085500_owner_saved_client_search.sql';
 const BASELINE_LIVE_SHA = 'bc8ac733e9d063d6d4c99c39a21646018b1fec18';
+const DEFAULT_PRODUCTION_BRANCH = 'own/followup-release';
 const DEFAULT_TEST_REPORTS = [
   'web/tests/rollout-f01.test.ts',
   'web/tests/rollout-f02-f12.test.ts',
@@ -38,11 +46,30 @@ const DEFAULT_SIGN_OFF = {
   approvedAt: null,
   status: 'pending'
 };
+const FLAG_DEFAULT_CODES = {
+  invalidObject: 'flag_defaults_invalid',
+  invalidObjectMessage: 'Flag defaults must be an object.',
+  unknown: 'unknown_flag',
+  invalid: 'invalid_flag_default'
+};
+const PRODUCTION_FLAG_CODES = {
+  invalidObject: 'production_flags_invalid',
+  invalidObjectMessage: 'Production flags must be an object.',
+  unknown: 'unknown_production_flag',
+  invalid: 'invalid_production_flag'
+};
+const ENV_FLAG_CODES = {
+  invalidObject: 'env_flags_invalid',
+  invalidObjectMessage: 'Environment flags must be an object.',
+  unknown: 'unknown_env_flag',
+  invalid: 'invalid_env_flag'
+};
 
 const args = new Set(process.argv.slice(2));
 const writeMode = args.has('--write');
 const jsonMode = args.has('--json');
 const requireAncestry = process.env.RELEASE_REQUIRE_ANCESTRY === '1';
+const envFlagCheckRequested = args.has('--check-env-flags') || process.env.RELEASE_CHECK_ENV_FLAGS === '1';
 
 function sha256File(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -54,6 +81,10 @@ function isRecord(value) {
 
 function isSha(value) {
   return typeof value === 'string' && /^[0-9a-f]{7,40}$/i.test(value);
+}
+
+function isValidTimestamp(value) {
+  return typeof value === 'string' && value.trim().length > 0 && Number.isFinite(Date.parse(value));
 }
 
 function basename(value) {
@@ -90,21 +121,21 @@ function candidateFromEnvOrGit() {
   return gitHead();
 }
 
-function normalizeFlags(input, errors) {
+function normalizeFlagMap(input, errors, codes) {
   const flags = Object.fromEntries(FEATURES.map((feature) => [feature, 'off']));
   if (input === undefined || input === null) return flags;
   if (!isRecord(input)) {
-    errors.push('flag_defaults_invalid: Flag defaults must be an object.');
+    errors.push(`${codes.invalidObject}: ${codes.invalidObjectMessage}`);
     return flags;
   }
   for (const [key, raw] of Object.entries(input)) {
     if (!FEATURES.includes(key)) {
-      errors.push(`unknown_flag: Unknown feature flag ${key}.`);
+      errors.push(`${codes.unknown}: Unknown feature flag ${key}.`);
       continue;
     }
     const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
     if (!MODES.includes(value)) {
-      errors.push(`invalid_flag_default: Flag ${key} must be one of off, shadow, pilot or live.`);
+      errors.push(`${codes.invalid}: Flag ${key} must be one of off, shadow, pilot or live.`);
       continue;
     }
     flags[key] = value;
@@ -121,7 +152,7 @@ function normalizeParentDeployment(input) {
   return null;
 }
 
-function validateSignOff(input, errors) {
+function validateSignOff(input, errors, { requireApproved = false } = {}) {
   if (!isRecord(input)) {
     errors.push('sign_off_missing: Release sign-off is required.');
     return null;
@@ -135,13 +166,95 @@ function validateSignOff(input, errors) {
   if (lead && reviewer && lead.toLowerCase() === reviewer.toLowerCase()) {
     errors.push('reviewer_not_independent: Release lead and reviewer must be different people.');
   }
+  const status = typeof input.status === 'string' && input.status.trim()
+    ? input.status.trim().toLowerCase() : 'pending';
+  const approvedAt = typeof input.approvedAt === 'string' && input.approvedAt.trim()
+    ? input.approvedAt.trim() : null;
+  if (requireApproved) {
+    if (status !== 'approved') {
+      errors.push('sign_off_not_approved: Release sign-off status must be approved.');
+    }
+    if (!isValidTimestamp(approvedAt)) {
+      errors.push('sign_off_approved_at_missing: Release sign-off approvedAt must be a valid timestamp.');
+    }
+  }
   if (!lead || !reviewer || lead.toLowerCase() === reviewer.toLowerCase()) return null;
-  return {
-    releaseLead: lead,
-    reviewer,
-    approvedAt: typeof input.approvedAt === 'string' ? input.approvedAt : null,
-    status: typeof input.status === 'string' ? input.status : 'pending'
+  return { releaseLead: lead, reviewer, approvedAt, status };
+}
+
+function normalizeWaivedMigrations(input, current, errors) {
+  const waivers = {};
+  if (input === undefined || input === null) return waivers;
+  if (!isRecord(input)) {
+    errors.push('waived_migrations_invalid: waivedMigrations must be an object.');
+    return waivers;
+  }
+  for (const [rawName, rawWaiver] of Object.entries(input)) {
+    const name = basename(rawName);
+    if (!(name in current)) {
+      errors.push(`unknown_waived_migration: Waived migration ${name} is not present in the candidate.`);
+      continue;
+    }
+    if (!isRecord(rawWaiver)) {
+      errors.push(`invalid_migration_waiver: Waiver for ${name} must be an object.`);
+      continue;
+    }
+    const reason = typeof rawWaiver.reason === 'string' ? rawWaiver.reason.trim() : '';
+    const approvedBy = typeof rawWaiver.approvedBy === 'string' ? rawWaiver.approvedBy.trim() : '';
+    const approvedAt = typeof rawWaiver.approvedAt === 'string' ? rawWaiver.approvedAt.trim() : '';
+    if (!reason || !approvedBy || !isValidTimestamp(approvedAt)) {
+      errors.push(`invalid_migration_waiver: Waiver for ${name} needs reason, approvedBy and a valid approvedAt.`);
+      continue;
+    }
+    waivers[name] = { reason, approvedBy, approvedAt };
+  }
+  return Object.fromEntries(Object.entries(waivers).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+function readEnvFlagSource(errors) {
+  const directKeys = FEATURES.map((feature) => `STUDIO_${feature}_MODE`);
+  const hasDirect = directKeys.some((key) => Object.prototype.hasOwnProperty.call(process.env, key));
+  const jsonRaw = process.env.RELEASE_ENV_FLAGS;
+  const filePath = process.env.RELEASE_ENV_FLAGS_FILE;
+  const hasJson = typeof jsonRaw === 'string' && jsonRaw.trim().length > 0;
+  const hasFile = typeof filePath === 'string' && filePath.trim().length > 0;
+  if (!hasDirect && !hasJson && !hasFile) return { provided: false, flags: null };
+
+  const raw = {};
+  for (const feature of FEATURES) {
+    const key = `STUDIO_${feature}_MODE`;
+    if (process.env[key] !== undefined) raw[feature] = process.env[key];
+  }
+  const mergeObject = (input, label) => {
+    if (!isRecord(input)) {
+      errors.push(`env_flags_invalid: ${label} must be a JSON object.`);
+      return;
+    }
+    for (const [key, value] of Object.entries(input)) {
+      const feature = key.startsWith('STUDIO_') && key.endsWith('_MODE') ? key.slice(7, -5) : key;
+      raw[feature] = value;
+    }
   };
+  if (hasJson) {
+    try {
+      mergeObject(JSON.parse(jsonRaw), 'RELEASE_ENV_FLAGS');
+    } catch (error) {
+      errors.push(`env_flags_invalid: RELEASE_ENV_FLAGS is not valid JSON: ${error.message}`);
+    }
+  }
+  if (hasFile) {
+    const resolved = path.resolve(process.cwd(), filePath.trim());
+    if (!existsSync(resolved)) {
+      errors.push(`env_flags_file_missing: ${filePath.trim()} does not exist.`);
+    } else {
+      try {
+        mergeObject(JSON.parse(readFileSync(resolved, 'utf8')), filePath.trim());
+      } catch (error) {
+        errors.push(`env_flags_invalid: ${filePath.trim()} is not valid JSON: ${error.message}`);
+      }
+    }
+  }
+  return { provided: true, flags: normalizeFlagMap(raw, errors, ENV_FLAG_CODES) };
 }
 
 function readManifest() {
@@ -201,7 +314,66 @@ function buildManifestForWrite(existing) {
     );
   }
 
-  const flagDefaults = normalizeFlags(existing?.flagDefaults, errors);
+  const waivedMigrations = normalizeWaivedMigrations(existing?.waivedMigrations, current, errors);
+  for (const name of Object.keys(waivedMigrations)) {
+    if (name in appliedMigrations) {
+      errors.push(`migration_waiver_conflict: Migration ${name} is both applied and waived.`);
+    }
+    if (name === baselineMigration) {
+      errors.push(`baseline_migration_waived: Baseline migration ${baselineMigration} cannot be waived.`);
+    }
+  }
+
+  const flagDefaults = normalizeFlagMap(existing?.flagDefaults, errors, FLAG_DEFAULT_CODES);
+  let productionFlags;
+  if (existing === null) {
+    productionFlags = { ...flagDefaults };
+  } else if (existing.productionFlags === undefined || existing.productionFlags === null) {
+    errors.push('production_flags_missing: Record productionFlags from the production environment.');
+    productionFlags = { ...flagDefaults };
+  } else {
+    productionFlags = normalizeFlagMap(existing.productionFlags, errors, PRODUCTION_FLAG_CODES);
+  }
+
+  let productionBranch;
+  if (existing === null) {
+    productionBranch = DEFAULT_PRODUCTION_BRANCH;
+  } else if (typeof existing.productionBranch === 'string' && existing.productionBranch.trim()) {
+    productionBranch = existing.productionBranch.trim();
+  } else {
+    errors.push('production_branch_missing: Manifest productionBranch is required.');
+    productionBranch = DEFAULT_PRODUCTION_BRANCH;
+  }
+
+  let candidateDeployment = null;
+  const deploymentFromEnv = (process.env.RELEASE_CANDIDATE_DEPLOYMENT || process.env.VERCEL_DEPLOYMENT_ID || '').trim();
+  if (deploymentFromEnv) {
+    candidateDeployment = deploymentFromEnv;
+  } else if (existing === null) {
+    candidateDeployment = null;
+  } else if (typeof existing.candidateDeployment === 'string' && existing.candidateDeployment.trim()) {
+    candidateDeployment = existing.candidateDeployment.trim();
+  } else {
+    errors.push('candidate_deployment_missing: Manifest candidateDeployment is required.');
+  }
+
+  let promotionHold = false;
+  if (existing !== null && existing.promotionHold !== undefined) {
+    if (typeof existing.promotionHold !== 'boolean') {
+      errors.push('promotion_hold_invalid: promotionHold must be a boolean.');
+    } else {
+      promotionHold = existing.promotionHold;
+    }
+  }
+  let promotionDecision = null;
+  if (existing !== null && existing.promotionDecision !== undefined && existing.promotionDecision !== null) {
+    if (typeof existing.promotionDecision !== 'string' || !existing.promotionDecision.trim()) {
+      errors.push('promotion_decision_invalid: promotionDecision must be a non-empty string when present.');
+    } else {
+      promotionDecision = existing.promotionDecision.trim();
+    }
+  }
+
   let testReports;
   if (existing === null) {
     testReports = [...DEFAULT_TEST_REPORTS];
@@ -228,13 +400,19 @@ function buildManifestForWrite(existing) {
   if (errors.length > 0) return { manifest: null, errors };
   const manifest = {
     version: 1,
+    productionBranch,
     commit,
     liveSha,
     parentDeployment,
+    candidateDeployment,
+    promotionHold,
+    ...(promotionDecision ? { promotionDecision } : {}),
     baselineMigration,
     appliedMigrations,
+    waivedMigrations,
     migrations: current,
     flagDefaults,
+    productionFlags,
     testReports,
     signOff
   };
@@ -242,7 +420,7 @@ function buildManifestForWrite(existing) {
   return { manifest, errors: [] };
 }
 
-function verifyManifest(manifest, current) {
+function verifyManifest(manifest, current, envFlags = { provided: false, flags: null }) {
   const errors = [];
   const warnings = [];
   if (!isRecord(manifest)) {
@@ -265,6 +443,22 @@ function verifyManifest(manifest, current) {
 
   const parentDeployment = normalizeParentDeployment(manifest.parentDeployment);
   if (!parentDeployment) errors.push('parent_deployment_missing: Parent deployment is required.');
+  if (typeof manifest.productionBranch !== 'string' || !manifest.productionBranch.trim()) {
+    errors.push('production_branch_missing: Manifest productionBranch is required.');
+  }
+  if (typeof manifest.candidateDeployment !== 'string' || !manifest.candidateDeployment.trim()) {
+    errors.push('candidate_deployment_missing: Manifest candidateDeployment is required.');
+  }
+  if (manifest.promotionHold !== undefined && typeof manifest.promotionHold !== 'boolean') {
+    errors.push('promotion_hold_invalid: promotionHold must be a boolean.');
+  } else if (manifest.promotionHold === true) {
+    errors.push('promotion_held: Promotion is held pending owner approval; clear promotionHold only after the release gate passes.');
+  }
+  if (manifest.promotionDecision !== undefined && manifest.promotionDecision !== null
+    && (typeof manifest.promotionDecision !== 'string' || !manifest.promotionDecision.trim())) {
+    errors.push('promotion_decision_invalid: promotionDecision must be a non-empty string when present.');
+  }
+
   const baselineMigration = typeof manifest.baselineMigration === 'string' && manifest.baselineMigration.trim()
     ? basename(manifest.baselineMigration.trim()) : BASELINE_MIGRATION;
   if (!(baselineMigration in current)) {
@@ -299,6 +493,7 @@ function verifyManifest(manifest, current) {
         errors.push(`migration_hash_mismatch: Migration ${name} hash does not match the manifest.`);
       }
     }
+    const appliedNames = new Set();
     if (isRecord(manifest.appliedMigrations)) {
       for (const [rawName, rawHash] of Object.entries(manifest.appliedMigrations)) {
         const name = basename(rawName);
@@ -306,6 +501,7 @@ function verifyManifest(manifest, current) {
           errors.push(`applied_migrations_invalid: Applied migration ${name} has a non-string hash.`);
           continue;
         }
+        appliedNames.add(name);
         const hash = rawHash.toLowerCase();
         if (!(name in current)) {
           errors.push(`missing_applied_migration: Applied migration ${name} is missing from the working tree.`);
@@ -316,17 +512,61 @@ function verifyManifest(manifest, current) {
           errors.push(`modified_applied_migration: Manifest migration ${name} differs from the applied hash.`);
         }
       }
+      if (!appliedNames.has(baselineMigration)) {
+        errors.push(`baseline_migration_not_applied: Baseline migration ${baselineMigration} must be recorded in appliedMigrations.`);
+      }
     } else {
       errors.push('applied_migrations_missing: Manifest appliedMigrations must be an object.');
     }
+    const waivedMigrations = normalizeWaivedMigrations(manifest.waivedMigrations, current, errors);
+    for (const name of Object.keys(waivedMigrations)) {
+      if (appliedNames.has(name)) {
+        errors.push(`migration_waiver_conflict: Migration ${name} is both applied and waived.`);
+      }
+      if (name === baselineMigration) {
+        errors.push(`baseline_migration_waived: Baseline migration ${baselineMigration} cannot be waived.`);
+      }
+    }
+    if (isRecord(manifest.appliedMigrations)) {
+      for (const name of Object.keys(current)) {
+        if (!appliedNames.has(name) && !(name in waivedMigrations)) {
+          errors.push(`unapplied_migration: Migration ${name} is not recorded as applied or explicitly waived.`);
+        }
+      }
+    }
   }
 
-  normalizeFlags(manifest.flagDefaults, errors);
+  const flagDefaults = normalizeFlagMap(manifest.flagDefaults, errors, FLAG_DEFAULT_CODES);
+  let productionFlags = null;
+  if (manifest.productionFlags === undefined || manifest.productionFlags === null) {
+    errors.push('production_flags_missing: Manifest productionFlags is required to compare the production environment.');
+  } else {
+    productionFlags = normalizeFlagMap(manifest.productionFlags, errors, PRODUCTION_FLAG_CODES);
+    for (const feature of FEATURES) {
+      if (productionFlags[feature] !== flagDefaults[feature]) {
+        errors.push(`env_flag_mismatch: ${feature} production=${productionFlags[feature]} manifest=${flagDefaults[feature]}.`);
+      }
+    }
+  }
+  if (envFlags.provided) {
+    const actual = envFlags.flags ?? normalizeFlagMap(null, errors, ENV_FLAG_CODES);
+    for (const feature of FEATURES) {
+      if (actual[feature] !== flagDefaults[feature]) {
+        errors.push(`env_flag_mismatch: ${feature} env=${actual[feature]} manifest=${flagDefaults[feature]}.`);
+      }
+      if (productionFlags && actual[feature] !== productionFlags[feature]) {
+        errors.push(`production_flags_drift: ${feature} env=${actual[feature]} recorded=${productionFlags[feature]}.`);
+      }
+    }
+  } else if (envFlagCheckRequested) {
+    errors.push('env_flags_missing: Environment flag comparison was requested but no STUDIO_Fxx_MODE variables, RELEASE_ENV_FLAGS or RELEASE_ENV_FLAGS_FILE were provided.');
+  }
+
   if (!Array.isArray(manifest.testReports) || manifest.testReports.length === 0
     || manifest.testReports.some((item) => typeof item !== 'string' || !item.trim())) {
     errors.push('test_reports_missing: Test report paths are required.');
   }
-  validateSignOff(manifest.signOff, errors);
+  validateSignOff(manifest.signOff, errors, { requireApproved: true });
 
   // Git ancestry check when Git history is available.
   const gitRepo = git(['rev-parse', '--is-inside-work-tree']);
@@ -407,9 +647,12 @@ try {
       process.exit(1);
     }
   }
-  const { errors, warnings } = verifyManifest(manifest, current);
-  printResult(errors, warnings, manifest);
-  if (errors.length > 0) exitCode = 1;
+  const envErrors = [];
+  const envSource = readEnvFlagSource(envErrors);
+  const { errors, warnings } = verifyManifest(manifest, current, envSource);
+  const allErrors = [...envErrors, ...errors];
+  printResult(allErrors, warnings, manifest);
+  if (allErrors.length > 0) exitCode = 1;
 } catch (error) {
   console.error(`Release verification failed: ${error.message}`);
   exitCode = 1;

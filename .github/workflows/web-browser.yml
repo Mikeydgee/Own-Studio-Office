@@ -3,7 +3,7 @@ name: Studio Desk browser checks
 on:
   pull_request:
   push:
-    branches: [web, 'own/studio-desk-rollout']
+    branches: [web, 'own/studio-desk-rollout', 'own/followup-release']
     paths:
       - 'web/**'
       - '.github/workflows/web-browser.yml'

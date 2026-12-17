@@ -23,15 +23,27 @@ export interface ReleaseSignOff {
   status?: string;
 }
 
+export interface MigrationWaiver {
+  reason: string;
+  approvedBy: string;
+  approvedAt: string;
+}
+
 export interface ReleaseManifest {
   version: 1;
+  productionBranch?: string;
   commit: string;
   liveSha: string;
   parentDeployment: string;
+  candidateDeployment?: string;
+  promotionHold?: boolean;
+  promotionDecision?: string;
   baselineMigration: string;
   appliedMigrations: Record<string, string>;
+  waivedMigrations?: Record<string, MigrationWaiver>;
   migrations: Record<string, string>;
   flagDefaults: Record<ReleaseFeature, FlagMode>;
+  productionFlags?: Record<ReleaseFeature, FlagMode>;
   testReports: string[];
   signOff: ReleaseSignOff;
   schemaHashes?: Record<string, string>;
@@ -65,13 +77,19 @@ export type MigrationHashInput = Record<string, string> | Array<{ name: string; 
 
 export interface ReleaseManifestInput {
   version?: number;
+  productionBranch?: string;
   commit?: string;
   liveSha?: string;
   parentDeployment?: string | { id?: string; url?: string };
+  candidateDeployment?: string;
+  promotionHold?: boolean;
+  promotionDecision?: string | null;
   baselineMigration?: string;
   appliedMigrations?: MigrationHashInput;
+  waivedMigrations?: Record<string, unknown> | null;
   migrations?: MigrationHashInput;
   flagDefaults?: Record<string, string>;
+  productionFlags?: Record<string, string> | null;
   testReports?: string[];
   signOff?: Partial<ReleaseSignOff>;
   schemaHashes?: Record<string, string>;
@@ -86,7 +104,15 @@ export interface ReleaseContext {
   migrations?: Record<string, string> | Array<{ name: string; hash: string }> | null;
   baselineMigration?: string;
   baselineMigrationName?: string;
+  productionBranch?: string;
+  candidateDeployment?: string;
+  promotionHold?: boolean;
+  promotionDecision?: string | null;
   flagDefaults?: Record<string, string> | null;
+  productionFlags?: Record<string, string> | null;
+  envFlags?: Record<string, string> | null;
+  requireEnvFlags?: boolean;
+  waivedMigrations?: Record<string, unknown> | null;
   testReports?: string[] | null;
   signOff?: Partial<ReleaseSignOff> | null;
   parentDeployment?: string | { id?: string; url?: string } | null;
@@ -114,6 +140,10 @@ function isSha(value: unknown): value is string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isValidTimestamp(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && Number.isFinite(Date.parse(value));
 }
 
 function normalizeMigrationMap(input: MigrationInput): Record<string, string> | null {
@@ -152,7 +182,11 @@ function looksLikeMigrations(input: unknown): boolean {
   return keys.length > 0 && keys.some((key) => key.endsWith('.sql') || key.includes('/migrations/'));
 }
 
-function normalizeFlagDefaults(input: unknown): {
+function normalizeFlagMap(
+  input: unknown,
+  codes: { invalidObject: string; unknown: string; invalid: string },
+  invalidObjectMessage: string
+): {
   flags: Record<ReleaseFeature, FlagMode>;
   drift: ReleaseDrift[];
 } {
@@ -160,18 +194,18 @@ function normalizeFlagDefaults(input: unknown): {
   const drift: ReleaseDrift[] = [];
   if (input === null || input === undefined) return { flags, drift };
   if (!isRecord(input)) {
-    drift.push({ code: 'flag_defaults_invalid', message: 'Flag defaults must be an object.' });
+    drift.push({ code: codes.invalidObject, message: invalidObjectMessage });
     return { flags, drift };
   }
   for (const [key, raw] of Object.entries(input)) {
     if (!(RELEASE_FEATURES as readonly string[]).includes(key)) {
-      drift.push({ code: 'unknown_flag', path: key, message: `Unknown feature flag ${key}.` });
+      drift.push({ code: codes.unknown, path: key, message: `Unknown feature flag ${key}.` });
       continue;
     }
     const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
     if (!(FLAG_MODES as readonly string[]).includes(value)) {
       drift.push({
-        code: 'invalid_flag_default', path: key, actual: String(raw),
+        code: codes.invalid, path: key, actual: String(raw),
         message: `Flag ${key} must be one of off, shadow, pilot or live.`
       });
       continue;
@@ -179,6 +213,17 @@ function normalizeFlagDefaults(input: unknown): {
     flags[key as ReleaseFeature] = value as FlagMode;
   }
   return { flags, drift };
+}
+
+function normalizeFlagDefaults(input: unknown): {
+  flags: Record<ReleaseFeature, FlagMode>;
+  drift: ReleaseDrift[];
+} {
+  return normalizeFlagMap(
+    input,
+    { invalidObject: 'flag_defaults_invalid', unknown: 'unknown_flag', invalid: 'invalid_flag_default' },
+    'Flag defaults must be an object.'
+  );
 }
 
 function normalizeParentDeployment(input: unknown): string | null {
@@ -211,11 +256,54 @@ function normalizeSignOff(input: unknown): { signOff: ReleaseSignOff | null; dri
   if (lead && reviewer && lead.toLowerCase() === reviewer.toLowerCase()) {
     drift.push({ code: 'reviewer_not_independent', message: 'Release lead and reviewer must be different people.' });
   }
+  const approvedAt = typeof input.approvedAt === 'string' && input.approvedAt.trim()
+    ? input.approvedAt.trim() : null;
+  const status = typeof input.status === 'string' && input.status.trim()
+    ? input.status.trim().toLowerCase() : 'pending';
+  if (status !== 'approved') {
+    drift.push({ code: 'sign_off_not_approved', path: 'signOff.status', message: 'Release sign-off status must be approved.' });
+  }
+  if (!isValidTimestamp(approvedAt)) {
+    drift.push({ code: 'sign_off_approved_at_missing', path: 'signOff.approvedAt', message: 'Release sign-off approvedAt must be a valid timestamp.' });
+  }
   if (drift.length > 0) return { signOff: null, drift };
-  const approvedAt = input.approvedAt === null || input.approvedAt === undefined
-    ? null : typeof input.approvedAt === 'string' ? input.approvedAt : null;
-  const status = typeof input.status === 'string' ? input.status : 'pending';
   return { signOff: { releaseLead: lead, reviewer, approvedAt, status }, drift };
+}
+
+function normalizeWaivedMigrations(
+  input: unknown,
+  migrations: Record<string, string> | null,
+  drift: ReleaseDrift[]
+): Record<string, MigrationWaiver> {
+  const waived: Record<string, MigrationWaiver> = {};
+  if (input === null || input === undefined) return waived;
+  if (!isRecord(input)) {
+    drift.push({ code: 'waived_migrations_invalid', message: 'waivedMigrations must be an object.' });
+    return waived;
+  }
+  for (const [rawName, rawWaiver] of Object.entries(input)) {
+    const name = basename(rawName);
+    if (migrations && !(name in migrations)) {
+      drift.push({ code: 'unknown_waived_migration', path: name, message: `Waived migration ${name} is not present in the candidate.` });
+      continue;
+    }
+    if (!isRecord(rawWaiver)) {
+      drift.push({ code: 'invalid_migration_waiver', path: name, message: `Waiver for ${name} must be an object.` });
+      continue;
+    }
+    const reason = typeof rawWaiver.reason === 'string' ? rawWaiver.reason.trim() : '';
+    const approvedBy = typeof rawWaiver.approvedBy === 'string' ? rawWaiver.approvedBy.trim() : '';
+    const approvedAt = typeof rawWaiver.approvedAt === 'string' ? rawWaiver.approvedAt.trim() : '';
+    if (!reason || !approvedBy || !isValidTimestamp(approvedAt)) {
+      drift.push({
+        code: 'invalid_migration_waiver', path: name,
+        message: `Waiver for ${name} needs reason, approvedBy and a valid approvedAt.`
+      });
+      continue;
+    }
+    waived[name] = { reason, approvedBy, approvedAt };
+  }
+  return Object.fromEntries(Object.entries(waived).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 function compareSchema(
@@ -369,6 +457,40 @@ export function verifyRelease(
     }
   }
 
+  const waivedInput = context.waivedMigrations ?? manifestInput.waivedMigrations;
+  const waivedMigrations = normalizeWaivedMigrations(waivedInput, migrations, drift);
+  const appliedNames = new Set(applied ? Object.keys(applied) : []);
+  if (migrations) {
+    if (applied && !(baselineMigration in applied)) {
+      add({
+        code: 'baseline_migration_not_applied', path: baselineMigration,
+        message: `Baseline migration ${baselineMigration} must be recorded in appliedMigrations.`
+      });
+    }
+    for (const name of Object.keys(waivedMigrations)) {
+      if (appliedNames.has(name)) {
+        add({
+          code: 'migration_waiver_conflict', path: name,
+          message: `Migration ${name} is both applied and waived.`
+        });
+      }
+      if (name === baselineMigration) {
+        add({
+          code: 'baseline_migration_waived', path: name,
+          message: `Baseline migration ${baselineMigration} cannot be waived.`
+        });
+      }
+    }
+    for (const name of Object.keys(migrations)) {
+      if (!appliedNames.has(name) && !(name in waivedMigrations)) {
+        add({
+          code: 'unapplied_migration', path: name,
+          message: `Migration ${name} is not recorded as applied or explicitly waived.`
+        });
+      }
+    }
+  }
+
   // Schema drift: compare expected/live schema hashes with candidate schema hashes.
   const thirdSchema = !thirdIsMigrations && schemaHashes ? normalizeSchemaMap(schemaHashes) : null;
   const candidateSchema = normalizeSchemaMap(context.candidateSchema ?? context.schemaHashes ?? thirdSchema);
@@ -382,10 +504,85 @@ export function verifyRelease(
   }
   compareSchema(expectedSchema, candidateSchema, drift);
 
-  // Flag defaults: missing keys mean off; unknown or invalid values are drift.
+  // Flag modes: productionFlags records the environment; envFlags is an optional live check.
   const flagInput = context.flagDefaults ?? manifestInput.flagDefaults;
   const { flags, drift: flagDrift } = normalizeFlagDefaults(flagInput);
   drift.push(...flagDrift);
+  const productionFlagInput = context.productionFlags ?? manifestInput.productionFlags;
+  let productionFlags: Record<ReleaseFeature, FlagMode> | null = null;
+  if (productionFlagInput === undefined || productionFlagInput === null) {
+    add({
+      code: 'production_flags_missing', path: 'productionFlags',
+      message: 'Production flag modes are required.'
+    });
+  } else {
+    const normalized = normalizeFlagMap(
+      productionFlagInput,
+      { invalidObject: 'production_flags_invalid', unknown: 'unknown_production_flag', invalid: 'invalid_production_flag' },
+      'Production flags must be an object.'
+    );
+    productionFlags = normalized.flags;
+    drift.push(...normalized.drift);
+    for (const feature of RELEASE_FEATURES) {
+      if (productionFlags[feature] !== flags[feature]) {
+        add({
+          code: 'env_flag_mismatch', path: feature, expected: flags[feature], actual: productionFlags[feature],
+          message: `Production flag ${feature} is ${productionFlags[feature]} but manifest expects ${flags[feature]}.`
+        });
+      }
+    }
+  }
+  const envFlagsInput = context.envFlags;
+  if (envFlagsInput !== undefined && envFlagsInput !== null) {
+    const normalizedEnv = normalizeFlagMap(
+      envFlagsInput,
+      { invalidObject: 'env_flags_invalid', unknown: 'unknown_env_flag', invalid: 'invalid_env_flag' },
+      'Environment flags must be an object.'
+    );
+    drift.push(...normalizedEnv.drift);
+    for (const feature of RELEASE_FEATURES) {
+      if (normalizedEnv.flags[feature] !== flags[feature]) {
+        add({
+          code: 'env_flag_mismatch', path: feature, expected: flags[feature], actual: normalizedEnv.flags[feature],
+          message: `Environment flag ${feature} is ${normalizedEnv.flags[feature]} but manifest expects ${flags[feature]}.`
+        });
+      }
+      if (productionFlags && normalizedEnv.flags[feature] !== productionFlags[feature]) {
+        add({
+          code: 'production_flags_drift', path: feature, expected: productionFlags[feature], actual: normalizedEnv.flags[feature],
+          message: `Environment flag ${feature} is ${normalizedEnv.flags[feature]} but productionFlags records ${productionFlags[feature]}.`
+        });
+      }
+    }
+  } else if (context.requireEnvFlags === true) {
+    add({
+      code: 'env_flags_missing',
+      message: 'Environment flag comparison was requested but envFlags were not provided.'
+    });
+  }
+
+  // Release identity, production branch, deployment record and promotion hold.
+  const productionBranchRaw = context.productionBranch ?? manifestInput.productionBranch;
+  const productionBranch = typeof productionBranchRaw === 'string' ? productionBranchRaw.trim() : '';
+  if (!productionBranch) {
+    add({ code: 'production_branch_missing', path: 'productionBranch', message: 'Production branch is required.' });
+  }
+  const candidateDeploymentRaw = context.candidateDeployment ?? manifestInput.candidateDeployment;
+  const candidateDeployment = typeof candidateDeploymentRaw === 'string' ? candidateDeploymentRaw.trim() : '';
+  if (!candidateDeployment) {
+    add({ code: 'candidate_deployment_missing', path: 'candidateDeployment', message: 'Candidate deployment is required.' });
+  }
+  const holdRaw = context.promotionHold ?? manifestInput.promotionHold;
+  if (holdRaw !== undefined && typeof holdRaw !== 'boolean') {
+    add({ code: 'promotion_hold_invalid', path: 'promotionHold', message: 'promotionHold must be a boolean.' });
+  } else if (holdRaw === true) {
+    add({ code: 'promotion_held', path: 'promotionHold', message: 'Promotion is held pending owner approval.' });
+  }
+  const decisionRaw = context.promotionDecision ?? manifestInput.promotionDecision;
+  if (decisionRaw !== undefined && decisionRaw !== null
+    && (typeof decisionRaw !== 'string' || decisionRaw.trim().length === 0)) {
+    add({ code: 'promotion_decision_invalid', path: 'promotionDecision', message: 'promotionDecision must be a non-empty string when present.' });
+  }
 
   // Required manifest fields.
   const parentInput = context.parentDeployment ?? manifestInput.parentDeployment;
@@ -418,13 +615,19 @@ export function verifyRelease(
 
   const manifest: ReleaseManifest = {
     version: 1,
+    productionBranch,
+    candidateDeployment,
+    promotionHold: holdRaw === true,
+    ...(typeof decisionRaw === 'string' && decisionRaw.trim() ? { promotionDecision: decisionRaw.trim() } : {}),
     commit,
     liveSha: liveCommit,
     parentDeployment,
     baselineMigration,
     appliedMigrations: applied ?? {},
+    waivedMigrations,
     migrations,
     flagDefaults: flags,
+    ...(productionFlags ? { productionFlags } : {}),
     testReports,
     signOff
   };

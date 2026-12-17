@@ -41,9 +41,41 @@ test('a manual signed-in fixture refuses production, unconfigured and malformed 
   }
 });
 
-test('the code-only rollout branch runs CI without deploying to the connected Vercel project', () => {
+test('the release hold disables Vercel auto-deploys and runs browser and CI checks', () => {
   const config = JSON.parse(read('web/vercel.json'));
-  assert.deepEqual(config.git.deploymentEnabled, { 'own/studio-desk-rollout': false, 'own/desk-v2-*': false });
-  assert.match(read('.github/workflows/web-browser.yml'), /branches: \[web, 'own\/studio-desk-rollout'\]/);
+  assert.deepEqual(config.git.deploymentEnabled, {
+    'own/studio-desk-rollout': false,
+    'own/desk-v2-*': false,
+    'own/followup-release': false
+  });
+  assert.match(read('.github/workflows/web-browser.yml'), /branches: \[web, 'own\/studio-desk-rollout', 'own\/followup-release'\]/);
   assert.match(read('.github/workflows/web-ci.yml'), /'own\/\*\*'/);
+  assert.match(read('.github/workflows/web-ci.yml'), /refs\/heads\/own\/followup-release/);
+});
+
+test('the CI release gate fails closed when the production env flag variable is missing', () => {
+  const workflow = read('.github/workflows/web-ci.yml');
+  assert.match(workflow, /RELEASE_CHECK_ENV_FLAGS: '1'/);
+  assert.doesNotMatch(workflow, /RELEASE_ENV_FLAGS_JSON\s*!=\s*''/);
+  assert.match(workflow, /RELEASE_ENV_FLAGS: \$\{\{ vars\.RELEASE_ENV_FLAGS_JSON \}\}/);
+  assert.match(workflow, /if \[ -z "\$RELEASE_ENV_FLAGS" \]; then/);
+  assert.match(workflow, /Repository variable RELEASE_ENV_FLAGS_JSON is missing or empty\./);
+});
+
+test('the release manifest keeps the rollout held and records the branch and deployments', () => {
+  const manifest = JSON.parse(read('ops/release-manifest.json'));
+  assert.equal(manifest.productionBranch, 'own/followup-release');
+  assert.equal(manifest.commit, '761f8a597f7d6280990175f62c4d9eff40638b29');
+  assert.equal(manifest.liveSha, 'bc8ac733e9d063d6d4c99c39a21646018b1fec18');
+  assert.equal(manifest.parentDeployment, 'dpl_B2uBdtzW7TmzhQA45HUu8JZheqBs');
+  assert.equal(manifest.candidateDeployment, 'dpl_DiBWucUZ4GRyHZh4WPnxPpG9skrs');
+  assert.equal(manifest.promotionHold, true);
+  assert.match(manifest.promotionDecision, /held/);
+  assert.equal(manifest.signOff.status, 'pending');
+  assert.equal(manifest.signOff.approvedAt, null);
+  assert.deepEqual(manifest.productionFlags, manifest.flagDefaults);
+  assert.deepEqual(manifest.waivedMigrations, {});
+  for (const name of Object.keys(manifest.migrations).filter((entry) => entry.startsWith('20261219'))) {
+    assert.equal(name in manifest.appliedMigrations, false, name);
+  }
 });

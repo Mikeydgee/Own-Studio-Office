@@ -68,7 +68,13 @@ jobs:
       - name: Refresh and verify release manifest
         env:
           RELEASE_REQUIRE_ANCESTRY: '1'
+          RELEASE_CHECK_ENV_FLAGS: '1'
+          RELEASE_ENV_FLAGS: ${{ vars.RELEASE_ENV_FLAGS_JSON }}
         run: |
+          if [ -z "$RELEASE_ENV_FLAGS" ]; then
+            echo "::error::Repository variable RELEASE_ENV_FLAGS_JSON is missing or empty."
+            exit 1
+          fi
           node ops/verify-release.mjs --write
           node ops/verify-release.mjs
       - name: Upload release manifest

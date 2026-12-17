@@ -10,6 +10,7 @@ export type {
   ReleaseFeature,
   FlagMode,
   ReleaseSignOff,
+  MigrationWaiver,
   ReleaseManifest,
   ReleaseManifestInput,
   MigrationHashInput,

@@ -12,22 +12,31 @@ const CANDIDATE = 'a'.repeat(40);
 const LIVE = 'b'.repeat(40);
 const BASELINE_HASH = '1'.repeat(64);
 const NEW_HASH = '2'.repeat(64);
+const ROLLOUT_MIGRATION = '20261219000000_rollout_helpers.sql';
 const MIGRATIONS = {
   [BASELINE_MIGRATION]: BASELINE_HASH,
-  '20261219000000_rollout_helpers.sql': NEW_HASH
+  [ROLLOUT_MIGRATION]: NEW_HASH
 };
-const APPLIED = { [BASELINE_MIGRATION]: BASELINE_HASH };
+const APPLIED = {
+  [BASELINE_MIGRATION]: BASELINE_HASH,
+  [ROLLOUT_MIGRATION]: NEW_HASH
+};
 
 function baseContext(): ReleaseContext {
   return {
     manifest: {
+      productionBranch: 'own/followup-release',
       commit: CANDIDATE,
       liveSha: LIVE,
       parentDeployment: 'own-studio-desk@live',
+      candidateDeployment: 'dpl_candidate',
+      promotionHold: false,
+      promotionDecision: 'test',
       baselineMigration: BASELINE_MIGRATION,
       appliedMigrations: APPLIED,
       migrations: MIGRATIONS,
       flagDefaults: { F01: 'live', F02: 'pilot' },
+      productionFlags: { F01: 'live', F02: 'pilot' },
       testReports: ['web/tests/rollout-f01.test.ts'],
       signOff: {
         releaseLead: 'John',
@@ -67,6 +76,10 @@ test('F01 accepts a valid descendant release and returns the manifest shape', ()
   assert.equal(manifest.signOff.releaseLead, 'John');
   assert.equal(manifest.signOff.reviewer, 'Alex');
   assert.equal(manifest.signOff.status, 'approved');
+  assert.equal(manifest.productionBranch, 'own/followup-release');
+  assert.equal(manifest.candidateDeployment, 'dpl_candidate');
+  assert.equal(manifest.promotionHold, false);
+  assert.equal(manifest.productionFlags?.F01, 'live');
 });
 
 test('F01 is deterministic for the same inputs', () => {
@@ -173,6 +186,95 @@ test('F01 rejects commit mismatch and missing sign-off reviewer', () => {
     signOff: { releaseLead: 'John', reviewer: 'john' }
   };
   assert.ok(codes(verifyRelease(CANDIDATE, LIVE, MIGRATIONS, sameReviewer)).includes('reviewer_not_independent'));
+});
+
+test('F01 rejects pending sign-off or missing approval time', () => {
+  const pending = baseContext();
+  pending.manifest = {
+    ...pending.manifest!,
+    signOff: { releaseLead: 'John', reviewer: 'Alex', approvedAt: '2026-12-16T00:00:00.000Z', status: 'pending' }
+  };
+  const pendingResult = verifyRelease(CANDIDATE, LIVE, MIGRATIONS, pending);
+  assert.equal(pendingResult.ok, false);
+  assert.ok(codes(pendingResult).includes('sign_off_not_approved'));
+
+  const noTime = baseContext();
+  noTime.manifest = {
+    ...noTime.manifest!,
+    signOff: { releaseLead: 'John', reviewer: 'Alex', approvedAt: null, status: 'approved' }
+  };
+  const noTimeResult = verifyRelease(CANDIDATE, LIVE, MIGRATIONS, noTime);
+  assert.equal(noTimeResult.ok, false);
+  assert.ok(codes(noTimeResult).includes('sign_off_approved_at_missing'));
+});
+
+test('F01 rejects unapplied migrations unless they are explicitly waived', () => {
+  const unapplied = baseContext();
+  unapplied.appliedMigrations = { [BASELINE_MIGRATION]: BASELINE_HASH };
+  unapplied.manifest = { ...unapplied.manifest!, appliedMigrations: unapplied.appliedMigrations };
+  const unappliedResult = verifyRelease(CANDIDATE, LIVE, MIGRATIONS, unapplied);
+  assert.equal(unappliedResult.ok, false);
+  assert.ok(codes(unappliedResult).includes('unapplied_migration'));
+  assert.ok(unappliedResult.drift.some((item) => item.code === 'unapplied_migration' && item.path === ROLLOUT_MIGRATION));
+
+  const waived = baseContext();
+  waived.appliedMigrations = { [BASELINE_MIGRATION]: BASELINE_HASH };
+  waived.manifest = {
+    ...waived.manifest!,
+    appliedMigrations: waived.appliedMigrations,
+    waivedMigrations: {
+      [ROLLOUT_MIGRATION]: { reason: 'not needed for pilot', approvedBy: 'Owner', approvedAt: '2026-12-17T00:00:00.000Z' }
+    }
+  };
+  const waivedResult = verifyRelease(CANDIDATE, LIVE, MIGRATIONS, waived);
+  assert.equal(waivedResult.ok, true);
+  assert.deepEqual(waivedResult.manifest?.waivedMigrations, waived.manifest.waivedMigrations);
+
+  const invalid = baseContext();
+  invalid.appliedMigrations = { [BASELINE_MIGRATION]: BASELINE_HASH };
+  invalid.manifest = {
+    ...invalid.manifest!,
+    appliedMigrations: invalid.appliedMigrations,
+    waivedMigrations: { [ROLLOUT_MIGRATION]: { reason: '', approvedBy: '', approvedAt: 'later' } }
+  };
+  assert.ok(codes(verifyRelease(CANDIDATE, LIVE, MIGRATIONS, invalid)).includes('invalid_migration_waiver'));
+
+  const baselineWaived = baseContext();
+  baselineWaived.appliedMigrations = { [ROLLOUT_MIGRATION]: NEW_HASH };
+  baselineWaived.manifest = {
+    ...baselineWaived.manifest!,
+    appliedMigrations: baselineWaived.appliedMigrations,
+    waivedMigrations: {
+      [BASELINE_MIGRATION]: { reason: 'skip baseline', approvedBy: 'Owner', approvedAt: '2026-12-17T00:00:00.000Z' }
+    }
+  };
+  const baselineResult = verifyRelease(CANDIDATE, LIVE, MIGRATIONS, baselineWaived);
+  assert.ok(codes(baselineResult).includes('baseline_migration_not_applied'));
+  assert.ok(codes(baselineResult).includes('baseline_migration_waived'));
+});
+
+test('F01 rejects flag drift, a production hold and missing release identity', () => {
+  const recordedMismatch = baseContext();
+  recordedMismatch.manifest = { ...recordedMismatch.manifest!, productionFlags: { F01: 'off' } };
+  assert.ok(codes(verifyRelease(CANDIDATE, LIVE, MIGRATIONS, recordedMismatch)).includes('env_flag_mismatch'));
+
+  const envMismatch = baseContext();
+  envMismatch.envFlags = { F01: 'off', F02: 'pilot' };
+  assert.ok(codes(verifyRelease(CANDIDATE, LIVE, MIGRATIONS, envMismatch)).includes('env_flag_mismatch'));
+
+  const envRequired = baseContext();
+  envRequired.requireEnvFlags = true;
+  assert.ok(codes(verifyRelease(CANDIDATE, LIVE, MIGRATIONS, envRequired)).includes('env_flags_missing'));
+
+  const held = baseContext();
+  held.manifest = { ...held.manifest!, promotionHold: true };
+  assert.ok(codes(verifyRelease(CANDIDATE, LIVE, MIGRATIONS, held)).includes('promotion_held'));
+
+  const noIdentity = baseContext();
+  noIdentity.manifest = { ...noIdentity.manifest!, productionBranch: '', candidateDeployment: '' };
+  const identityCodes = codes(verifyRelease(CANDIDATE, LIVE, MIGRATIONS, noIdentity));
+  assert.ok(identityCodes.includes('production_branch_missing'));
+  assert.ok(identityCodes.includes('candidate_deployment_missing'));
 });
 
 test('F01 verifyReleaseManifest returns the manifest or the drift list', () => {
