@@ -65,7 +65,7 @@ test('the CI release gate fails closed when the production env flag variable is 
 test('the release manifest keeps the rollout held and records the branch and deployments', () => {
   const manifest = JSON.parse(read('ops/release-manifest.json'));
   assert.equal(manifest.productionBranch, 'own/followup-release');
-  assert.equal(manifest.commit, '761f8a597f7d6280990175f62c4d9eff40638b29');
+  assert.equal(manifest.commit, 'b22f525b0d5ca2f8ff93e8cbc3f8e708d0b93d0c');
   assert.equal(manifest.liveSha, 'bc8ac733e9d063d6d4c99c39a21646018b1fec18');
   assert.equal(manifest.parentDeployment, 'dpl_B2uBdtzW7TmzhQA45HUu8JZheqBs');
   assert.equal(manifest.candidateDeployment, 'dpl_DiBWucUZ4GRyHZh4WPnxPpG9skrs');
