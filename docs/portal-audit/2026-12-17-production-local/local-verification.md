@@ -45,7 +45,8 @@ That `.local` workaround is environment-only and untracked; it is not part of th
    Result: 128 packages installed, 0 vulnerabilities. No tracked source change.
 2. **Browser system libraries/fonts fix.** Playwright Chromium binary was downloaded with `npx playwright install chromium`, but the first run failed with missing `libglib-2.0.so.0`, then with missing fontconfig/fonts (`SkFontMgr_FontConfigInterface.cpp: Not implemented`). On this rootless container the libraries/fonts were extracted locally and selected with `LD_LIBRARY_PATH`/`FONTCONFIG_FILE` as shown above. On a normal machine, `npx playwright install --with-deps chromium` handles both.
 3. **No missing app env.** The production build and both e2e suites needed no hosted `.env` values. The browser fixtures intentionally refuse to start if `.env`, `.env.local`, `.env.development` or `.env.development.local` exists in `web/`.
-4. **Generated manifest change.** The CI-equivalent release gate runs `node ops/verify-release.mjs --write`, which refreshed `ops/release-manifest.json` `commit` from `761f8a59...` to local HEAD `b22f525b...`. This is an uncommitted generated change from the gate run. `promotionHold`, sign-off, applied migrations and all flags were preserved.
+4. **Generated manifest change.** The CI-equivalent release gate runs `node ops/verify-release.mjs --write`, which refreshed `ops/release-manifest.json` `commit` from `761f8a59...` to local HEAD `b22f525b...`. `promotionHold`, sign-off, applied migrations and all flags were preserved. This manifest update, the audit artifacts and the test update below were committed in `1a1d48ac`.
+5. **Stale manifest assertion fixed in tests.** After the manifest `commit` update, the first full `npm test` run failed one assertion in `web/tests/release-readiness.test.ts`: it expected `commit` `761f8a59...` and got `b22f525b...`. The test now expects `b22f525b0d5ca2f8ff93e8cbc3f8e708d0b93d0c`. No app source changed.
 
 ## 3. Exact local commands (GitHub Actions-free)
 
@@ -72,6 +73,12 @@ export RELEASE_CHECK_ENV_FLAGS=1
 export RELEASE_ENV_FLAGS="$FLAGS"
 node ops/verify-release.mjs --write
 node ops/verify-release.mjs --json
+
+# 4. Remaining local CI checks
+cd web
+npm run db:check
+npm test
+npm run test:integration:context
 ```
 
 The `$FLAGS` JSON is the local equivalent of the GitHub repository variable `RELEASE_ENV_FLAGS_JSON` (all F01–F28 are `off`). On a machine that has the variable set elsewhere, the same 28-key JSON is required; an empty value must fail closed.
@@ -88,6 +95,9 @@ The `$FLAGS` JSON is the local equivalent of the GitHub repository variable `REL
 | Focused release tests | Exit 0; **25 passed**, 0 failed |
 | `node ops/verify-release.mjs --write` | Refreshed manifest `commit` to `b22f525b...`; then gate verification reported the human-only errors below (exit 1) |
 | `node ops/verify-release.mjs --json` | Exit 1; `ok: false`; no ancestry error; no missing/mismatch env-flag error; errors are only the human gates below |
+| `cd web && npm run db:check` | Exit 0; **1 passed**, 0 failed |
+| `cd web && npm test` | First run: **695 passed, 1 failed** (`tests/release-readiness.test.ts`: expected `761f8a59...`, got `b22f525b...`). After the stale assertion fix: **696 passed**, 0 failed |
+| `cd web && npm run test:integration:context` | Exit 0; **6 passed**, 0 failed |
 
 ### Release-gate output (exact errors)
 
@@ -119,6 +129,7 @@ Local evidence copy: `.audit/local-release-gate.json` (untracked).
 - The production branch builds without GitHub-hosted CI or hosted env variables.
 - Both browser suites launch and pass with synthetic loopback fixtures, including accessibility/overflow checks in the public/demo suite and owner/staff/client role flows in the signed-in suite.
 - Typecheck and 25 focused release tests pass.
+- The remaining local CI checks pass: `npm run db:check` (1 test), `npm test` (696 tests after the stale manifest assertion fix) and `npm run test:integration:context` (6 tests).
 - The release gate with Git ancestry and env flags enabled reaches the real release checks and stops only at the three human-only gates (promotion hold, pending sign-off, eight unapplied migrations). It did not stop on missing env data, flag drift, path assumptions or ancestry.
 - Six portal-audit lane reports, the lead report and the delivery plan exist on disk under `docs/portal-audit/2026-12-17-production-local/`.
 
@@ -126,7 +137,7 @@ Local evidence copy: `.audit/local-release-gate.json` (untracked).
 - Production Supabase migration history, RLS/policy state, backups/PITR and real records were not queried.
 - Hosted authenticated UI, real provider sends (Resend, Google Calendar, DeepSeek, Mem0, Vercel), production logs and analytics were not used.
 - Browser runs were loopback fixtures, not a live production visual review.
-- Full `npm test`, `npm run db:check` and `test:integration:context` were not rerun in this pass; prior audit docs retain earlier focused evidence.
+- `npm test`, `npm run db:check` and `test:integration:context` ran against local test fixtures, not production Supabase or hosted services.
 
 ## 6. Human-only gates: exact steps to clear the release
 
