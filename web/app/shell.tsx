@@ -14,6 +14,7 @@ import { MichaelChatPanel } from './michael-chat/panel';
 import { showRobinHome } from '../lib/robin-home';
 import { RememberWorkspace } from './workspace-return';
 import { MobileNav, type MobileNavItem } from './mobile-nav';
+import { navigationFor } from '../lib/navigation';
 
 export function Wordmark() {
   return <div className="brand">
@@ -33,8 +34,8 @@ async function signedInAccount() {
   }
 }
 
-export async function Shell({ active, owner, preview, email, viewer, inlineChat = false, focusedQueue = false, children }: {
-  active: 'desk' | 'work-queue' | 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; focusedQueue?: boolean; children: ReactNode;
+export async function Shell({ active, owner, preview, email, viewer, inlineChat = false, focusedQueue = false, returnKey, children }: {
+  active: 'desk' | 'work-queue' | 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security' | 'approvals' | 'studio-ai' | 'studio-services' | 'capacity'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; focusedQueue?: boolean; returnKey?: string; children: ReactNode;
 }) {
   const badges: NavBadges = preview ? {} : await loadNavBadges();
   const account = !preview && (!email || !viewer) ? await signedInAccount() : undefined;
@@ -42,6 +43,10 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
   const accountId = viewer ?? account?.uid;
   const robinPilot = !preview && showRobinHome(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, {});
   const activeItem = active;
+  const navRouteId = active === 'desk' ? 'today' : active === 'work-queue' ? 'work' : active === 'brief' ? 'today' : active;
+  const nav = navigationFor({ uid: accountId ?? 'preview', role: owner ? 'owner' : 'staff', enabled: true, aal: 'aal2' }, navRouteId, returnKey ?? null, { env: process.env });
+  const navAllowed = new Set(nav.ok ? nav.destinations.flatMap((destination) => destination.children).flatMap((child) => child.routeIds) : []);
+  const canOpen = (routeId: string) => navAllowed.has(routeId);
   const items = [
     ...(robinPilot ? [
       { key: 'desk', label: 'Desk', icon: CalendarDays, path: '/' },
@@ -49,6 +54,8 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
     ] : [{ key: 'today', label: inlineChat ? 'Desk' : 'Today',
       icon: CalendarDays, path: preview ? '/preview' : '/' }]),
     ...(owner ? [{ key: 'brief' as const, label: 'Studio brief', icon: FileText, path: preview ? '/preview?view=brief' : '/brief' }] : []),
+    ...(!preview && owner && canOpen('approvals') ? [{ key: 'approvals' as const, label: 'Approvals', icon: ListTodo, path: '/approvals' }] : []),
+    ...(!preview && canOpen('capacity') ? [{ key: 'capacity' as const, label: 'Capacity', icon: CalendarClock, path: '/projects/capacity' }] : []),
     { key: 'office', label: 'Office', icon: LayoutGrid, path: preview ? '/preview?view=office' : '/office' },
     ...(owner && !preview ? [{ key: 'team' as const, label: 'Team', icon: MessagesSquare, path: '/team' }] : []),
     ...(!preview ? [{ key: 'bookings' as const, label: 'Bookings', icon: CalendarClock, path: '/bookings' }] : []),
@@ -63,6 +70,8 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
     ...(!preview ? [{ key: 'knowledge' as const, label: 'Knowledge', icon: BookOpen, path: '/knowledge' }] : []),
     ...(!preview ? [{ key: 'templates' as const, label: 'Templates', icon: Mail, path: '/templates' }] : []),
     ...(owner && !preview ? [{ key: 'own-site', label: 'own.site', icon: Globe, path: '/own.site' }] : []),
+    ...(!preview && owner && canOpen('studio-ai') ? [{ key: 'studio-ai' as const, label: 'AI controls', icon: Settings, path: '/studio/ai' }] : []),
+    ...(!preview && owner && canOpen('studio-services') ? [{ key: 'studio-services' as const, label: 'Services & pricing', icon: FileText, path: '/studio/services' }] : []),
     ...(owner ? [{ key: 'integrations', label: 'Integrations', icon: Plug, path: preview ? '/preview?view=integrations' : '/integrations' }] : []),
     ...(!preview ? [{ key: 'security' as const, label: 'Security', icon: ShieldCheck, path: '/security' }] : [])
   ];
@@ -76,10 +85,10 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
   const phonePrimary = pick(robinPilot ? ownerPrimary : preview ? ['today'] : ['today', 'projects']);
   // One tools drawer, with headings for scanning rather than more expandable menus.
   const toolGroups = [
-    { label: 'Studio work', keys: ['brief', 'office', 'team', 'bookings', 'enquiries', 'questions', 'follow-ups'] },
+    { label: 'Studio work', keys: ['brief', 'approvals', 'capacity', 'office', 'team', 'bookings', 'enquiries', 'questions', 'follow-ups'] },
     { label: 'Money and orders', keys: ['finance', 'sourcing', 'growth'] },
     { label: 'Studio records', keys: ['customers', 'knowledge', 'templates', 'own-site'] },
-    { label: 'Settings', keys: ['integrations', 'security'] }
+    { label: 'Settings', keys: ['studio-ai', 'studio-services', 'integrations', 'security'] }
   ];
   const groupsFor = (pinned: typeof items) => toolGroups
     .map(({ label, keys }) => ({ label, items: pick(keys).filter((item) => !pinned.includes(item)) }))
@@ -146,6 +155,7 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
     <main id="main" className="workspace" tabIndex={-1}>
       {preview && <p className="notice">Sample workspace</p>}
       {owner && !preview && !focusedQueue && <OwnerNoticeBar />}
+      {!preview && nav.back && <Link className="text-link" href={nav.back.href}>{nav.back.label}</Link>}
       {children}
     </main>
     {owner && !preview && !inlineChat && !focusedQueue && <MichaelChatPanel />}

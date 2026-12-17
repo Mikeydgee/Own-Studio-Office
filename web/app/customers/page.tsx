@@ -6,6 +6,10 @@ import { getEnquiries } from '../../lib/enquiries';
 import type { Followup } from '../../lib/followups';
 import { londonToday, type Opportunity } from '../../lib/growth';
 import type { StudioQuestion } from '../../lib/questions';
+import { featureVisible } from '../../lib/rollout/flags';
+import {
+  askStudio, buildTimeline, scopeKey, type StudioScope, type TimelineEvent
+} from '../../lib/rollout/f08-client-timeline';
 import { Shell } from '../shell';
 import { CustomerDirectory } from './directory';
 import { SavedClients } from './saved-clients';
@@ -15,21 +19,203 @@ import { CustomerView, LookupForm } from './view';
 
 export const dynamic = 'force-dynamic';
 
-export default async function CustomerPage({ searchParams }: {
-  searchParams: Promise<{ name?: string; email?: string; notice?: string }>;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const timelineKinds = new Set<TimelineEvent['kind']>([
+  'enquiry', 'meeting', 'approval', 'document', 'promise', 'message', 'payment',
+  'handover', 'task', 'note', 'decision', 'variation', 'other'
+]);
+
+interface TimelinePanelData {
+  enabled: boolean;
+  projects: Array<{ id: string; title: string }>;
+  timeline: ReturnType<typeof buildTimeline> | null;
+  answer: ReturnType<typeof askStudio> | null;
+  question: string;
+  selectedProjectId: string | null;
+  error: boolean;
+}
+
+function SafeLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return href.startsWith('/') ? <Link href={href}>{children}</Link> : <span>{children}</span>;
+}
+
+function TimelinePanel({ data, name, email }: {
+  data: TimelinePanelData; name?: string; email?: string;
 }) {
-  const { db, owner } = await requireMember();
+  if (!data.enabled) {
+    return <section className="panel" aria-labelledby="rollout-timeline-title">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Client timeline</p><h2 id="rollout-timeline-title">Ask Robin</h2></div>
+      </div>
+      <div className="project-card-body">
+        <p>F08 client timeline and Ask Robin is not enabled for this workspace.</p>
+      </div>
+    </section>;
+  }
+
+  const events = data.timeline?.events ?? [];
+  const answer = data.answer;
+  return <section className="panel" aria-labelledby="rollout-timeline-title">
+    <div className="panel-heading">
+      <div><p className="eyebrow">Client timeline · F08</p><h2 id="rollout-timeline-title">Ask Robin</h2></div>
+      <span className="status">{events.length} {events.length === 1 ? 'event' : 'events'}</span>
+    </div>
+    <div className="project-card-body">
+      {data.error && <p className="notice" role="alert">Timeline records could not be loaded. Refresh to try again.</p>}
+      {data.projects.length === 0
+        ? <p className="customer-hint">No projects are available for a scoped timeline yet.</p>
+        : <form action="/customers" method="get" className="stack">
+          {name && <input type="hidden" name="name" value={name} />}
+          {email && <input type="hidden" name="email" value={email} />}
+          <label>Project
+            <select name="project" defaultValue={data.selectedProjectId ?? ''}>
+              <option value="">All projects in scope</option>
+              {data.projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+            </select>
+          </label>
+          <label>Ask about this client or project
+            <input name="ask" defaultValue={data.question} maxLength={500} placeholder="What did we promise, approve or decide?" />
+          </label>
+          <button className="button secondary" type="submit">Ask Robin</button>
+          <p className="customer-hint">Answers use only dated records in the selected scope. A proposed action is a preview and is never created automatically.</p>
+        </form>}
+
+      {answer && <div className="panel" aria-label="Ask Robin answer">
+        <div className="project-card-body">
+          <h3>Answer</h3>
+          <p>{answer.answer}</p>
+          {answer.status !== 'answered' && <p className="muted">Status: {answer.status}{answer.reason ? ` (${answer.reason})` : ''}</p>}
+          {answer.needsSelection && answer.needsSelection.length > 0 && <ul>
+            {answer.needsSelection.map((project) => <li key={project.id}>{project.title}</li>)}
+          </ul>}
+          {answer.citations.length > 0 && <>
+            <h4>Dated citations</h4>
+            <ul>{answer.citations.map((citation) => <li key={citation.eventId}>
+              <time dateTime={citation.occurredAt}>{citation.date}</time>{' '}
+              <SafeLink href={citation.href}>{citation.title}</SafeLink>
+              <p>{citation.excerpt}</p>
+            </li>)}</ul>
+          </>}
+          {answer.contradictions.length > 0 && <>
+            <h4>Contradictions to check</h4>
+            <ul>{answer.contradictions.map((item) => <li key={item.claimKey}>
+              {item.claimKey}: {item.values.join(' / ')} (sources {item.sources.join(', ')})
+            </li>)}</ul>
+          </>}
+          {answer.proposedAction && <p><strong>Proposed action (preview only, not created):</strong> {answer.proposedAction.title}</p>}
+          {answer.requestInformation && <p>{answer.requestInformation.label}</p>}
+        </div>
+      </div>}
+
+      <h3>Timeline</h3>
+      {data.timeline && !data.timeline.ok && <p className="customer-hint">Timeline unavailable: {data.timeline.reason ?? 'scope denied'}.</p>}
+      {events.length > 0
+        ? <ol className="customer-timeline">{events.map((event) => <li className="customer-item" key={event.id}>
+          <div className="customer-item-body">
+            <div className="customer-item-top">
+              <span className="customer-kind">{event.kind}</span>
+              <time dateTime={event.occurredAt}>{event.occurredAt.slice(0, 10)}</time>
+            </div>
+            <SafeLink href={event.href ?? '#'}>{event.title}</SafeLink>
+            {event.summary && <p>{event.summary}</p>}
+          </div>
+        </li>)}</ol>
+        : <p className="customer-hint">No timeline events in this scope yet.</p>}
+      {data.timeline?.nextCursor && <p className="customer-hint">More records are available. Choose a project to narrow the timeline.</p>}
+      {data.timeline?.ambiguousIdentities && data.timeline.ambiguousIdentities.length > 0 && <p className="customer-hint">
+        Same-name clients are kept separate by project ID.
+      </p>}
+    </div>
+  </section>;
+}
+
+export default async function CustomerPage({ searchParams }: {
+  searchParams: Promise<{ name?: string; email?: string; notice?: string; project?: string; ask?: string }>;
+}) {
+  const { db, owner, uid, aal } = await requireMember();
   if (!owner) redirect('/?notice=denied');
   const params = await searchParams;
   const name = String(params.name ?? '').trim().slice(0, 120);
   const email = String(params.email ?? '').trim().toLowerCase().slice(0, 254);
   const today = londonToday();
+  const actor = { uid, role: owner ? 'owner' as const : 'staff' as const, owner, enabled: true, aal };
+  const f08 = featureVisible('F08', actor, process.env);
+  const projectParam = typeof params.project === 'string' && uuidPattern.test(params.project) ? params.project : null;
+  const askQuestion = typeof params.ask === 'string' ? params.ask.trim().slice(0, 500) : '';
+
+  const loadTimeline = async (projects: Array<{ id: string; title: string }>): Promise<TimelinePanelData> => {
+    if (!f08) {
+      return { enabled: false, projects: [], timeline: null, answer: null, question: askQuestion, selectedProjectId: null, error: false };
+    }
+    const projectIds = [...new Set(projects.map((project) => project.id).filter(Boolean))];
+    let rows: Array<{
+      id: string; project_id: string | null; client_id: string | null; enquiry_id: string | null;
+      kind: string; source_ref: string; source_id: string; occurred_at: string; title: string;
+      summary: string | null; evidence: unknown; visibility: string; revision: number;
+    }> = [];
+    let error = false;
+    if (projectIds.length > 0) {
+      const result = await db.from('studio_timeline_event')
+        .select('id,project_id,client_id,enquiry_id,kind,source_ref,source_id,occurred_at,title,summary,evidence,visibility,revision')
+        .in('project_id', projectIds)
+        .order('occurred_at', { ascending: false }).order('id', { ascending: false }).limit(500);
+      if (result.error) error = true;
+      else rows = (result.data ?? []) as typeof rows;
+    }
+    const events: TimelineEvent[] = rows.flatMap((row) => {
+      if (!row.project_id || !projectIds.includes(row.project_id)) return [];
+      const evidence = row.evidence && typeof row.evidence === 'object' && !Array.isArray(row.evidence)
+        ? row.evidence as Record<string, unknown> : {};
+      const visibility = row.visibility === 'client' || row.visibility === 'staff' || row.visibility === 'owner'
+        ? row.visibility : 'staff';
+      const href = typeof evidence.href === 'string' && evidence.href.startsWith('/')
+        ? evidence.href
+        : `/records/${encodeURIComponent(row.source_ref)}/${encodeURIComponent(row.source_id)}`;
+      return [{
+        id: row.id,
+        projectId: row.project_id,
+        clientId: row.client_id,
+        enquiryId: row.enquiry_id,
+        kind: timelineKinds.has(row.kind as TimelineEvent['kind']) ? row.kind as TimelineEvent['kind'] : 'other',
+        occurredAt: row.occurred_at,
+        title: row.title,
+        summary: row.summary,
+        sourceRef: row.source_ref,
+        sourceId: row.source_id,
+        href,
+        visibility,
+        ownerOnly: visibility === 'owner',
+        data: evidence
+      }];
+    });
+    const scope: StudioScope = {
+      projectIds,
+      viewer: {
+        uid, role: owner ? 'owner' : 'staff', enabled: true, aal,
+        canViewFinance: owner, canViewTeamNotes: owner
+      },
+      scopeVersion: '1'
+    };
+    const selectedProjectId = projectParam && projectIds.includes(projectParam) ? projectParam : null;
+    const timeline = buildTimeline(events, scope, { projectId: selectedProjectId ?? undefined, limit: 30 });
+    const answer = askQuestion
+      ? askStudio(scope, askQuestion, scopeKey(scope), {
+        events, now: new Date().toISOString(), selectedProjectId,
+        availableProjects: projects, requiresSelection: false
+      })
+      : null;
+    return { enabled: true, projects, timeline, answer, question: askQuestion, selectedProjectId, error };
+  };
 
   if (!name && !email) {
     const [directory, savedClients] = await Promise.all([
       readClientDirectory(db),
       readSavedClients(db)
     ]);
+    const timelineProjects = f08
+      ? await db.from('studio_projects').select('id,title').order('updated_at', { ascending: false }).limit(200)
+      : null;
+    const timelineData = await loadTimeline((timelineProjects?.data ?? []) as Array<{ id: string; title: string }>);
     return <Shell active="customers" owner>
       <header className="page-heading customer-head">
         <div><p className="eyebrow">Studio records</p><h1>Clients<span className="period">.</span></h1>
@@ -48,6 +234,7 @@ export default async function CustomerPage({ searchParams }: {
           </details>
         </div>
       </section>
+      <TimelinePanel data={timelineData} />
     </Shell>;
   }
 
@@ -106,8 +293,10 @@ export default async function CustomerPage({ searchParams }: {
 
   const unavailable = Boolean(projects.error || questions.error || followups.error || leads.error
     || outbox.error || inbound.error);
+  const timelineData = await loadTimeline(profile.projects.map((project) => ({ id: project.id, title: project.title })));
 
   return <Shell active="customers" owner>
     <CustomerView profile={profile} today={today} unavailable={unavailable} emailNotice={params.notice} />
+    <TimelinePanel data={timelineData} name={profile.name} email={profile.email ?? undefined} />
   </Shell>;
 }

@@ -24,6 +24,11 @@ export function OwnerBriefing({ counts, waitingTaskQuestions = [], tasks = [], r
     <div className="briefing-intro">
       <p className="eyebrow">Owner briefing · {day.format(now)}</p>
       <h2 id="briefing-title">{greeting}, John.</h2>
+      {root === '/' && <p className="briefing-links">
+        <Link className="text-link" href="/brief">Open Studio brief</Link>
+        {' · '}
+        <Link className="text-link" href="/approvals">Open approvals</Link>
+      </p>}
       <p className="briefing-line" role={counts.unavailable ? 'alert' : undefined}>
         {briefingLine(counts, waitingTaskQuestions.length)}
       </p>

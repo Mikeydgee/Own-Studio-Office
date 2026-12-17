@@ -7,8 +7,9 @@ import {
 import { bookingDiaryHref, bookingDiaryViews, readBookingDiary, type BookingDiaryRow, type BookingDiaryView } from '../../lib/booking-diary';
 import { systemClient } from '../../lib/supabase';
 import { bookingMailEvidence } from '../../lib/commercial';
+import { featureVisible } from '../../lib/rollout/flags';
 import { Shell } from '../shell';
-import { decideReschedule, repairAllBookingCalendarSync, repairBookingCalendarSync, updateBooking } from './actions';
+import { approveBrief, captureConsultation, decideReschedule, repairAllBookingCalendarSync, repairBookingCalendarSync, updateBooking } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +39,12 @@ const notices: Record<string, string> = {
   denied: 'Only the studio owner can confirm, cancel or move bookings.',
   invalid: 'That booking cannot be changed.',
   missing: 'That booking was not found.',
-  failed: 'The booking could not be updated. Try again.'
+  failed: 'The booking could not be updated. Try again.',
+  'consultation-saved': 'Consultation notes saved as a reviewable brief draft. No unverified dimension became a survey value.',
+  'consultation-failed': 'The consultation could not be saved. Check the notes, consent reference and audio permission.',
+  'brief-approved': 'Brief revision approved. It can now be used for a proposal.',
+  'brief-failed': 'The brief could not be approved.',
+  'feature-off': 'That feature is not enabled for this session.'
 };
 
 interface MailReceipt {
@@ -127,7 +133,10 @@ export default async function BookingsPage({ searchParams }: {
     synced?: string; not_connected?: string; failed?: string; view?: string; page?: string;
   }>;
 }) {
-  const { db, owner } = await requireMember();
+  const member = await requireMember();
+  const { db, owner, uid, aal } = member;
+  const actor = { uid, role: owner ? 'owner' as const : 'staff' as const, owner, enabled: true, aal: aal ?? null };
+  const f11 = featureVisible('F11', actor);
   const { notice, calendar, email, result, synced, not_connected: notConnected, failed, view, page } = await searchParams;
   const outcome = outcomeNotice(notice, calendar, email)
     ?? (notice === 'calendar-repaired' ? calendarRepairNotice(result) : null)
@@ -137,6 +146,12 @@ export default async function BookingsPage({ searchParams }: {
     ?? (notice === 'calendar-sync-none' ? { text: 'No calendar repairs were available to run.', tone: 'status' as const } : null);
   const diary = await readBookingDiary(systemClient(), { view, page });
   const { rows, error, requestCount, repairCount } = diary;
+  const [consultationsResult, briefsResult] = await Promise.all([
+    db.from('studio_consultation').select('*').order('created_at', { ascending: false }).limit(20),
+    db.from('studio_brief_revision').select('*').order('created_at', { ascending: false }).limit(20)
+  ]);
+  const consultations = (consultationsResult.data ?? []) as Record<string, unknown>[];
+  const briefs = (briefsResult.data ?? []) as Record<string, unknown>[];
   const receiptResult = owner && rows.length ? await db.rpc('studio_booking_mail_receipts', {
     p_bookings: rows.map((row) => row.id)
   }) : null;
@@ -186,6 +201,49 @@ export default async function BookingsPage({ searchParams }: {
           : 'Status is based on the last saved result, not a live Google Calendar check. '}
         A repair never sends a client email.
       </p>
+    </section>
+
+    <section className="panel" id="consultations" aria-labelledby="consultations-title">
+      <div className="panel-heading"><div><p className="eyebrow">F11 · Consultation capture</p><h2 id="consultations-title">Structured brief</h2></div></div>
+      {!f11 ? <p className="muted">F11 consultation capture is not enabled for this session.</p> : <>
+        <p className="muted">Notes are always available. Audio needs recorded permission, purpose, retention, participant consent and an approved provider; otherwise the notes-only capture is kept. Unverified dimensions stay unverified until a confirmed survey.</p>
+        {consultations.length > 0 ? <ul className="quote-document-list">{consultations.map((row) => <li key={String(row.id)}>
+          <div><strong>Consultation {String(row.id).slice(0, 8)} · {String(row.state)}</strong>
+            <small>Consent {String(row.consent_ref ?? '—')} · source {String(row.source_hash ?? '').slice(0, 12)}</small></div>
+          <span className="status" data-status={row.state === 'approved' ? 'done' : row.state === 'failed' ? 'failed' : 'attention'}>{String(row.state)}</span>
+        </li>)}</ul> : <p className="muted">No consultations captured yet.</p>}
+        {briefs.length > 0 && <details><summary>Brief revisions and gaps</summary><ul className="project-activity">{briefs.map((row) => <li key={String(row.id)}>
+          Brief v{String(row.version)} · {row.approved_by ? 'approved' : 'draft'} · {Array.isArray(row.gaps) ? row.gaps.length : 0} gap(s)
+          {owner && !row.approved_by && <form action={approveBrief} style={{ display: 'inline' }}>
+            <input type="hidden" name="brief" value={String(row.id)} />
+            <input type="hidden" name="consultation" value={String(row.consultation_id)} />
+            <button className="button secondary">Approve brief</button>
+          </form>}
+        </li>)}</ul></details>}
+        <details className="growth-edit"><summary>Capture consultation notes</summary>
+          <form action={captureConsultation} className="stack">
+            <div className="form-grid">
+              <label>Booking<select name="booking" defaultValue=""><option value="">No booking linked</option>{rows.map((row) => <option key={row.id} value={row.id}>{row.name} · {formatBookingDate(row.starts_at)}</option>)}</select></label>
+              <label>Consent reference<input name="consent_ref" required maxLength={160} placeholder="Signed consent or email reference" /></label>
+            </div>
+            <label>Meeting notes<textarea name="notes" rows={5} maxLength={20000} required placeholder="Kitchen: client wants dark green cabinets, excludes brass handles. Budget £12,000. Survey needed." /></label>
+            <div className="form-grid">
+              <label>Survey room<input name="survey_room" maxLength={80} placeholder="Kitchen" /></label>
+              <label>Verified dimensions<input name="survey_dimensions" maxLength={120} placeholder="3.2m x 4.1m" /></label>
+            </div>
+            <label className="checkbox"><input type="checkbox" name="survey_confirmed" value="yes" /> Confirmed survey evidence for that room</label>
+            <label className="checkbox"><input type="checkbox" name="permission_recorded" value="yes" /> Audio recording permission recorded</label>
+            <label className="checkbox"><input type="checkbox" name="participants_consented" value="yes" /> All participants consented</label>
+            <label className="checkbox"><input type="checkbox" name="provider_approved" value="yes" /> Approved transcription provider</label>
+            <div className="form-grid">
+              <label>Retention days<input name="retention_days" type="number" min="1" max="3650" defaultValue="7" /></label>
+              <label>Audio transcript (optional)<textarea name="transcript" rows={2} maxLength={20000} placeholder="Only used when audio permission is complete" /></label>
+            </div>
+            <p className="muted">Raw audio is not passed to the text model. A failed transcript is never treated as an empty meeting.</p>
+            <button className="button secondary">Save consultation brief</button>
+          </form>
+        </details>
+      </>}
     </section>
 
     <section className="panel" id="booking-diary">

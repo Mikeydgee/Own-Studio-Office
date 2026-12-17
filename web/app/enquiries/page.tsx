@@ -6,12 +6,16 @@ import { londonToday } from '../../lib/growth';
 import type { EnquiryProgress } from '../../lib/enquiry-pipeline';
 import type { QuoteDocumentRecord } from '../../lib/quote-document';
 import { isEnquiryId, type Enquiry, type EnquirySummary } from '../../lib/studio';
+import { featureVisible } from '../../lib/rollout/flags';
 import { Shell } from '../shell';
 
 export const dynamic = 'force-dynamic';
 
 export default async function EnquiryPage({ searchParams }: { searchParams: Promise<{ enquiry?: string; notice?: string; mail?: string }> }) {
-  const { db, owner } = await requireMember();
+  const member = await requireMember();
+  const { db, owner, uid, aal } = member;
+  const actor = { uid, role: owner ? 'owner' as const : 'staff' as const, owner, enabled: true, aal: aal ?? null };
+  const flags = { F03: featureVisible('F03', actor), F09: featureVisible('F09', actor), F12: featureVisible('F12', actor) };
   const { enquiry, notice, mail } = await searchParams;
   let rows: EnquirySummary[] = [];
   let selected: Enquiry | null = null;
@@ -48,12 +52,33 @@ export default async function EnquiryPage({ searchParams }: { searchParams: Prom
       delivery_event_at: row?.delivery_event_at ?? null
     };
   });
+  const obligationsResult = ids.length
+    ? await db.from('studio_response_obligation').select('*').in('enquiry_id', ids)
+    : { data: [] as Record<string, unknown>[] };
+  const obligations = Object.fromEntries((obligationsResult.data ?? []).map((row: Record<string, unknown>) => [String(row.enquiry_id), row]));
+  const qualificationResult = selected
+    ? await db.from('studio_qualification').select('*').eq('enquiry_id', selected.id).order('updated_at', { ascending: false }).limit(1).maybeSingle()
+    : { data: null };
+  const proposalResult = selected
+    ? await db.from('studio_proposal_basis').select('*').eq('enquiry_id', selected.id).order('created_at', { ascending: false }).limit(5)
+    : { data: [] as Record<string, unknown>[] };
+  let briefRow: Record<string, unknown> | null = null;
+  if (selected) {
+    const { data: consultations } = await db.from('studio_consultation').select('id').eq('enquiry_id', selected.id);
+    const consultationIds = (consultations ?? []).map((row: { id: string }) => row.id);
+    if (consultationIds.length) {
+      const { data } = await db.from('studio_brief_revision').select('*').in('consultation_id', consultationIds)
+        .order('created_at', { ascending: false }).limit(1).maybeSingle();
+      briefRow = (data as Record<string, unknown> | null) ?? null;
+    }
+  }
   return <Shell active="enquiries" owner={owner}>
     <Enquiries rows={rows} selected={selected} configured={enquiryFeedConfigured()} unavailable={unavailable} requested={Boolean(enquiry)}
       owner={owner} notice={notice} pipelineError={Boolean(pipeline?.error || counts?.error)}
       progress={Object.fromEntries((pipeline?.data ?? []).map((row: EnquiryProgress) => [row.enquiry_id, row]))}
       counts={Object.fromEntries((counts?.data ?? []).map((row: { enquiry_id: string; task_count: number }) => [row.enquiry_id, row.task_count]))}
       documents={documentsWithReasons} outbound={outboundConfigured()} outboundIssue={outboundProblem() ?? undefined}
-      mailNotice={mail} today={londonToday()} />
+      mailNotice={mail} today={londonToday()} obligations={obligations} qualification={qualificationResult.data ?? null}
+      proposalBases={(proposalResult.data ?? []) as Record<string, unknown>[]} brief={briefRow} flags={flags} />
   </Shell>;
 }

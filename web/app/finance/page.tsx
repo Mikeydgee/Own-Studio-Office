@@ -7,14 +7,18 @@ import { Shell } from '../shell';
 import { FinanceView } from './view';
 import { CommercialTrace } from './commercial-trace';
 import { Milestones } from './milestones';
+import { FinanceRolloutPage, isFinanceRolloutView } from './rollout-page';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Finance({ searchParams }: {
-  searchParams: Promise<{ notice?: string; from?: string; to?: string; project?: string; evidence?: string; add?: string }>;
+  searchParams: Promise<{ notice?: string; from?: string; to?: string; project?: string; evidence?: string; add?: string; view?: string; period?: string; cutoff?: string }>;
 }) {
-  const { db, owner } = await requireMember();
   const params = await searchParams;
+  if (isFinanceRolloutView(params.view)) {
+    return <FinanceRolloutPage view={params.view} params={params} />;
+  }
+  const { db, owner } = await requireMember();
   const today = londonToday();
   const monthStart = `${today.slice(0, 8)}01`;
   const from = isFinanceDate(params.from ?? '') ? params.from! : monthStart;

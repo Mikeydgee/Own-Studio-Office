@@ -7,13 +7,18 @@ import {
 } from '../../lib/growth';
 import { Shell } from '../shell';
 import { GrowthView, enquiryWatch, type PipelineWatchRow } from './view';
+import { GrowthRolloutPage, isGrowthRolloutView } from './rollout-page';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Growth({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
+export default async function Growth({ searchParams }: { searchParams: Promise<{ notice?: string; view?: string; project?: string; month?: string; code?: string }> }) {
+  const params = await searchParams;
+  if (isGrowthRolloutView(params.view)) {
+    return <GrowthRolloutPage view={params.view} params={params} />;
+  }
   const { db, owner } = await requireMember();
   if (!owner) redirect('/?notice=denied');
-  const { notice } = await searchParams;
+  const { notice } = params;
   const today = londonToday();
   const feed = getEnquiries()
     .then((rows) => ({ rows, ok: true }))

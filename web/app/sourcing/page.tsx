@@ -4,14 +4,19 @@ import { sourcingToday, type SourcingDecisionOption, type SourcingItem, type Sou
 import { Shell } from '../shell';
 import { SourcingView } from './view';
 import { readProjectProcurement, sourcingItemFields } from './scoped-read';
+import { SourcingRolloutPage, isSourcingRolloutView } from './rollout-page';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Sourcing({ searchParams }: {
-  searchParams: Promise<{ notice?: string; project?: string; page?: string; voidedPage?: string }>;
+  searchParams: Promise<{ notice?: string; project?: string; page?: string; voidedPage?: string; view?: string; requirement?: string; item?: string }>;
 }) {
+  const params = await searchParams;
+  if (isSourcingRolloutView(params.view)) {
+    return <SourcingRolloutPage view={params.view} params={params} />;
+  }
   const { db, owner } = await requireMember();
-  const { notice, project, page, voidedPage } = await searchParams;
+  const { notice, project, page, voidedPage } = params;
   if (project !== undefined) {
     const scoped = await readProjectProcurement(db, { project, page, voidedPage, owner });
     return <Shell active="sourcing" owner={owner}>

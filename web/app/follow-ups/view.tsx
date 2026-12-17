@@ -10,7 +10,7 @@ import {
 } from '../../lib/followups';
 import { promisePageSize } from '../../lib/promise-inbox';
 import { customerHref } from '../../lib/customer';
-import { closeFollowup, markContacted, snoozeFollowup } from './actions';
+import { closeFollowup, markContacted, planAftercareAction, recordReferralAction, snoozeFollowup } from './actions';
 
 const notices: Record<string, string> = {
   contacted: 'Marked as contacted. They have left the due list and moved to Recently contacted.',
@@ -19,7 +19,16 @@ const notices: Record<string, string> = {
   snoozed: 'Snoozed. They will come back to the due list on the date you chose.',
   closed: 'Closed. They have left the due list and will not come back.',
   invalid: 'Check the email address, subject and message. The approval box is required.',
-  failed: 'That change could not be saved. Refresh and try again.'
+  failed: 'That change could not be saved. Refresh and try again.',
+  'aftercare-saved': 'Aftercare plan saved. One active cycle is kept per project.',
+  'aftercare-failed': 'The aftercare plan could not be saved.',
+  'aftercare-invalid': 'Check the project, revision and handover or completion date.',
+  'referral-saved': 'Referral link recorded with permission evidence.',
+  'referral-denied': 'A referral needs both contact permission and an approved policy.',
+  'referral-invalid': 'Check the project, enquiry and permission reference.',
+  'referral-failed': 'The referral link could not be saved.',
+  'feature-off': 'That feature is not enabled for this session.',
+  denied: 'Only the studio owner can approve outreach.'
 };
 
 function Notice({ notice, sample }: { notice?: string; sample?: boolean }) {
@@ -104,9 +113,11 @@ function FollowupCard({ item, today, state, preview }: {
   </article>;
 }
 
-export function FollowupsView({ rows, today, notice, unavailable, sample, heldMail, dueTotal, duePage = 1 }: {
+export function FollowupsView({ rows, today, notice, unavailable, sample, heldMail, dueTotal, duePage = 1, owner, flags, obligations = [], aftercareCycles = [], referrals = [] }: {
   rows: Followup[]; today: string; notice?: string; unavailable?: boolean; sample?: boolean;
-  heldMail?: number | null; dueTotal?: number | null; duePage?: number;
+  heldMail?: number | null; dueTotal?: number | null; duePage?: number; owner?: boolean;
+  flags?: { F03: boolean; F26: boolean }; obligations?: Record<string, unknown>[];
+  aftercareCycles?: Record<string, unknown>[]; referrals?: Record<string, unknown>[];
 }) {
   const buckets = followupBuckets(rows, today);
   const figures = followupFigures(rows, today);
@@ -132,6 +143,57 @@ export function FollowupsView({ rows, today, notice, unavailable, sample, heldMa
 
     <Notice notice={notice} sample={sample} />
     {unavailable && <p role="alert" className="notice">Follow-ups could not be loaded. Refresh to try again.</p>}
+
+    <section className="panel followup-panel" id="response-due" aria-labelledby="response-due-title">
+      <div className="panel-heading"><div><p className="eyebrow">F03 · First response</p><h2 id="response-due-title">Response deadlines</h2></div>
+        <Link href="/enquiries" className="button secondary">Open enquiries</Link></div>
+      {!flags?.F03 ? <p className="muted">F03 response obligations are not enabled.</p>
+        : obligations.length ? <ul className="project-activity">{obligations.map((row) => <li key={String(row.enquiry_id)}>
+          <Link className="text-link" href={`/enquiries?enquiry=${String(row.enquiry_id)}#response-panel`}>{String(row.enquiry_id).slice(0, 8)}</Link>
+          {' · '}due {row.due_at ? new Date(String(row.due_at)).toLocaleString('en-GB', { timeZone: 'Europe/London' }) : 'manual triage'}
+          {' · '}<span className="status" data-status={row.state === 'responded' ? 'done' : row.state === 'breached' ? 'failed' : 'attention'}>{String(row.state)}</span>
+          {row.urgent ? ' · urgent (after 16:00)' : ''}
+        </li>)}</ul> : <p className="muted">No open response obligations. New leads get a London 09:00–17:00 deadline; arrivals outside hours are due 10:00 the next working day.</p>}
+    </section>
+
+    <section className="panel followup-panel" id="aftercare" aria-labelledby="aftercare-title">
+      <div className="panel-heading"><div><p className="eyebrow">F26 · Aftercare</p><h2 id="aftercare-title">Aftercare, feedback and referrals</h2></div></div>
+      {!flags?.F26 ? <p className="muted">F26 aftercare is not enabled.</p> : <>
+        {aftercareCycles.length > 0 ? <ul className="project-activity">{aftercareCycles.map((row) => <li key={String(row.id)}>
+          Project {String(row.project_id).slice(0, 8)} · {String(row.state)} · anchor {String(row.anchor_on ?? '—')} · next check {String(row.next_check ?? '—')}
+          {row.suspension_reason ? ` · ${String(row.suspension_reason)}` : ''}
+        </li>)}</ul> : <p className="muted">No aftercare cycles yet. A six-week check-in and eight-week feedback invitation are planned from the accepted handover, or verified completion for legacy projects.</p>}
+        <details className="growth-edit"><summary>Plan aftercare cycle</summary>
+          <form action={planAftercareAction} className="stack">
+            <div className="form-grid">
+              <label>Project ID<input name="project" required placeholder="UUID" /></label>
+              <label>Handover revision<input name="revision" type="number" min="0" defaultValue="1" required /></label>
+            </div>
+            <label className="checkbox"><input type="checkbox" name="opt_out" value="yes" /> Client opted out</label>
+            <label className="checkbox"><input type="checkbox" name="contact_permission" value="yes" /> Contact permission recorded</label>
+            <label className="checkbox"><input type="checkbox" name="referral_policy" value="yes" /> Referral policy approved</label>
+            <label className="checkbox"><input type="checkbox" name="contact_checked" value="yes" /> Fresh contact check completed</label>
+            <p className="muted">Open snags or complaints pause invitations and create internal service tasks first. A client reply stops the chase.</p>
+            <button className="button secondary">Plan aftercare</button>
+          </form>
+        </details>
+        {owner && <details className="growth-edit"><summary>Record permission-qualified referral</summary>
+          <form action={recordReferralAction} className="stack">
+            <div className="form-grid">
+              <label>Origin project ID<input name="origin_project" required placeholder="UUID" /></label>
+              <label>New enquiry ID<input name="enquiry" required placeholder="UUID" /></label>
+            </div>
+            <label>Permission reference<input name="permission_ref" required maxLength={200} placeholder="Signed permission or email reference" /></label>
+            <label className="checkbox"><input type="checkbox" name="contact_permission" value="yes" /> Client gave contact permission</label>
+            <label className="checkbox"><input type="checkbox" name="policy_allowed" value="yes" /> Referral policy approved</label>
+            <button className="button secondary">Record referral</button>
+          </form>
+        </details>}
+        {referrals.length > 0 && <ul className="project-activity">{referrals.map((row) => <li key={String(row.id)}>
+          Referral from {String(row.origin_project).slice(0, 8)} to {String(row.enquiry_id ?? 'new lead').slice(0, 8)} · permission {String(row.permission_ref)}
+        </li>)}</ul>}
+      </>}
+    </section>
 
     {!unavailable && <>
     <dl className="growth-figures followup-figures">

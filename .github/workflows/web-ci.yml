@@ -6,6 +6,7 @@ on:
     branches: [main, web, 'own/**']
     paths:
       - 'web/**'
+      - 'ops/**'
       - '.github/workflows/web-ci.yml'
 
 permissions:
@@ -51,3 +52,30 @@ jobs:
           path: web/npm-audit.json
           if-no-files-found: ignore
           retention-days: 14
+
+  release-gate:
+    name: Verify release manifest
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/own/followup-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Refresh and verify release manifest
+        env:
+          RELEASE_REQUIRE_ANCESTRY: '1'
+        run: |
+          node ops/verify-release.mjs --write
+          node ops/verify-release.mjs
+      - name: Upload release manifest
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-manifest
+          path: ops/release-manifest.json
+          if-no-files-found: error
+          retention-days: 30

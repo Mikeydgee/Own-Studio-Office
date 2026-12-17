@@ -1,8 +1,13 @@
 'use server';
 
+import { randomUUID } from 'node:crypto';
+import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
+import { featureVisible } from '../../lib/rollout/flags';
+import { extractBrief } from '../../lib/rollout/f11-consultation';
+import { sha256 } from '../../lib/rollout/shared';
 import {
   bookingCalendarAction, bookingEmailBody, bookingEmailSubject, bookingRescheduleEmailBody,
   bookingRescheduleEmailSubject, isBookingKind, type BookingEmailKind, type BookingRescheduleDecision
@@ -424,4 +429,92 @@ export async function createBookingCalendarEvent(form: FormData) {
   const { error: saveError } = await db.from('studio_bookings')
     .update({ calendar_event_id: eventId }).eq('id', id);
   redirect(`/bookings?notice=${saveError ? 'failed' : 'calendar-created'}`);
+}
+
+function rolloutActor(member: { uid: string; owner: boolean; aal?: string | null }) {
+  return { uid: member.uid, role: member.owner ? 'owner' as const : 'staff' as const, owner: member.owner, enabled: true, aal: member.aal ?? null };
+}
+
+export async function captureConsultation(form: FormData) {
+  const member = await requireMember();
+  const { db } = member;
+  if (!featureVisible('F11', rolloutActor(member))) redirect('/bookings?notice=feature-off#consultations');
+  const bookingRaw = String(form.get('booking') ?? '').trim();
+  const bookingId = isEnquiryId(bookingRaw) ? bookingRaw : null;
+  const notes = String(form.get('notes') ?? '').trim();
+  const consentRef = String(form.get('consent_ref') ?? '').trim();
+  if (!notes || !consentRef) redirect('/bookings?notice=consultation-failed#consultations');
+  const sourceHash = sha256({ bookingId, notes, consentRef }).slice(0, 32);
+  const { data: existingConsultation } = await db.from('studio_consultation').select('*')
+    .eq('source_hash', sourceHash).eq('consent_ref', consentRef).maybeSingle();
+  const consultationId = existingConsultation?.id ?? randomUUID();
+  const { data: existingBrief } = existingConsultation
+    ? await db.from('studio_brief_revision').select('*').eq('consultation_id', consultationId).order('version', { ascending: false }).limit(1).maybeSingle()
+    : { data: null };
+  const transcript = String(form.get('transcript') ?? '').trim();
+  const audioPresent = Boolean(transcript);
+  const permissionRecorded = form.get('permission_recorded') === 'yes';
+  const providerApproved = form.get('provider_approved') === 'yes';
+  const retentionDays = Number(form.get('retention_days') ?? 7);
+  const surveyConfirmed = form.get('survey_confirmed') === 'yes';
+  const surveyRoom = String(form.get('survey_room') ?? '').trim().toLowerCase();
+  const surveyDimensions = String(form.get('survey_dimensions') ?? '').trim();
+  const surveyEvidence = surveyConfirmed && surveyRoom && surveyDimensions
+    ? { confirmed: true, rooms: { [surveyRoom]: { dimensionsVerified: true, dimensions: surveyDimensions } } }
+    : null;
+  const existing = existingBrief ? {
+    sourceHash, consentRef, version: existingBrief.version,
+    draft: { rooms: existingBrief.rooms ?? [], facts: existingBrief.facts ?? {}, citations: [] },
+    gaps: existingBrief.gaps ?? [], state: existingConsultation?.state ?? 'review'
+  } : null;
+  const result = extractBrief(consultationId, sourceHash, consentRef, {
+    notes,
+    permission: {
+      recorded: permissionRecorded, purpose: 'consultation', retentionDays,
+      participantsConsented: form.get('participants_consented') === 'yes', providerApproved
+    },
+    audio: audioPresent ? {
+      present: true, transcriptStatus: 'ok', transcript, providerApproved, scanPassed: true
+    } : null,
+    surveyEvidence, existing, now: new Date().toISOString()
+  });
+  if (!result.ok && !result.draft) redirect('/bookings?notice=consultation-failed#consultations');
+  const { error: consultError } = await db.from('studio_consultation').upsert({
+    id: consultationId, booking_id: bookingId, source_hash: sourceHash, consent_ref: consentRef,
+    permission_ref: consentRef, state: result.state, recorded_at: new Date().toISOString(), updated_at: new Date().toISOString()
+  }, { onConflict: 'source_hash,consent_ref' });
+  if (consultError) redirect('/bookings?notice=consultation-failed#consultations');
+  if (result.ok && result.draft) {
+    const { error: briefError } = await db.from('studio_brief_revision').upsert({
+      consultation_id: consultationId, version: result.version, rooms: result.draft.rooms,
+      facts: result.draft.facts, gaps: result.gaps, updated_at: new Date().toISOString()
+    }, { onConflict: 'consultation_id,version' });
+    if (briefError) redirect('/bookings?notice=consultation-failed#consultations');
+  }
+  revalidatePath('/bookings');
+  revalidatePath('/enquiries');
+  redirect('/bookings?notice=consultation-saved#consultations');
+}
+
+export async function approveBrief(form: FormData) {
+  const member = await requireMember();
+  const { db, owner, uid } = member;
+  if (!owner) redirect('/bookings?notice=denied#consultations');
+  if (!featureVisible('F11', rolloutActor(member))) redirect('/bookings?notice=feature-off#consultations');
+  const briefId = String(form.get('brief') ?? '');
+  const consultationId = String(form.get('consultation') ?? '');
+  if (!isEnquiryId(briefId) || !isEnquiryId(consultationId)) redirect('/bookings?notice=invalid#consultations');
+  const { data: brief } = await db.from('studio_brief_revision').select('id,gaps').eq('id', briefId).eq('consultation_id', consultationId).maybeSingle();
+  if (!brief) redirect('/bookings?notice=brief-failed#consultations');
+  const gaps = Array.isArray(brief.gaps) ? brief.gaps as Array<{ blocking?: boolean; resolved?: boolean }> : [];
+  if (gaps.some((gap) => gap.blocking !== false && !gap.resolved)) redirect('/bookings?notice=brief-failed#consultations');
+  const { error } = await db.from('studio_brief_revision').update({
+    approved_by: uid, approved_at: new Date().toISOString(), updated_at: new Date().toISOString()
+  }).eq('id', briefId);
+  if (!error) {
+    await db.from('studio_consultation').update({ state: 'approved', approved_by: uid, updated_at: new Date().toISOString() }).eq('id', consultationId);
+  }
+  revalidatePath('/bookings');
+  revalidatePath('/enquiries');
+  redirect(`/bookings?notice=${error ? 'brief-failed' : 'brief-approved'}#consultations`);
 }
