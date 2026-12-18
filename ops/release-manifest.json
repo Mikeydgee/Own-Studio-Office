@@ -145,7 +145,8 @@
     "20261219040000_rollout_profit_scope.sql": "f8039c5b327ec0718c8da52220d9f83c2ae663ad4d0e7f10abd79184288e2fd6",
     "20261219050000_rollout_delivery_capacity.sql": "0b847c10b6a95d4dc3ebe1e0493d31b11ac7aaf6766392f4163252782655587a",
     "20261219060000_rollout_cash_control.sql": "f10f374a82400f8c82f81947aa9cd36e168df79044d419ab785b68035ca07b56",
-    "20261219070000_rollout_retention_growth.sql": "415be15f743aa4c3ba41a2b5de894e6167366967b339ad86ec8ad9d40044d559"
+    "20261219070000_rollout_retention_growth.sql": "415be15f743aa4c3ba41a2b5de894e6167366967b339ad86ec8ad9d40044d559",
+    "20261219080000_rollout_brief_snags.sql": "3584cb480f74902cd6e1cc3b7c3eed2ac65cf54544b73cd6d3d487ab072b23d0"
   },
   "waivedMigrations": {},
   "migrations": {
@@ -285,7 +286,8 @@
     "20261219040000_rollout_profit_scope.sql": "f8039c5b327ec0718c8da52220d9f83c2ae663ad4d0e7f10abd79184288e2fd6",
     "20261219050000_rollout_delivery_capacity.sql": "0b847c10b6a95d4dc3ebe1e0493d31b11ac7aaf6766392f4163252782655587a",
     "20261219060000_rollout_cash_control.sql": "f10f374a82400f8c82f81947aa9cd36e168df79044d419ab785b68035ca07b56",
-    "20261219070000_rollout_retention_growth.sql": "415be15f743aa4c3ba41a2b5de894e6167366967b339ad86ec8ad9d40044d559"
+    "20261219070000_rollout_retention_growth.sql": "415be15f743aa4c3ba41a2b5de894e6167366967b339ad86ec8ad9d40044d559",
+    "20261219080000_rollout_brief_snags.sql": "3584cb480f74902cd6e1cc3b7c3eed2ac65cf54544b73cd6d3d487ab072b23d0"
   },
   "flagDefaults": {
     "F01": "live",

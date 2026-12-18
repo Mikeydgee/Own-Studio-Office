@@ -91,6 +91,29 @@ test('rollout tables enforce owner-only boundaries and runtime guards', async ()
     await as('authenticated', owner);
     assert.equal(await count('studio_timeline_event'), 2, 'owner sees all timeline events');
 
+    // F07: the owner brief reads open snags through narrow columns only.
+    await db.exec('reset role');
+    await db.query("insert into studio_client_views(project_id,title) values ($1,'Rollout test')", [project]);
+    await as('authenticated', owner);
+    const snagId = (await db.query<{ id: string }>(
+      "select studio_client_record_snag($1,'Kitchen','Door alignment','studio',null) as id", [project]
+    )).rows[0].id;
+    assert.ok(snagId, 'owner can record a snag');
+    const briefSnags = await db.query<{ id: string; project_id: string; area: string; description: string }>(
+      'select id,project_id,area,description,due_on,closed_at from studio_client_snags where closed_at is null limit 20'
+    );
+    assert.deepEqual(briefSnags.rows, [{
+      id: snagId, project_id: project, area: 'Kitchen', description: 'Door alignment', due_on: null, closed_at: null
+    }]);
+    await denied('select closure from studio_client_snags limit 1');
+    await denied("update studio_client_snags set closure='Done' where id=$1", [snagId]);
+    await as('authenticated', staff);
+    assert.equal(await count('studio_client_snags'), 0, 'staff cannot read client snags');
+    await as('authenticated', owner, 'aal1');
+    assert.equal(await count('studio_client_snags'), 0, 'owner without AAL2 cannot read client snags');
+    await as('authenticated', owner);
+    assert.equal(await count('studio_client_snags'), 1, 'owner regains snag access at AAL2');
+
     // F09/F10/F11: staff prepare qualification/consultation; owner publishes pricing.
     await as('authenticated', staff);
     await db.query("insert into studio_qualification(enquiry_id,source_version,policy_id,fit) values ('13000000-0000-4000-8000-000000000002','v1','policy-1','clarification')");
