@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "productionBranch": "own/followup-release",
-  "commit": "b22f525b0d5ca2f8ff93e8cbc3f8e708d0b93d0c",
-  "liveSha": "b22f525b0d5ca2f8ff93e8cbc3f8e708d0b93d0c",
-  "parentDeployment": "dpl_AErMZYjzKkTKZj7bkdnr4xYGQDUg",
-  "candidateDeployment": "dpl_AErMZYjzKkTKZj7bkdnr4xYGQDUg",
+  "productionBranch": "main",
+  "commit": "29f921089c268bb95c1946923e372bd83d452505",
+  "liveSha": "29f921089c268bb95c1946923e372bd83d452505",
+  "parentDeployment": "dpl_GNsSh6uPZK9FcbZBe2Hu2um337hJ",
+  "candidateDeployment": "dpl_GNsSh6uPZK9FcbZBe2Hu2um337hJ",
   "promotionHold": false,
-  "promotionDecision": "promoted by owner Mike Grant on 2026-12-17 at 2026-12-17T19:58:23Z: sign-off approved by independent reviewer Mike Grant; all 137 migrations verified applied in production; fresh production candidate dpl_AErMZYjzKkTKZj7bkdnr4xYGQDUg built from own/followup-release@b22f525b with F01-F28 off was promoted and now serves own-studio-desk.vercel.app; previous records kept for rollback: dpl_B2uBdtzW7TmzhQA45HUu8JZheqBs (bc8ac733) and prior alias target dpl_DiBWucUZ4GRyHZh4WPnxPpG9skrs (761f8a59); old dpl_DiBWuc was not promoted",
+  "promotionDecision": "promoted on 2026-12-18: production deployment dpl_GNsSh6uPZK9FcbZBe2Hu2um337hJ built from main@29f92108 with all 137 migrations applied and F01-F28 live now serves own-studio-desk.vercel.app; main and own/followup-release carry the live flag manifest; previous deployments dpl_HarSCfBhVLsgGbZdZzaqsXqyhZoq (own/followup-release@29f92108), dpl_AErMZYjzKkTKZj7bkdnr4xYGQDUg (b22f525b), dpl_B2uBdtzW7TmzhQA45HUu8JZheqBs (bc8ac733) and dpl_DiBWucUZ4GRyHZh4WPnxPpG9skrs (761f8a59) kept for rollback",
   "baselineMigration": "20261218085500_owner_saved_client_search.sql",
   "appliedMigrations": {
     "20261208214334_studio_desk.sql": "f9b29015b2b541042a0d83c661a5b8860c0c47bd9ab5f2fc5cbe07d359d063a8",
