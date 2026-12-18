@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import './studio.css';
 import './business-loop.css';
+import { NavigationLoader } from './navigation-loader';
+import { PageLoader } from './page-loader';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,5 +16,8 @@ export const metadata: Metadata = {
 };
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <html lang="en-GB"><body>{children}</body></html>;
+  return <html lang="en-GB"><body>
+    <Suspense fallback={<PageLoader />}>{children}</Suspense>
+    <Suspense fallback={null}><NavigationLoader /></Suspense>
+  </body></html>;
 }
