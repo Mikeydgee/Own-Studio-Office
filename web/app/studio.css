@@ -266,6 +266,9 @@ h3{font-size:1.55rem}
   .webhook-headers div{grid-template-columns:1fr}
 }
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.page-loader{position:fixed;inset:0;z-index:100;display:grid;place-items:center;min-height:100vh;min-height:100dvh;padding:24px;background:#000}
+.page-loader picture{display:block;width:min(100%,1000px)}
+.page-loader img{display:block;width:100%;height:auto;max-height:calc(100vh - 48px);object-fit:contain}
 .auth-shell{min-height:100vh;display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,1.55fr)}
 .auth-brand{background:var(--night);color:var(--paper);padding:clamp(25px,5vw,72px);display:flex;flex-direction:column;justify-content:space-between;gap:30px}
 .auth-brand>p{font:500 clamp(2.2rem,5vw,4rem)/1 var(--serif)}
