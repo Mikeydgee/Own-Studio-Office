@@ -1,29 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500" role="img" aria-labelledby="own-title">
-<title id="own-title">OWN Interior Design — Loading Studio Desk</title>
-<style>.plan{opacity:0}</style>
-<rect width="1000" height="500" fill="black"/>
-<defs><clipPath id="own-baseline"><rect x="280" y="370" width="630" height="237.5"/></clipPath><clipPath id="own-type"><rect x="80" y="682" width="910" height="43"/></clipPath></defs>
-<g transform="translate(-34.1 -301.5)" fill="white">
-<g clip-path="url(#own-baseline)"><g class="block"><g class="fold"><path d="M315.3 391.5H376.4L431 498.4L456 449.6L426.1 391.5H486.8L541.9 498.4L597 391.5H658L546.9 607.5H537.1L486.5 509.2L436 607.5H426.1Z"/></g><g class="arch"><path d="M670.5 391H719.8L728.7 410.5C745.8 395.5 766.4 386.5 789.4 386.5C845.8 386.5 889.7 434.9 889.7 498.8V607H831.2V498.5C831.2 464.1 810.2 440.4 781.4 440.4C752.9 440.4 731.2 464.6 731.2 498.5V607H670.5Z"/></g></g></g>
-<g class="east"><rect x="899" y="340" width="640" height="300" fill="black"/></g>
-<g transform="translate(534.1 551.5)"><g class="plan"><path d="M-172 -118.5H172M-172 118.5H172M-118.5 -172V172M118.5 -172V172" fill="none" stroke="#c08a5e" stroke-width="2" stroke-dasharray="345 350" class="draft"/></g></g>
-<g class="ink"><g class="ring"><g class="level"><g transform="translate(209.6 500.3) rotate(34.2)"><circle r="90.35" fill="none" stroke="white" stroke-width="56.1" stroke-dasharray="580 590" class="draw"/></g></g></g></g>
-<g class="square"><g class="land"><g transform="translate(950 580.5)"><g class="turn"><g class="pulse"><rect x="-27" y="-27" width="54" height="54" fill="#9c5e30"/></g></g></g></g></g>
-<g clip-path="url(#own-type)" stroke="white" stroke-width="2.35" stroke-linecap="square" fill="none">
-<g class="type0"><path transform="translate(115.5 693.5)" d="M0 0V26.5"/></g>
-<g class="type1"><path transform="translate(165 693.5)" d="M0 26.5V0H.75L19 26.5H19.75V0"/></g>
-<g class="type2"><path transform="translate(231.3 693.5)" d="M0 0H16.7M8.35 0V26.5"/></g>
-<g class="type3"><path transform="translate(295.4 693.5)" d="M11.4 0H0V26.5H11.7M0 13H10.2"/></g>
-<g class="type4"><path transform="translate(355.2 693.5)" d="M0 26.5V0H5.9C16.3 0 16.3 13.9 5.9 13.9H0M7.4 13.9L14.7 26.5"/></g>
-<g class="type5"><path transform="translate(417.3 693.5)" d="M0 0V26.5"/></g>
-<g class="type6"><path transform="translate(465.5 693.5)" d="M0 13.2C0 -5 26.4 -5 26.4 13.2S0 31.6 0 13.2Z"/></g>
-<g class="type7"><path transform="translate(540 693.5)" d="M0 26.5V0H5.9C16.3 0 16.3 13.9 5.9 13.9H0M7.4 13.9L14.7 26.5"/></g>
-<g class="type8"><path transform="translate(647.3 693.5)" d="M0 0H5.8C22.2 0 22.2 26.5 5.8 26.5H0Z"/></g>
-<g class="type9"><path transform="translate(713.5 693.5)" d="M11.4 0H0V26.5H11.7M0 13H10.2"/></g>
-<g class="type10"><path transform="translate(771.6 693.5)" d="M13.5 3C9.9 -2.8 .45 -1.3 .45 5.8C.45 14.3 14.5 11.1 14.5 19.9C14.5 27.2 4.9 29.4 0 23.2"/></g>
-<g class="type11"><path transform="translate(834.4 693.5)" d="M0 0V26.5"/></g>
-<g class="type12"><path transform="translate(881.9 693.5)" d="M22.3 2.4C14.5 -4 0 -.1 0 13.3C0 25.9 13.5 31.3 23 23.6V14.7H15.9"/></g>
-<g class="type13"><path transform="translate(954 693.5)" d="M0 26.5V0H.75L19 26.5H19.75V0"/></g>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 380 380" role="img" aria-labelledby="own-title">
+<title id="own-title">Loading OWN Studio Desk</title>
+<style>.plan{opacity:.9}</style>
+<rect width="380" height="380" fill="#000"/>
+<g transform="translate(190 190)">
+<g class="plan"><path d="M-172 -118.5H172M-172 118.5H172M-118.5 -172V172M118.5 -172V172" fill="none" stroke="#c08a5e" stroke-width="3.6" stroke-dasharray="345 350" class="draft"/></g>
+<g class="ink"><g transform="rotate(34.2)"><circle r="90.35" fill="none" stroke="white" stroke-width="56.1" stroke-dasharray="580 590" class="draw"/></g></g>
+<g class="turn"><g class="pulse"><rect x="-27" y="-27" width="54" height="54" fill="#9c5e30"/></g></g>
 </g>
 </svg>

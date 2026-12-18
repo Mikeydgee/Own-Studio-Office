@@ -1,89 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500" role="img" aria-labelledby="own-title">
-<title id="own-title">OWN Interior Design — Loading Studio Desk</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 380 380" role="img" aria-labelledby="own-title">
+<title id="own-title">Loading OWN Studio Desk</title>
 <style>
-.plan{opacity:0}
-@media (prefers-reduced-motion:no-preference){
-.draft{animation:own-draft 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-draft{0%{stroke-dashoffset:345;animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}12%{stroke-dashoffset:0}15%{stroke-dashoffset:0}22%{stroke-dashoffset:-345}100%{stroke-dashoffset:-345}}
-.plan{animation:own-plan 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-plan{0%{opacity:0}5%{opacity:0.74}13%{opacity:0.74}20%{opacity:0}100%{opacity:0}}
-.fold{animation:own-fold 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-fold{0%{transform:translateY(28px)}23%{transform:translateY(28px)}36%{transform:translateY(0px)}77%{transform:translateY(0px)}87%{transform:translateY(28px)}100%{transform:translateY(28px)}}
-.arch{animation:own-arch 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-arch{0%{transform:translateY(68px)}26%{transform:translateY(68px)}40%{transform:translateY(0px)}76%{transform:translateY(0px)}84%{transform:translateY(68px)}100%{transform:translateY(68px)}}
-.block{animation:own-block 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-block{0%{transform:translateX(324.5px)}16%{transform:translateX(324.5px)}38%{transform:translateX(0px)}76%{transform:translateX(0px)}93%{transform:translateX(324.5px)}100%{transform:translateX(324.5px)}}
-.east{animation:own-east 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-east{0%{transform:translateX(-415.9px)}16%{transform:translateX(-415.9px)}38%{transform:translateX(0px)}76%{transform:translateX(0px)}93%{transform:translateX(-415.9px)}100%{transform:translateX(-415.9px)}}
-.draw{animation:own-draw 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-draw{0%{stroke-dashoffset:580}2%{stroke-dashoffset:580}16%{stroke-dashoffset:120}23%{stroke-dashoffset:120}27%{stroke-dashoffset:0}83%{stroke-dashoffset:0}87%{stroke-dashoffset:120}90%{stroke-dashoffset:120}100%{stroke-dashoffset:580}}
-.level{animation:own-level 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-level{0%{transform:translateY(51.2px)}22%{transform:translateY(51.2px)}38%{transform:translateY(0px)}76%{transform:translateY(0px)}88%{transform:translateY(51.2px)}100%{transform:translateY(51.2px)}}
-.ring{animation:own-ring 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-ring{0%{transform:translateX(324.5px)}16%{transform:translateX(324.5px)}38%{transform:translateX(0px)}76%{transform:translateX(0px)}93%{transform:translateX(324.5px)}100%{transform:translateX(324.5px)}}
-.pulse{animation:own-pulse 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-pulse{0%{transform:scale(1)}6%{transform:scale(1.23)}14%{transform:scale(1)}53%{transform:scale(1)}59%{transform:scale(0.79)}65%{transform:scale(1)}100%{transform:scale(1)}}
-.turn{animation:own-turn 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-turn{0%{transform:rotate(0deg)}14%{transform:rotate(90deg)}53%{transform:rotate(90deg)}65%{transform:rotate(180deg)}100%{transform:rotate(180deg)}}
-.land{animation:own-land 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-land{0%{transform:translateY(-29px)}24%{transform:translateY(-29px)}38%{transform:translateY(0px)}76%{transform:translateY(0px)}87%{transform:translateY(-29px)}100%{transform:translateY(-29px)}}
-.square{animation:own-square 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-square{0%{transform:translateX(-415.9px)}16%{transform:translateX(-415.9px)}38%{transform:translateX(0px)}76%{transform:translateX(0px)}93%{transform:translateX(-415.9px)}100%{transform:translateX(-415.9px)}}
-.type0{animation:own-type0 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type0{0%{transform:translateY(38px)}31%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}40%{transform:translateY(0px)}77.07%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}84.07%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.type1{animation:own-type1 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type1{0%{transform:translateY(38px)}31.61%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}40.61%{transform:translateY(0px)}76.68%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}83.68%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.type2{animation:own-type2 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type2{0%{transform:translateY(38px)}32.22%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}41.22%{transform:translateY(0px)}76.29%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}83.29%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.type3{animation:own-type3 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type3{0%{transform:translateY(38px)}32.83%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}41.83%{transform:translateY(0px)}75.9%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}82.9%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.type4{animation:own-type4 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type4{0%{transform:translateY(38px)}33.44%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}42.44%{transform:translateY(0px)}75.51%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}82.51%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.type5{animation:own-type5 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type5{0%{transform:translateY(38px)}34.05%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}43.05%{transform:translateY(0px)}75.12%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}82.12%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.type6{animation:own-type6 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type6{0%{transform:translateY(38px)}34.66%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}43.66%{transform:translateY(0px)}74.73%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}81.73%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.type7{animation:own-type7 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type7{0%{transform:translateY(38px)}35.27%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}44.27%{transform:translateY(0px)}74.34%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}81.34%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.type8{animation:own-type8 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type8{0%{transform:translateY(38px)}35.88%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}44.88%{transform:translateY(0px)}73.95%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}80.95%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.type9{animation:own-type9 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type9{0%{transform:translateY(38px)}36.49%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}45.49%{transform:translateY(0px)}73.56%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}80.56%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.type10{animation:own-type10 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type10{0%{transform:translateY(38px)}37.1%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}46.1%{transform:translateY(0px)}73.17%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}80.17%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.type11{animation:own-type11 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type11{0%{transform:translateY(38px)}37.71%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}46.71%{transform:translateY(0px)}72.78%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}79.78%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.type12{animation:own-type12 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type12{0%{transform:translateY(38px)}38.32%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}47.32%{transform:translateY(0px)}72.39%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}79.39%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.type13{animation:own-type13 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-type13{0%{transform:translateY(38px)}38.93%{transform:translateY(38px);animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}47.93%{transform:translateY(0px)}72%{transform:translateY(0px);animation-timing-function:cubic-bezier(0.68,0,0.8,0.25)}79%{transform:translateY(38px)}100%{transform:translateY(38px)}}
-.ink{animation:own-ink 3.6s cubic-bezier(.65,0,.25,1) infinite}
-@keyframes own-ink{0%{opacity:0}2%{opacity:0}5%{opacity:1}97%{opacity:1}99%{opacity:0}100%{opacity:0}}
+.plan{opacity:.9}
+@media (prefers-reduced-motion: no-preference){
+.draft{animation:own-draft 1.6s cubic-bezier(.65,0,.25,1) -0.8s infinite}
+@keyframes own-draft{0%{stroke-dashoffset:114;animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}23%{stroke-dashoffset:0}50%{stroke-dashoffset:0}73%{stroke-dashoffset:-345}74%{stroke-dashoffset:345}93%{stroke-dashoffset:135}100%{stroke-dashoffset:114}}
+.plan{animation:own-plan 1.6s cubic-bezier(.65,0,.25,1) -0.8s infinite}
+@keyframes own-plan{0%{opacity:0.68}16%{opacity:0.9}50%{opacity:0.9}71%{opacity:0}74%{opacity:0}91%{opacity:0.65}100%{opacity:0.68}}
+.draw{animation:own-draw 1.6s cubic-bezier(.65,0,.25,1) -0.8s infinite}
+@keyframes own-draw{0%{stroke-dashoffset:580}32%{stroke-dashoffset:120}38%{stroke-dashoffset:120}49%{stroke-dashoffset:0}61%{stroke-dashoffset:0}100%{stroke-dashoffset:-580}}
+.ink{animation:own-ink 1.6s cubic-bezier(.65,0,.25,1) -0.8s infinite}
+@keyframes own-ink{0%{opacity:0}1%{opacity:0}6%{opacity:1}92%{opacity:1}98%{opacity:0}100%{opacity:0}}
+.pulse{animation:own-pulse 1.6s cubic-bezier(.65,0,.25,1) -0.8s infinite}
+@keyframes own-pulse{0%{transform:scale(1)}13.5%{transform:scale(1.23)}31.5%{transform:scale(1)}65%{transform:scale(1)}78.5%{transform:scale(0.79)}92%{transform:scale(1)}100%{transform:scale(1)}}
+.turn{animation:own-turn 1.6s cubic-bezier(.65,0,.25,1) -0.8s infinite}
+@keyframes own-turn{0%{transform:rotate(0deg)}31.5%{transform:rotate(90deg)}65%{transform:rotate(90deg)}92%{transform:rotate(180deg)}100%{transform:rotate(180deg)}}
 }
 </style>
-<rect width="1000" height="500" fill="black"/>
-<defs><clipPath id="own-baseline"><rect x="280" y="370" width="630" height="237.5"/></clipPath><clipPath id="own-type"><rect x="80" y="682" width="910" height="43"/></clipPath></defs>
-<g transform="translate(-34.1 -301.5)" fill="white">
-<g clip-path="url(#own-baseline)"><g class="block"><g class="fold"><path d="M315.3 391.5H376.4L431 498.4L456 449.6L426.1 391.5H486.8L541.9 498.4L597 391.5H658L546.9 607.5H537.1L486.5 509.2L436 607.5H426.1Z"/></g><g class="arch"><path d="M670.5 391H719.8L728.7 410.5C745.8 395.5 766.4 386.5 789.4 386.5C845.8 386.5 889.7 434.9 889.7 498.8V607H831.2V498.5C831.2 464.1 810.2 440.4 781.4 440.4C752.9 440.4 731.2 464.6 731.2 498.5V607H670.5Z"/></g></g></g>
-<g class="east"><rect x="899" y="340" width="640" height="300" fill="black"/></g>
-<g transform="translate(534.1 551.5)"><g class="plan"><path d="M-172 -118.5H172M-172 118.5H172M-118.5 -172V172M118.5 -172V172" fill="none" stroke="#c08a5e" stroke-width="2" stroke-dasharray="345 350" class="draft"/></g></g>
-<g class="ink"><g class="ring"><g class="level"><g transform="translate(209.6 500.3) rotate(34.2)"><circle r="90.35" fill="none" stroke="white" stroke-width="56.1" stroke-dasharray="580 590" class="draw"/></g></g></g></g>
-<g class="square"><g class="land"><g transform="translate(950 580.5)"><g class="turn"><g class="pulse"><rect x="-27" y="-27" width="54" height="54" fill="#9c5e30"/></g></g></g></g></g>
-<g clip-path="url(#own-type)" stroke="white" stroke-width="2.35" stroke-linecap="square" fill="none">
-<g class="type0"><path transform="translate(115.5 693.5)" d="M0 0V26.5"/></g>
-<g class="type1"><path transform="translate(165 693.5)" d="M0 26.5V0H.75L19 26.5H19.75V0"/></g>
-<g class="type2"><path transform="translate(231.3 693.5)" d="M0 0H16.7M8.35 0V26.5"/></g>
-<g class="type3"><path transform="translate(295.4 693.5)" d="M11.4 0H0V26.5H11.7M0 13H10.2"/></g>
-<g class="type4"><path transform="translate(355.2 693.5)" d="M0 26.5V0H5.9C16.3 0 16.3 13.9 5.9 13.9H0M7.4 13.9L14.7 26.5"/></g>
-<g class="type5"><path transform="translate(417.3 693.5)" d="M0 0V26.5"/></g>
-<g class="type6"><path transform="translate(465.5 693.5)" d="M0 13.2C0 -5 26.4 -5 26.4 13.2S0 31.6 0 13.2Z"/></g>
-<g class="type7"><path transform="translate(540 693.5)" d="M0 26.5V0H5.9C16.3 0 16.3 13.9 5.9 13.9H0M7.4 13.9L14.7 26.5"/></g>
-<g class="type8"><path transform="translate(647.3 693.5)" d="M0 0H5.8C22.2 0 22.2 26.5 5.8 26.5H0Z"/></g>
-<g class="type9"><path transform="translate(713.5 693.5)" d="M11.4 0H0V26.5H11.7M0 13H10.2"/></g>
-<g class="type10"><path transform="translate(771.6 693.5)" d="M13.5 3C9.9 -2.8 .45 -1.3 .45 5.8C.45 14.3 14.5 11.1 14.5 19.9C14.5 27.2 4.9 29.4 0 23.2"/></g>
-<g class="type11"><path transform="translate(834.4 693.5)" d="M0 0V26.5"/></g>
-<g class="type12"><path transform="translate(881.9 693.5)" d="M22.3 2.4C14.5 -4 0 -.1 0 13.3C0 25.9 13.5 31.3 23 23.6V14.7H15.9"/></g>
-<g class="type13"><path transform="translate(954 693.5)" d="M0 26.5V0H.75L19 26.5H19.75V0"/></g>
-</g>
+<rect width="380" height="380" fill="#000"/>
+<g transform="translate(190 190)">
+<g class="plan"><path d="M-172 -118.5H172M-172 118.5H172M-118.5 -172V172M118.5 -172V172" fill="none" stroke="#c08a5e" stroke-width="3.6" stroke-dasharray="345 350" class="draft"/></g>
+<g class="ink"><g transform="rotate(34.2)"><circle r="90.35" fill="none" stroke="white" stroke-width="56.1" stroke-dasharray="580 590" class="draw"/></g></g>
+<g class="turn"><g class="pulse"><rect x="-27" y="-27" width="54" height="54" fill="#9c5e30"/></g></g>
 </g>
 </svg>
