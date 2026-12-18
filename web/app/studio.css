@@ -266,7 +266,7 @@ h3{font-size:1.55rem}
   .webhook-headers div{grid-template-columns:1fr}
 }
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.page-loader{position:fixed;inset:0;z-index:100;display:grid;place-items:center;min-height:100vh;min-height:100dvh;padding:24px;background:rgba(0,0,0,.62);-webkit-backdrop-filter:blur(18px) saturate(.85);backdrop-filter:blur(18px) saturate(.85);animation:page-loader-fade-in .35s ease-out both}
+.page-loader{position:fixed;inset:0;z-index:100;display:grid;place-items:center;min-height:100vh;min-height:100dvh;padding:24px;background:rgba(0,0,0,.24);-webkit-backdrop-filter:blur(4px) saturate(.95);backdrop-filter:blur(4px) saturate(.95);animation:page-loader-fade-in .35s ease-out both}
 .page-loader picture{display:block;width:192px;max-width:100%}
 .page-loader img{display:block;width:100%;height:auto}
 @keyframes page-loader-fade-in{from{opacity:0}to{opacity:1}}
