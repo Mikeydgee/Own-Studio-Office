@@ -3,7 +3,7 @@ export default function Loading() {
     <div className="page-loader" role="status" aria-live="polite">
       <picture>
         <source media="(prefers-reduced-motion: reduce)" srcSet="/own-loader-still.svg" />
-        <img src="/own-loader.svg" alt="Loading Studio Desk" width={96} height={96} />
+        <img src="/own-loader.svg" alt="Loading Studio Desk" width={192} height={192} />
       </picture>
     </div>
   );

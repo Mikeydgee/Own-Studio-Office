@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 380 380" role="img" aria-labelledby="own-title">
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 380 380" role="img" aria-labelledby="own-title">
 <title id="own-title">Loading OWN Studio Desk</title>
 <style>
 .plan{opacity:.9}
@@ -17,7 +17,7 @@
 @keyframes own-turn{0%{transform:rotate(0deg)}31.5%{transform:rotate(90deg)}65%{transform:rotate(90deg)}92%{transform:rotate(180deg)}100%{transform:rotate(180deg)}}
 }
 </style>
-<rect width="380" height="380" fill="#000"/>
+
 <g transform="translate(190 190)">
 <g class="plan"><path d="M-172 -118.5H172M-172 118.5H172M-118.5 -172V172M118.5 -172V172" fill="none" stroke="#c08a5e" stroke-width="3.6" stroke-dasharray="345 350" class="draft"/></g>
 <g class="ink"><g transform="rotate(34.2)"><circle r="90.35" fill="none" stroke="white" stroke-width="56.1" stroke-dasharray="580 590" class="draw"/></g></g>
