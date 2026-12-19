@@ -236,6 +236,78 @@ test('rollout tables enforce owner-only boundaries and runtime guards', async ()
     await db.query("insert into studio_campaign_touch(channel,enquiry_id,basis,kind) values ('referral','13000000-0000-4000-8000-000000000003','first_touch','referral')");
     await assert.rejects(db.query("insert into studio_campaign_touch(channel,enquiry_id,basis,kind) values ('social','13000000-0000-4000-8000-000000000003','first_touch','social')"), /duplicate key|unique/i);
     await denied("insert into studio_campaign_cost(period,campaign_id,pence) values ('2026-12-01','15000000-0000-4000-8000-000000000001',1000)");
+
+    // Seed one row in every rollout table for the shared session-gate check.
+    await db.exec('reset role');
+    await db.query("insert into studio_approval_preference(user_id,source_key,wake_at) values ($1,'task:fixture',now()+interval '1 day')", [owner]);
+    await db.query("insert into studio_allocation(scenario_id,effort_ref,member_id,day,minutes,project_id,stage) values (gen_random_uuid(),gen_random_uuid(),$1,'2026-12-17',60,$2,'fixture')", [staff, project]);
+    await db.query("insert into studio_capacity_block(origin,member_id,starts_at,ends_at) values ('manual',$1,'2026-12-17T09:00:00Z','2026-12-17T10:00:00Z')", [staff]);
+    await db.query("insert into studio_cash_schedule(source_key,due_on,direction,remaining_pence,scenario,kind,project_id) values ('fixture:invoice','2026-12-31','in',10000,'base','invoice',$1)", [project]);
+    const incomeId = (await db.query<{ id: string }>("insert into studio_income(project_id,customer,amount_pence,issued_on,status) values ($1,'Fixture customer',10000,'2026-12-01','due') returning id", [project])).rows[0].id;
+    const collectionCaseId = (await db.query<{ id: string }>("insert into studio_collection_case(invoice_id,next_review) values ($1,'2026-12-20') returning id", [incomeId])).rows[0].id;
+    await db.query("insert into studio_collection_step(case_id,checkpoint,balance_version) values ($1,7,1)", [collectionCaseId]);
+    const runId = (await db.query<{ id: string }>("select id from studio_reconciliation_run limit 1")).rows[0].id;
+    await db.query("insert into studio_finance_exception(run_id,rule,material_hash) values ($1,'fixture_rule','fixture-hash')", [runId]);
+    const anchorId = (await db.query<{ id: string }>("select id from studio_cash_anchor limit 1")).rows[0].id;
+    await db.query("insert into studio_forecast_run(anchor_id,as_of,inputs_hash,state) values ($1,'2026-12-16','fixture-inputs','complete')", [anchorId]);
+    const offerId = (await db.query<{ id: string }>("select id from studio_supplier_offer limit 1")).rows[0].id;
+    await db.query("insert into studio_offer_line(offer_id,quantity,unit_price_pence) values ($1,1,1000)", [offerId]);
+    const metricId = (await db.query<{ id: string }>("select id from studio_weekly_metric limit 1")).rows[0].id;
+    await db.query("insert into studio_recommendation(metric_ref,reason_code) values ($1,'fixture_reason')", [metricId]);
+    await db.query("insert into studio_referral_link(origin_project,permission_ref) values ($1,'Fixture permission')", [project]);
+    await db.query("insert into studio_reminder_cycle(source_kind,source_id,reason,evidence_version,cycle_key) values ('followup',gen_random_uuid(),'fixture','v1','fixture-cycle-1')");
+    await db.query("insert into studio_scope_baseline(project_id,version) values ($1,1)", [project]);
+    await db.query("insert into studio_update_delivery(pack_id,channel) values ($1,'email')", [packId]);
+    const reviewId = (await db.query<{ id: string }>("insert into studio_client_reviews(project_id,current_revision) values ($1,1) returning id", [project])).rows[0].id;
+    await db.query("insert into studio_client_review_revisions(review_id,revision,title,scope,drawing_ref,schedule_effect,verification_ref,issued_by) values ($1,1,'Fixture variation','Scope','Drawing A','No delay','Fixture check',$2)", [reviewId, owner]);
+    const variationId = (await db.query<{ id: string }>("insert into studio_client_variations(project_id,source_review_id,source_revision,requested_by,request_text) values ($1,$2,1,$3,'Fixture variation') returning id", [project, reviewId, owner])).rows[0].id;
+    await db.query("insert into studio_variation_impact(variation_id,review_revision,project_id) values ($1,1,$2)", [variationId, project]);
+    const campaignId = (await db.query<{ id: string }>("insert into studio_campaigns(name,goal,channel) values ('Fixture campaign','Fixture goal','referral') returning id")).rows[0].id;
+    await db.query("insert into studio_campaign_cost(period,campaign_id,pence) values ('2026-12-01',$1,1000)", [campaignId]);
+
+    const rolloutTables = [
+      'studio_aftercare_cycle', 'studio_ai_policy', 'studio_ai_run', 'studio_allocation',
+      'studio_approval_confirmation', 'studio_approval_preference', 'studio_approval_record',
+      'studio_asset_right', 'studio_brief_revision', 'studio_brief_snapshot', 'studio_campaign_cost',
+      'studio_campaign_touch', 'studio_capacity_block', 'studio_capacity_rule', 'studio_cash_anchor',
+      'studio_cash_schedule', 'studio_collection_case', 'studio_collection_step', 'studio_consultation',
+      'studio_content_pack', 'studio_content_variant', 'studio_derivative', 'studio_effort_plan',
+      'studio_finance_exception', 'studio_forecast_run', 'studio_margin_snapshot', 'studio_offer_line',
+      'studio_private_cost', 'studio_procurement_watch', 'studio_proposal_basis', 'studio_qualification',
+      'studio_rate_line', 'studio_recommendation', 'studio_reconciliation_run', 'studio_referral_link',
+      'studio_reminder_cycle', 'studio_response_obligation', 'studio_scope_baseline', 'studio_scope_signal',
+      'studio_service_policy', 'studio_supplier_offer', 'studio_sync_checkpoint', 'studio_time_entry',
+      'studio_timeline_event', 'studio_update_delivery', 'studio_update_pack', 'studio_variation_impact',
+      'studio_weekly_metric'
+    ];
+    const staffSession = sid(staff);
+    const ownerSession = sid(owner);
+
+    await as('authenticated', staff);
+    assert.equal(await count('studio_time_entry'), 1, 'active staff reads own time entry');
+    assert.equal(await count('studio_approval_confirmation'), 1, 'active staff reads own confirmation');
+    await as('authenticated', owner);
+    for (const table of rolloutTables) {
+      assert.ok(await count(table) > 0, `owner sees a row in ${table} before session deletion`);
+    }
+
+    await db.exec('reset role');
+    await db.query('delete from auth.sessions where id=$1', [staffSession]);
+    await as('authenticated', staff);
+    for (const table of rolloutTables) {
+      assert.equal(await count(table), 0, `deleted staff session is refused on ${table}`);
+    }
+    await as('authenticated', owner);
+    assert.ok(await count('studio_time_entry') > 0, 'owner with a live session still reads time entries');
+    assert.ok(await count('studio_approval_record') > 0, 'owner with a live session still reads approvals');
+
+    await db.exec('reset role');
+    await db.query('delete from auth.sessions where id=$1', [ownerSession]);
+    await as('authenticated', owner);
+    for (const table of rolloutTables) {
+      assert.equal(await count(table), 0, `deleted owner session is refused on ${table}`);
+    }
+    await denied("insert into studio_ai_policy(purpose,provider,mode,version) values ('after-delete','fixture','live',2)");
   } finally {
     await db.close();
   }
