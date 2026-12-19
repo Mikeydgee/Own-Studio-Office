@@ -107,12 +107,32 @@ test('rollout tables enforce owner-only boundaries and runtime guards', async ()
     }]);
     await denied('select closure from studio_client_snags limit 1');
     await denied("update studio_client_snags set closure='Done' where id=$1", [snagId]);
+    const closedSnagId = (await db.query<{ id: string }>(
+      "select studio_client_record_snag($1,'Hall','Tighten handle','studio',null) as id", [project]
+    )).rows[0].id;
+    assert.ok(closedSnagId, 'owner can record a second snag');
+    assert.equal((await db.query<{ closed: boolean }>(
+      "select studio_client_close_snag($1,$2,'Checked handle') as closed", [project, closedSnagId]
+    )).rows[0].closed, true, 'owner can close a snag');
+
+    // F26 aftercare staff read only open snags, with the same six columns.
     await as('authenticated', staff);
-    assert.equal(await count('studio_client_snags'), 0, 'staff cannot read client snags');
+    const staffSnags = await db.query<{ id: string; project_id: string; area: string; description: string }>(
+      'select id,project_id,area,description,due_on,closed_at from studio_client_snags where closed_at is null limit 20'
+    );
+    assert.deepEqual(staffSnags.rows, [{
+      id: snagId, project_id: project, area: 'Kitchen', description: 'Door alignment', due_on: null, closed_at: null
+    }], 'staff can read open snags for F26 aftercare');
+    assert.equal(await count('studio_client_snags'), 1, 'staff cannot read closed client snags');
+    await denied('select closure from studio_client_snags limit 1');
+    await denied("update studio_client_snags set closure='Done' where id=$1", [snagId]);
+    await denied("insert into studio_client_snags(project_id,area,description,next_owner) values ($1,'Hall','Staff write','studio')", [project]);
+    await as('authenticated', staff, 'aal1');
+    assert.equal(await count('studio_client_snags'), 0, 'staff without AAL2 cannot read client snags');
     await as('authenticated', owner, 'aal1');
     assert.equal(await count('studio_client_snags'), 0, 'owner without AAL2 cannot read client snags');
     await as('authenticated', owner);
-    assert.equal(await count('studio_client_snags'), 1, 'owner regains snag access at AAL2');
+    assert.equal(await count('studio_client_snags'), 2, 'owner regains snag access at AAL2');
 
     // F09/F10/F11: staff prepare qualification/consultation; owner publishes pricing.
     await as('authenticated', staff);
