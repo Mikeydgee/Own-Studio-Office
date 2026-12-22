@@ -3,6 +3,7 @@
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../lib/access';
+import { safeNextPath, signInPath } from '../lib/auth-next';
 import { clientAddress, takeAuthAttempt, turnstileConfigured, verifyTurnstile } from '../lib/auth-throttle';
 import { studioAuthConfigured } from '../lib/config';
 import { isEmail } from '../lib/studio';
@@ -22,35 +23,38 @@ async function guard(action: 'emailRequest' | 'emailVerify', form: FormData) {
 }
 
 export async function emailCode(form: FormData) {
-  if (!studioAuthConfigured()) redirect('/sign-in');
+  const next = safeNextPath(form.get('next'));
+  if (!studioAuthConfigured()) redirect(signInPath(next));
   const email = String(form.get('email') ?? '').trim().toLowerCase();
-  if (!isEmail(email)) redirect('/sign-in?status=email');
+  if (!isEmail(email)) redirect(signInPath(next, 'email'));
   const { client, rejected } = await guard('emailRequest', form);
-  if (rejected) redirect(rejected === 'limited' ? '/sign-in?status=limited' : '/sign-in?status=challenge');
+  if (rejected) redirect(signInPath(next, rejected === 'limited' ? 'limited' : 'challenge'));
   await client.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
-  redirect('/sign-in?status=sent');
+  redirect(signInPath(next, 'sent'));
 }
 
 export async function verifyCode(form: FormData) {
-  if (!studioAuthConfigured()) redirect('/sign-in');
+  const next = safeNextPath(form.get('next'));
+  if (!studioAuthConfigured()) redirect(signInPath(next));
   const email = String(form.get('email') ?? '').trim().toLowerCase();
   const token = String(form.get('token') ?? '').trim();
-  if (!isEmail(email) || !/^\d{6,10}$/.test(token)) redirect('/sign-in?status=code');
+  if (!isEmail(email) || !/^\d{6,10}$/.test(token)) redirect(signInPath(next, 'code'));
   const { client, rejected } = await guard('emailVerify', form);
-  if (rejected) redirect(rejected === 'limited' ? '/sign-in?status=limited' : '/sign-in?status=challenge');
+  if (rejected) redirect(signInPath(next, rejected === 'limited' ? 'limited' : 'challenge'));
   const { error } = await client.auth.verifyOtp({ email, token, type: 'email' });
-  if (error) redirect('/sign-in?status=code');
-  redirect('/');
+  if (error) redirect(signInPath(next, 'code'));
+  redirect(next);
 }
 
 export async function verifyFactor(form: FormData) {
+  const next = safeNextPath(form.get('next'));
   const { db } = await requireMember(false);
   const factorId = String(form.get('factor') ?? '');
   const code = String(form.get('code') ?? '').trim();
   if (!/^\d{6}$/.test(code)) return { message: 'Enter the six-digit authenticator code.' };
   const { error } = await db.auth.mfa.challengeAndVerify({ factorId, code });
   if (error) return { message: 'The code could not be verified. Use the current code from your authenticator.' };
-  redirect('/');
+  redirect(next);
 }
 
 export async function beginFactor() {
@@ -66,8 +70,8 @@ export async function beginFactor() {
   return { factor: data.id, secret: data.totp.secret };
 }
 
-export async function signOut() {
+export async function signOut(form?: FormData) {
+  const next = form ? safeNextPath(form.get('next')) : '/';
   if (studioAuthConfigured()) await (await sessionClient()).auth.signOut({ scope: 'local' });
-  redirect('/sign-in');
+  redirect(signInPath(next));
 }
-

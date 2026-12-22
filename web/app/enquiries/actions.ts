@@ -337,7 +337,7 @@ export async function decideProposal(form: FormData) {
   const { db, owner } = member;
   const proposalId = String(form.get('proposal') ?? '');
   const enquiryId = form.get('enquiry');
-  if (!owner || !isEnquiryId(enquiryId) || !/^[0-9a-f-]{36}$/i.test(proposalId)) redirect('/enquiries');
+  if (!owner || !isEnquiryId(enquiryId) || !isEnquiryId(proposalId)) redirect('/enquiries');
   const destination = `/enquiries?enquiry=${enquiryId}`;
   if (!featureVisible('F12', rolloutActor(member))) redirect(`${destination}&notice=feature-off#proposal-panel`);
   const decision = String(form.get('decision') ?? 'queued');

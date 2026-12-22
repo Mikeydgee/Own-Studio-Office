@@ -17,6 +17,8 @@ export async function proxy(request: NextRequest) {
   const policy = pagePolicy(nonce, process.env.NODE_ENV === 'development', storageOrigin, turnstile);
   const headers = new Headers(request.headers);
   headers.set('content-security-policy', policy);
+  // Server Components read this to send a signed-out visitor back to the same page after sign-in.
+  headers.set('x-studio-path', `${request.nextUrl.pathname}${request.nextUrl.search}`);
   // A forwarder can send the internal host in x-forwarded-host while the
   // browser Origin names the public host. Next rejects that mismatch before a
   // server action runs, so a proxied POST uses the forwarded host as its
@@ -63,4 +65,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ['/', '/sign-in', '/mfa', '/security', '/office', '/brief', '/finance', '/growth', '/growth/:path*', '/search', '/records/:path*', '/knowledge', '/handoffs', '/templates', '/templates/library', '/templates/fill/:path*', '/enquiries', '/questions', '/follow-ups', '/answers', '/projects/:path*', '/sourcing', '/sourcing/:path*', '/book', '/bookings', '/bookings/:path*', '/booking/:path*', '/customers', '/own.site', '/integrations', '/preview', '/client/:path*'] };
+export const config = { matcher: ['/', '/sign-in', '/mfa', '/security', '/office', '/brief', '/finance', '/growth', '/growth/:path*', '/search', '/records/:path*', '/knowledge', '/handoffs', '/templates', '/templates/library', '/templates/fill/:path*', '/enquiries', '/questions', '/follow-ups', '/answers', '/projects/:path*', '/sourcing', '/sourcing/:path*', '/book', '/bookings', '/bookings/:path*', '/booking/:path*', '/customers', '/own.site', '/integrations', '/preview', '/client/:path*', '/api/files/:path*', '/api/quotes/:path*', '/api/documents/:path*', '/api/export'] };

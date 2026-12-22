@@ -55,8 +55,8 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
     </Shell>;
   }
   const focusedQueue = showWorkQueue(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, params);
-  const exactTask = typeof params.task === 'string' && /^[\da-f-]{36}$/i.test(params.task) ? params.task : null;
-  const reviewOnly = focusedQueue && typeof params.task === 'string';
+  const exactTask = typeof params.task === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.task) ? params.task : null;
+  const reviewOnly = focusedQueue && exactTask !== null;
   const auditPage = taskAuditPage(params.history);
   const auditOffset = (auditPage - 1) * taskAuditPageSize;
   const mailboxes = mailboxConfigFromEnv();

@@ -88,7 +88,7 @@ export async function getSitePull(config: Config, uid: string, number: number) {
 }
 
 export async function openSiteDraft(config: Config, uid: string, issue: SiteSuggestion) {
-  if (!issue.work_id || !/^[0-9a-f-]{36}$/i.test(issue.work_id) || !canPrepareSitePatch(issue.code)) return null;
+  if (!issue.work_id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(issue.work_id) || !canPrepareSitePatch(issue.code)) return null;
   const { git, repo, rootDirectory } = await website(config, uid);
   if (rootDirectory && rootDirectory !== '.') return null;
   const branch = `own-site/${issue.code.replaceAll('_', '-')}-${issue.work_id}`;

@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mfaPath, requestedNext, safeNextPath, signInPath } from '../lib/auth-next.ts';
+
+test('a deep link survives sign-in and MFA with its query string', () => {
+  const target = '/projects/123?portal=created#client-portal';
+  assert.equal(safeNextPath(target), target);
+  assert.equal(signInPath(target, 'sent'), '/sign-in?status=sent&next=%2Fprojects%2F123%3Fportal%3Dcreated%23client-portal');
+  assert.equal(mfaPath(target), '/mfa?next=%2Fprojects%2F123%3Fportal%3Dcreated%23client-portal');
+  assert.equal(requestedNext(`/mfa?next=${encodeURIComponent(target)}`), target);
+});
+
+test('the home page and missing targets add no next parameter', () => {
+  assert.equal(signInPath('/'), '/sign-in');
+  assert.equal(signInPath(undefined, 'code'), '/sign-in?status=code');
+  assert.equal(mfaPath('/'), '/mfa');
+  assert.equal(requestedNext('/'), '/');
+});
+
+test('off-site, auth-loop and API targets fall back to the home page', () => {
+  for (const bad of ['//evil.example', 'https://evil.example/growth', '/\\evil.example', 'growth', '/sign-in', '/mfa?next=/growth', '/api/export', '/%5C%5Cevil.example']) {
+    assert.equal(safeNextPath(bad), '/', String(bad));
+  }
+  assert.equal(safeNextPath('/growth next'), '/growth%20next');
+  assert.equal(requestedNext('/sign-in?next=/growth'), '/');
+  assert.equal(requestedNext('/mfa?next=//evil.example'), '/');
+});
+
+test('dot segments cannot normalize into an off-site redirect', () => {
+  for (const bad of ['/..//evil.example', '/%2e%2e//evil.example', '/%2E%2E//evil.example', '/a/..//evil.example']) {
+    assert.equal(safeNextPath(bad), '/', bad);
+    assert.equal(requestedNext(`/mfa?next=${encodeURIComponent(bad)}`), '/', bad);
+  }
+  assert.equal(safeNextPath('/projects/../growth'), '/growth');
+});

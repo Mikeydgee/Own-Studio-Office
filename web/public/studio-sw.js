@@ -1,7 +1,9 @@
-// The server sends the screen for each notice. Only these paths open there.
-// Anything else, including a missing path, opens the home page.
-const NOTICE_PATHS = ['/own.site', '/growth', '/brief'];
-const noticePath = (value) => NOTICE_PATHS.includes(value) ? value : '/';
+// The server sends the screen for each notice. Only these screens and exact
+// task links open there. Anything else, including a missing path, opens the home page.
+const NOTICE_PATHS = ['/own.site', '/growth', '/brief', '/?filter=review#work-queue'];
+const TASK_NOTICE = /^\/\?task=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#review$/i;
+const noticePath = (value) => typeof value === 'string' &&
+  (NOTICE_PATHS.includes(value) || TASK_NOTICE.test(value)) ? value : '/';
 
 self.addEventListener('push', (event) => {
   const notice = event.data?.json();

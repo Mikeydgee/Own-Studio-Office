@@ -21,7 +21,7 @@ interface Context {
 function readContext(): Context {
   try {
     const url = new URL(window.location.href);
-    const projectId = url.pathname.match(/^\/projects\/([\da-f-]{36})/i)?.[1];
+    const projectId = url.pathname.match(/^\/projects\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:$|\/)/i)?.[1];
     const name = url.searchParams.get('name')?.trim() || undefined;
     const email = url.searchParams.get('email')?.trim() || undefined;
     return { projectId, name, email };

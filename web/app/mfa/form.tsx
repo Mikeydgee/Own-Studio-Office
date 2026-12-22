@@ -3,7 +3,7 @@
 import { useState, useTransition, type FormEvent } from 'react';
 import { beginFactor, verifyFactor } from '../auth-actions';
 
-export function AuthenticatorForm({ existing }: { existing?: string }) {
+export function AuthenticatorForm({ existing, next = '/' }: { existing?: string; next?: string }) {
   const [factor, setFactor] = useState(existing);
   const [secret, setSecret] = useState('');
   const [message, setMessage] = useState('');
@@ -12,11 +12,11 @@ export function AuthenticatorForm({ existing }: { existing?: string }) {
     <p>Add Own. Studio Desk to your authenticator app with a setup key.</p>
     <button className="button" disabled={pending} onClick={() => start(async () => {
       setMessage('');
-      const next = await beginFactor();
-      if (next.secret) {
-        setSecret(next.secret);
-        setFactor(next.factor);
-      } else setMessage(next.message ?? 'Could not start setup.');
+      const result = await beginFactor();
+      if (result.secret) {
+        setSecret(result.secret);
+        setFactor(result.factor);
+      } else setMessage(result.message ?? 'Could not start setup.');
     })}>{pending ? 'Preparing…' : 'Get setup key'}</button>
     {message && <p role="alert" className="notice">{message}</p>}
   </>;
@@ -30,6 +30,7 @@ export function AuthenticatorForm({ existing }: { existing?: string }) {
       : <p>Enter the current code from your authenticator app.</p>}
     <form className="stack" onSubmit={submit}>
       <input type="hidden" name="factor" value={factor} />
+      {next !== '/' && <input type="hidden" name="next" value={next} />}
       <label>Authenticator code<input name="code" required inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code" /></label>
       <button className="button" disabled={pending}>{pending ? 'Verifying…' : 'Open Studio Desk'}</button>
     </form>

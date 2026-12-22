@@ -27,7 +27,7 @@ export async function sendOwnerPush() {
   const topic = delivery.notice_id.replaceAll('-', '');
   try {
     await sendNotification({ endpoint: delivery.endpoint, keys: { p256dh: delivery.p256dh, auth: delivery.auth } },
-      JSON.stringify({ title, body, tag: topic, path: noticePath(delivery.kind) }), {
+      JSON.stringify({ title, body, tag: topic, path: noticePath(delivery.kind, delivery.payload) }), {
         vapidDetails: { subject: process.env.STUDIO_VAPID_SUBJECT!, publicKey: process.env.STUDIO_VAPID_PUBLIC_KEY!, privateKey: process.env.STUDIO_VAPID_PRIVATE_KEY! },
         topic, TTL: 3600, timeout: 8000
       });
