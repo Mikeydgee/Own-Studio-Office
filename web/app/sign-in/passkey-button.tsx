@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { passkeyErrorMessage } from '../../lib/auth-sessions';
+import { withLocationHash } from '../../lib/auth-next';
 import { authenticationCredential, passkeySupported, prepareRequestOptions } from '../../lib/webauthn';
 import { passkeySignInOptions, passkeySignInVerify } from '../passkey-actions';
 
@@ -34,7 +35,7 @@ export function PasskeySignIn({ next = '/' }: { next?: string }) {
         setMessage(result.message);
         return;
       }
-      window.location.assign(next);
+      window.location.assign(withLocationHash(next, window.location.hash));
     } catch (error) {
       setMessage(passkeyErrorMessage(error));
     } finally {

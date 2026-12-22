@@ -44,3 +44,11 @@ export function mfaPath(next: unknown): string {
   const target = safeNextPath(next);
   return target === '/' ? '/mfa' : `/mfa?next=${encodeURIComponent(target)}`;
 }
+
+/** Adds the browser fragment to a validated next path without breaking off-site checks. */
+export function withLocationHash(next: unknown, hash: unknown): string {
+  const target = safeNextPath(next);
+  if (typeof hash !== 'string' || !hash.startsWith('#') || hash.length < 2 || hash.length > 200) return target;
+  if (target.includes('#') || /[\\\u0000-\u001f\u007f]/.test(hash)) return target;
+  return `${target}${hash}`;
+}

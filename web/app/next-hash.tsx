@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { withLocationHash } from '../lib/auth-next';
 
 /**
  * The browser keeps the URL fragment across the redirect to sign-in or MFA,
@@ -11,8 +12,9 @@ export function NextHash() {
   useEffect(() => {
     const hash = window.location.hash;
     if (!hash) return;
-    const input = document.querySelector<HTMLInputElement>('input[name="next"]');
-    if (input && !input.value.includes('#') && !hash.includes('\\')) input.value = `${input.value}${hash}`;
+    for (const input of document.querySelectorAll<HTMLInputElement>('input[name="next"]')) {
+      input.value = withLocationHash(input.value, hash);
+    }
   }, []);
   return null;
 }
