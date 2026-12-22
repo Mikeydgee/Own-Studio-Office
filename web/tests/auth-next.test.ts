@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mfaPath, requestedNext, safeNextPath, signInPath } from '../lib/auth-next.ts';
+import { mfaPath, requestedNext, safeNextPath, signInPath, withLocationHash } from '../lib/auth-next.ts';
 
 test('a deep link survives sign-in and MFA with its query string', () => {
   const target = '/projects/123?portal=created#client-portal';
@@ -24,6 +24,18 @@ test('off-site, auth-loop and API targets fall back to the home page', () => {
   assert.equal(safeNextPath('/growth next'), '/growth%20next');
   assert.equal(requestedNext('/sign-in?next=/growth'), '/');
   assert.equal(requestedNext('/mfa?next=//evil.example'), '/');
+});
+
+test('the browser fragment stays on the same validated page', () => {
+  assert.equal(withLocationHash('/projects/123?portal=1', '#decisions'), '/projects/123?portal=1#decisions');
+  assert.equal(withLocationHash('/projects/123#review', '#decisions'), '/projects/123#review');
+  for (const bad of ['#\\\\evil.example', '#a\u0000b', '#a\nb']) {
+    assert.equal(withLocationHash('/projects/123', bad), '/projects/123');
+  }
+  for (const bad of ['decisions', '#', '']) {
+    assert.equal(withLocationHash('/projects/123', bad), '/projects/123', bad);
+  }
+  assert.equal(withLocationHash('https://evil.example/x', '#decisions'), '/#decisions');
 });
 
 test('dot segments cannot normalize into an off-site redirect', () => {

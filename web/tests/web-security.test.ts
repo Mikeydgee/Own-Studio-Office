@@ -30,6 +30,13 @@ test('policy keeps objects, frames and production eval closed and Turnstile open
   assert.match(turnstile, /frame-src https:\/\/challenges\.cloudflare\.com/);
 });
 
+test('proxy matches every live route family that reads the return path', async () => {
+  const proxy = await readFile(new URL('../proxy.ts', import.meta.url), 'utf8');
+  for (const route of ['/approvals', '/team', '/studio/:path*', '/customers/:path*', '/follow-ups/:path*', '/finance/:path*', '/integrations/:path*']) {
+    assert.ok(proxy.includes(`'${route}'`), route);
+  }
+});
+
 test('security headers include opener and resource isolation', async () => {
   const config = await readFile(new URL('../next.config.ts', import.meta.url), 'utf8');
   assert.match(config, /Cross-Origin-Opener-Policy', value: 'same-origin'/);
