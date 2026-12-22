@@ -60,11 +60,11 @@ export async function createTask(form: FormData) {
 
 export async function changeTask(form: FormData) {
   const { db } = await requireMember();
+  const id = taskId(form);
   const transition = value(form, 'transition');
   if (!['close', 'manual', 'draft'].includes(transition) || (transition === 'draft' && !modelConfigured())) {
-    redirect('/?notice=invalid');
+    redirect(`/?task=${id}&notice=invalid#review`);
   }
-  const id = taskId(form);
   const { data, error } = await db.rpc('studio_review_task', { task: id, transition });
   if (!error && data && transition === 'draft') startAgentWorkNow(id);
   redirect(`/?task=${id}&notice=${error || !data ? 'failed' : 'updated'}#review`);
@@ -120,32 +120,33 @@ export async function modifyTask(form: FormData) {
 export async function deleteFinishedTask(form: FormData) {
   const { db, owner } = await requireMember();
   const id = taskId(form);
-  if (!owner || form.get('confirm') !== 'delete') redirect('/?notice=denied');
+  if (!owner || form.get('confirm') !== 'delete') redirect(`/?task=${id}&notice=denied#review`);
   const { data, error } = await db.rpc('studio_delete_finished_task', { task: id });
   redirect(error || !data ? `/?task=${id}&notice=failed#review` : '/?filter=done&notice=deleted');
 }
 
 export async function approveEmail(form: FormData) {
   const { db, owner } = await requireMember();
-  if (!owner || !outboundConfigured()) redirect('/?notice=denied');
   const id = taskId(form);
+  const taskPath = `/?task=${id}`;
+  if (!owner || !outboundConfigured()) redirect(`${taskPath}&notice=denied#review`);
   const revision = value(form, 'revision');
-  if (!isUuid(revision)) redirect(`/?task=${id}&notice=approval-stale#review`);
+  if (!isUuid(revision)) redirect(`${taskPath}&notice=approval-stale#review`);
   const recipient = value(form, 'recipient').toLowerCase();
   const subject = value(form, 'subject');
   const body = value(form, 'body');
   if (!isEmail(recipient) || !subject || subject.length > 160 || /[\u0000-\u001f\u007f]/.test(subject) ||
       !body || body.length > 10000 || value(form, 'confirmed') !== 'yes') {
-    redirect('/?notice=invalid');
+    redirect(`${taskPath}&notice=invalid#review`);
   }
   const { data: task, error: taskError } = await db.from('studio_tasks')
     .select('agent,mailbox_id').eq('id', id).maybeSingle();
-  if (taskError || !task) redirect('/?notice=invalid');
+  if (taskError || !task) redirect(`${taskPath}&notice=invalid#review`);
   // A task waiting on Robin Banks cannot send mail. The database blocks the state
   // change, so the send path must refuse before it queues an outbox row.
   const pause = await waitingForFact(db, id);
-  if (pause.error) redirect('/?notice=failed');
-  if (pause.waiting) redirect(`/?task=${id}&notice=waiting#review`);
+  if (pause.error) redirect(`${taskPath}&notice=failed#review`);
+  if (pause.waiting) redirect(`${taskPath}&notice=waiting#review`);
   const configured = mailboxConfigFromEnv();
   const allowed = mailboxesForAgent(configured, task.agent as Agent);
   const requested = value(form, 'mailbox');
@@ -153,10 +154,10 @@ export async function approveEmail(form: FormData) {
   const mailbox = requested
     ? allowed.find((item) => item.id === requested) ?? null
     : allowed.find((item) => item.id === task.mailbox_id) ?? null;
-  if (requested && !mailbox) redirect('/?notice=invalid');
+  if (requested && !mailbox) redirect(`${taskPath}&notice=invalid#review`);
   // A task received at an inbox must reply from an inbox this agent may use.
   // Falling back to the shared Desk sender would bypass the route permissions.
-  if (task.mailbox_id && !mailbox) redirect('/?notice=invalid');
+  if (task.mailbox_id && !mailbox) redirect(`${taskPath}&notice=invalid#review`);
   const { data, error } = await db.rpc('studio_approve_review_email', {
     target: id, revision, recipient, subject, body, mailbox: mailbox?.id ?? null,
     sender: mailbox ? senderIdentity(mailbox) : studioFromAddress()
@@ -165,5 +166,5 @@ export async function approveEmail(form: FormData) {
     queued: 'approved', duplicate: 'duplicate', stale: 'approval-stale',
     blocked: 'approval-blocked', invalid: 'invalid', denied: 'denied'
   };
-  redirect(`/?task=${id}&notice=${error ? 'failed' : notices[String(data)] ?? 'failed'}#review`);
+  redirect(`${taskPath}&notice=${error ? 'failed' : notices[String(data)] ?? 'failed'}#review`);
 }

@@ -130,8 +130,8 @@ export async function sendTaskDraftToChat(taskId: string): Promise<{ ok: true; m
 export async function sendInternalMessageToChat(form: FormData): Promise<void> {
   const { owner } = await requireMember();
   const id = String(form.get('task') ?? '').trim();
-  if (!owner) redirect('/?notice=denied');
   if (!uuid.test(id)) redirect('/?notice=invalid');
+  if (!owner) redirect(`/?task=${id}&notice=denied#review`);
   const sent = await sendTaskDraftToChat(id);
   redirect(`/?task=${id}&notice=${sent.ok ? 'internal-sent' : 'failed'}#review`);
 }

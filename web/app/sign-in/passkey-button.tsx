@@ -5,7 +5,7 @@ import { passkeyErrorMessage } from '../../lib/auth-sessions';
 import { authenticationCredential, passkeySupported, prepareRequestOptions } from '../../lib/webauthn';
 import { passkeySignInOptions, passkeySignInVerify } from '../passkey-actions';
 
-export function PasskeySignIn() {
+export function PasskeySignIn({ next = '/' }: { next?: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -34,7 +34,7 @@ export function PasskeySignIn() {
         setMessage(result.message);
         return;
       }
-      window.location.assign('/');
+      window.location.assign(next);
     } catch (error) {
       setMessage(passkeyErrorMessage(error));
     } finally {

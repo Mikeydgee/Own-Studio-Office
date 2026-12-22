@@ -1,5 +1,7 @@
+import Link from 'next/link';
 import { CircleAlert } from 'lucide-react';
 import { requireMember } from '../../lib/access';
+import { noticePath } from '../../lib/notice-target';
 import { ownerAlertCopy, type OwnerNoticePayload } from '../../lib/owner-notifications';
 import { ukDate } from '../../lib/studio';
 import { clearOwnerAlert, clearOwnerAlerts } from './actions';
@@ -28,10 +30,12 @@ export async function OwnerNoticeBar() {
       <div className="notice-bar-list">
         {alerts.map((alert) => {
           const [title, body] = ownerAlertCopy(alert.kind, alert.payload);
+          const target = noticePath(alert.kind, alert.payload);
           return <article className="notice-bar-item" key={alert.id}>
             <div>
               <strong>{title}</strong>
               <p>{body}</p>
+              {target.startsWith('/?task=') && <Link className="text-link" href={target}>Open task</Link>}
               <small>{ukDate.format(new Date(alert.created_at))}</small>
             </div>
             <form action={clearOwnerAlert}>

@@ -3209,8 +3209,8 @@ test('owner notifications deduplicate decisions, retry with a lease and preserve
     assert.deepEqual(rows,[
       {kind:'daily_summary',payload:{decisions:1,due:1}},
       {kind:'mail_attention',payload:{}},
-      {kind:'task_failed',payload:{}},
-      {kind:'task_review',payload:{}}
+      {kind:'task_failed',payload:{task_id:task.id}},
+      {kind:'task_review',payload:{task_id:task.id}}
     ]);
     const claim = 'select * from studio_claim_notification($1)';
     const {rows:[first]} = await db.query<{id:string;claim_token:string}>(claim,['owner@example.com']);

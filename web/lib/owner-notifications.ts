@@ -1,7 +1,7 @@
 import { brandedMail } from './brand-mail.ts';
 import 'server-only';
 import { outboundConfigured, studioFromAddress } from './config';
-import { noticePath } from './notice-target';
+import { noticeUrl, type NoticePayload } from './notice-target';
 import { claimOwnerNotification, recordOwnerNotification, type OwnerNoticeKind } from './owner-notification-dispatch';
 import { resendSendingToken } from './resend-sending';
 import { isEmail } from './studio';
@@ -35,6 +35,7 @@ export interface OwnerNoticePayload {
   lost?: number;
   pipeline?: string;
   focus?: string;
+  task_id?: unknown;
 }
 
 export function ownerNoticeCopy(kind: string, payload: OwnerNoticePayload) {
@@ -77,16 +78,9 @@ export function ownerAlertCopy(kind: string, payload: OwnerNoticePayload) {
   return ownerNoticeCopy(kind, payload) ?? ['Studio Desk alert', 'Open Studio Desk to review this alert.'] as const;
 }
 
-function studioLink(kind: string) {
-  try {
-    const url = new URL(process.env.STUDIO_DESK_URL ?? '');
-    // Keep any configured base path for notices that have no own screen.
-    const path = noticePath(kind);
-    if (path !== '/') url.pathname = path;
-    return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash ? `\n\nOpen Studio Desk: ${url.href}` : '';
-  } catch {
-    return '';
-  }
+function studioLink(kind: string, payload: NoticePayload) {
+  const url = noticeUrl(process.env.STUDIO_DESK_URL ?? '', kind, payload);
+  return url ? `\n\nOpen Studio Desk: ${url}` : '';
 }
 
 export async function sendOwnerNudge(onlyKind?: OwnerNoticeKind) {
@@ -109,7 +103,7 @@ export async function sendOwnerNudge(onlyKind?: OwnerNoticeKind) {
         'idempotency-key': `studio-notice/${notice.id}`
       },
       signal: AbortSignal.timeout(15_000),
-      body: JSON.stringify({ from: studioFromAddress(), to: [destination], ...brandedMail(subject, text + studioLink(notice.kind)) })
+      body: JSON.stringify({ from: studioFromAddress(), to: [destination], ...brandedMail(subject, text + studioLink(notice.kind, notice.payload)) })
     });
   } catch {
     throw new Error('Owner notification delivery failed');
