@@ -2,7 +2,9 @@ import { withBookingApi } from '../../../../lib/booking-api';
 import {
   BOOKING_API_SAFE_FIELDS, bookingApiError, bookingApiJson, bookingApiView, parseBookingApiInput
 } from '../../../../lib/booking-api-contract';
+import { loadBookingClosures } from '../../../../lib/booking-closures';
 import { createPendingBooking, confirmBooking } from '../../../../lib/booking-workflow';
+import { systemClient } from '../../../../lib/supabase';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -35,7 +37,11 @@ export async function POST(request: Request) {
     } catch {
       return bookingApiError(400, 'invalid_json', 'Send a valid JSON object.');
     }
-    const parsed = parseBookingApiInput(value);
+    const closures = await loadBookingClosures(systemClient());
+    if (closures.unavailable) {
+      return bookingApiError(500, 'database_error', 'Availability could not be read.');
+    }
+    const parsed = parseBookingApiInput(value, new Date(), closures.dates);
     if (!parsed.ok) {
       return bookingApiError(400, 'invalid_input', parsed.problem.message, parsed.problem.field);
     }

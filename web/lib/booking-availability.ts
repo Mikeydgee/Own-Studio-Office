@@ -1,17 +1,20 @@
 import 'server-only';
 import {
-  availableBookingSlots, bookingWindow, type BookingSlot, type BusyWindow
-} from './booking.ts';
+  readBookingAvailability, type BookingAvailability, type BookingCalendarState
+} from './booking-availability-core.ts';
+import type { BookingSlot, BusyWindow } from './booking.ts';
 import { bookingBusy } from './calendar-booking.ts';
 import { googleCalendarConfig } from './google-calendar.ts';
 import { systemClient } from './supabase.ts';
 
-export type BookingCalendarState = 'checked' | 'not_configured' | 'unavailable' | 'not_checked';
+export type { BookingAvailability, BookingCalendarState } from './booking-availability-core.ts';
+export { BOOKING_CALENDAR_TIMEOUT_MS } from './booking-availability-core.ts';
 
-export interface BookingAvailability {
-  available: BookingSlot[];
-  calendar: BookingCalendarState;
-  diary: 'ok' | 'unavailable';
+export interface BookingAvailabilityOptions {
+  calendarTimeoutMs?: number;
+  config?: ReturnType<typeof googleCalendarConfig> | null;
+  busy?: (config: any, start: string, end: string) => Promise<BusyWindow[]>;
+  client?: { from: (table: string) => any };
 }
 
 /**
@@ -19,29 +22,21 @@ export interface BookingAvailability {
  * form and the versioned API both use this one path, so they agree on clashes
  * and on the reported calendar state.
  */
-export async function bookingAvailability(slots: BookingSlot[]): Promise<BookingAvailability> {
-  const range = bookingWindow(slots);
-  if (!range) return { available: [], calendar: 'not_checked', diary: 'ok' };
-
-  const { data, error } = await systemClient().from('studio_bookings')
-    .select('starts_at')
-    .in('status', ['pending', 'confirmed'])
-    .gte('starts_at', range.start)
-    .lte('starts_at', range.end);
-  if (error) return { available: [], calendar: 'not_checked', diary: 'unavailable' };
-  const booked = ((data ?? []) as { starts_at: string }[]).map((row) => row.starts_at);
-
-  const config = googleCalendarConfig();
-  if (!config) {
-    return { available: availableBookingSlots(slots, booked, []), calendar: 'not_configured', diary: 'ok' };
-  }
-
-  let busy: BusyWindow[] = [];
-  let calendar: BookingCalendarState = 'checked';
-  try {
-    busy = await bookingBusy(config, range.start, range.end);
-  } catch {
-    calendar = 'unavailable';
-  }
-  return { available: availableBookingSlots(slots, booked, busy), calendar, diary: 'ok' };
+export async function bookingAvailability(
+  slots: BookingSlot[], options: BookingAvailabilityOptions = {}
+): Promise<BookingAvailability> {
+  const client = options.client ?? systemClient();
+  const config = options.config === undefined ? googleCalendarConfig() : options.config;
+  return readBookingAvailability(slots, {
+    calendarConfig: config ?? null,
+    busy: options.busy ?? bookingBusy,
+    calendarTimeoutMs: options.calendarTimeoutMs,
+    readDiary: async (range) => {
+      const result = await client.from('studio_bookings').select('starts_at')
+        .in('status', ['pending', 'confirmed'])
+        .gte('starts_at', range.start)
+        .lte('starts_at', range.end);
+      return { data: result.data, error: result.error };
+    }
+  });
 }

@@ -55,7 +55,7 @@ jobs:
 
   release-gate:
     name: Verify release manifest
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/own/followup-release'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/own/followup-release'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

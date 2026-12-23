@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { test } from 'node:test';
 import {
   WEBHOOK_DELIVERY_HEADER, WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_EVENTS,
@@ -9,7 +10,8 @@ import {
   webhookSignature, webhookSignatureValid, webhookSignatureV2, webhookSignatureV2Valid
 } from '../lib/webhook-signature.ts';
 import { sendWebhookTest, WEBHOOK_TEST_TIMEOUT_MS, type WebhookTestTarget } from '../lib/webhook-test.ts';
-import { isPublicAddress, webhookTargetProblem } from '../lib/webhook-target.ts';
+import { isPublicAddress, resolveWebhookTarget, webhookTargetProblem } from '../lib/webhook-target.ts';
+import { pinnedLookup, sendPinnedWebhook } from '../lib/webhook-transport.ts';
 
 test('webhook signature covers the documented timestamp and raw body', () => {
   const secret = 'a'.repeat(64);
@@ -244,6 +246,61 @@ test('SEC-01: a redirect is not followed and a private DNS answer is refused bef
   assert.equal(refused.ok, false);
   assert.match(refused.message, /public/);
   assert.equal(recorded(privateDb.calls)?.args?.p_retryable, undefined);
+});
+
+test('SEC-01: the checked address list is pinned to the socket so a second DNS answer is not used', async () => {
+  const seen: string[] = [];
+  const server = http.createServer((request, response) => {
+    seen.push(String(request.headers.host));
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end('ok');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const answers: string[][] = [['127.0.0.1'], ['10.0.0.5']];
+  let lookups = 0;
+  const rebinding = async () => answers[Math.min(lookups++, answers.length - 1)];
+  try {
+    const target = await resolveWebhookTarget(`http://localhost:${address.port}/hooks`, true, rebinding);
+    assert.equal(target.ok, true);
+    if (!target.ok) return;
+    assert.deepEqual(target.addresses, ['127.0.0.1']);
+    assert.equal(lookups, 1);
+    // A later lookup now answers a private address. The socket must still use
+    // the address from the send-time check.
+    const result = await sendPinnedWebhook(target.url, target.addresses, {
+      headers: { 'content-type': 'application/json' }, body: '{"ok":true}', timeoutMs: 2_000
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.ok, true);
+    assert.deepEqual(seen, [`localhost:${address.port}`]);
+    assert.equal(lookups, 1);
+
+    // The lookup used by node:http returns only the pinned rows.
+    const lookup = pinnedLookup(target.addresses);
+    await new Promise<void>((resolve, reject) => {
+      lookup('rebind.example.test', { all: true }, (error, rows) => {
+        try {
+          assert.equal(error, null);
+          assert.deepEqual(rows, [{ address: '127.0.0.1', family: 4 }]);
+          resolve();
+        } catch (assertion) { reject(assertion); }
+      });
+    });
+
+    // The real send path (no injected fetcher) uses the pinned transport.
+    const db = testDb(testTarget({ endpoint_url: `http://localhost:${address.port}/hooks` }));
+    const sent = await sendWebhookTest({
+      endpointId: 'endpoint-1', db, allowLocal: true, resolver: async () => ['127.0.0.1']
+    });
+    assert.equal(sent.ok, true);
+    assert.equal(sent.responseCode, 200);
+    assert.equal(recorded(db.calls)?.args?.p_success, true);
+    assert.equal(seen.length, 2);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 test('a test URL that is not allowed in production is refused before any request', async () => {

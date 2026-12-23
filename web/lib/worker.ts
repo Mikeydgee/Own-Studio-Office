@@ -7,6 +7,7 @@ import { fields, hasValue, verifiedProposal, type Field, type Project, type Prop
 import { team, type Task } from './studio';
 import { parseDraft, workerFinalStatus, type StudioDraft } from './draft';
 import { parseHandoff, type HandoffRequest } from './handoffs';
+import { handoffWarningSections, HANDOFF_FAILURE_WARNING, queueWorkerHandoff } from './handoff-delivery.ts';
 import { taskFileExcerpts } from './intake-files';
 import { taskDraftCriteria } from './task-draft-criteria.ts';
 import { generateText, ModelBudgetReached, ModelUnavailable } from './model';
@@ -231,13 +232,22 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
   }
   let handoffError: unknown = null;
   let handoffTask: string | null = null;
+  let handoffAttempts = 0;
   if (handoff) {
-    const { data: queued, error } = await db.rpc('studio_worker_handoff', {
-      source: task.id, claim: task.claim_token, recipient: handoff.to, subject: handoff.subject,
-      message: handoff.message, payload: handoff.data, reason: handoff.reason
-    });
-    handoffError = error;
-    handoffTask = typeof queued === 'string' ? queued : null;
+    // BQ-23: retry a failed handoff once. A lost response must not leave the
+    // task in review with no warning, and a retry must not create two handoffs.
+    const queued = await queueWorkerHandoff({
+      rpc: (name, args) => db.rpc(name, args),
+      openTask: async (source) => {
+        const { data, error } = await db.from('studio_handoffs').select('task_id')
+          .eq('source_task_id', source).in('status', ['queued', 'accepted']).limit(1).maybeSingle();
+        return !error && typeof data?.task_id === 'string' ? data.task_id : null;
+      },
+      attempts: 2
+    }, { source: task.id, claim: task.claim_token, handoff });
+    handoffError = queued.error;
+    handoffTask = queued.taskId;
+    handoffAttempts = queued.attempts;
   }
   const finalStatus = workerFinalStatus({
     project: Boolean(task.project_id || reviewOnly),
@@ -256,7 +266,21 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
       ...(finalStatus === 'done' ? { status: 'done', closed_at: new Date().toISOString() } : {})
     }).eq('id', task.id).eq('claim_token', task.claim_token);
   if (clearError) throw new Error('Task result could not be recorded');
-  if (handoffError) console.error('Studio Desk handoff could not be queued');
+  if (handoffError) {
+    console.error('Studio Desk handoff could not be queued');
+    const warning = `${HANDOFF_FAILURE_WARNING} (${handoff?.to ?? 'next desk'})`;
+    const baseSections = sections && internalDelivered ? { ...sections, draft: '' } : sections;
+    const warnedSections = handoffWarningSections(baseSections, warning);
+    const { error: warnError } = await db.from('studio_tasks')
+      .update(warnedSections ? { draft_sections: warnedSections } : { result: `${result}\n\n${warning}` })
+      .eq('id', task.id);
+    if (warnError) console.error('Studio Desk handoff warning could not be saved');
+    const { error: eventError } = await db.from('studio_events').insert({
+      task_id: task.id, actor: null, action: 'Handoff failed',
+      detail: `The handoff to ${handoff?.to ?? 'the next desk'} was not queued after ${handoffAttempts} ${handoffAttempts === 1 ? 'attempt' : 'attempts'}.`
+    });
+    if (eventError) console.error('Studio Desk handoff failure event could not be saved');
+  }
   // The Team room keeps the reason behind each step, not only the handoff text.
   await recordTeamDecision(db, {
     taskId: task.id, agent: task.agent, subject: task.title,

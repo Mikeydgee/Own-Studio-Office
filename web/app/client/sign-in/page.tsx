@@ -5,7 +5,7 @@ import { normalizeSignInEmail } from '../../../lib/auth-next';
 import { turnstileConfigured } from '../../../lib/auth-throttle';
 import { clientViewerEnabled, clientViewerOtpEnabled, safeClientPath } from '../../../lib/client-viewer';
 import { studioAuthConfigured } from '../../../lib/config';
-import { AuthShell } from '../../shell';
+import { AuthShell } from '../../auth-shell';
 import { SignInSubmitButton } from '../../sign-in/submit-button';
 import { requestClientCode, verifyClientCode } from './actions';
 

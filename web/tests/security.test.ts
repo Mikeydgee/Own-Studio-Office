@@ -145,7 +145,9 @@ test('migrations apply in order to a clean Postgres database', async () => {
     assert.match(scopes, /events:write/);
     assert.match(scopes, /events:read/);
     assert.match(scopes, /deliveries:redeliver/);
-    assert.match(scopes, /cardinality\(scopes\) <= 11/);
+    assert.match(scopes, /mail:read/);
+    assert.match(scopes, /mail:retry/);
+    assert.match(scopes, /cardinality\(scopes\) <= 13/);
     assert.deepEqual((await db.query<{ routine_name: string }>(
       "select routine_name from information_schema.routines where routine_name in ('studio_api_event_page','studio_api_event_read') order by routine_name"
     )).rows.map((row) => row.routine_name), ['studio_api_event_page', 'studio_api_event_read']);
@@ -209,9 +211,22 @@ test('migrations apply in order to a clean Postgres database', async () => {
   }
 });
 
+// Legacy tests assume an MFA member has a live Auth session unless they name
+// a session id. SEC-13 now requires one, so a stable session is created for
+// the fixture user on first use. Tests that check revoked or absent sessions
+// pass their own session id.
+const defaultSessionFor = (sub: string) =>
+  `4f000000-0000-4000-8000-${createHash('sha256').update(sub).digest('hex').slice(0, 12)}`;
+
 async function assume(db: PGlite, role: 'authenticated' | 'anon' | 'service_role', sub?: string, aal?: string, sessionId?: string) {
+  let sid = sessionId;
+  if (role === 'authenticated' && aal === 'aal2' && sub && sid === undefined) {
+    sid = defaultSessionFor(sub);
+    await db.exec('reset role');
+    await db.query("insert into auth.sessions(id,user_id,aal) select $1, u.id, 'aal2' from auth.users u where u.id = $2 on conflict (id) do nothing", [sid, sub]);
+  }
   await db.exec(`set role ${role}`);
-  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal, session_id: sessionId })]);
+  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal, session_id: sid })]);
 }
 
 test('suppressed addresses stay owner-visible and a customer reply queues one approved email', async () => {
@@ -323,16 +338,17 @@ test('a client booking token can cancel once and request one reschedule', async 
     const tokenB = 'b'.repeat(64);
     const tokenC = 'c'.repeat(64);
     const expired = 'd'.repeat(64);
+    const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex');
     const inserted = await db.query<{ id: string; name: string }>(
       `insert into studio_bookings
-        (name,email,kind,starts_at,status,manage_token,manage_token_expires_at,calendar_event_id)
+        (name,email,kind,starts_at,status,manage_token_hash,manage_token_expires_at,calendar_event_id)
        values
         ('Nadia Hart','nadia@example.com','consultation','2020-01-01T10:00:00Z','confirmed',$1,now()+interval '30 days','evt_nadia'),
         ('Sam Reed','sam@example.com','site_visit','2020-01-02T10:00:00Z','confirmed',$2,now()+interval '30 days',null),
         ('Eve Stone','eve@example.com','consultation','2020-01-03T10:00:00Z','confirmed',$3,now()+interval '30 days',null),
         ('Old Link','old@example.com','site_visit','2020-01-04T10:00:00Z','confirmed',$4,now()-interval '1 day',null)
        returning id,name`,
-      [tokenA, tokenB, tokenC, expired]
+      [tokenHash(tokenA), tokenHash(tokenB), tokenHash(tokenC), tokenHash(expired)]
     );
     const byName = Object.fromEntries(inserted.rows.map((row) => [row.name, row.id]));
     const idA = byName['Nadia Hart'];
@@ -381,6 +397,24 @@ test('a client booking token can cancel once and request one reschedule', async 
     assert.equal(mail.rows[0].approved_by, ids.owner);
     assert.equal(mail.rows[0].status, 'review');
     assert.equal(mail.rows[0].source_event, `booking-cancel-client:${idA}`);
+    // SEC-04: the caller cannot choose the wording and no raw token is stored.
+    assert.equal(mail.rows[0].subject, 'Booking update — Own. Interior Design');
+    assert.match(mail.rows[0].body, /^Hello Nadia,/);
+    assert.match(mail.rows[0].body, /has been cancelled\./);
+    assert.match(mail.rows[0].body, /John/);
+    assert.equal(JSON.stringify(mail.rows[0]).includes('Booking update — test'), false);
+    assert.equal(JSON.stringify(mail.rows[0]).includes('Hello Nadia, your booking is cancelled.'), false);
+    assert.equal((await db.query<{ count: number }>(
+      "select count(*)::int as count from information_schema.columns where table_name='studio_bookings' and column_name='manage_token'"
+    )).rows[0].count, 0);
+    assert.equal((await db.query<{ count: number }>(
+      "select count(*)::int as count from information_schema.columns where table_name='studio_bookings' and column_name='manage_token_hash'"
+    )).rows[0].count, 1);
+    const storedHash = (await db.query<{ manage_token_hash: string }>(
+      'select manage_token_hash from studio_bookings where id=$1', [idA]
+    )).rows[0].manage_token_hash;
+    assert.equal(storedHash, createHash('sha256').update(tokenA).digest('hex'));
+    assert.equal(storedHash.includes(tokenA), false);
 
     await assume(db, 'anon');
     const again = await db.query<{ outcome: string; mail_queued: boolean }>(
@@ -392,8 +426,12 @@ test('a client booking token can cancel once and request one reschedule', async 
     await assume(db, 'service_role');
     assert.equal((await db.query<{ count: number }>('select count(*)::int as count from studio_outbox')).rows[0].count, 1);
 
+    await assume(db, 'service_role');
+    const closedDays = (await db.query<{ closed_on: string }>(
+      'select closed_on::text as closed_on from studio_booking_closures'
+    )).rows.map((row) => row.closed_on);
     await assume(db, 'anon');
-    const slots = bookingSlots(new Date());
+    const slots = bookingSlots(new Date(), 14, closedDays);
     assert.equal((await db.query<{ outcome: string }>(
       'select studio_booking_request_reschedule($1,$2) as outcome', [tokenA, slots[0].start]
     )).rows[0].outcome, 'cancelled');
@@ -493,12 +531,13 @@ test('staff accept or decline one requested reschedule with a real calendar and 
       event: string | null, requested: string | null = null
     ) => (await db.query<{ id: string; reschedule_request_id: string | null }>(
       `insert into studio_bookings
-        (name,email,kind,starts_at,status,manage_token,manage_token_expires_at,calendar_event_id,
+        (name,email,kind,starts_at,status,manage_token_hash,manage_token_expires_at,calendar_event_id,
          requested_starts_at,reschedule_status,reschedule_request_id)
        values ($1,$2,'consultation',$3,$4,$5,now()+interval '30 days',$6,$7,$8,
          case when $8 = 'requested' then gen_random_uuid() else null end)
        returning id,reschedule_request_id`,
-      [name, email, starts, status, manage, event, requested, requested ? 'requested' : null]
+      [name, email, starts, status, createHash('sha256').update(manage).digest('hex'),
+        event, requested, requested ? 'requested' : null]
     )).rows[0];
 
     const a = await add('Ada Accept', 'ada@example.com', token.a, slots[0].start, 'confirmed', 'evt_a');
@@ -1088,12 +1127,18 @@ test('owner webhooks enqueue safe booking events and refuse non-owners', async (
     )).rows[0];
     const list = async () => (await db.query<EndpointList>('select * from studio_webhook_endpoint_list()')).rows;
     const add = async (starts: string, token: string | null = null) => (await db.query<{ id: string }>(
-      `insert into studio_bookings (name,email,phone,notes,kind,starts_at,status,manage_token,manage_token_expires_at)
+      `insert into studio_bookings (name,email,phone,notes,kind,starts_at,status,manage_token_hash,manage_token_expires_at)
        values ('Webhook Client','webhook@example.com','07700 900000','Private webhook note','consultation',$1,'pending',$2,
-       case when $2::text is null then null else now()+interval '30 days' end) returning id`, [starts, token]
+       case when $2::text is null then null else now()+interval '30 days' end) returning id`,
+      [starts, token ? createHash('sha256').update(token).digest('hex') : null]
     )).rows[0];
     const confirm = async (id: string) => { await db.query("update studio_bookings set status='confirmed' where id=$1", [id]); };
-    const slots = bookingSlots(new Date());
+    const closedDays = (await db.query<{ closed_on: string }>(
+      'select closed_on::text as closed_on from studio_booking_closures'
+    )).rows.map((row) => row.closed_on);
+    // The owner closure period can leave fewer than 10 slots in the 14-day
+    // public window, so this fixture reads the wider 30-day reschedule window.
+    const slots = bookingSlots(new Date(), 30, closedDays);
     assert.ok(slots.length >= 10, 'enough future booking slots');
     const tokenA = 'a'.repeat(64);
     const tokenB = 'b'.repeat(64);

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { loadCashData, loadCollectionsData, loadMarginContext, loadReconcileContext } from '../app/finance/rollout-data.ts';
 import { loadAttributionData, loadContentData } from '../app/growth/rollout-data.ts';
 import { loadOffersData, loadSupplyData } from '../app/sourcing/rollout-data.ts';
-import { loadAcceptedFees, mapAcceptedFees } from '../lib/rollout/accepted-fees.ts';
+import { loadAcceptedFees, mapAcceptedFees, netAfterVat } from '../lib/rollout/accepted-fees.ts';
 import { refreshResponseObligations } from '../lib/rollout/f03-runner.ts';
 import { recheckResponse, upsertResponse } from '../lib/rollout/f03-response.ts';
 import { forecastMargin } from '../lib/rollout/f15-margin.ts';
@@ -218,11 +218,10 @@ test('BQ-12 month-end close normalises YYYY-MM, persists once and reports each f
 });
 
 test('BQ-14 accepted fees use live income rows, group milestones and fall back to accepted proposal basis', () => {
+  assert.equal(netAfterVat(120000), 100000, '£1,200 gross at 20% VAT is £1,000 net');
+  assert.equal(netAfterVat(0), 0);
+  assert.equal(netAfterVat(100000, 0), 100000);
   const fees = mapAcceptedFees({
-    quotes: [
-      { id: 'q1', enquiry_id: 'e1' }, { id: 'q2', enquiry_id: 'e2' },
-      { id: 'q-void', enquiry_id: 'e3' }, { id: 'q-prop', enquiry_id: 'e4' }, { id: 'q-orphan', enquiry_id: null }
-    ],
     projects: [{ id: 'p-orphan', source_enquiry_id: 'e5' }],
     incomes: [
       { id: 'i1', project_id: 'p1', accepted_quote_id: 'q1', accepted_quote_version: 2, accepted_on: '2026-12-01', amount_pence: 20000, kind: 'invoice', voided_at: null },
@@ -236,12 +235,22 @@ test('BQ-14 accepted fees use live income rows, group milestones and fall back t
       { id: 'b-void', quote_id: 'q-void', quote_version: 1, enquiry_id: 'e3', project_id: 'p3', total_pence: 99000, state: 'accepted', accepted_at: '2026-12-02' },
       { id: 'b-prop1', quote_id: 'q-prop', quote_version: 1, enquiry_id: 'e4', project_id: 'p4', total_pence: 40000, state: 'accepted', accepted_at: '2026-11-20' },
       { id: 'b-prop2', quote_id: 'q-prop', quote_version: 2, enquiry_id: 'e4', project_id: 'p4', total_pence: 45000, state: 'accepted', accepted_at: '2026-11-25' },
+      { id: 'b-trace', quote_id: 'q-trace', quote_version: 1, enquiry_id: 'e7', project_id: 'p7', total_pence: 120000,
+        line_trace: [{ netPence: 100000, vatPence: 20000, grossPence: 120000 }], state: 'accepted', accepted_at: '2026-11-26' },
       { id: 'b-draft', quote_id: null, quote_version: 1, enquiry_id: 'e6', project_id: 'p6', total_pence: 1000, state: 'draft' }
+    ],
+    quotes: [
+      { id: 'q1', enquiry_id: 'e1' }, { id: 'q2', enquiry_id: 'e2' },
+      { id: 'q-void', enquiry_id: 'e3' }, { id: 'q-prop', enquiry_id: 'e4' }, { id: 'q-orphan', enquiry_id: null },
+      { id: 'q-trace', enquiry_id: 'e7' }
     ]
   });
   const q1 = fees.find((fee) => fee.quoteId === 'q1');
   assert.equal(fees.filter((fee) => fee.quoteId === 'q1').length, 1);
-  assert.equal(q1?.netPence, 50000, 'milestone invoices group to one accepted fee');
+  assert.equal(q1?.grossPence, 50000, 'milestone invoices group to one accepted fee');
+  assert.equal(q1?.netPence, 41667, 'net fee removes 20% VAT from the gross invoice total');
+  assert.equal(q1?.vatPence, 8333);
+  assert.equal(q1?.vatBasis, 'standard_20');
   assert.equal(q1?.revision, 2);
   assert.equal(q1?.enquiryId, 'e1');
   assert.equal(q1?.projectId, 'p1');
@@ -251,11 +260,18 @@ test('BQ-14 accepted fees use live income rows, group milestones and fall back t
   assert.equal(fees.some((fee) => fee.quoteId === 'q-void'), false, 'voided income suppresses basis fallback');
   assert.equal(fees.some((fee) => fee.quoteId === 'q2'), false, 'non-invoice income is not an accepted fee');
   const prop = fees.find((fee) => fee.quoteId === 'q-prop');
-  assert.equal(prop?.netPence, 45000, 'latest accepted proposal revision wins');
+  assert.equal(prop?.grossPence, 45000, 'latest accepted proposal revision wins');
+  assert.equal(prop?.netPence, 37500, 'proposal total is gross when no line trace exists');
   assert.equal(prop?.revision, 2);
   assert.equal(prop?.source, 'proposal');
   assert.equal(prop?.enquiryId, 'e4');
+  const traced = fees.find((fee) => fee.quoteId === 'q-trace');
+  assert.equal(traced?.netPence, 100000, 'recorded line net amounts win over removing 20%');
+  assert.equal(traced?.grossPence, 120000);
+  assert.equal(traced?.vatPence, 20000);
+  assert.equal(traced?.vatBasis, 'line_trace');
   assert.equal(fees.find((fee) => fee.quoteId === 'q-orphan')?.enquiryId, 'e5', 'project source enquiry maps the quote');
+  assert.equal(fees.find((fee) => fee.quoteId === 'q-orphan')?.netPence, 58333);
   assert.equal(fees.some((fee) => fee.id === 'b-draft'), false);
   assert.equal(fees.every((fee) => fee.accepted && fee.status === 'accepted' && !fee.voided), true);
 });
@@ -381,23 +397,33 @@ test('BQ-17 cron runner creates obligations, advances live rows and stores one i
   assert.equal(cAfter?.notified_breached_at, '2026-12-16T16:20:00.000Z', 'earlier alert time is kept');
 });
 
-test('BQ-14/UI-01 margin uses accepted fees and gates reads on error', async () => {
+test('BQ-15/BQ-14 margin uses net-of-VAT accepted fees and variation impacts, and gates reads on error', async () => {
   const marginTables = (): Record<string, Row[]> => ({
     studio_projects: [{ id: 'p1', title: 'Kitchen', source_enquiry_id: 'e1' }],
     studio_income: [{ id: 'i1', project_id: 'p1', accepted_quote_id: 'q1', accepted_quote_version: 2, accepted_on: '2026-12-01T10:00:00Z', amount_pence: 300000, kind: 'invoice', voided_at: null }],
     studio_proposal_basis: [{ id: 'b1', quote_id: 'q1', quote_version: 2, enquiry_id: 'e1', project_id: 'p1', total_pence: 999999, state: 'accepted', accepted_at: '2026-11-30T10:00:00Z', supersedes_id: null }],
     studio_quote_documents: [{ id: 'q1', enquiry_id: 'e1', status: 'sent' }],
+    studio_variation_impact: [{ id: 'vi1', variation_id: 'v1', review_revision: 1, project_id: 'p1', price_delta_pence: 25000, no_charge: false, applied_at: '2026-12-05T10:00:00Z' }],
     studio_time_entry: [], studio_private_cost: [], studio_effort_plan: [], studio_expenses: [], studio_sourcing_items: []
   });
   const loaded = await loadMarginContext(asDb(new FakeDb(marginTables())), 'p1', '2026-12-15');
   assert.equal(loaded.unavailable, false);
   assert.equal(loaded.incomplete, false);
-  assert.deepEqual(loaded.context.fees, [{ id: 'q1', status: 'accepted', netPence: 300000, evidenceRef: 'income:i1' }]);
+  assert.deepEqual(loaded.context.fees, [{ id: 'q1', status: 'accepted', netPence: 250000, evidenceRef: 'income:i1' }]);
+  assert.deepEqual(loaded.feeVat, { grossPence: 300000, vatPence: 50000, netPence: 250000, bases: ['standard_20'] });
+  assert.deepEqual(loaded.context.variations, [{
+    id: 'v1:1', status: 'accepted', netPence: 25000, evidenceRef: 'variation:v1:1'
+  }]);
+  assert.equal(loaded.variationCount, 1);
   const margin = forecastMargin('p1', '2026-12-15', loaded.context);
   assert.equal(margin.ok, true);
   assert.equal(margin.state, 'ok');
-  assert.equal(margin.revenuePence, 300000);
+  assert.equal(margin.revenuePence, 275000, '£2,500 net fee plus one £250 net variation');
   assert.equal(margin.marginBps, 10000);
+
+  const variationFailed = await loadMarginContext(asDb(new FakeDb(marginTables()).fail('studio_variation_impact', 'select')), 'p1', '2026-12-15');
+  assert.equal(variationFailed.unavailable, true, 'a failed variation read is unknown, not zero');
+  assert.equal(variationFailed.incomplete, true);
 
   const failedDb = new FakeDb(marginTables()).fail('studio_expenses', 'select');
   const failed = await loadMarginContext(asDb(failedDb), 'p1', '2026-12-15');
@@ -406,10 +432,12 @@ test('BQ-14/UI-01 margin uses accepted fees and gates reads on error', async () 
 
   const basisOnly = marginTables();
   basisOnly.studio_income = [];
+  basisOnly.studio_variation_impact = [];
   basisOnly.studio_proposal_basis = [{ id: 'b2', quote_id: 'q2', quote_version: 1, enquiry_id: 'e1', project_id: null, total_pence: 45000, state: 'accepted', accepted_at: '2026-12-02', supersedes_id: null }];
   basisOnly.studio_quote_documents = [{ id: 'q2', enquiry_id: 'e2', status: 'queued' }];
   const fallback = await loadMarginContext(asDb(new FakeDb(basisOnly)), 'p1', '2026-12-15');
-  assert.deepEqual(fallback.context.fees, [{ id: 'q2', status: 'accepted', netPence: 45000, evidenceRef: 'proposal:b2:v1' }]);
+  assert.deepEqual(fallback.context.fees, [{ id: 'q2', status: 'accepted', netPence: 37500, evidenceRef: 'proposal:b2:v1' }]);
+  assert.deepEqual(fallback.feeVat, { grossPence: 45000, vatPence: 7500, netPence: 37500, bases: ['standard_20'] });
 });
 
 test('UI-01 reconciliation sourceHealth covers every source and failed reads make the close provisional', async () => {
@@ -529,10 +557,10 @@ test('BQ-14/UI-01 attribution includes accepted income fees and marks a failed f
   assert.equal(loaded.unavailable, false);
   assert.equal(loaded.result.ok, true);
   assert.equal(loaded.result.totals?.leads, 1);
-  assert.equal(loaded.result.totals?.acceptedNetFeesPence, 120000);
+  assert.equal(loaded.result.totals?.acceptedNetFeesPence, 100000, '£1,200 gross invoice is £1,000 net');
   assert.equal(loaded.result.totals?.spendPence, 5000);
   const instagram = loaded.result.channels.find((row) => row.channel === 'instagram');
-  assert.equal(instagram?.acceptedNetFeesPence, 120000);
+  assert.equal(instagram?.acceptedNetFeesPence, 100000);
 
   const failedDb = new FakeDb(growthTables()).fail('studio_enquiry_feed', 'select');
   const failed = await loadAttributionData(asDb(failedDb), '2026-12', '2026-12-20');

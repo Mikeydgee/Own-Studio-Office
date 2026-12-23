@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState } from 'react';
+import { ConfirmSubmit } from '../confirm-submit';
 import { hasCurrentSourcingApproval, type SourcingDecisionOption, type SourcingItem } from '../../lib/sourcing';
 import {
   advanceSourcingItem, orderSourcingItem, updateSourcingItem, voidSourcingItem,
@@ -113,7 +114,9 @@ export function ItemForms({ item, decisions, today, owner, canSample, canDeliver
           defaultValue={voided.reason ?? ''} placeholder="Why this row should be removed from the active schedule" /></label>
         <p className="muted">Voiding keeps the record and its reason. It removes the item from the board, buying view and client share link.</p>
         {voidState.error && <p className="notice" role="alert">{voidState.error}</p>}
-        <button className="button secondary" disabled={voidPending}>{voidPending ? 'Saving…' : 'Void item'}</button>
+        <ConfirmSubmit label={voidPending ? 'Saving…' : 'Void item'} disabled={voidPending}
+          question={`Void this sourcing item: “${item.title}”? The record and reason are kept, but it leaves the board and share link.`}
+          confirmLabel="Yes, void item" keepLabel="Keep item" />
       </form>
     </details>}
   </>;

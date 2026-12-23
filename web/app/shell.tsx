@@ -1,44 +1,32 @@
-import Image from 'next/image';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { ArrowUpRight, BookOpen, ChevronDown, Inbox, CalendarClock, CalendarDays, FileText, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, ListTodo, Mail, MessageCircleQuestion, MessagesSquare, PackageSearch, ReceiptText, Search, Send, Settings, ShieldCheck, TrendingUp, Users } from 'lucide-react';
 import { Suspense, type ReactNode } from 'react';
 import { londonToday } from '../lib/growth';
 import { loadNavBadges, type NavBadges } from '../lib/nav-badges';
-import { sessionClient } from '../lib/supabase';
+import { signedInIdentity } from '../lib/access';
+import { Wordmark } from './auth-shell';
 import { signOut } from './auth-actions';
 import { QuickAdd } from './quick-add/view';
 import { RegisterStudioWorker } from './register-studio-worker';
 import { OwnerNoticeBar } from './notifications/notice-bar';
 import { SearchShortcut } from './search-shortcut';
-import { MichaelChatPanel } from './michael-chat/panel';
 import { showRobinHome } from '../lib/robin-home';
 import { RememberWorkspace } from './workspace-return';
 import { MobileNav, type MobileNavItem } from './mobile-nav';
 import { navigationFor } from '../lib/navigation';
 
-export function Wordmark() {
-  return <div className="brand">
-    <Image src="/wordmark.png" alt="Own." width={76} height={19} priority />
-    <span>Studio Desk</span>
-  </div>;
-}
+// PERF-12: the chat and its stylesheet load in their own chunk. Public pages
+// render AuthShell only, so they never download chat CSS or code.
+const MichaelChatPanel = dynamic(() => import('./michael-chat/panel').then((mod) => mod.MichaelChatPanel));
 
-async function signedInAccount() {
-  try {
-    const db = await sessionClient();
-    const { data } = await db.auth.getClaims();
-    return { email: typeof data?.claims?.email === 'string' ? data.claims.email : undefined,
-      uid: typeof data?.claims?.sub === 'string' ? data.claims.sub : undefined };
-  } catch {
-    return undefined;
-  }
-}
+export { AuthShell } from './auth-shell';
 
 export async function Shell({ active, owner, preview, email, viewer, inlineChat = false, focusedQueue = false, returnKey, children }: {
   active: 'desk' | 'work-queue' | 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security' | 'approvals' | 'studio-ai' | 'studio-services' | 'capacity'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; focusedQueue?: boolean; returnKey?: string; children: ReactNode;
 }) {
   const badges: NavBadges = preview ? {} : await loadNavBadges();
-  const account = !preview && (!email || !viewer) ? await signedInAccount() : undefined;
+  const account = !preview && (!email || !viewer) ? await signedInIdentity() : undefined;
   const accountEmail = email ?? account?.email;
   const accountId = viewer ?? account?.uid;
   const robinPilot = !preview && showRobinHome(owner, process.env.STUDIO_ROBIN_HOME_ENABLED, {});
@@ -160,11 +148,4 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
     </main>
     {owner && !preview && !inlineChat && !focusedQueue && <MichaelChatPanel />}
   </div>;
-}
-
-export function AuthShell({ children }: { children: ReactNode }) {
-  return <main className="auth-shell">
-    <div className="auth-brand"><Wordmark /><p>Own. Interior Design</p></div>
-    <div className="auth-content">{children}</div>
-  </main>;
 }

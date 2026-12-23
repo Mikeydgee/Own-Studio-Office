@@ -58,6 +58,32 @@ export function pendingRevision(documentId: string, revisions: DocumentRevision[
   return revisions.find((revision) => revision.document_id === documentId && revision.status === 'needs_review') ?? null;
 }
 
+/** PERF-06: revision ids whose full body must be read for this page. */
+export function knowledgeBodyIds(
+  documents: KnowledgeDocument[],
+  revisions: Array<Pick<DocumentRevision, 'id' | 'document_id' | 'revision' | 'status'>>,
+  max = 300
+): string[] {
+  const ids = new Set<string>();
+  const byDocument = new Map<string, Array<Pick<DocumentRevision, 'id' | 'document_id' | 'revision' | 'status'>>>();
+  for (const revision of revisions) {
+    const list = byDocument.get(revision.document_id) ?? [];
+    list.push(revision);
+    byDocument.set(revision.document_id, list);
+  }
+  for (const document of documents) {
+    const list = byDocument.get(document.id) ?? [];
+    const approved = list.find((revision) => revision.revision === document.version && revision.status === 'approved');
+    if (approved) ids.add(approved.id);
+    for (const revision of list) if (revision.status === 'needs_review') ids.add(revision.id);
+    if (document.status !== 'approved') {
+      const newest = [...list].sort((a, b) => b.revision - a.revision)[0];
+      if (newest) ids.add(newest.id);
+    }
+  }
+  return [...ids].slice(0, max);
+}
+
 export function knowledgeDate(value: string) {
   return new Intl.DateTimeFormat('en-GB', {
     day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/London'

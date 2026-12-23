@@ -94,42 +94,62 @@ function blockedHostname(hostname: string): boolean {
     || host.endsWith('.internal') || host.endsWith('.home.arpa') || host === 'metadata.google.internal';
 }
 
+export type WebhookTargetResult =
+  | { ok: true; url: URL; addresses: string[]; allowLocal: boolean }
+  | { ok: false; problem: string };
+
 /**
  * SEC-01: check the endpoint again at send time, including every address the
- * hostname resolves to. Static URL checks on save are not enough.
+ * hostname resolves to. Static URL checks on save are not enough. The checked
+ * addresses are returned so the sender can pin the connection to them.
  */
-export async function webhookTargetProblem(
+export async function resolveWebhookTarget(
   value: string,
   allowLocal: boolean,
   resolver: WebhookResolver = systemWebhookResolver
-): Promise<string | null> {
+): Promise<WebhookTargetResult> {
   const problem = webhookEndpointProblem(value, allowLocal);
-  if (problem) return problem;
+  if (problem) return { ok: false, problem };
   let url: URL;
   try {
     url = new URL(value.trim());
   } catch {
-    return 'Enter a complete http:// or https:// webhook URL.';
+    return { ok: false, problem: 'Enter a complete http:// or https:// webhook URL.' };
   }
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   const literalV4 = parseIpv4(host);
   const literalV6 = parseIpv6(host);
-  if (allowLocal && (host === 'localhost' || host.endsWith('.localhost')
-    || (literalV4 && !ipv4Public(literalV4)) || (literalV6 && !ipv6Public(literalV6)))) {
-    return null;
+  const localNameAllowed = allowLocal && (host === 'localhost' || host.endsWith('.localhost'));
+  const localLiteralAllowed = allowLocal && ((literalV4 !== null && !ipv4Public(literalV4))
+    || (literalV6 !== null && !ipv6Public(literalV6)));
+  if (!localNameAllowed && !localLiteralAllowed && blockedHostname(host)) {
+    return { ok: false, problem: 'Use a public webhook receiver in production.' };
   }
-  if (blockedHostname(host)) return 'Use a public webhook receiver in production.';
   let addresses: string[];
   if (literalV4 || literalV6) addresses = [host];
   else {
     try {
       addresses = await resolver(host);
     } catch {
-      return 'The webhook receiver address could not be checked.';
+      if (localNameAllowed) addresses = host === 'localhost' ? ['127.0.0.1', '::1'] : ['127.0.0.1'];
+      else return { ok: false, problem: 'The webhook receiver address could not be checked.' };
     }
   }
-  if (!Array.isArray(addresses) || !addresses.length || addresses.some((address) => !isPublicAddress(address))) {
-    return 'Use a public webhook receiver in production.';
+  if (!Array.isArray(addresses) || !addresses.length) {
+    if (localNameAllowed) addresses = ['127.0.0.1'];
+    else return { ok: false, problem: 'The webhook receiver address could not be checked.' };
   }
-  return null;
+  if (!localNameAllowed && !localLiteralAllowed && addresses.some((address) => !isPublicAddress(address))) {
+    return { ok: false, problem: 'Use a public webhook receiver in production.' };
+  }
+  return { ok: true, url, addresses, allowLocal };
+}
+
+export async function webhookTargetProblem(
+  value: string,
+  allowLocal: boolean,
+  resolver: WebhookResolver = systemWebhookResolver
+): Promise<string | null> {
+  const result = await resolveWebhookTarget(value, allowLocal, resolver);
+  return result.ok ? null : result.problem;
 }

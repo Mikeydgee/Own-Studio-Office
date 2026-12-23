@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
@@ -48,9 +49,17 @@ async function install(before?: string) {
   return db;
 }
 
+const sessionFor = (sub: string) =>
+  `4f000000-0000-4000-8000-${createHash('sha256').update(sub).digest('hex').slice(0, 12)}`;
+
 async function assume(db: PGlite, role: 'authenticated' | 'service_role', sub?: string, aal?: string) {
   await db.exec('reset role');
-  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ role, sub, aal })]);
+  let sessionId: string | undefined;
+  if (role === 'authenticated' && aal === 'aal2' && sub) {
+    sessionId = sessionFor(sub);
+    await db.query("insert into auth.sessions(id,user_id,aal) select $1, u.id, 'aal2' from auth.users u where u.id = $2 on conflict (id) do nothing", [sessionId, sub]);
+  }
+  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ role, sub, aal, session_id: sessionId })]);
   await db.exec(`set role ${role}`);
 }
 

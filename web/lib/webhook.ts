@@ -1,7 +1,8 @@
 import 'server-only';
 import { systemClient } from './supabase';
 import { webhookHeaders } from './webhook-events';
-import { webhookTargetProblem, type WebhookResolver } from './webhook-target';
+import { resolveWebhookTarget, type WebhookResolver } from './webhook-target';
+import { sendPinnedWebhook } from './webhook-transport';
 import { webhookSignature, webhookSignatureV2 } from './webhook-signature';
 
 export interface ClaimedWebhook {
@@ -29,7 +30,6 @@ export interface WebhookDependencies {
 /** Claim one due delivery, send it once and record the real result. */
 export async function sendWebhook(deps: WebhookDependencies = {}) {
   const db = deps.db ?? systemClient();
-  const fetcher = deps.fetcher ?? fetch;
   const { data, error } = await db.rpc('studio_claim_webhook_delivery');
   if (error) throw new Error('Webhook claim failed');
   const delivery = (data as ClaimedWebhook[] | null)?.[0];
@@ -38,19 +38,19 @@ export async function sendWebhook(deps: WebhookDependencies = {}) {
     throw new Error('Webhook claim returned an invalid delivery');
   }
 
-  const problem = await webhookTargetProblem(
+  const target = await resolveWebhookTarget(
     delivery.endpoint_url,
     deps.allowLocal ?? process.env.NODE_ENV !== 'production',
     deps.resolver
   );
-  if (problem) {
+  if (!target.ok) {
     const { error: recordError } = await db.rpc('studio_webhook_record_attempt', {
       p_delivery: delivery.delivery_id,
       p_claim: delivery.claim_token,
       p_attempt_id: delivery.attempt_id,
       p_success: false,
       p_response_code: null,
-      p_error: problem,
+      p_error: target.problem,
       p_retryable: false
     });
     if (recordError) throw new Error('Webhook result could not be recorded');
@@ -68,16 +68,25 @@ export async function sendWebhook(deps: WebhookDependencies = {}) {
   let success = false;
   let retryable = true;
   let errorText: string | null = null;
+  const headers = webhookHeaders({
+    timestamp, signature, signatureV2, event: delivery.event_name, delivery: delivery.delivery_id
+  });
   try {
-    const response = await fetcher(delivery.endpoint_url, {
-      method: 'POST',
-      redirect: 'manual',
-      headers: webhookHeaders({
-        timestamp, signature, signatureV2, event: delivery.event_name, delivery: delivery.delivery_id
-      }),
-      body: delivery.request_body,
-      signal: AbortSignal.timeout(10_000)
-    });
+    // Use the checked addresses for the real socket so DNS cannot change
+    // between the check and the connection. Tests may inject a fetcher.
+    const response = deps.fetcher
+      ? await deps.fetcher(delivery.endpoint_url, {
+        method: 'POST',
+        redirect: 'manual',
+        headers,
+        body: delivery.request_body,
+        signal: AbortSignal.timeout(10_000)
+      })
+      : await sendPinnedWebhook(target.url, target.addresses, {
+        headers,
+        body: delivery.request_body,
+        timeoutMs: 10_000
+      });
     statusCode = response.status;
     success = response.ok;
     // Every non-2xx reply is retried within the bounded budget, not only 5xx.

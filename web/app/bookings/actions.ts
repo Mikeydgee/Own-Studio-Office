@@ -13,7 +13,11 @@ import {
   bookingRescheduleEmailSubject, isBookingKind, type BookingEmailKind, type BookingRescheduleDecision
 } from '../../lib/booking';
 import { bookingManagePath } from '../../lib/booking-token';
-import { cancelBooking, confirmBooking, ensureBookingManageToken } from '../../lib/booking-workflow';
+import { isClosureDate } from '../../lib/booking-closures';
+import {
+  cancelBooking, confirmBooking, issueBookingManageToken, readBookingManageTokenState, restoreBookingManageToken,
+  type BookingManageTokenState
+} from '../../lib/booking-workflow';
 import { createBookingEvent, deleteBookingEvent, moveBookingEvent, repairBookingEvent } from '../../lib/calendar-booking';
 import { outboundProblem } from '../../lib/config';
 import { googleCalendarConfig } from '../../lib/google-calendar';
@@ -30,8 +34,6 @@ interface BookingRow {
   notes: string | null;
   status: string;
   calendar_event_id: string | null;
-  manage_token: string | null;
-  manage_token_expires_at: string | null;
   requested_starts_at: string | null;
   reschedule_status: string | null;
 }
@@ -95,24 +97,41 @@ async function requestOrigin() {
   return `${proto === 'https' ? 'https' : 'http'}://${host}`;
 }
 
-async function confirmationManageUrl(booking: BookingRow) {
+interface RotatedManageUrl {
+  url: string;
+  previous: BookingManageTokenState;
+}
+
+/**
+ * Rotate the client link and keep the old hash. The caller restores the old
+ * hash unless a new email with the new link is actually queued, so a failed or
+ * repeated send never kills the client's current link.
+ */
+async function confirmationManageUrl(booking: BookingRow): Promise<RotatedManageUrl | null> {
   const origin = await requestOrigin();
   if (!origin) return null;
-  const token = await ensureBookingManageToken(booking);
+  const previous = await readBookingManageTokenState(booking.id);
+  if (!previous) return null;
+  const token = await issueBookingManageToken(booking.id);
   if (!token) return null;
   const path = bookingManagePath(token);
-  return path ? `${origin}${path}` : null;
+  if (!path) {
+    await restoreBookingManageToken(booking.id, previous);
+    return null;
+  }
+  return { url: `${origin}${path}`, previous };
 }
 
 async function queueBookingEmail(db: StudioDb, booking: BookingRow, kind: BookingEmailKind) {
   if (!isBookingKind(booking.kind) || outboundProblem()) return false;
   const subject = bookingEmailSubject({ kind: booking.kind, status: kind });
   let body: string;
+  let rotated: RotatedManageUrl | null = null;
   if (kind === 'confirmed') {
-    const manageUrl = await confirmationManageUrl(booking);
-    if (!manageUrl) return false;
+    rotated = await confirmationManageUrl(booking);
+    if (!rotated) return false;
     body = bookingEmailBody({
-      name: booking.name, kind: booking.kind, starts_at: booking.starts_at, status: kind, manage_url: manageUrl
+      name: booking.name, kind: booking.kind, starts_at: booking.starts_at, status: kind, manage_url: rotated.url
     });
   } else {
     body = bookingEmailBody({
@@ -123,14 +142,19 @@ async function queueBookingEmail(db: StudioDb, booking: BookingRow, kind: Bookin
     const { data, error } = await db.rpc('studio_queue_booking_email', {
       booking: booking.id, email_kind: kind, q_subject: subject, q_body: body
     });
-    if (error) return false;
-    if (data) return true;
-    // A second click found the one-shot email already queued. Treat that as
-    // success, so the owner is not told to fix a working connection.
-    const { data: existing } = await systemClient().from('studio_tasks')
-      .select('id').eq('source_event', `booking-mail:${booking.id}:${kind}`).maybeSingle();
-    return Boolean(existing);
+    const queuedNow = !error && Boolean(data);
+    let success = queuedNow;
+    if (!success && !error) {
+      // A second click found the one-shot email already queued. Treat that as
+      // success, so the owner is not told to fix a working connection.
+      const { data: existing } = await systemClient().from('studio_tasks')
+        .select('id').eq('source_event', `booking-mail:${booking.id}:${kind}`).maybeSingle();
+      success = Boolean(existing);
+    }
+    if (!queuedNow && rotated) await restoreBookingManageToken(booking.id, rotated.previous);
+    return success;
   } catch {
+    if (rotated) await restoreBookingManageToken(booking.id, rotated.previous);
     return false;
   }
 }
@@ -285,7 +309,7 @@ export async function updateBooking(form: FormData) {
 
   const db = systemClient();
   const { data, error } = await db.from('studio_bookings')
-    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,manage_token,manage_token_expires_at')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,requested_starts_at,reschedule_status')
     .eq('id', id).maybeSingle();
   const booking = data as BookingRow | null;
   if (error || !booking) redirect('/bookings?notice=missing');
@@ -304,6 +328,53 @@ export async function updateBooking(form: FormData) {
   redirect(`/bookings?notice=confirmed&calendar=${result.event_id ? '1' : '0'}&email=${emailQueued ? '1' : '0'}`);
 }
 
+/** BQ-22: queue the missing booking email again after the owner fixes email setup. */
+export async function retryBookingEmail(form: FormData) {
+  const { db: sessionDb, owner } = await requireMember();
+  if (!owner) redirect('/bookings?notice=denied');
+  const id = String(form.get('booking') ?? '');
+  if (!isEnquiryId(id)) redirect('/bookings?notice=invalid');
+  const db = systemClient();
+  const { data, error } = await db.from('studio_bookings')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,requested_starts_at,reschedule_status')
+    .eq('id', id).maybeSingle();
+  const booking = data as BookingRow | null;
+  if (error || !booking) redirect('/bookings?notice=missing');
+  if (booking.status !== 'confirmed' && booking.status !== 'cancelled') {
+    redirect('/bookings?notice=booking-email-pending');
+  }
+  const kind: BookingEmailKind = booking.status;
+  const { data: existing, error: existingError } = await db.from('studio_tasks')
+    .select('id').eq('source_event', `booking-mail:${booking.id}:${kind}`).maybeSingle();
+  if (existingError) redirect('/bookings?notice=booking-email-failed');
+  if (existing) redirect('/bookings?notice=booking-email-exists');
+  if (outboundProblem()) redirect('/bookings?notice=booking-email-setup');
+  const queued = await queueBookingEmail(sessionDb, booking, kind);
+  redirect(`/bookings?notice=${queued ? 'booking-email-queued' : 'booking-email-failed'}`);
+}
+
+/** J-14: the owner can close or reopen one day in the booking diary. */
+export async function setBookingClosure(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/bookings?notice=denied#booking-closures');
+  const date = String(form.get('date') ?? '').trim();
+  const note = String(form.get('note') ?? '').trim();
+  if (!isClosureDate(date) || note.length > 120) redirect('/bookings?notice=closure-invalid#booking-closures');
+  const { data, error } = await db.rpc('studio_booking_closure_set', {
+    p_date: date, p_note: note || null
+  });
+  redirect(`/bookings?notice=${error || data !== true ? 'closure-failed' : 'closure-saved'}#booking-closures`);
+}
+
+export async function removeBookingClosure(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/bookings?notice=denied#booking-closures');
+  const date = String(form.get('date') ?? '').trim();
+  if (!isClosureDate(date)) redirect('/bookings?notice=closure-invalid#booking-closures');
+  const { data, error } = await db.rpc('studio_booking_closure_remove', { p_date: date });
+  redirect(`/bookings?notice=${error || data !== true ? 'closure-failed' : 'closure-removed'}#booking-closures`);
+}
+
 export async function decideReschedule(form: FormData) {
   const { db: sessionDb, owner } = await requireMember();
   if (!owner) redirect('/bookings?notice=denied');
@@ -317,7 +388,7 @@ export async function decideReschedule(form: FormData) {
 
   const db = systemClient();
   const { data, error } = await db.from('studio_bookings')
-    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,manage_token,manage_token_expires_at,requested_starts_at,reschedule_status')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,requested_starts_at,reschedule_status')
     .eq('id', id).maybeSingle();
   const booking = data as BookingRow | null;
   if (error || !booking) redirect('/bookings?notice=missing');
@@ -328,16 +399,16 @@ export async function decideReschedule(form: FormData) {
     && booking.requested_starts_at !== null
     && Date.parse(booking.requested_starts_at) === expected
     && outboundProblem() === null;
-  const manageUrl = canMail ? await confirmationManageUrl(booking) : null;
-  const queueMail = Boolean(canMail && manageUrl);
+  const rotated = canMail ? await confirmationManageUrl(booking) : null;
+  const queueMail = Boolean(canMail && rotated);
   const requestedAt = booking.requested_starts_at ?? new Date(expected).toISOString();
   const subject = queueMail
     ? bookingRescheduleEmailSubject(booking.kind, emailDecision)
     : '';
-  const body = queueMail && manageUrl
+  const body = queueMail && rotated
     ? bookingRescheduleEmailBody({
       name: booking.name, kind: booking.kind, decision: emailDecision,
-      original_starts_at: booking.starts_at, requested_starts_at: requestedAt, manage_url: manageUrl
+      original_starts_at: booking.starts_at, requested_starts_at: requestedAt, manage_url: rotated.url
     })
     : '';
 
@@ -350,7 +421,13 @@ export async function decideReschedule(form: FormData) {
     p_queue_mail: queueMail
   });
   const result = (resultData as RescheduleDecisionResult[] | null)?.[0];
-  if (resultError || !result) redirect('/bookings?notice=failed');
+  if (resultError || !result) {
+    if (rotated) await restoreBookingManageToken(id, rotated.previous);
+    redirect('/bookings?notice=failed');
+  }
+  // A refused request or an action that queued no email must leave the
+  // client's existing link working.
+  if (rotated && result.mail_queued !== true) await restoreBookingManageToken(id, rotated.previous);
 
   if (result.outcome === 'accepted') {
     const newStart = result.starts_at ?? requestedAt;
@@ -404,7 +481,7 @@ export async function createBookingCalendarEvent(form: FormData) {
 
   const db = systemClient();
   const { data, error } = await db.from('studio_bookings')
-    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,manage_token,manage_token_expires_at')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,requested_starts_at,reschedule_status')
     .eq('id', id).maybeSingle();
   const booking = data as BookingRow | null;
   if (error || !booking) redirect('/bookings?notice=missing');

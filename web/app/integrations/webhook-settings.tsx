@@ -2,6 +2,7 @@
 
 import { useActionState } from 'react';
 import { formatBookingDate } from '../../lib/booking';
+import { ConfirmSubmit } from '../confirm-submit';
 import {
   WEBHOOK_BACKOFF_SECONDS, WEBHOOK_DELIVERY_HEADER, WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES,
   WEBHOOK_EVENTS, WEBHOOK_MAX_ATTEMPTS, WEBHOOK_MAX_TOTAL_ATTEMPTS, WEBHOOK_PAYLOAD_EXAMPLE, WEBHOOK_PAYLOAD_VERSION,
@@ -164,8 +165,12 @@ const ok = timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(received, "
             <button className="button secondary" disabled={rotating} title="Changes the signature on the next attempt, including queued retries.">{rotating ? 'Rotating…' : 'Rotate secret'}</button>
           </form>
           <form action={deleteWebhookEndpoint}>
-            <input type="hidden" name="endpoint" value={endpoint.id} />
-            <button className="button secondary">Delete</button>
+            <ConfirmSubmit
+              label="Delete"
+              question={`Delete the webhook endpoint “${endpoint.label}”? Past attempts stay in the log, but no new events are sent.`}
+              confirmLabel="Delete endpoint"
+              fields={{ endpoint: endpoint.id }}
+            />
           </form>
         </div>
         {rotateState.endpointId === endpoint.id && <Secret state={rotateState} />}

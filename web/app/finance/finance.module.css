@@ -139,9 +139,9 @@
 
 .filters input,
 .filters select {
-  min-height: 38px;
+  min-height: 44px;
   padding: 7px 9px;
-  border: 1px solid var(--stone);
+  border: 1px solid var(--soft);
   background: var(--card);
   color: var(--ink);
   font-size: 12px;
@@ -296,9 +296,9 @@
 
 .actionForm input {
   width: 100%;
-  min-height: 34px;
+  min-height: 44px;
   padding: 6px 8px;
-  border: 1px solid var(--stone);
+  border: 1px solid var(--soft);
   background: var(--paper);
   font-size: 12px;
 }

@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { ExternalLink, Image as ImageIcon } from 'lucide-react';
+import { classifyClientRead } from '../../../../lib/client-portal';
 import { workerConfigured } from '../../../../lib/config';
 import {
   canDecideSourcing, formatSourcingQuantity, sourcingDecisionLabel, sourcingStatusLabel,
   sourcingStatusTone, type SourcingItem
 } from '../../../../lib/sourcing';
 import { systemClient } from '../../../../lib/supabase';
-import { AuthShell } from '../../../shell';
+import { AuthShell } from '../../../auth-shell';
 import { decideSourcingItem } from './actions';
 import styles from '../../sourcing.module.css';
 
@@ -32,10 +33,25 @@ export default async function SourcingShare({ params, searchParams }: {
   const [{ token }, { notice }] = await Promise.all([params, searchParams]);
   if (!workerConfigured() || !/^[A-Za-z0-9_-]{43}$/.test(token)) notFound();
 
-  const { data, error } = await systemClient().rpc('studio_sourcing_board', {
+  const result = await systemClient().rpc('studio_sourcing_board', {
     link_hash: createHash('sha256').update(token).digest('hex')
   }).maybeSingle<Board>();
-  if (error || !data) notFound();
+  const read = classifyClientRead(result);
+  if (read.state === 'missing') notFound();
+  if (read.state === 'unavailable') {
+    return <AuthShell>
+      <div className={styles.publicHead}>
+        <p className="eyebrow">Sourcing board</p>
+        <h1>This board is temporarily unavailable</h1>
+        <p className="prose" role="alert">The board could not be loaded just now. Try again in a moment.</p>
+        <div className="project-buttons">
+          <a className="button secondary" href={`/sourcing/share/${token}`}>Try again</a>
+          <a className="text-link" href="mailto:desk@ownsupport.co.uk">Email the studio</a>
+        </div>
+      </div>
+    </AuthShell>;
+  }
+  const data = read.data;
 
   const items = data.items ?? [];
   const rooms = [...new Set(items.map((item) => item.room))];

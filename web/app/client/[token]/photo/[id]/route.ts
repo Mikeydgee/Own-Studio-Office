@@ -17,8 +17,10 @@ export async function GET(_request: Request, { params }: {
   const db = systemClient();
   const hash = createHash('sha256').update(token).digest('hex');
   const { data: link } = await db.from('studio_client_links')
-    .select('project_id,expires_at').eq('token_hash', hash).maybeSingle();
-  if (!link || new Date(link.expires_at).getTime() <= Date.now()) return new Response(null, { status: 404 });
+    .select('project_id,expires_at,revoked_at').eq('token_hash', hash).maybeSingle();
+  if (!link || link.revoked_at || new Date(link.expires_at).getTime() <= Date.now()) {
+    return new Response(null, { status: 404 });
+  }
 
   const { data: update } = await db.from('studio_project_updates')
     .select('image_url,visible,project_id').eq('id', id).eq('project_id', link.project_id).maybeSingle();

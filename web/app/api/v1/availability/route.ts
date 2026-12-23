@@ -2,8 +2,10 @@ import { withBookingApi } from '../../../../lib/booking-api';
 import {
   bookingApiError, bookingApiJson, bookingApiService, bookingApiSlot, parseAvailabilityQuery
 } from '../../../../lib/booking-api-contract';
-import { bookingSlots, bookingSlotsBetween } from '../../../../lib/booking';
+import { BOOKING_DAYS, bookingSlots, bookingSlotsBetween } from '../../../../lib/booking';
 import { bookingAvailability } from '../../../../lib/booking-availability';
+import { loadBookingClosures } from '../../../../lib/booking-closures';
+import { systemClient } from '../../../../lib/supabase';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -15,9 +17,13 @@ export async function GET(request: Request) {
       return bookingApiError(400, 'invalid_input', parsed.problem.message, parsed.problem.field);
     }
 
+    const closures = await loadBookingClosures(systemClient());
+    if (closures.unavailable) {
+      return bookingApiError(500, 'database_error', 'Availability could not be read.');
+    }
     const now = new Date();
     const slots = bookingSlotsBetween(
-      bookingSlots(now), parsed.query.from, parsed.query.to
+      bookingSlots(now, BOOKING_DAYS, closures.dates), parsed.query.from, parsed.query.to
     );
     const availability = await bookingAvailability(slots);
     if (availability.diary === 'unavailable') {

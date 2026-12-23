@@ -40,11 +40,13 @@ function FinanceTabs({ active }: { active: string }) {
   </nav>;
 }
 
-export function MarginView({ projects, snapshots, selectedProject, result, today, notice, unavailable = false, incomplete = false }: {
+export function MarginView({ projects, snapshots, selectedProject, result, feeVat = null, variationCount = 0, today, notice, unavailable = false, incomplete = false }: {
   projects: { id: string; title: string }[];
   snapshots: any[];
   selectedProject?: string;
   result: ReturnType<typeof forecastMargin> | null;
+  feeVat?: { grossPence: number; vatPence: number; netPence: number; bases: string[] } | null;
+  variationCount?: number;
   today: string;
   notice?: string;
   unavailable?: boolean;
@@ -84,6 +86,13 @@ export function MarginView({ projects, snapshots, selectedProject, result, today
           <div className="growth-figure"><dt>Downside</dt><dd>{pctLabel(result.downside?.marginBps ?? null)}</dd></div>
         </dl>
         <p className="muted">Confirmed labour {formatPence(result.labourPence)} · remaining effort {formatPence(result.remainingPence)} · direct costs {formatPence(result.otherPence)}</p>
+        {feeVat && (feeVat.grossPence > 0 || feeVat.netPence > 0) && <p className="muted">
+          Accepted fees are net of VAT: {formatPence(feeVat.grossPence)} gross − {formatPence(feeVat.vatPence)} VAT = {formatPence(feeVat.netPence)} net.
+          {' '}Basis: {feeVat.bases.includes('line_trace')
+            ? 'recorded proposal line amounts (20% VAT removed from invoice totals)'
+            : '20% VAT removed from the recorded gross total'}.
+        </p>}
+        {variationCount > 0 && <p className="muted">Confirmed variation impacts included: {variationCount}.</p>}
         {result.missingRefs.length > 0 && <p className="notice" role="alert">Missing inputs: {result.missingRefs.join(', ')}. This is unknown, not a green margin.</p>}
         {result.alert?.active && <p className="notice" role="alert">Margin alert: {result.alert.reason}. Drivers: {(result.alert.costDrivers ?? []).join(', ') || 'see snapshot'}.</p>}
         {result.drivers?.length > 0 && <ul>{result.drivers.map((driver) => <li key={driver.key}>{driver.label}: {formatPence(driver.amountPence)}</li>)}</ul>}

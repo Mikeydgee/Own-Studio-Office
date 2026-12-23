@@ -20,8 +20,12 @@ export async function loadOffersData(db: Db, today = londonToday(), requirementI
     db.from('studio_sourcing_items')
       .select('id,project_id,room,title,status,quantity,finish,needed_on,price_pence,terms_revision,voided_at,order_ref,expected_on,committed_on,delivery_confirmed_on,supplier,lead_time')
       .order('created_at', { ascending: false }).limit(300),
-    db.from('studio_supplier_offer').select('*').order('created_at', { ascending: false }).limit(200),
-    db.from('studio_offer_line').select('*').limit(1000)
+    db.from('studio_supplier_offer')
+      .select('id,project_id,supplier_ref,supplier_name,document_hash,revision,currency,expires_on,status,verified_by,verified_at,delivery_pence,shared_delivery_basis,lead_days,calendar_basis,vat_included')
+      .order('created_at', { ascending: false }).limit(200),
+    db.from('studio_offer_line')
+      .select('id,offer_id,requirement_id,sku,description,finish,dimensions,quantity,unit,pack_size,unit_price_pence,discount_bps,vat_bps,vat_known,vat_included,lead_days,calendar_basis,delivery_alloc_pence,evidence')
+      .limit(1000)
   ]);
   const projectsRead = readRows<any>(projectsResult, 300);
   const itemsRead = readRows<any>(itemsResult, 300);
@@ -76,8 +80,12 @@ export async function loadSupplyData(db: Db, today = londonToday(), itemId?: str
     db.from('studio_sourcing_items')
       .select('id,project_id,room,title,status,quantity,price_pence,terms_revision,voided_at,order_ref,needed_on,expected_on,delivery_confirmed_on,committed_on,supplier,lead_time')
       .order('needed_on', { ascending: true }).limit(300),
-    db.from('studio_procurement_watch').select('*').order('updated_at', { ascending: false }).limit(500),
-    db.from('studio_sourcing_substitutions').select('*').limit(200)
+    db.from('studio_procurement_watch')
+      .select('id,item_id,terms_revision,risk_kind,trigger_on,evidence_ref,last_contact,state')
+      .order('updated_at', { ascending: false }).limit(500),
+    db.from('studio_sourcing_substitutions')
+      .select('id,original_item,replacement_item,replacement_revision,reason')
+      .limit(200)
   ]);
   const itemsRead = readRows<any>(itemsResult, 300);
   const watchesRead = readRows<any>(watchesResult, 500);

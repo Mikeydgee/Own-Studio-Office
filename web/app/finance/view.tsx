@@ -378,7 +378,7 @@ function IncomeForm({ projects, today, project }: {
   </details>;
 }
 
-export function FinanceView({ expenses, projects, sourcing, decisions, owner, today, from, to, project, evidence, duplicateIds, summary, income, incomeFigures, margins, quotes = [], quotesUnavailable, add, notice, unavailable }: {
+export function FinanceView({ expenses, projects, sourcing, decisions, owner, today, from, to, project, evidence, duplicateIds, summary, income, incomeFigures, margins, quotes = [], quotesUnavailable, add, notice, unavailable, marginUnavailable = false }: {
   expenses: Expense[];
   income: Income[];
   incomeFigures: IncomeSummary | null;
@@ -399,6 +399,7 @@ export function FinanceView({ expenses, projects, sourcing, decisions, owner, to
   add: boolean;
   notice?: string;
   unavailable?: boolean;
+  marginUnavailable?: boolean;
 }) {
   const projectNames = new Map(projects.map((option) => [option.id, option.title]));
   const purchaseNames = new Map(sourcing.map((option) => [option.id, option.title]));
@@ -564,6 +565,9 @@ export function FinanceView({ expenses, projects, sourcing, decisions, owner, to
         </ul>}
     </section>}
 
+    {owner && project && marginUnavailable && <section className="panel" aria-label="Project margin">
+      <p className="notice" role="alert">Project margin could not be loaded because income or paid spend records are unavailable. Refresh to try again.</p>
+    </section>}
     {owner && project && margins.length > 0 && <section className="panel" aria-label="Project margin">
       <div className="panel-heading">
         <div><p className="eyebrow">Project margin</p><h2>{projectNames.get(project) ?? 'Project'}</h2></div>

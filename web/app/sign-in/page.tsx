@@ -2,7 +2,7 @@ import Link from 'next/link';
 import Script from 'next/script';
 import { redirect } from 'next/navigation';
 import { emailCode, verifyCode } from '../auth-actions';
-import { AuthShell } from '../shell';
+import { AuthShell } from '../auth-shell';
 import { normalizeSignInEmail, safeNextPath, signInPath } from '../../lib/auth-next';
 import { sampleEnabled } from '../../lib/web-security';
 import { studioAuthConfigured } from '../../lib/config';

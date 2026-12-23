@@ -39,9 +39,22 @@ async function install() {
   return db;
 }
 
+// Owner and staff fixtures hold a live Auth session. Tests that check a
+// missing or revoked session pass their own session id.
+const staffSessions: Record<string, string> = {
+  [owner]: '5f000000-0000-4000-8000-000000000001',
+  [staff]: '5f000000-0000-4000-8000-000000000002'
+};
+
 async function role(db: PGlite, name: 'service_role' | 'authenticated', user?: string, sessionId?: string) {
+  let sid = sessionId;
+  if (name === 'authenticated' && user && !sid && staffSessions[user]) {
+    sid = staffSessions[user];
+    await db.exec('reset role');
+    await db.query('insert into auth.sessions(id,user_id) values ($1,$2) on conflict (id) do nothing', [sid, user]);
+  }
   await db.exec(`set role ${name}`);
-  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub: user, aal: 'aal2', session_id: sessionId })]);
+  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub: user, aal: 'aal2', session_id: sid })]);
 }
 
 test('studio operations deterministically cover verified intake, construction, learning and private feedback', async () => {

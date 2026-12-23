@@ -41,6 +41,27 @@ function vercelContext(token = process.env.STUDIO_VERCEL_TOKEN, providedTeam?: s
 
 type VercelContext = NonNullable<ReturnType<typeof vercelContext>>;
 
+/** PERF-05: stop waiting on a slow management API so the page can still render. */
+const VERCEL_REQUEST_TIMEOUT_MS = 4_000;
+const STATUS_CACHE_MS = 30_000;
+const statusCache = new Map<string, { at: number; value: SettingsStatus }>();
+const statusInflight = new Map<string, Promise<SettingsStatus>>();
+
+function settingsCacheKey() {
+  return JSON.stringify([
+    process.env.VERCEL_PROJECT_ID ?? '', process.env.VERCEL_PROJECT_PRODUCTION_URL ?? '',
+    process.env.VERCEL_DEPLOYMENT_ID ?? '', process.env.VERCEL_ENV ?? '',
+    process.env.VERCEL_TARGET_ENV ?? '', process.env.VERCEL ?? '',
+    process.env.STUDIO_VERCEL_TOKEN ?? '', process.env.STUDIO_VERCEL_TEAM_ID ?? ''
+  ]);
+}
+
+/** Tests use this after they change the environment or deployment state. */
+export function clearIntegrationSettingsCache() {
+  statusCache.clear();
+  statusInflight.clear();
+}
+
 function vercelRequest(context: VercelContext, path: string, options: { method?: 'GET' | 'POST' | 'PATCH'; body?: object; params?: Record<string, string> } = {}) {
   const url = new URL(`https://api.vercel.com${path}`);
   url.search = new URLSearchParams({ teamId: context.team, ...options.params }).toString();
@@ -48,7 +69,7 @@ function vercelRequest(context: VercelContext, path: string, options: { method?:
     method: options.method ?? 'GET',
     headers: { Authorization: `Bearer ${context.token}`, 'Content-Type': 'application/json' },
     body: options.body ? JSON.stringify(options.body) : undefined,
-    cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000)
+    cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(VERCEL_REQUEST_TIMEOUT_MS)
   });
 }
 
@@ -75,14 +96,21 @@ async function loadVariables(context: VercelContext, management = false) {
   });
 }
 
-export async function readSettingsStatus(): Promise<SettingsStatus> {
+async function loadSettingsStatus(): Promise<SettingsStatus> {
   const connect = { canConnect: Boolean(vercelInstallation()), needsTeam: !validTeam(process.env.STUDIO_VERCEL_TEAM_ID) };
   const context = vercelContext();
   if (!context) return { state: 'needs-connection', ...connect };
   try {
-    const active = await activeDeployment(context);
+    // Read the live deployment and its variables in one wave, not one after
+    // the other. Both reads are needed before the status is ready.
+    const [activeResult, variablesResult] = await Promise.allSettled([
+      activeDeployment(context), loadVariables(context)
+    ]);
+    if (activeResult.status === 'rejected') return { state: 'unavailable', ...connect };
+    const active = activeResult.value;
     if (!active) return { state: 'old-deployment' };
-    const variables = await loadVariables(context);
+    if (variablesResult.status === 'rejected') return { state: 'unavailable', ...connect };
+    const variables = variablesResult.value;
     return { state: 'ready', canDeploy: active.canRedeploy, fields: Object.fromEntries(fields.map((field) => {
       const { saved, shared, blocked, useOverride } = resolveVariable(variables, field);
       return [field.key, { saved, shared, blocked, override: useOverride }];
@@ -90,6 +118,25 @@ export async function readSettingsStatus(): Promise<SettingsStatus> {
   } catch {
     return { state: 'unavailable', ...connect };
   }
+}
+
+export async function readSettingsStatus(options: { fresh?: boolean } = {}): Promise<SettingsStatus> {
+  const key = settingsCacheKey();
+  const cached = statusCache.get(key);
+  const now = Date.now();
+  if (!options.fresh && cached && now - cached.at < STATUS_CACHE_MS) return cached.value;
+  const pending = statusInflight.get(key);
+  if (!options.fresh && pending) return pending;
+  const load = loadSettingsStatus().then((value) => {
+    statusCache.set(key, { at: Date.now(), value });
+    statusInflight.delete(key);
+    return value;
+  }).catch((error) => {
+    statusInflight.delete(key);
+    throw error;
+  });
+  statusInflight.set(key, load);
+  return load;
 }
 
 async function validateSupabase(values: SettingValue[]): Promise<SettingProblem[]> {

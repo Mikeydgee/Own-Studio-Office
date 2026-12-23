@@ -12,7 +12,7 @@ export async function loadMarginContext(db: Db, projectId: string, asOf: string)
     .select('id,title,source_enquiry_id').eq('id', projectId).maybeSingle();
   const projectRead = readOne<{ id: string; title: string; source_enquiry_id: string | null }>(projectResult);
   const enquiryId = projectRead.row?.source_enquiry_id ?? null;
-  const [acceptedFees, entries, costs, plans, expenses, sourcing] = await Promise.all([
+  const [acceptedFees, entries, costs, plans, expenses, sourcing, variations] = await Promise.all([
     loadAcceptedFees(db, { projectId, ...(enquiryId ? { enquiryId } : {}) }),
     db.from('studio_time_entry').select('id,minutes,state').eq('project_id', projectId)
       .eq('state', 'confirmed').limit(500),
@@ -22,20 +22,37 @@ export async function loadMarginContext(db: Db, projectId: string, asOf: string)
     db.from('studio_expenses').select('id,amount_pence,vat_pence,status,voided_at,sourcing_item_id')
       .eq('project_id', projectId).limit(500),
     db.from('studio_sourcing_items').select('id,price_pence,quantity,status,voided_at,order_ref,committed_on')
-      .eq('project_id', projectId).limit(500)
+      .eq('project_id', projectId).limit(500),
+    db.from('studio_variation_impact')
+      .select('id,variation_id,review_revision,project_id,price_delta_pence,no_charge,applied_at')
+      .eq('project_id', projectId).limit(200)
   ]);
   const entriesRead = readRows<any>(entries, 500);
   const costsRead = readRows<any>(costs, 1000);
   const plansRead = readRows<any>(plans, 100);
   const expensesRead = readRows<any>(expenses, 500);
   const sourcingRead = readRows<any>(sourcing, 500);
+  const variationsRead = readRows<any>(variations, 200);
 
   const costByEntry = new Map(costsRead.rows.map((row: any) => [row.entry_id, row]));
-  const fees = acceptedFees.fees
-    .filter((fee) => fee.projectId === projectId || (enquiryId !== null && fee.enquiryId === enquiryId))
-    .map((fee) => ({
-      id: fee.quoteId, status: 'accepted' as const, netPence: fee.netPence, evidenceRef: fee.evidenceRef
-    }));
+  const feeRows = acceptedFees.fees
+    .filter((fee) => fee.projectId === projectId || (enquiryId !== null && fee.enquiryId === enquiryId));
+  const fees = feeRows.map((fee) => ({
+    id: fee.quoteId, status: 'accepted' as const, netPence: fee.netPence, evidenceRef: fee.evidenceRef
+  }));
+  // J-16: confirmed variations carry one impact row; pass their net price delta to F15.
+  const variationRows = variationsRead.rows.map((row: any) => ({
+    id: `${row.variation_id}:${row.review_revision}`,
+    status: 'accepted' as const,
+    netPence: Number.isSafeInteger(row.price_delta_pence) ? row.price_delta_pence : null,
+    evidenceRef: `variation:${row.variation_id}:${row.review_revision}`
+  }));
+  const feeVat = feeRows.length ? {
+    grossPence: feeRows.reduce((sum, fee) => sum + fee.grossPence, 0),
+    vatPence: feeRows.reduce((sum, fee) => sum + fee.vatPence, 0),
+    netPence: feeRows.reduce((sum, fee) => sum + fee.netPence, 0),
+    bases: [...new Set(feeRows.map((fee) => fee.vatBasis))]
+  } : null;
   const labour = entriesRead.rows.map((row: any) => {
     const cost: any = costByEntry.get(row.id);
     return cost
@@ -65,12 +82,14 @@ export async function loadMarginContext(db: Db, projectId: string, asOf: string)
 
   const unavailable = projectRead.unavailable || acceptedFees.unavailable
     || entriesRead.unavailable || costsRead.unavailable || plansRead.unavailable
-    || expensesRead.unavailable || sourcingRead.unavailable;
-  const incomplete = unavailable || anyUnhealthy(acceptedFees, entriesRead, costsRead, plansRead, expensesRead, sourcingRead);
+    || expensesRead.unavailable || sourcingRead.unavailable || variationsRead.unavailable;
+  const incomplete = unavailable || anyUnhealthy(acceptedFees, entriesRead, costsRead, plansRead, expensesRead, sourcingRead, variationsRead);
   return {
     project: projectRead.row,
+    feeVat,
+    variationCount: variationRows.length,
     context: {
-      fees, labour, remainingPlans, rates, expenses: expenseRows, commitments,
+      fees, variations: variationRows, labour, remainingPlans, rates, expenses: expenseRows, commitments,
       floorBps: 2000, sourceRefs: [`project:${projectId}`], asOfDate: asOf
     },
     unavailable,

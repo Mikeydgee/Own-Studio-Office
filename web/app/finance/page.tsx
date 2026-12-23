@@ -28,12 +28,17 @@ export default async function Finance({ searchParams }: {
   const project = isEnquiryId(params.project) ? params.project : undefined;
   const evidence = params.evidence === '1';
 
+  // PERF-06: bound the expense read by the selected dates and cap the pages.
+  // An over-cap read is marked unavailable rather than showing a partial total.
   const pageSize = 250;
+  const maxExpensePages = 4;
   const readExpenses = async () => {
     const rows: Expense[] = [];
-    for (let offset = 0; ; offset += pageSize) {
+    for (let page = 0; page < maxExpensePages; page += 1) {
+      const offset = page * pageSize;
       let query = db.from('studio_expenses')
         .select('id,project_id,sourcing_item_id,decision_id,supplier,reference,category,document_date,amount_pence,vat_pence,status,paid_on,receipt_url,notes,submitted_by,created_at,updated_at,version,voided_at,voided_by,void_reason')
+        .gte('document_date', start).lte('document_date', end)
         .order('document_date', { ascending: false }).order('created_at', { ascending: false }).order('id')
         .range(offset, offset + pageSize - 1);
       if (project) query = query.eq('project_id', project);
@@ -42,10 +47,32 @@ export default async function Finance({ searchParams }: {
       rows.push(...data as Expense[]);
       if (data.length < pageSize) return { rows, unavailable: false };
     }
+    return { rows, unavailable: true };
+  };
+  // Margin uses all-time paid spend, so it reads a narrow column set in stable
+  // pages. An over-cap read is marked unavailable rather than showing a
+  // partial all-time total.
+  const readPaidSpend = async () => {
+    const rows: Expense[] = [];
+    const maxPaidPages = 20;
+    for (let page = 0; page < maxPaidPages; page += 1) {
+      const offset = page * pageSize;
+      let query = db.from('studio_expenses')
+        .select('id,project_id,amount_pence,status,voided_at')
+        .eq('status', 'paid').is('voided_at', null)
+        .order('id').range(offset, offset + pageSize - 1);
+      if (project) query = query.eq('project_id', project);
+      const { data, error } = await query;
+      if (error || !data) return { rows: [], unavailable: true };
+      rows.push(...data as Expense[]);
+      if (data.length < pageSize) return { rows, unavailable: false };
+    }
+    return { rows, unavailable: true };
   };
 
-  const [expenses, projects, sourcing, decisions] = await Promise.all([
+  const [expenses, paidSpend, projects, sourcing, decisions] = await Promise.all([
     readExpenses(),
+    owner ? readPaidSpend() : Promise.resolve({ rows: [] as Expense[], unavailable: false }),
     db.from('studio_projects').select('id,title').order('title').limit(500),
     db.from('studio_sourcing_items').select('id,project_id,title,status')
       .in('status', ['approved', 'ordered']).order('title').limit(500),
@@ -92,7 +119,8 @@ export default async function Finance({ searchParams }: {
 
   const allRows = expenses.rows;
   const incomeFigures = owner && !incomeUnavailable ? incomeSummary(incomeRows, start, end, today) : null;
-  const margins = owner && !incomeUnavailable && !expenses.unavailable ? projectMargin(incomeRows, allRows, project) : [];
+  const margins = owner && !incomeUnavailable && !expenses.unavailable && !paidSpend.unavailable
+    ? projectMargin(incomeRows, paidSpend.rows, project) : [];
   const periodRows = allRows.filter((row) => row.document_date >= start && row.document_date <= end
     && (!project || row.project_id === project));
   const rows = filterExpenses(periodRows, { evidence });
@@ -125,6 +153,7 @@ export default async function Finance({ searchParams }: {
       add={params.add === '1'}
       notice={params.notice}
       unavailable={Boolean(expenses.unavailable || incomeUnavailable)}
+      marginUnavailable={owner && (Boolean(expenses.unavailable) || incomeUnavailable || Boolean(paidSpend.unavailable))}
     />
     {owner && project && !incomeUnavailable && <Milestones project={project} today={today}
       quotes={quoteOptions?.data ?? []} invoices={incomeRows.map((row) => ({ ...row, accepted_quote_id: row.accepted_quote_id ?? null }))} />}

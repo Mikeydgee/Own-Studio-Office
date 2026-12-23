@@ -1,5 +1,6 @@
 import { webhookHeaders } from './webhook-events.ts';
-import { webhookTargetProblem, type WebhookResolver } from './webhook-target.ts';
+import { resolveWebhookTarget, type WebhookResolver } from './webhook-target.ts';
+import { sendPinnedWebhook } from './webhook-transport.ts';
 import { webhookSignature, webhookSignatureV2 } from './webhook-signature.ts';
 
 /** The test request must finish quickly, so the page never waits long. */
@@ -45,7 +46,6 @@ export async function sendWebhookTest(input: {
   now?: number;
   resolver?: WebhookResolver;
 }): Promise<WebhookTestResult> {
-  const fetcher = input.fetcher ?? fetch;
   const allowLocal = input.allowLocal ?? process.env.NODE_ENV !== 'production';
   const started = await input.db.rpc('studio_webhook_test_create', { p_endpoint: input.endpointId });
   const target = (started.data as WebhookTestTarget[] | null | undefined)?.[0];
@@ -72,12 +72,12 @@ export async function sendWebhookTest(input: {
     }
   };
 
-  const problem = await webhookTargetProblem(target.endpoint_url, allowLocal, input.resolver);
-  if (problem) {
-    const logged = await record(false, null, problem);
+  const checked = await resolveWebhookTarget(target.endpoint_url, allowLocal, input.resolver);
+  if (!checked.ok) {
+    const logged = await record(false, null, checked.problem);
     return {
       ok: false, deliveryId: target.delivery_id, responseCode: null,
-      message: `Test failed · ${problem}${logged ? '' : ' The delivery log could not be updated.'}`
+      message: `Test failed · ${checked.problem}${logged ? '' : ' The delivery log could not be updated.'}`
     };
   }
 
@@ -91,16 +91,25 @@ export async function sendWebhookTest(input: {
   let responseCode: number | null = null;
   let success = false;
   let errorText: string | null = null;
+  const headers = webhookHeaders({
+    timestamp, signature, signatureV2, event: 'webhook.test', delivery: target.delivery_id
+  });
   try {
-    const response = await fetcher(target.endpoint_url, {
-      method: 'POST',
-      redirect: 'manual',
-      headers: webhookHeaders({
-        timestamp, signature, signatureV2, event: 'webhook.test', delivery: target.delivery_id
-      }),
-      body: target.request_body,
-      signal: AbortSignal.timeout(WEBHOOK_TEST_TIMEOUT_MS)
-    });
+    // Pin the socket to the checked addresses so DNS rebinding cannot reach a
+    // private address after the check. Tests may inject a fetcher.
+    const response = input.fetcher
+      ? await input.fetcher(target.endpoint_url, {
+        method: 'POST',
+        redirect: 'manual',
+        headers,
+        body: target.request_body,
+        signal: AbortSignal.timeout(WEBHOOK_TEST_TIMEOUT_MS)
+      })
+      : await sendPinnedWebhook(checked.url, checked.addresses, {
+        headers,
+        body: target.request_body,
+        timeoutMs: WEBHOOK_TEST_TIMEOUT_MS
+      });
     responseCode = response.status;
     success = response.ok;
     if (!success) errorText = `The receiver returned HTTP ${response.status}.`;

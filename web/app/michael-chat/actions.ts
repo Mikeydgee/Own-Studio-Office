@@ -21,7 +21,7 @@ import { robinIntakeApplyResult, robinIntakeFlag, type RobinIntakeAction, type R
 import { readRobinActionMetadata, robinClientEmailChangeApplyResult, robinClientEmailChangeFlag, type RobinClientEmailChangeResult } from '../../lib/robin-client-email-change';
 import { studioProjectContextPilot } from '../../lib/studio-project-context';
 import { chooseWorkContext, parseStoredWorkContext } from '../../lib/studio-work-context';
-import { canUseWorkContext, readOwnerWorkContext } from '../../lib/studio-work-context-server';
+import { canUseWorkContext, loadWorkContextPicker, readOwnerWorkContext } from '../../lib/studio-work-context-server';
 
 export type SendChatResult = { ok: true; messages: ChatMessage[] } | { ok: false; error: string };
 export type ChatSearchResult = { ok: true; messages: ChatMessage[] } | { ok: false; error: string };
@@ -225,4 +225,14 @@ export async function retryChatReply(id: string): Promise<{ ok: true } | { ok: f
   if (error || !data) return { ok: false, error: 'That reply could not be retried. Send a new message.' };
   after(() => replyAsMichael(id, uid));
   return { ok: true };
+}
+
+/** PERF-13: the chat loads its project and room picker when it first renders. */
+export async function loadChatContextPicker(): Promise<{
+  ok: boolean; picker?: import('../../lib/studio-work-context-server').WorkContextPicker;
+}> {
+  const { db, owner, uid } = await requireMember();
+  if (!owner || !studioProjectContextPilot(process.env.STUDIO_PROJECT_CONTEXT_ENABLED)) return { ok: false };
+  const picker = await loadWorkContextPicker(db, uid).catch(() => undefined);
+  return picker ? { ok: true, picker } : { ok: false };
 }

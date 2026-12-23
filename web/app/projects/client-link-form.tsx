@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useState } from 'react';
+import { ConfirmSubmit } from '../confirm-submit';
 import { changeClientLink } from './client-link-action';
 
 export function ClientLinkForm({ id, step }: { id: string; step?: string }) {
@@ -14,7 +15,10 @@ export function ClientLinkForm({ id, step }: { id: string; step?: string }) {
       <p className="muted">Anyone with the link can see the current stage and the next step you enter. Creating a link replaces the previous one.</p>
       <div className="project-buttons">
         <button className="button" disabled={pending} name="operation" value="publish">Create link</button>
-        <button className="button secondary" disabled={pending} name="operation" value="revoke">Revoke link</button>
+        <ConfirmSubmit label="Revoke link" disabled={pending}
+          question="Revoke the client status link for this project? The current link will stop working."
+          confirmLabel="Yes, revoke link" keepLabel="Keep link"
+          submitName="operation" submitValue="revoke" />
       </div>
     </form>
     {state.message && <p className="muted" role="status">{state.message}</p>}

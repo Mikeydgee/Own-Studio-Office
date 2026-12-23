@@ -5,6 +5,7 @@ import { Radio } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { feedBlockerPresentation, type FeedItem, type StudioFeed as StudioFeedData } from '../lib/studio-feed';
 import { completeFeedTask, dismissFeedItem, reportFeedIssue, type FeedActionResult } from './feed-actions';
+import { useDialogFocus } from './dialog-focus';
 
 const timeFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
 const dayFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short' });
@@ -76,12 +77,7 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  useEffect(() => {
-    if (!issueFor) return;
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setIssueFor(null); };
-    window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
-  }, [issueFor]);
+  const issueDialogRef = useDialogFocus<HTMLDivElement>(Boolean(issueFor), () => setIssueFor(null));
 
   const run = async (item: FeedItem, action: () => Promise<FeedActionResult>) => {
     setBusy(item.id);
@@ -192,7 +188,7 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
       : <p className="empty">No agent activity yet. Work appears here as the agents start.</p>}
     {issueFor && <div className="feed-modal" role="presentation"
       onMouseDown={(event) => { if (event.target === event.currentTarget) setIssueFor(null); }}>
-      <div className="feed-modal-card" role="dialog" aria-modal="true" aria-labelledby="feed-issue-title">
+      <div ref={issueDialogRef} tabIndex={-1} className="feed-modal-card" role="dialog" aria-modal="true" aria-labelledby="feed-issue-title">
         <p className="eyebrow">Report an issue</p>
         <h3 id="feed-issue-title">{issueFor.title}</h3>
         <p className="feed-modal-state">{issueFor.state}</p>

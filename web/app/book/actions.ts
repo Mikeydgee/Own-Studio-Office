@@ -1,15 +1,16 @@
 'use server';
 
 import { randomUUID } from 'node:crypto';
+import { headers } from 'next/headers';
 import { workerConfigured } from '../../lib/config';
 import {
   BOOKING_CONSENT_VERSION, bookingLeadRow, bookingTouchRow, parseBookingAttribution
 } from '../../lib/booking-attribution';
-import { googleCalendarConfig } from '../../lib/google-calendar';
-import { createBookingEvent } from '../../lib/calendar-booking';
 import {
   BOOKING_KINDS, bookingProblem, formatBookingDate, isBookingKind, type BookingState
 } from '../../lib/booking';
+import { loadBookingClosures } from '../../lib/booking-closures';
+import { bookingClientIp, pendingBookingRoom, takeBookingAttempt } from '../../lib/booking-throttle';
 import { systemClient } from '../../lib/supabase';
 
 const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
@@ -17,7 +18,6 @@ const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim(
 export async function createBooking(_: BookingState, form: FormData): Promise<BookingState> {
   if (!workerConfigured()) return { ok: false, message: 'The booking diary is not available right now.' };
   if (value(form, 'website')) return { ok: true, message: 'Thank you. The studio will confirm by email.' };
-  if (form.get('consent') !== 'yes') return { ok: false, message: 'Please agree to be contacted about this booking.' };
 
   const input = {
     name: value(form, 'name'),
@@ -27,11 +27,36 @@ export async function createBooking(_: BookingState, form: FormData): Promise<Bo
     slot: value(form, 'slot'),
     notes: value(form, 'notes')
   };
-  const problem = bookingProblem(input);
+  const db = systemClient();
+  // SEC-03: take a hashed IP and email attempt before any write. A refused or
+  // failed throttle blocks the request, so abuse protection never fails open.
+  const incoming = await headers();
+  const allowed = await takeBookingAttempt(db, {
+    ip: bookingClientIp((name) => incoming.get(name)),
+    email: input.email
+  });
+  if (!allowed) {
+    return { ok: false, message: 'Too many booking requests just now. Please wait a few minutes and try again.' };
+  }
+  if (form.get('consent') !== 'yes') return { ok: false, message: 'Please agree to be contacted about this booking.' };
+
+  // J-14: owner closure dates and bank holidays share one offered-slot rule.
+  const closures = await loadBookingClosures(db);
+  if (closures.unavailable) {
+    return { ok: false, message: 'The booking diary could not be read. Please try again in a moment.' };
+  }
+  const now = new Date();
+  const problem = bookingProblem(input, now, closures.dates);
   if (problem) return { ok: false, message: problem };
   if (!isBookingKind(input.kind)) return { ok: false, message: 'Choose a consultation or a site visit.' };
+  const room = await pendingBookingRoom(db, input.email, now);
+  if (room === 'unavailable') {
+    return { ok: false, message: 'The booking diary could not be checked. Please try again in a moment.' };
+  }
+  if (room === 'limit') {
+    return { ok: false, message: 'You already have booking requests waiting for the studio. The studio will reply by email.' };
+  }
 
-  const db = systemClient();
   const startsAt = new Date(input.slot).toISOString();
   const nowIso = new Date().toISOString();
   const attribution = parseBookingAttribution({
@@ -115,18 +140,8 @@ export async function createBooking(_: BookingState, form: FormData): Promise<Bo
   }).select('id').maybeSingle();
   if (task?.id) await db.from('studio_bookings').update({ task_id: task.id }).eq('id', booking.id);
 
-  const config = googleCalendarConfig();
-  const eventId = config ? await createBookingEvent(config, {
-    id: booking.id,
-    name: booking.name,
-    email: booking.email,
-    phone: booking.phone,
-    kind: input.kind,
-    starts_at: booking.starts_at,
-    notes: booking.notes
-  }) : null;
-  if (eventId) await db.from('studio_bookings').update({ calendar_event_id: eventId }).eq('id', booking.id);
-
+  // A request stays out of Google Calendar until the studio confirms it. The
+  // confirmation path creates the event.
   return {
     ok: true,
     message: `Thank you, ${input.name}. Your ${label.toLowerCase()} request is in. Your appointment is not confirmed yet.`,

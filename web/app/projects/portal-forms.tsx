@@ -33,11 +33,12 @@ const dateText = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/London'
 });
 
-export function ClientPortalPanel({ project, updates, decisions, enquiries, sourceEnquiryId, owner, notice, linkStep }: {
+export function ClientPortalPanel({ project, updates, decisions, enquiries, enquiriesUnavailable = false, sourceEnquiryId, owner, notice, linkStep }: {
   project: PortalProject;
   updates: PortalUpdateRow[] | null;
   decisions: PortalDecisionRow[];
   enquiries: { id: string; reference: string; contact_name: string | null }[];
+  enquiriesUnavailable?: boolean;
   sourceEnquiryId: string | null;
   owner: boolean;
   notice?: string;
@@ -65,7 +66,9 @@ export function ClientPortalPanel({ project, updates, decisions, enquiries, sour
             </select></label>
             <button className="button secondary">Save link</button>
           </form>
-        : <p className="muted">The enquiry list is unavailable. Connect the website enquiry feed to link a quote.</p>}
+        : <p className="muted">{enquiriesUnavailable
+          ? 'The enquiry list could not be loaded right now. Refresh to try again.'
+          : 'The enquiry list is unavailable. Connect the website enquiry feed to link a quote.'}</p>}
       <p className="muted">The linked enquiry supplies the latest quote version and status for the client page. The client never sees the quote amount.</p>
     </details>
 
@@ -110,7 +113,7 @@ export function ClientPortalPanel({ project, updates, decisions, enquiries, sour
         </select></label>
         <button className="button secondary">Save payment status</button>
       </form>
-      <p className="muted">This is a manual status for the client page. No payment provider is connected.</p>
+      <p className="muted">This manual status is used when the project has no accepted-quote invoice. When invoices exist, the client link shows the invoice ledger status and the outstanding balance instead. No payment provider is connected.</p>
     </details>}
 
     <div className="project-card-body">

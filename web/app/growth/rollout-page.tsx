@@ -45,8 +45,8 @@ export async function GrowthRolloutPage({ view, params }: {
     return <Shell active="growth" owner={member.owner}>
       <ContentView projects={data.projects} selectedProject={data.selectedProject}
         preview={data.unavailable ? null : data.preview} packs={data.packs} variants={data.variants}
-        rightsVersion={data.rightsVersion} channels={data.channels}
-        notice={params.notice} owner={member.owner}
+        rightsVersion={data.rightsVersion} channels={data.channels} checklist={data.checklist}
+        evidence={data.evidence} notice={params.notice} owner={member.owner}
         unavailable={data.unavailable} incomplete={data.incomplete} />
     </Shell>;
   }

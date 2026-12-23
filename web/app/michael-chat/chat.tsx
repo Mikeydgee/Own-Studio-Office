@@ -8,7 +8,7 @@ import {
 } from '../../lib/chat';
 import { team, type Agent } from '../../lib/studio';
 import {
-  createTaskFromChat, loadChatMessage, markChatRead, prepareChatUpload, retryChatReply, searchChatMessages, sendChatMessage
+  createTaskFromChat, loadChatContextPicker, loadChatMessage, markChatRead, prepareChatUpload, retryChatReply, searchChatMessages, sendChatMessage
 } from './actions';
 import { RobinIntakeCard } from './intake-card';
 import { RobinClientEmailCard } from './client-email-card';
@@ -157,17 +157,22 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
 }) {
   const inline = presentation === 'inline';
   const [messages, setMessages] = useState<ChatMessage[]>(initial);
+  // PERF-13: the server renders no chat reads. Show a short loading state until
+  // the first client read finishes.
+  const [loaded, setLoaded] = useState(sample || initial.length > 0 || initialUnavailable);
+  const [pickedContext, setPickedContext] = useState(contextPicker);
+  const activeContext = contextPicker ?? pickedContext;
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   // Undefined means use the saved scope and allow an explicit Desk link to switch it.
   // A chosen empty option means the owner explicitly selected General.
   const [contextChoice, setContextChoice] = useState<{ project: string; room: string } | undefined>();
   const [acceptedContext, setAcceptedContext] = useState({
-    project: contextPicker?.current?.projectId ?? '', room: contextPicker?.current?.roomId ?? ''
+    project: activeContext?.current?.projectId ?? '', room: activeContext?.current?.roomId ?? ''
   });
   const currentProject = contextChoice?.project ?? acceptedContext.project;
   const currentRoom = contextChoice?.room ?? acceptedContext.room;
-  const scopeRooms = contextPicker?.choices.find((item) => item.id === currentProject)?.rooms ?? [];
+  const scopeRooms = activeContext?.choices.find((item) => item.id === currentProject)?.rooms ?? [];
   const [notice, setNotice] = useState<string | null>(null);
   const [phase, setPhase] = useState('');
   const [open, setOpen] = useState(false);
@@ -203,6 +208,15 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
   const pinnedAction = pinned?.state === 'sent' && Boolean(pinned.intake || pinned.clientEmailChange);
 
   useEffect(() => {
+    if (sample || contextPicker) return;
+    let alive = true;
+    void loadChatContextPicker().then((result) => {
+      if (alive && result.ok && result.picker) setPickedContext(result.picker);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [sample, contextPicker]);
+
+  useEffect(() => {
     if (!inline || !draftScope) return;
     if (draftMemory?.scope !== draftScope) draftMemory = { scope: draftScope, text: '', files: [], scroll: null };
     setText(draftMemory.text);
@@ -234,8 +248,9 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
       if (document.visibilityState !== 'visible') return;
       try {
         const response = await fetch('/api/michael-chat', { cache: 'no-store' });
-        if (!response.ok) { if (alive && inline) setUnavailable(true); return; }
+        if (!response.ok) { if (alive) { setLoaded(true); if (inline) setUnavailable(true); } return; }
         const data = await response.json() as { messages?: ChatMessage[]; needsInput?: number };
+        if (alive) setLoaded(true);
         if (!alive || !Array.isArray(data.messages)) return;
         const recent = data.messages;
         const last = latestReply(recent);
@@ -252,7 +267,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
         setNeedsInput(typeof data.needsInput === 'number' ? data.needsInput : 0);
       } catch {
         // Keep the messages already on screen. The next poll tries again.
-        if (alive && inline) setUnavailable(true);
+        if (alive) { setLoaded(true); if (inline) setUnavailable(true); }
       }
     };
     void load();
@@ -454,7 +469,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
       setPhase('Sending…');
       const form = new FormData();
       form.set('message', body);
-      if (contextPicker && contextChoice) {
+      if (activeContext && contextChoice) {
         form.set('studioProjectId', contextChoice.project);
         form.set('studioRoomId', contextChoice.room);
       }
@@ -621,6 +636,8 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
                 task={taskLinks[message.id]} taskError={taskErrors[message.id]} />)}
             </ol>}
           </div>
+          : messages.length === 0 && !loaded
+            ? <div className="michael-chat-empty"><p className="muted">Loading conversation…</p></div>
           : messages.length === 0
             ? <div className="michael-chat-empty">
               <MichaelPortrait size={54} />
@@ -657,12 +674,12 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
           </li>)}
         </ul>}
         <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
-          {contextPicker && <div className="michael-work-context">
+          {activeContext && <div className="michael-work-context">
             <label>Project <select value={currentProject} onChange={(event) => setContextChoice({ project: event.target.value, room: '' })}>
               <option value="">General workspace</option>
-              {!contextPicker.choices.some((item) => item.id === currentProject) && currentProject &&
+              {!activeContext.choices.some((item) => item.id === currentProject) && currentProject &&
                 <option value={currentProject}>Current project</option>}
-              {contextPicker.choices.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+              {activeContext.choices.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
             </select></label>
             {currentProject && <label>Room <select value={currentRoom}
               onChange={(event) => setContextChoice({ project: currentProject, room: event.target.value })}>
