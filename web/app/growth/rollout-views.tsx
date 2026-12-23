@@ -33,7 +33,7 @@ function GrowthTabs({ active }: { active: string }) {
   </nav>;
 }
 
-export function ContentView({ projects, selectedProject, preview, packs, variants, rightsVersion, channels, notice, owner }: {
+export function ContentView({ projects, selectedProject, preview, packs, variants, rightsVersion, channels, notice, owner, unavailable = false, incomplete = false }: {
   projects: any[];
   selectedProject: any;
   preview: PrepareCampaignResult | null;
@@ -43,6 +43,8 @@ export function ContentView({ projects, selectedProject, preview, packs, variant
   channels: string[];
   notice?: string;
   owner: boolean;
+  unavailable?: boolean;
+  incomplete?: boolean;
 }) {
   return <>
     <header className="page-heading">
@@ -51,12 +53,14 @@ export function ContentView({ projects, selectedProject, preview, packs, variant
     </header>
     <GrowthTabs active="content" />
     <Notice notice={notice} />
+    {unavailable && <p className="notice" role="alert">Content records could not be loaded. Refresh to try again.</p>}
+    {!unavailable && incomplete && <p className="notice" role="status">Some content records may be missing because a record limit was reached.</p>}
     <section className="panel">
       <div className="panel-heading"><div><p className="eyebrow">Project</p><h2>Choose a completed or selected project</h2></div></div>
       <div className="project-buttons">
         {projects.slice(0, 40).map((project) => <Link key={project.id} className="text-link"
           href={`/growth?view=content&project=${project.id}`}>{project.title} · {project.completed_on ? 'completed' : project.status}</Link>)}
-        {!projects.length && <p className="muted">No projects are available.</p>}
+        {!projects.length && !unavailable && <p className="muted">No projects are available.</p>}
       </div>
     </section>
     <section className="panel">
@@ -87,7 +91,7 @@ export function ContentView({ projects, selectedProject, preview, packs, variant
     </section>
     <section className="panel">
       <div className="panel-heading"><div><p className="eyebrow">Saved packs</p><h2>Review and publish</h2></div></div>
-      {packs.length === 0 && <p className="muted">No content packs saved yet.</p>}
+      {packs.length === 0 && <p className="muted">{unavailable ? 'Saved content packs could not be loaded.' : 'No content packs saved yet.'}</p>}
       {packs.map((pack) => <div key={pack.id}>
         <h3>{projects.find((project) => project.id === pack.project_id)?.title ?? pack.project_id} · v{pack.version} · {pack.state}</h3>
         <ul>{variants.filter((variant) => variant.pack_id === pack.id).map((variant) => <li key={variant.id}>
@@ -113,12 +117,14 @@ export function ContentView({ projects, selectedProject, preview, packs, variant
   </>;
 }
 
-export function ResultsView({ month, result, campaigns, notice, code }: {
+export function ResultsView({ month, result, campaigns, notice, code, unavailable = false, incomplete = false }: {
   month: string;
   result: AttributeCohortResult;
   campaigns: any[];
   notice?: string;
   code?: string;
+  unavailable?: boolean;
+  incomplete?: boolean;
 }) {
   return <>
     <header className="page-heading">
@@ -127,6 +133,8 @@ export function ResultsView({ month, result, campaigns, notice, code }: {
     </header>
     <GrowthTabs active="results" />
     <Notice notice={notice} />
+    {unavailable && <p className="notice" role="alert">Attribution records could not be loaded. Refresh to try again.</p>}
+    {!unavailable && incomplete && !result.incomplete && <p className="notice" role="status">Some source feeds may be missing records because a record limit was reached.</p>}
     <section className="panel">
       <div className="panel-heading"><div><p className="eyebrow">Cohort</p><h2>Choose a month</h2></div></div>
       <form method="get" action="/growth" className="project-buttons">
@@ -135,8 +143,8 @@ export function ResultsView({ month, result, campaigns, notice, code }: {
         <button className="button secondary">View cohort</button>
       </form>
       {code && <p className="notice" role="status">Opaque campaign code: <code>{code}</code></p>}
-      {!result.ok && <p className="notice" role="alert">Attribution unavailable: {result.error ?? 'invalid input'}.</p>}
-      {result.ok && result.totals && <>
+      {!unavailable && !result.ok && <p className="notice" role="alert">Attribution unavailable: {result.error ?? 'invalid input'}.</p>}
+      {!unavailable && result.ok && result.totals && <>
         <dl className="growth-figures">
           <div className="growth-figure"><dt>Leads</dt><dd>{result.totals.leads}</dd></div>
           <div className="growth-figure"><dt>Known source</dt><dd>{result.totals.knownSourceProportion === null ? '—' : `${Math.round(result.totals.knownSourceProportion * 100)}%`}</dd></div>

@@ -64,13 +64,17 @@ export async function FinanceRolloutPage({ view, params }: {
     const selected = params.project && projects.some((project) => project.id === params.project)
       ? params.project : projects[0]?.id;
     let result: ReturnType<typeof forecastMargin> | null = null;
+    let unavailable = Boolean(projectsResult.error || snapshotsResult.error);
+    let incomplete = unavailable || projects.length >= 300 || (snapshotsResult.data?.length ?? 0) >= 50;
     if (selected) {
-      const { context } = await loadMarginContext(db, selected, today);
-      result = forecastMargin(selected, today, context);
+      const loaded = await loadMarginContext(db, selected, today);
+      unavailable = unavailable || loaded.unavailable;
+      incomplete = incomplete || loaded.incomplete;
+      if (!loaded.unavailable) result = forecastMargin(selected, today, loaded.context);
     }
     return <Shell active="finance" owner={member.owner}>
       <MarginView projects={projects} snapshots={snapshotsResult.data ?? []} selectedProject={selected}
-        result={result} today={today} notice={params.notice} />
+        result={result} today={today} notice={params.notice} unavailable={unavailable} incomplete={incomplete} />
     </Shell>;
   }
 
@@ -80,23 +84,27 @@ export async function FinanceRolloutPage({ view, params }: {
       db.from('studio_forecast_run').select('*').order('created_at', { ascending: false }).limit(20)
     ]);
     let forecasts: Record<CashScenario, ReturnType<typeof forecastCash>> | null = null;
-    if (data.anchor) {
+    if (data.anchor && !data.unavailable) {
       forecasts = {
         base: forecastCash(data.anchor.id, today, 'base', data.context),
         delayed_receipt: forecastCash(data.anchor.id, today, 'delayed_receipt', data.context),
         pipeline: forecastCash(data.anchor.id, today, 'pipeline', data.context)
       };
     }
+    const unavailable = data.unavailable || Boolean(runsResult.error);
+    const incomplete = unavailable || data.incomplete || (runsResult.data?.length ?? 0) >= 20;
     return <Shell active="finance" owner={member.owner}>
       <ForecastView anchors={data.anchors} schedules={data.schedules} runs={runsResult.data ?? []}
-        forecasts={forecasts} today={today} notice={params.notice} />
+        forecasts={unavailable ? null : forecasts} today={today} notice={params.notice}
+        unavailable={unavailable} incomplete={incomplete} />
     </Shell>;
   }
 
   if (view === 'collections') {
     const data = await loadCollectionsData(db, today);
     return <Shell active="finance" owner={member.owner}>
-      <CollectionsView cases={data.cases} invoices={data.invoices} today={today} notice={params.notice} />
+      <CollectionsView cases={data.cases} invoices={data.invoices} today={today} notice={params.notice}
+        unavailable={data.unavailable} incomplete={data.incomplete} />
     </Shell>;
   }
 
@@ -107,9 +115,13 @@ export async function FinanceRolloutPage({ view, params }: {
     db.from('studio_reconciliation_run').select('*').order('created_at', { ascending: false }).limit(20),
     db.from('studio_finance_exception').select('*').order('updated_at', { ascending: false }).limit(100)
   ]);
-  const result = reconcileMonth(period, cutoff, loaded.context);
+  const result = loaded.unavailable ? null : reconcileMonth(period, cutoff, loaded.context);
+  const unavailable = loaded.unavailable || Boolean(runsResult.error || exceptionsResult.error);
+  const incomplete = loaded.incomplete || unavailable
+    || (runsResult.data?.length ?? 0) >= 20 || (exceptionsResult.data?.length ?? 0) >= 100;
   return <Shell active="finance" owner={member.owner}>
     <CloseView period={period} cutoff={cutoff} result={result} runs={runsResult.data ?? []}
-      exceptions={exceptionsResult.data ?? []} notice={params.notice} />
+      exceptions={exceptionsResult.data ?? []} notice={params.notice}
+      unavailable={unavailable} incomplete={incomplete} />
   </Shell>;
 }

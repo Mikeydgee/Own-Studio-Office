@@ -33,7 +33,9 @@ export default async function Growth({ searchParams }: { searchParams: Promise<{
       .select('enquiry_id,status,status_changed_at,quote_pence,quote_sent_on').limit(500),
     feed
   ]);
-  const watch = enquiryWatch(feedResult.rows, (pipeline.data ?? []) as PipelineWatchRow[], today);
+  const watch = feedResult.ok && !pipeline.error
+    ? enquiryWatch(feedResult.rows, (pipeline.data ?? []) as PipelineWatchRow[], today)
+    : [];
 
   return <Shell active="growth" owner>
     <GrowthView
@@ -45,7 +47,7 @@ export default async function Growth({ searchParams }: { searchParams: Promise<{
       reviewFocus={(review.data ?? null) as GrowthReviewRecord | null}
       watch={watch}
       feedAvailable={feedResult.ok && enquiryFeedConfigured()}
-      unavailable={Boolean(opportunities.error || campaigns.error || social.error || review.error)}
+      unavailable={Boolean(opportunities.error || campaigns.error || social.error || review.error || pipeline.error) || !feedResult.ok}
     />
   </Shell>;
 }

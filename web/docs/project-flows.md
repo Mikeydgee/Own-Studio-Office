@@ -158,8 +158,8 @@ eDesign has no separate stage list in the portal. If an eDesign enquiry becomes 
 - Website and email eDesign intake creates a **task for review**. It does not create a project or quote by itself.
 - The portal has no separate eDesign stage list. An eDesign project uses the same seven stages.
 - **Approvals (F06) advance the named source on approve.** Approving a task, document revision, email template revision, variation or sourcing proposal updates that source once and removes it from the pending list. A stale revision is refused. Edit, request-changes, delegate and snooze decisions are notes only. Staff can prepare edit, request-changes and delegate confirmations; the owner records every decision.
-- **Response deadlines (F03) never advance (BQ-17).** Past-due obligations stay open and no alert fires. Check due dates by hand.
-- **Month-end close (F24) cannot save (BQ-12).** The action writes `YYYY-MM` into a `date` column, so every default close redirects with `notice=failed`. This affects the finance close, not design delivery.
+- **Response deadlines (F03) advance on the scheduled pass.** The cron runner re-checks open, acknowledged and breached obligations. A deadline moves to `breached` when it passes. One in-app owner alert fires at 60 minutes before the deadline and one at breach; each threshold fires once and is stored in the alert bar, not sent by email or push.
+- **Month-end close (F24) saves and reuses the run.** The action stores the month as the first day of the month in `studio_reconciliation_run.period`, so the default close no longer redirects with `notice=failed`. A repeat close with the same cutoff and source hash reuses the saved run and upserts its exceptions.
 - **eDesign package deliverables are not specified** beyond package names, prices and revision rounds. Installation and site supervision are also not described. Confirm both with the owner before quoting them.
 - The `/book` flow accepts a request only. The studio confirms the time. `/book` now excludes England and Wales bank holidays. Check requested dates against studio closures before you confirm.
 

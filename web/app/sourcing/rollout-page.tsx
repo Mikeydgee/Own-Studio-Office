@@ -36,12 +36,14 @@ export async function SourcingRolloutPage({ view, params }: {
     const data = await loadOffersData(member.db, today, params.requirement);
     return <Shell active="sourcing" owner={member.owner}>
       <OffersView projects={data.projects} items={data.items} offers={data.offers}
-        requirement={data.requirement} comparison={data.comparison} notice={params.notice} owner={member.owner} />
+        requirement={data.requirement} comparison={data.comparison} notice={params.notice} owner={member.owner}
+        unavailable={data.unavailable} incomplete={data.incomplete} />
     </Shell>;
   }
   const data = await loadSupplyData(member.db, today, params.item);
   return <Shell active="sourcing" owner={member.owner}>
     <RisksView items={data.items} selected={data.selected} assessment={data.assessment}
-      notice={params.notice} owner={member.owner} />
+      notice={params.notice} owner={member.owner}
+      unavailable={data.unavailable} incomplete={data.incomplete} />
   </Shell>;
 }

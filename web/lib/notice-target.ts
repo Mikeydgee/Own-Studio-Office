@@ -8,7 +8,8 @@ export const noticePaths = {
   new_enquiry: '/growth',
   weekly_brief: '/brief',
   task_review: '/?filter=review#work-queue',
-  task_failed: '/?filter=review#work-queue'
+  task_failed: '/?filter=review#work-queue',
+  response_alert: '/follow-ups#response-due'
 } as const;
 
 export type NoticePathKind = keyof typeof noticePaths;

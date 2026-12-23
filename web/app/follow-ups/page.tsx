@@ -27,6 +27,8 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
     <FollowupsView rows={board.rows} today={londonToday()} notice={notice} unavailable={board.unavailable} heldMail={board.heldMail}
       dueTotal={board.dueTotal} duePage={duePage} owner={owner} flags={flags}
       obligations={(obligationsResult.data ?? []) as Record<string, unknown>[]}
+      obligationsUnavailable={Boolean(obligationsResult.error)}
+      aftercareUnavailable={Boolean(aftercareResult.error)}
       aftercareCycles={(aftercareResult.data ?? []) as Record<string, unknown>[]}
       referrals={(referralsResult.data ?? []) as Record<string, unknown>[]} />
   </Shell>;

@@ -552,6 +552,7 @@ export function GrowthView({ opportunities, campaigns, socialPosts = [], reviewF
     </header>
     <Notice notice={notice} />
     {unavailable && <p role="alert" className="notice">Growth records could not be loaded. Refresh to try again.</p>}
+    {!unavailable && <>
     <Figures opportunities={opportunities} campaigns={campaigns} today={today} />
     {due.length > 0 && <section className="panel growth-panel" aria-labelledby="due-title">
       <div className="panel-heading"><div><p className="eyebrow">This week</p><h2 id="due-title">Follow up next</h2></div>
@@ -575,5 +576,6 @@ export function GrowthView({ opportunities, campaigns, socialPosts = [], reviewF
       <LostReviewPanel opportunities={opportunities} today={today} focus={reviewFocus} preview={preview} />
       <WatchPanel watch={watch} preview={preview} feedAvailable={feedAvailable} />
     </div>
+    </>}
   </>;
 }

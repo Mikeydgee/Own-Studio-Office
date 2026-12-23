@@ -254,6 +254,32 @@ test('rollout tables enforce owner-only boundaries and runtime guards', async ()
     await assert.rejects(db.query("insert into studio_campaign_touch(channel,enquiry_id,basis,kind) values ('social','13000000-0000-4000-8000-000000000003','first_touch','social')"), /duplicate key|unique/i);
     await denied("insert into studio_campaign_cost(period,campaign_id,pence) values ('2026-12-01','15000000-0000-4000-8000-000000000001',1000)");
 
+    // BQ-17: threshold timestamps persist and response alerts stay in the owner alert bar.
+    await as('authenticated', staff);
+    await db.query("update studio_response_obligation set notified_due_soon_at=now(), notified_breached_at=now() where enquiry_id='13000000-0000-4000-8000-000000000001'");
+    const flagged = await db.query<{ notified_due_soon_at: string | null; notified_breached_at: string | null }>(
+      "select notified_due_soon_at, notified_breached_at from studio_response_obligation where enquiry_id='13000000-0000-4000-8000-000000000001'"
+    );
+    assert.ok(flagged.rows[0]?.notified_due_soon_at && flagged.rows[0]?.notified_breached_at, 'response threshold timestamps persist');
+    await as('service_role');
+    const responseAlertId = (await db.query<{ id: string }>(
+      "insert into studio_notifications(event_key,kind,payload) values ('response:11111111-1111-4111-8111-111111111111:60m','response_alert','{\"threshold\":\"60m\",\"enquiry_id\":\"11111111-1111-4111-8111-111111111111\"}'::jsonb) returning id"
+    )).rows[0].id;
+    assert.equal((await db.query<{ n: number }>(
+      "select count(*)::int as n from studio_claim_notification('owner@example.test') where kind='response_alert'"
+    )).rows[0].n, 0, 'response alerts are never emailed or pushed');
+    await as('authenticated', staff);
+    assert.equal((await db.query<{ n: number }>(
+      "select count(*)::int as n from studio_owner_alerts() where kind='response_alert'"
+    )).rows[0].n, 0, 'staff cannot read owner response alerts');
+    await as('authenticated', owner);
+    assert.equal((await db.query<{ n: number }>(
+      "select count(*)::int as n from studio_owner_alerts() where kind='response_alert'"
+    )).rows[0].n, 1, 'owner sees response alerts in the alert bar');
+    assert.equal((await db.query<{ cleared: boolean }>(
+      'select studio_clear_owner_alert($1) as cleared', [responseAlertId]
+    )).rows[0].cleared, true, 'owner can clear a response alert');
+
     // Seed one row in every rollout table for the shared session-gate check.
     await db.exec('reset role');
     await db.query("insert into studio_approval_preference(user_id,source_key,wake_at) values ($1,'task:fixture',now()+interval '1 day')", [owner]);

@@ -44,15 +44,17 @@ export async function GrowthRolloutPage({ view, params }: {
     const data = await loadContentData(member.db, today, params.project);
     return <Shell active="growth" owner={member.owner}>
       <ContentView projects={data.projects} selectedProject={data.selectedProject}
-        preview={data.preview} packs={data.packs} variants={data.variants}
+        preview={data.unavailable ? null : data.preview} packs={data.packs} variants={data.variants}
         rightsVersion={data.rightsVersion} channels={data.channels}
-        notice={params.notice} owner={member.owner} />
+        notice={params.notice} owner={member.owner}
+        unavailable={data.unavailable} incomplete={data.incomplete} />
     </Shell>;
   }
   const month = /^\d{4}-\d{2}$/.test(params.month ?? '') ? params.month! : today.slice(0, 7);
   const data = await loadAttributionData(member.db, month, today);
   return <Shell active="growth" owner={member.owner}>
     <ResultsView month={month} result={data.result} campaigns={data.campaigns}
-      notice={params.notice} code={params.code} />
+      notice={params.notice} code={params.code}
+      unavailable={data.unavailable} incomplete={data.incomplete} />
   </Shell>;
 }

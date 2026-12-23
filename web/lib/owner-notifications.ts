@@ -17,7 +17,8 @@ const notes = {
   site_preview: ['An own.site preview is ready', 'Open own.site in Studio Desk to view and test the website change before approving it.'],
   new_enquiry: ['New website enquiry', 'A new enquiry has arrived. Reply today to keep the lead warm.'],
   weekly_brief: ['Your studio brief for this week', 'Open the brief for the week ahead.'],
-  security_alert: ['Studio Desk security alert', 'Several session or passkey checks failed. Open Integrations to review access.']
+  security_alert: ['Studio Desk security alert', 'Several session or passkey checks failed. Open Integrations to review access.'],
+  response_alert: ['A first-response deadline needs attention', 'Open Follow-ups to see the enquiry response deadline.']
 } as const;
 
 export interface OwnerNoticePayload {
@@ -35,6 +36,7 @@ export interface OwnerNoticePayload {
   lost?: number;
   pipeline?: string;
   focus?: string;
+  threshold?: unknown;
   task_id?: unknown;
 }
 
@@ -46,6 +48,11 @@ export function ownerNoticeCopy(kind: string, payload: OwnerNoticePayload) {
     const name = payload.name?.trim() || 'A visitor';
     const reference = payload.reference?.trim();
     return ['New website enquiry', `${name} sent a new enquiry${reference ? ` (${reference})` : ''}. Reply today to keep the lead warm.`] as const;
+  }
+  if (kind === 'response_alert') {
+    return payload.threshold === 'breach'
+      ? ['A first-response deadline has passed', 'An enquiry passed its first-response deadline. Open Follow-ups to review it.'] as const
+      : ['A first-response deadline is due soon', 'An enquiry is due for a first response within the hour. Open Follow-ups to review it.'] as const;
   }
   if (kind === 'weekly_brief') {
     const focus = payload.focus?.trim();
@@ -63,7 +70,7 @@ export function ownerNotificationConfigured() {
 }
 
 /** Error kinds stay in the Desk and never send an owner email. */
-export const ownerAlertKinds = ['task_failed', 'worker_failed', 'mail_attention', 'usage_near_cap', 'usage_cap'] as const;
+export const ownerAlertKinds = ['task_failed', 'worker_failed', 'mail_attention', 'usage_near_cap', 'usage_cap', 'response_alert'] as const;
 export type OwnerAlertKind = (typeof ownerAlertKinds)[number];
 
 export function isOwnerAlertKind(kind: string): kind is OwnerAlertKind {
