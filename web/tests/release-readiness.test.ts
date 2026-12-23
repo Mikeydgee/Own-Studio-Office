@@ -65,10 +65,10 @@ test('the CI release gate fails closed when the production env flag variable is 
 test('the release manifest records the approved rollout and promoted deployments', () => {
   const manifest = JSON.parse(read('ops/release-manifest.json'));
   assert.equal(manifest.productionBranch, 'main');
-  assert.equal(manifest.commit, '31f83386369429c77b608a68f2e303684b80e199');
-  assert.equal(manifest.liveSha, '31f83386369429c77b608a68f2e303684b80e199');
-  assert.equal(manifest.parentDeployment, 'dpl_J7Vab4CeGPqPRkFmemBcdMAGiKMV');
-  assert.equal(manifest.candidateDeployment, 'dpl_Hxb8VQtbN4Rwtv27CZ2pkSsNTgYT');
+  assert.equal(manifest.commit, '315111be4f6564e61e848b007821a86f029c0280');
+  assert.equal(manifest.liveSha, '315111be4f6564e61e848b007821a86f029c0280');
+  assert.equal(manifest.parentDeployment, 'dpl_4ejTDo55Ek4oKo3bLeKETfABJ2Qc');
+  assert.equal(manifest.candidateDeployment, 'dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs');
   assert.equal(manifest.promotionHold, false);
   assert.match(manifest.promotionDecision, /promoted/);
   assert.equal(manifest.signOff.status, 'approved');
