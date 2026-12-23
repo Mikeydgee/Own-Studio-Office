@@ -31,10 +31,13 @@ export async function issueApproval(form: FormData) {
   const member = await requireMember();
   const { db, uid, owner } = member;
   if (!featureVisible('F06', actorOf(member), process.env)) redirect('/approvals?notice=disabled');
-  if (!owner) redirect('/approvals?notice=denied');
   const subject = safeText(value(form, 'subject'), 200);
   const version = Number(value(form, 'version'));
   const decision = parseDecision(value(form, 'decision'));
+  // Staff may prepare edit, request-changes and delegate confirmations for the owner to redeem.
+  if (!owner && !(decision && ['edit', 'request_changes', 'delegate'].includes(decision))) {
+    redirect('/approvals?notice=denied');
+  }
   const delegate = safeText(value(form, 'delegate'), 120) ?? null;
   const snooze = parseSnooze(value(form, 'snooze'));
   if (!subject || !Number.isSafeInteger(version) || version < 1 || !decision || snooze === 'invalid') {
@@ -72,10 +75,20 @@ export async function decideApproval(form: FormData) {
   if (!confirmationId || !subject || !Number.isSafeInteger(version) || version < 1 || !decision || snooze === 'invalid') {
     redirect('/approvals?notice=invalid');
   }
-  const { data: row, error } = await db.from('studio_approval_confirmation')
-    .select('id,actor_id,subject_ref,subject_version,decision,payload_hash,expires_at,used_at,created_at')
-    .eq('id', confirmationId).maybeSingle();
+  const [confirmationResult, liveResult, priorResult] = await Promise.all([
+    db.from('studio_approval_confirmation')
+      .select('id,actor_id,subject_ref,subject_version,decision,payload_hash,expires_at,used_at,created_at')
+      .eq('id', confirmationId).maybeSingle(),
+    db.from('studio_approval_index').select('version,state').eq('source_key', subject).maybeSingle(),
+    db.from('studio_approval_record').select('receipt_id,actor_id').eq('confirmation_id', confirmationId).maybeSingle()
+  ]);
+  const { data: row, error } = confirmationResult;
   if (error || !row) redirect('/approvals?notice=missing');
+  if (priorResult.data) {
+    redirect(`/approvals?notice=${priorResult.data.actor_id === uid ? 'replayed' : 'used'}`);
+  }
+  const live = liveResult.data as { version: number; state: string } | null;
+  const sourceAvailable = !liveResult.error && Boolean(live);
   const confirmation: ApprovalConfirmation = {
     id: String(row.id), subjectRef: String(row.subject_ref), version: Number(row.subject_version),
     decision: String(row.decision) as ApprovalDecision, payloadHash: String(row.payload_hash),
@@ -89,11 +102,19 @@ export async function decideApproval(form: FormData) {
   }));
   const payload = { subjectRef: subject, version, decision, delegateTo: delegate, snoozeUntil: snooze };
   const result = decide(subject, version, decision, confirmationId, {
-    confirmations: [confirmation], actor: actorOf(member), subjectVersion: version, payload,
+    confirmations: [confirmation], actor: actorOf(member), subjectVersion: live?.version ?? version, payload,
     now: new Date(), delegateTo: delegate, permittedPeople, snoozeUntil: snooze,
-    sourceAvailable: true, alreadyQueued: false
+    sourceAvailable, currentState: live?.state ?? null, alreadyQueued: false
   });
   if (result.status === 'accepted' || result.status === 'replayed') {
+    if (decision === 'approve') {
+      // The source transition is atomic and checks the live version again.
+      const { data: applied, error: applyError } = await db.rpc('studio_approval_apply_source', {
+        p_subject: subject, p_version: version, p_decision: decision
+      });
+      if (applyError) redirect('/approvals?notice=failed');
+      if (applied !== 'applied') redirect('/approvals?notice=stale');
+    }
     const now = new Date().toISOString();
     const { error: recordError } = await db.from('studio_approval_record').insert({
       confirmation_id: confirmationId, actor_id: uid, subject_ref: subject, subject_version: version,
