@@ -1,29 +1,15 @@
 import { requireMember } from '../../lib/access';
-import { loadChatState } from '../../lib/michael-chat';
-import type { ChatMessage } from '../../lib/chat';
 import { MichaelChat } from './chat';
-import { studioProjectContextPilot } from '../../lib/studio-project-context';
-import { loadWorkContextPicker } from '../../lib/studio-work-context-server';
 
-/** The owner's chat sits in the shell on every page. */
+/**
+ * PERF-13: the chat panel does not read messages or the work-context picker
+ * during the page render. The client loads both after the page is on screen.
+ */
 export async function MichaelChatPanel({ presentation, draftScope, messageId }: {
   presentation?: 'inline'; draftScope?: string; messageId?: string;
 } = {}) {
-  const { db, owner, uid } = await requireMember();
+  const { owner } = await requireMember();
   if (!owner) return null;
-  let messages: ChatMessage[] = [];
-  let needsInput = 0;
-  let unavailable = false;
-  const scope = studioProjectContextPilot(process.env.STUDIO_PROJECT_CONTEXT_ENABLED)
-    ? loadWorkContextPicker(db, uid).catch(() => undefined) : Promise.resolve(undefined);
-  try {
-    const state = await loadChatState();
-    messages = state.messages;
-    needsInput = state.needsInput;
-  } catch {
-    // Keep the distinction between a real empty conversation and a failed read.
-    unavailable = true;
-  }
-  return <MichaelChat initial={messages} initialNeedsInput={needsInput} presentation={presentation}
-    draftScope={draftScope} messageId={messageId} initialUnavailable={unavailable} contextPicker={await scope} />;
+  return <MichaelChat initial={[]} presentation={presentation}
+    draftScope={draftScope} messageId={messageId} />;
 }

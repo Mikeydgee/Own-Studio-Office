@@ -1,8 +1,9 @@
 'use client';
 
 import { Plus, Send, StickyNote, Users, ClipboardList, X } from 'lucide-react';
-import { useActionState, useEffect, useState } from 'react';
+import { useActionState, useRef, useState } from 'react';
 import { followupReasons } from '../../lib/followups';
+import { nextTabIndex, useDialogFocus } from '../dialog-focus';
 import { growthChannels } from '../../lib/growth';
 import { isQuickAddKind, quickAddConfirmations, quickAddKinds, type QuickAddKind } from '../../lib/quick-add';
 import { quickAdd, type QuickAddState } from './actions';
@@ -35,18 +36,13 @@ export function QuickAdd({ owner, today }: { owner: boolean; today: string }) {
   const [kind, setKind] = useState<QuickAddKind>('task');
   const [context, setContext] = useState<Context>({});
   const [state, action, pending] = useActionState(quickAdd, {} as QuickAddState);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const dialogRef = useDialogFocus(open, () => setOpen(false));
 
   const openPanel = () => {
     setContext(readContext());
     setOpen(true);
   };
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
 
   const kinds = quickAddKinds.filter((item) => owner || (item.kind !== 'lead' && item.kind !== 'followup'));
   const current = kinds.find((item) => item.kind === kind) ?? kinds[0];
@@ -57,16 +53,28 @@ export function QuickAdd({ owner, today }: { owner: boolean; today: string }) {
     </button>
     {open && <>
       <div className="quick-add-backdrop" onClick={() => setOpen(false)} aria-hidden />
-      <section className="quick-add-panel" role="dialog" aria-modal="true" aria-label="Quick add">
+      <section ref={dialogRef} tabIndex={-1} className="quick-add-panel" role="dialog" aria-modal="true" aria-label="Quick add">
         <header>
           <div><p className="eyebrow">Without leaving this page</p><h2>Quick add</h2></div>
           <button className="quiet" type="button" onClick={() => setOpen(false)} aria-label="Close quick add"><X size={17} /></button>
         </header>
         <div className="quick-add-tabs" role="tablist" aria-label="What to add">
-          {kinds.map((item) => {
+          {kinds.map((item, index) => {
             const Icon = kindIcons[item.kind];
-            return <button type="button" role="tab" aria-selected={kind === item.kind} data-active={kind === item.kind}
-              key={item.kind} onClick={() => setKind(item.kind)}>
+            const selected = current.kind === item.kind;
+            return <button type="button" role="tab" id={`quick-add-tab-${item.kind}`}
+              aria-selected={selected} aria-controls={`quick-add-panel-${item.kind}`}
+              tabIndex={selected ? 0 : -1} data-active={selected}
+              ref={(node) => { tabRefs.current[item.kind] = node; }}
+              key={item.kind} onClick={() => setKind(item.kind)}
+              onKeyDown={(event) => {
+                const next = nextTabIndex(event.key, index, kinds.length);
+                if (next === null) return;
+                event.preventDefault();
+                const nextKind = kinds[next].kind;
+                setKind(nextKind);
+                tabRefs.current[nextKind]?.focus();
+              }}>
               <Icon size={14} aria-hidden /> {item.label}
             </button>;
           })}
@@ -74,7 +82,8 @@ export function QuickAdd({ owner, today }: { owner: boolean; today: string }) {
 
         {context.name && <p className="quick-add-context">Using {context.name}{context.projectId ? ' · this project' : ''}</p>}
 
-        <form action={action} className="stack" key={kind}>
+        <form action={action} className="stack" key={kind} role="tabpanel"
+          id={`quick-add-panel-${kind}`} aria-labelledby={`quick-add-tab-${kind}`}>
           <input type="hidden" name="kind" value={kind} />
           {kind === 'task' && <>
             <label>Task<input name="title" required maxLength={160} autoFocus placeholder="Call the supplier about oak" /></label>

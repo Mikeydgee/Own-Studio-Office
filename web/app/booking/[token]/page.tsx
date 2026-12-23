@@ -1,11 +1,13 @@
 import Link from 'next/link';
 import {
-  BOOKING_KINDS, availableBookingSlots, bookingSlots, bookingWindow, clientCancelNotice,
+  BOOKING_DAYS, BOOKING_KINDS, availableBookingSlots, bookingSlots, bookingWindow, clientCancelNotice,
   formatBookingDate, isBookingKind, type ClientBooking
 } from '../../../lib/booking';
+import { loadBookingClosures } from '../../../lib/booking-closures';
 import { verifyBookingToken } from '../../../lib/booking-token';
 import { systemClient } from '../../../lib/supabase';
-import { AuthShell } from '../../shell';
+import { AuthShell } from '../../auth-shell';
+import { ConfirmSubmit } from '../../confirm-submit';
 import { cancelClientBooking, requestClientReschedule } from './actions';
 
 export const dynamic = 'force-dynamic';
@@ -69,10 +71,12 @@ export default async function BookingManagePage({ params, searchParams }: {
   }
 
   const currentStart = Date.parse(booking.starts_at);
-  const openSlots = bookingSlots(new Date()).filter((slot) => Date.parse(slot.start) !== currentStart);
+  const closures = await loadBookingClosures(db);
+  const openSlots = bookingSlots(new Date(), BOOKING_DAYS, closures.dates)
+    .filter((slot) => Date.parse(slot.start) !== currentStart);
   let available = openSlots;
-  let slotsUnavailable = false;
-  const range = bookingWindow(openSlots);
+  let slotsUnavailable = closures.unavailable;
+  const range = slotsUnavailable ? null : bookingWindow(openSlots);
   if (range) {
     const { data: rows, error: slotError } = await db.from('studio_bookings')
       .select('starts_at').in('status', ['pending', 'confirmed'])
@@ -113,7 +117,13 @@ export default async function BookingManagePage({ params, searchParams }: {
         <p className="muted">This cannot be undone. The studio will be told.</p>
         <form action={cancelClientBooking}>
           <input type="hidden" name="token" value={token} />
-          <button className="button secondary">Cancel booking</button>
+          <ConfirmSubmit
+            label="Cancel booking"
+            question={`Cancel your ${label.toLowerCase()} on ${when}? This cannot be undone.`}
+            confirmLabel="Yes, cancel booking"
+            keepLabel="Keep booking"
+            className="button secondary"
+          />
         </form>
       </div>
     </section>

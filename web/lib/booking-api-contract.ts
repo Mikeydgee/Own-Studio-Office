@@ -1,6 +1,6 @@
 import {
-  BOOKING_KINDS, BOOKING_LOCATION, BOOKING_TIMEZONE, bookingService, isBookingKind, slotIsAllowed,
-  type BookingKind, type BookingService, type BookingSlot
+  BOOKING_DURATIONS, BOOKING_KINDS, BOOKING_LOCATION, BOOKING_TIMEZONE, bookingService, isBookingKind,
+  slotIsAllowed, type BookingKind, type BookingService, type BookingSlot
 } from './booking.ts';
 import { isEmail } from './studio.ts';
 import { API_VERSION } from './api-tokens.ts';
@@ -110,7 +110,7 @@ export function parseAvailabilityQuery(search: URLSearchParams):
 /** Only the public service facts are returned. No internal notes or pricing. */
 export function bookingApiService(value: BookingKind): BookingService {
   return bookingService(value) ?? {
-    kind: value, name: BOOKING_KINDS[value], duration_minutes: 60,
+    kind: value, name: BOOKING_KINDS[value], duration_minutes: BOOKING_DURATIONS[value],
     timezone: BOOKING_TIMEZONE, location: BOOKING_LOCATION
   };
 }
@@ -125,13 +125,14 @@ export function bookingApiSlot(slot: BookingSlot, service: BookingKind): Booking
 }
 
 /** Validate the reschedule body with the same offered-slot rule as the client link. */
-export function parseRescheduleApiInput(value: unknown, now = new Date()):
-  { ok: true; starts_at: string } | { ok: false; problem: BookingApiProblem } {
+export function parseRescheduleApiInput(
+  value: unknown, now = new Date(), closures: readonly string[] = []
+): { ok: true; starts_at: string } | { ok: false; problem: BookingApiProblem } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return { ok: false, problem: { field: 'body', message: 'Send a JSON object.' } };
   }
   const startsAt = text((value as Record<string, unknown>).starts_at);
-  if (!startsAt || !Number.isFinite(Date.parse(startsAt)) || !slotIsAllowed(startsAt, now)) {
+  if (!startsAt || !Number.isFinite(Date.parse(startsAt)) || !slotIsAllowed(startsAt, now, closures)) {
     return {
       ok: false,
       problem: {
@@ -202,7 +203,9 @@ function text(value: unknown) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-export function bookingApiProblem(value: unknown, now = new Date()): BookingApiProblem | null {
+export function bookingApiProblem(
+  value: unknown, now = new Date(), closures: readonly string[] = []
+): BookingApiProblem | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return { field: 'body', message: 'Send a JSON object.' };
   }
@@ -224,7 +227,7 @@ export function bookingApiProblem(value: unknown, now = new Date()): BookingApiP
     return { field: 'kind', message: 'Use consultation or site_visit.' };
   }
   const startsAt = text(input.starts_at);
-  if (!startsAt || !Number.isFinite(Date.parse(startsAt)) || !slotIsAllowed(startsAt, now)) {
+  if (!startsAt || !Number.isFinite(Date.parse(startsAt)) || !slotIsAllowed(startsAt, now, closures)) {
     return {
       field: 'starts_at',
       message: 'Use an offered weekday 10:00 or 14:00 London slot in the next 14 days.'
@@ -237,9 +240,10 @@ export function bookingApiProblem(value: unknown, now = new Date()): BookingApiP
   return null;
 }
 
-export function parseBookingApiInput(value: unknown, now = new Date()):
-  { ok: true; input: BookingApiInput } | { ok: false; problem: BookingApiProblem } {
-  const problem = bookingApiProblem(value, now);
+export function parseBookingApiInput(
+  value: unknown, now = new Date(), closures: readonly string[] = []
+): { ok: true; input: BookingApiInput } | { ok: false; problem: BookingApiProblem } {
+  const problem = bookingApiProblem(value, now, closures);
   if (problem) return { ok: false, problem };
   const input = value as Record<string, unknown>;
   const name = text(input.name);

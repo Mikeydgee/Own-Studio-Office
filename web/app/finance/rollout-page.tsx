@@ -64,17 +64,22 @@ export async function FinanceRolloutPage({ view, params }: {
     const selected = params.project && projects.some((project) => project.id === params.project)
       ? params.project : projects[0]?.id;
     let result: ReturnType<typeof forecastMargin> | null = null;
+    let feeVat: { grossPence: number; vatPence: number; netPence: number; bases: string[] } | null = null;
+    let variationCount = 0;
     let unavailable = Boolean(projectsResult.error || snapshotsResult.error);
     let incomplete = unavailable || projects.length >= 300 || (snapshotsResult.data?.length ?? 0) >= 50;
     if (selected) {
       const loaded = await loadMarginContext(db, selected, today);
       unavailable = unavailable || loaded.unavailable;
       incomplete = incomplete || loaded.incomplete;
+      feeVat = loaded.feeVat;
+      variationCount = loaded.variationCount;
       if (!loaded.unavailable) result = forecastMargin(selected, today, loaded.context);
     }
     return <Shell active="finance" owner={member.owner}>
       <MarginView projects={projects} snapshots={snapshotsResult.data ?? []} selectedProject={selected}
-        result={result} today={today} notice={params.notice} unavailable={unavailable} incomplete={incomplete} />
+        result={result} feeVat={feeVat} variationCount={variationCount}
+        today={today} notice={params.notice} unavailable={unavailable} incomplete={incomplete} />
     </Shell>;
   }
 

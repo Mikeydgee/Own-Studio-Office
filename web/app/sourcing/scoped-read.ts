@@ -70,7 +70,7 @@ export async function readProjectProcurement(db: Pick<SupabaseClient, 'from'>, r
       .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(pageSize + 1)
       .overrideTypes<SourcingDecisionOption[], { merge: false }>(),
     owner ? db.from('studio_sourcing_links').select('project_id,expires_at').eq('project_id', project)
-      .gt('expires_at', request.now ?? new Date().toISOString()).maybeSingle<ShareStatus>() : null
+      .is('revoked_at', null).gt('expires_at', request.now ?? new Date().toISOString()).maybeSingle<ShareStatus>() : null
   ]);
 
   const active = pageResult(page, items.error ? null : items.data);

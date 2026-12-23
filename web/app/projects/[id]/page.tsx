@@ -22,6 +22,8 @@ import { assessScopeChange, confirmScopeSignal, lockScopeBaseline } from './scop
 
 export const dynamic = 'force-dynamic';
 
+type EnquirySummaryRow = { id: string; reference: string; contact_name: string | null };
+
 const scopeNotices: Record<string, string> = {
   'baseline-saved': 'Scope baseline locked.',
   'baseline-conflict': 'That baseline version already exists.',
@@ -56,14 +58,15 @@ export default async function ProjectDetail({ params, searchParams }: {
     .eq('project_id', id).is('voided_at', null)
     .order('document_date', { ascending: false }).order('id').limit(projectCostListSize);
   const [project, activity, review, clientLink, drawingIssues, decisionRows, drawingOptions, selectedDrawing,
-    portalUpdates, portalDecisions, enquiries, issuedDocuments, blockers, outcomes, focus, expenseRows, orderRows] = await Promise.all([
+    portalUpdates, portalDecisions, enquiriesResult, issuedDocuments, blockers, outcomes, focus, expenseRows, orderRows] = await Promise.all([
     db.from('studio_projects').select('*').eq('id', id).maybeSingle(),
     db.from('studio_project_activity').select('id,actor,text,created_at')
       .eq('project_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(8),
     db.from('studio_tasks').select('id,status,project_proposal,project_version')
       .eq('project_id', id).in('status', ['queued', 'running', 'review', 'failed'])
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
-    owner ? db.from('studio_client_links').select('next_step').eq('project_id', id).maybeSingle() : null,
+    owner ? db.from('studio_client_links').select('next_step').eq('project_id', id)
+      .is('revoked_at', null).gt('expires_at', new Date().toISOString()).maybeSingle() : null,
     db.from('studio_drawing_issues').select('id,drawing_ref,revision,issued_on,email_subject,voided_at,issue_purpose,survey_room').eq('project_id', id)
       .order('issued_on', { ascending: false }).order('recorded_at', { ascending: false }).order('id', { ascending: false })
       .range(firstIssue, firstIssue + drawingPageSize),
@@ -77,7 +80,7 @@ export default async function ProjectDetail({ params, searchParams }: {
       .eq('project_id', id).order('created_at', { ascending: false }).limit(20),
     db.from('studio_project_decisions').select('id,title,status,client_visible,needed_by')
       .eq('project_id', id).eq('status', 'open').order('created_at', { ascending: false }).limit(50),
-    getEnquiries().catch(() => []),
+    getEnquiries().then((rows) => ({ rows, ok: true })).catch(() => ({ rows: [] as EnquirySummaryRow[], ok: false })),
     db.from('studio_issued_documents')
       .select('id,number,template_title,version,status,issued_on,sent_at,client_name,client_email,created_at')
       .eq('project_id', id).order('created_at', { ascending: false }).limit(100),
@@ -138,8 +141,9 @@ export default async function ProjectDetail({ params, searchParams }: {
     <ClientPortalPanel project={project.data as unknown as PortalProject}
       updates={portalUpdates.error ? null : (portalUpdates.data ?? []) as PortalUpdateRow[]}
       decisions={(portalDecisions.data ?? []) as PortalDecisionRow[]}
-      enquiries={(enquiries as { id: string; reference: string; contact_name: string | null }[])
+      enquiries={enquiriesResult.rows
         .map(({ id: enquiryId, reference, contact_name }) => ({ id: enquiryId, reference, contact_name }))}
+      enquiriesUnavailable={!enquiriesResult.ok}
       sourceEnquiryId={(project.data as { source_enquiry_id?: string | null }).source_enquiry_id ?? null}
       owner={owner} notice={portal} linkStep={clientLink?.data?.next_step} />
     {scopeEnabled && <section className="panel" id="scope">

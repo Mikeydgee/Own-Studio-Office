@@ -63,6 +63,13 @@ export interface PortalDocument {
   sent_at: string | null;
 }
 
+export interface PortalPaymentSummary {
+  source: 'ledger';
+  total_pence: number;
+  settled_pence: number;
+  outstanding_pence: number;
+}
+
 export interface ClientPortalData {
   project: {
     title: string;
@@ -70,6 +77,7 @@ export interface ClientPortalData {
     progress: number;
     next_step: string;
     payment_status: PaymentStatus;
+    payment_summary?: PortalPaymentSummary;
     signoff_status: 'pending' | 'signed' | null;
     can_sign: boolean;
     signoff_revision?: number;
@@ -106,6 +114,17 @@ export function safePortal(value: unknown): ClientPortalData | null {
   const completedOn = typeof p.completed_on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.completed_on) ? p.completed_on : null;
   const signoff = p.signoff_status === 'pending' || p.signoff_status === 'signed' ? p.signoff_status : null;
   if (!title || stage === null || progress === null || nextStep === null) return null;
+
+  let paymentSummary: PortalPaymentSummary | null = null;
+  if (p.payment_summary && typeof p.payment_summary === 'object' && !Array.isArray(p.payment_summary)) {
+    const summary = p.payment_summary as Record<string, unknown>;
+    const total = whole(summary.total_pence, 0, 1_000_000_000_000);
+    const settled = whole(summary.settled_pence, 0, 1_000_000_000_000);
+    const outstanding = whole(summary.outstanding_pence, 0, 1_000_000_000_000);
+    if (summary.source === 'ledger' && total !== null && settled !== null && outstanding !== null) {
+      paymentSummary = { source: 'ledger', total_pence: total, settled_pence: settled, outstanding_pence: outstanding };
+    }
+  }
 
   const updates = Array.isArray(raw.updates) ? raw.updates.flatMap((item) => {
     if (!item || typeof item !== 'object') return [];
@@ -161,6 +180,7 @@ export function safePortal(value: unknown): ClientPortalData | null {
       progress,
       next_step: nextStep,
       payment_status: isPaymentStatus(p.payment_status) ? p.payment_status : 'not_set',
+      ...(paymentSummary ? { payment_summary: paymentSummary } : {}),
       signoff_status: signoff,
       can_sign: p.can_sign === true,
       ...(signoffRevision !== null ? { signoff_revision: signoffRevision } : {}),
@@ -175,6 +195,30 @@ export function safePortal(value: unknown): ClientPortalData | null {
 
 export function canClientSign(project: Pick<ClientPortalData['project'], 'signoff_status' | 'can_sign'>): boolean {
   return project.signoff_status === 'pending' && project.can_sign;
+}
+
+const pounds = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
+
+/** J-15: show the ledger label and the outstanding balance when the ledger sets the status. */
+export function portalPaymentText(
+  project: Pick<ClientPortalData['project'], 'payment_status' | 'payment_summary'>
+): string {
+  const label = paymentLabel(project.payment_status);
+  const summary = project.payment_summary;
+  if (!summary) return label;
+  return `${label} · ${pounds.format(summary.outstanding_pence / 100)} outstanding`;
+}
+
+export type ClientReadResult<T> =
+  | { state: 'ready'; data: T }
+  | { state: 'missing' }
+  | { state: 'unavailable' };
+
+/** UI-13: a failed RPC is not the same as an invalid, revoked or absent link. */
+export function classifyClientRead<T>(result: { data: T | null | undefined; error: unknown }): ClientReadResult<T> {
+  if (result.error) return { state: 'unavailable' };
+  if (result.data === null || result.data === undefined) return { state: 'missing' };
+  return { state: 'ready', data: result.data };
 }
 
 export function isPortalImageUrl(value: unknown): value is string {

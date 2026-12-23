@@ -111,41 +111,6 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
   });
   const selectedTask = selected?.data as Task | null | undefined;
   const queue = (tasks?.data ?? []) as Task[];
-  let briefing: BriefingCounts | null = null;
-  if (owner && !focusedQueue) {
-    // The same London week window as the brief, so both screens agree.
-    const { window: week, fromIso } = weekWindowIso();
-    const [waiting, sitesWaiting, leads, campaignsLive, mailSent, workDone] = await Promise.all([
-      readWaitingCounts(db),
-      db.from('studio_site_suggestions').select('code', { count: 'exact', head: true }).in('state', ['new', 'held']),
-      // The same rows and limit as the brief: newest first, then open only.
-      db.from('studio_opportunities').select('stage,value_pence,next_on')
-        .in('stage', openPipelineStages)
-        .order('updated_at', { ascending: false }).limit(pipelineLimit),
-      db.from('studio_campaigns').select('id', { count: 'exact', head: true }).eq('status', 'live'),
-      db.from('studio_outbox').select('id', { count: 'exact', head: true }).eq('status', 'sent').gte('sent_at', fromIso),
-      db.from('studio_tasks').select('id', { count: 'exact', head: true }).eq('status', 'done').gte('closed_at', fromIso)
-    ]);
-    const openLeads = ((leads.data ?? []) as { stage: OpportunityStage; value_pence: number | null; next_on: string | null }[])
-      .filter((lead) => isOpenStage(lead.stage));
-    const review = queue.filter((task) => task.status === 'review');
-    briefing = {
-      unavailable: briefingReadsFailed(waiting, leads, sitesWaiting, campaignsLive, mailSent, workDone),
-      reviewTasks: waiting.counts.reviewTasks,
-      reviewTitle: review[0]?.title ?? null,
-      pendingDocuments: waiting.counts.documents,
-      pendingTemplates: waiting.counts.templates,
-      waitingQuestions: waiting.counts.questions,
-      dueFollowups: waiting.counts.followups,
-      openOpportunities: openLeads.length,
-      openPipelinePence: openLeads.reduce((sum, lead) => sum + (lead.value_pence ?? 0), 0),
-      dueOpportunities: openLeads.filter((lead) => lead.next_on !== null && lead.next_on <= week.aheadTo).length,
-      liveCampaigns: campaignsLive.count ?? 0,
-      siteIdeas: sitesWaiting.count ?? 0,
-      sentThisWeek: mailSent.count ?? 0,
-      completedThisWeek: workDone.count ?? 0
-    };
-  }
   if (selectedTask) {
     const index = queue.findIndex((task) => task.id === selectedTask.id);
     if (index === -1) queue.push(selectedTask);
@@ -153,27 +118,71 @@ export default async function Today({ searchParams }: { searchParams: Promise<Da
   }
   const scopedQueue = (scopedTasks?.data ?? []) as Task[];
   const taskQuestionIds = [...new Set([...queue, ...scopedQueue].map((task) => task.id))];
-  const { questions: taskQuestions, error: taskQuestionError } = await readLatestTaskQuestions(db, taskQuestionIds);
-  // The queue above is capped at the newest hundred tasks. The owner list reads
-  // every waiting question, so an older one cannot fall out of view.
-  const { questions: waitingTaskQuestions, error: waitingTaskQuestionError }: {
-    questions: WaitingTaskQuestion[]; error: boolean;
-  } = owner && !focusedQueue ? await readWaitingTaskQuestions(db) : { questions: [], error: false };
-  if (briefing && waitingTaskQuestionError) briefing.unavailable = true;
+
+  // PERF-14: wave 2 runs every read that depends on wave 1 together: the owner
+  // briefing, latest task questions, waiting questions and handoff task titles.
+  // The briefing uses the same London week window as the brief.
+  const { window: week, fromIso } = weekWindowIso();
+  const briefingRead = owner && !focusedQueue
+    ? (async (): Promise<BriefingCounts> => {
+      const [waiting, sitesWaiting, leads, campaignsLive, mailSent, workDone] = await Promise.all([
+        readWaitingCounts(db),
+        db.from('studio_site_suggestions').select('code', { count: 'exact', head: true }).in('state', ['new', 'held']),
+        // The same rows and limit as the brief: newest first, then open only.
+        db.from('studio_opportunities').select('stage,value_pence,next_on')
+          .in('stage', openPipelineStages)
+          .order('updated_at', { ascending: false }).limit(pipelineLimit),
+        db.from('studio_campaigns').select('id', { count: 'exact', head: true }).eq('status', 'live'),
+        db.from('studio_outbox').select('id', { count: 'exact', head: true }).eq('status', 'sent').gte('sent_at', fromIso),
+        db.from('studio_tasks').select('id', { count: 'exact', head: true }).eq('status', 'done').gte('closed_at', fromIso)
+      ]);
+      const openLeads = ((leads.data ?? []) as { stage: OpportunityStage; value_pence: number | null; next_on: string | null }[])
+        .filter((lead) => isOpenStage(lead.stage));
+      const review = queue.filter((task) => task.status === 'review');
+      return {
+        unavailable: briefingReadsFailed(waiting, leads, sitesWaiting, campaignsLive, mailSent, workDone),
+        reviewTasks: waiting.counts.reviewTasks,
+        reviewTitle: review[0]?.title ?? null,
+        pendingDocuments: waiting.counts.documents,
+        pendingTemplates: waiting.counts.templates,
+        waitingQuestions: waiting.counts.questions,
+        dueFollowups: waiting.counts.followups,
+        openOpportunities: openLeads.length,
+        openPipelinePence: openLeads.reduce((sum, lead) => sum + (lead.value_pence ?? 0), 0),
+        dueOpportunities: openLeads.filter((lead) => lead.next_on !== null && lead.next_on <= week.aheadTo).length,
+        liveCampaigns: campaignsLive.count ?? 0,
+        siteIdeas: sitesWaiting.count ?? 0,
+        sentThisWeek: mailSent.count ?? 0,
+        completedThisWeek: workDone.count ?? 0
+      };
+    })()
+    : Promise.resolve(null);
   // The map uses the real task titles and statuses. RLS can hide a task, so it
   // falls back to the handoff subject when no row comes back.
   const handoffRows = (handoffs?.data ?? []) as Handoff[];
   const handoffTaskIds = [...new Set(handoffRows.flatMap((row) => [row.source_task_id, row.task_id])
     .filter((value): value is string => Boolean(value)))];
-  let handoffTasks: HandoffMapTasks = {};
-  let handoffTasksUnavailable = false;
-  if (handoffTaskIds.length) {
-    const { data: handoffTaskRows, error: handoffTaskError } = await db.from('studio_tasks')
-      .select('id,title,status,agent').in('id', handoffTaskIds);
-    handoffTasksUnavailable = Boolean(handoffTaskError);
-    handoffTasks = Object.fromEntries(((handoffTaskRows ?? []) as HandoffMapTask[])
-      .map((task) => [task.id, task]));
-  }
+  const handoffTaskRead = handoffTaskIds.length
+    ? db.from('studio_tasks').select('id,title,status,agent').in('id', handoffTaskIds)
+    : Promise.resolve({ data: [] as HandoffMapTask[], error: null });
+  const [briefingResult, latestQuestions, waitingQuestions, handoffTaskResult] = await Promise.all([
+    briefingRead,
+    readLatestTaskQuestions(db, taskQuestionIds),
+    // The queue above is capped at the newest hundred tasks. The owner list reads
+    // every waiting question, so an older one cannot fall out of view.
+    owner && !focusedQueue
+      ? readWaitingTaskQuestions(db)
+      : Promise.resolve({ questions: [] as WaitingTaskQuestion[], error: false }),
+    handoffTaskRead
+  ]);
+  const { questions: taskQuestions, error: taskQuestionError } = latestQuestions;
+  const { questions: waitingTaskQuestions, error: waitingTaskQuestionError } = waitingQuestions;
+  const briefing: BriefingCounts | null = briefingResult
+    ? { ...briefingResult, unavailable: Boolean(briefingResult.unavailable || waitingTaskQuestionError) }
+    : null;
+  const handoffTasks: HandoffMapTasks = Object.fromEntries(((handoffTaskResult.data ?? []) as HandoffMapTask[])
+    .map((task) => [task.id, task]));
+  const handoffTasksUnavailable = Boolean(handoffTaskResult.error);
   const chatMessageId = typeof chatLink?.data?.id === 'string' ? chatLink.data.id : null;
   return <Shell active={focusedQueue ? 'work-queue' : 'today'} owner={owner} email={email} viewer={uid}
     focusedQueue={focusedQueue && !(exactTask && typeof params.chat === 'string')}>

@@ -1,9 +1,9 @@
 import { sendApprovedMail, type ClaimedMail } from '../../../../../../../lib/approved-mail';
 import { outboundProblem } from '../../../../../../../lib/config';
 import {
-  mailApiAuth, mailApiError, mailApiRow, parseIdempotencyKey, retryRefusal, type QueueRow
+  mailApiError, mailApiRow, parseIdempotencyKey, retryRefusal, type QueueRow
 } from '../../../../../../../lib/mail-api';
-import { systemClient } from '../../../../../../../lib/supabase';
+import { withMailApi } from '../../../../../../../lib/mail-api-route';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -22,15 +22,7 @@ interface Attempt {
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = mailApiAuth(request);
-  if (auth === 'not_configured') {
-    return mailApiError(503, 'api_not_configured', 'The mail API token is not set on the server.');
-  }
-  if (auth !== 'ok') {
-    return mailApiError(401, auth === 'missing' ? 'missing_token' : 'invalid_token',
-      'Send a valid bearer token in the Authorization header.', { 'www-authenticate': 'Bearer' });
-  }
-
+  return withMailApi(request, 'mail:retry', async ({ db }) => {
   const { id } = await params;
   if (!UUID.test(id)) return mailApiError(422, 'invalid_id', 'The queue id must be a UUID.');
 
@@ -40,7 +32,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const problem = outboundProblem();
   if (problem) return mailApiError(503, 'send_not_configured', problem);
 
-  const db = systemClient();
   let attempt: Attempt | null = null;
   if (key.key) {
     const { data, error } = await db.rpc('studio_api_begin_retry', { mail: id, idem: key.key });
@@ -125,4 +116,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   };
   await finish(502, body);
   return Response.json(body, { status: 502, headers: NO_STORE });
+  });
 }

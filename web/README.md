@@ -361,6 +361,12 @@ The public page is `/answers`. It is a plain, mobile-first help page grouped by 
 
 Real data lives in **`studio_questions`**. Apply [20261211193000_customer_questions.sql](supabase/migrations/20261211193000_customer_questions.sql) before deploying. The migration adds owner-only row policies, owner review functions and the read-only `studio_public_questions` function. The same view and actions run against the preview demo store when `STUDIO_DEMO_ENABLED=true` and real authentication is absent, so the sample flow approves and publishes without separate mock code.
 
+## Public pages, search and analytics
+
+`/book` and `/answers` are public. They are the only pages that search engines may index. Every other route sends `X-Robots-Tag: noindex, nofollow`, and the private workspace keeps `robots: noindex` in its metadata. The Desk serves `/robots.txt` and `/sitemap.xml` from [app/robots.ts](app/robots.ts) and [app/sitemap.ts](app/sitemap.ts); both list only `/book` and `/answers`. Absolute URLs use `STUDIO_DESK_URL` when it is a bare HTTPS origin, otherwise `https://own-studio-desk.vercel.app`.
+
+`/book` and `/answers` load Vercel Web Analytics through [app/public-analytics.tsx](app/public-analytics.tsx). It records page views and referrers for those two pages only. It does not load on private, sign-in, client, token or API routes. No new environment variable is needed. Enable **Web Analytics** for the Vercel project in the Vercel dashboard; until it is enabled, the script receives no events. The script sets no advertising cookies and builds no personal profile.
+
 ## Customer follow-ups
 
 The owner-only **Follow-ups** tab keeps every customer who needs a word from John in one calm list. Each person has a reason: **Waiting on a reply**, **Due a check-in** after a past job, or **Went quiet** after asking. The page groups the due list by reason and says in plain English why each person is there.
@@ -532,6 +538,18 @@ A retry is allowed only when the row has no provider id and it is in `attention`
 The row claim is one atomic database update. Only one request can take a retryable row; every other request gets `409` and never calls Resend. A row with a provider id can never be claimed again, so two clicks or two tools cannot send two copies.
 
 `Idempotency-Key` adds a second guard for callers that retry after a timeout. The first request stores its final response. A repeat with the same key and row returns that stored response with `"replayed": true` and the original status code. A repeat while the first is still running returns `409 idempotency_in_progress`. The same key on a different row returns `409 idempotency_conflict`. Resend also receives the stable `studio-mail/<row id>` key, so a lost response cannot produce a second delivery.
+
+## Runbooks and records
+
+Operator procedures live in [docs/runbooks](docs/runbooks):
+
+- [Auth recovery](docs/runbooks/auth-recovery.md) and [passkey rollout](docs/runbooks/passkey-rollout.md) for sign-in and member access.
+- [Backup and restore](docs/runbooks/backup-restore.md) for Supabase recovery (owner targets: RPO 24 hours, RTO 4 hours) and the drill record.
+- [Release and rollback](docs/runbooks/release-rollback.md) for production promotion, alias rollback, flag-off and the release gate.
+- [Incident response](docs/runbooks/incident-response.md) for containment, assessment and notification.
+- [Operations](docs/runbooks/operations.md) for the pg_cron worker, the `/api/health` uptime monitor and the Vercel plan risk acceptance.
+
+[Data retention and deletion](docs/data-retention.md) lists how long each data set is kept and how it is removed. Owner risk acceptances are recorded in [ops/risk-acceptance.md](../ops/risk-acceptance.md).
 
 ## Verify before connecting studio data
 

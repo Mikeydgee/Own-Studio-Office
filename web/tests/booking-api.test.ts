@@ -394,7 +394,7 @@ test('service discovery returns only public booking facts', () => {
     assert.deepEqual(Object.keys(service).sort(), [
       'duration_minutes', 'kind', 'location', 'name', 'timezone'
     ]);
-    assert.equal(service.duration_minutes, 60);
+    assert.equal(service.duration_minutes, service.kind === 'consultation' ? 30 : 60);
     assert.equal(service.timezone, 'Europe/London');
     assert.equal(service.location, 'Own. Interior Design');
   }

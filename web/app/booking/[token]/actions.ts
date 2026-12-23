@@ -1,9 +1,8 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import {
-  bookingEmailBody, bookingEmailSubject, isBookingKind, slotIsAllowed, type ClientBooking
-} from '../../../lib/booking';
+import { isBookingKind, slotIsAllowed, type ClientBooking } from '../../../lib/booking';
+import { loadBookingClosures } from '../../../lib/booking-closures';
 import { verifyBookingToken } from '../../../lib/booking-token';
 import { deleteBookingEvent } from '../../../lib/calendar-booking';
 import { outboundProblem } from '../../../lib/config';
@@ -36,12 +35,10 @@ export async function cancelClientBooking(form: FormData) {
   if (!isBookingKind(booking.kind)) redirect(`${base}?notice=failed`);
 
   const queueMail = outboundProblem() === null;
-  const subject = bookingEmailSubject({ kind: booking.kind, status: 'cancelled' });
-  const body = bookingEmailBody({
-    name: booking.name, kind: booking.kind, starts_at: booking.starts_at, status: 'cancelled'
-  });
+  // SEC-04: the database builds the cancellation email from the booking
+  // record. The empty subject and body keep the old argument shape only.
   const { data: cancelled, error } = await db.rpc('studio_booking_cancel_by_token', {
-    p_token: raw, p_subject: subject, p_body: body, p_queue_mail: queueMail
+    p_token: raw, p_subject: '', p_body: '', p_queue_mail: queueMail
   });
   const result = (cancelled as CancelResult[] | null)?.[0];
   if (error || !result) redirect(`${base}?notice=failed`);
@@ -66,9 +63,10 @@ export async function requestClientReschedule(form: FormData) {
   if (!raw) redirect('/booking/invalid?notice=invalid-token');
   const base = safePath(signed);
   const slot = String(form.get('slot') ?? '').trim();
-  if (!slotIsAllowed(slot)) redirect(`${base}?notice=invalid-slot`);
-
   const db = systemClient();
+  const closures = await loadBookingClosures(db);
+  if (closures.unavailable) redirect(`${base}?notice=failed`);
+  if (!slotIsAllowed(slot, new Date(), closures.dates)) redirect(`${base}?notice=invalid-slot`);
   const { data, error } = await db.rpc('studio_booking_request_reschedule', {
     p_token: raw, p_starts_at: slot
   });

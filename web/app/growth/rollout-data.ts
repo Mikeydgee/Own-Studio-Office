@@ -8,29 +8,74 @@ import { londonToday } from '../../lib/rollout/shared.ts';
 type Db = Awaited<ReturnType<typeof sessionClient>>;
 
 export async function loadContentData(db: Db, today = londonToday(), projectId?: string, rightsVersion = 'v1', channels = ['website', 'instagram']) {
-  const [projectsResult, packsResult, variantsResult, rightsResult, derivativesResult] = await Promise.all([
+  const [projectsResult, packsResult, variantsResult, rightsResult, derivativesResult, evidenceResult] = await Promise.all([
     db.from('studio_projects').select('id,title,status,completed_on,signoff_status,location,project_type,source_enquiry_id')
       .order('updated_at', { ascending: false }).limit(300),
     db.from('studio_content_pack').select('*').order('created_at', { ascending: false }).limit(50),
     db.from('studio_content_variant').select('*').order('created_at', { ascending: false }).limit(300),
     db.from('studio_asset_right').select('*').limit(500),
-    db.from('studio_derivative').select('*').limit(500)
+    db.from('studio_derivative').select('*').limit(500),
+    db.from('studio_project_evidence').select('*').order('created_at', { ascending: false }).limit(500)
   ]);
   const projectsRead = readRows<any>(projectsResult, 300);
   const packsRead = readRows<any>(packsResult, 50);
   const variantsRead = readRows<any>(variantsResult, 300);
   const rightsRead = readRows<any>(rightsResult, 500);
   const derivativesRead = readRows<any>(derivativesResult, 500);
+  const evidenceRead = readRows<any>(evidenceResult, 500);
   const projects = projectsRead.rows;
   const selectedProject = projects.find((row: any) => row.id === projectId) ?? projects[0] ?? null;
+  // GR-05: evidence stored for this project drives the pack. Missing evidence
+  // stays visible in the checklist instead of silently blocking every variant.
+  const evidence = selectedProject ? evidenceRead.rows.filter((row: any) => row.project_id === selectedProject.id) : [];
+  const evidenceOf = (kind: string) => evidence.filter((row: any) => row.kind === kind);
+  const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null;
+  const facts = evidenceOf('fact').flatMap((row: any) => {
+    const value = text(row.value);
+    return value ? [{ key: text(row.evidence_key) ?? String(row.id), label: text(row.label), value,
+      sourceRef: text(row.source_ref) ?? '', approved: row.approved === true }] : [];
+  });
+  const quotes = evidenceOf('quote').flatMap((row: any) => {
+    const value = text(row.value);
+    return value ? [{ text: value, client: text(row.client_label), sourceRef: text(row.source_ref) ?? '',
+      approved: row.approved === true }] : [];
+  });
+  const awards = evidenceOf('award').flatMap((row: any) => {
+    const value = text(row.value);
+    return value ? [{ title: value, sourceRef: text(row.source_ref) ?? '', verified: row.verified === true }] : [];
+  });
+  const beforeAfter = evidenceOf('before_after').flatMap((row: any) => {
+    const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+    const beforeHash = text(meta.beforeHash) ?? text(row.evidence_key);
+    const afterHash = text(meta.afterHash);
+    if (!beforeHash || !afterHash) return [];
+    return [{
+      beforeHash, afterHash, room: text(meta.room) ?? text(row.label), roomIdentity: text(meta.roomIdentity) ?? text(row.evidence_key),
+      viewpointConfirmed: meta.viewpointConfirmed === true, sameRoom: meta.sameRoom !== false, approved: row.approved === true
+    }];
+  });
+  const visualReview: Record<string, { approved?: boolean; room?: string | null; viewpointConfirmed?: boolean }> = {};
+  for (const row of evidenceOf('visual_review')) {
+    const hash = text(row.evidence_key)?.toLowerCase();
+    if (!hash) continue;
+    const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+    visualReview[hash] = { approved: row.approved === true, room: text(meta.room) ?? text(row.label), viewpointConfirmed: meta.viewpointConfirmed === true };
+  }
+  const termValues = (kind: string) => evidenceOf(kind).filter((row: any) => row.approved === true)
+    .map((row: any) => text(row.value)).filter((value: string | null): value is string => Boolean(value));
+  const approvedServices = termValues('service_term');
+  const approvedLocations = termValues('location_term');
+  const outcomeRow = evidenceOf('outcome').find((row: any) => row.approved === true && text(row.value) && text(row.source_ref));
   const project: CampaignProject | null = selectedProject ? {
     id: selectedProject.id, title: selectedProject.title, status: selectedProject.status,
     completedOn: selectedProject.completed_on,
     closeoutApproved: String(selectedProject.signoff_status ?? '').toLowerCase() === 'approved',
     manualSelection: false, service: selectedProject.project_type,
     location: selectedProject.location, broadLocation: selectedProject.location,
-    approvedServices: [], approvedLocations: [], facts: [], beforeAfter: [], quotes: [], awards: [],
-    visualReview: {}
+    outcome: outcomeRow ? text(outcomeRow.value) : null,
+    outcomeSourceRef: outcomeRow ? text(outcomeRow.source_ref) : null,
+    approvedServices, approvedLocations, facts, beforeAfter, quotes, awards,
+    visualReview
   } : null;
   const rights = rightsRead.rows.map((row: any) => ({
     id: row.id, assetId: row.asset_id, assetHash: row.asset_hash, projectId: row.project_id,
@@ -63,12 +108,23 @@ export async function loadContentData(db: Db, today = londonToday(), projectId?:
       packId: existingPack?.id ?? null, existingPublications
     })
     : null;
+  const projectDerivatives = selectedProject ? derivatives.filter((row) => row.projectId === selectedProject.id) : [];
+  const checklist = selectedProject ? [
+    { key: 'approved_fact', label: 'At least one approved fact or verified outcome',
+      ok: facts.some((fact) => fact.approved && Boolean(fact.sourceRef)) || Boolean(project?.outcome && project.outcomeSourceRef) },
+    { key: 'cleared_asset', label: 'At least one approved, metadata-cleared photo derivative',
+      ok: projectDerivatives.some((row) => row.reviewState === 'approved' && row.metadataStripped) },
+    { key: 'usage_rights', label: 'Documented usage rights for the selected photos',
+      ok: rights.some((row) => row.projectId === selectedProject.id && row.state !== 'withdrawn' && !row.revokedAt) },
+    { key: 'visual_review', label: 'Owner visual review of the before and after images',
+      ok: Object.values(visualReview).some((row) => row.approved === true) || beforeAfter.length === 0 }
+  ] : [];
   const unavailable = projectsRead.unavailable || packsRead.unavailable || variantsRead.unavailable
-    || rightsRead.unavailable || derivativesRead.unavailable;
-  const incomplete = unavailable || anyUnhealthy(projectsRead, packsRead, variantsRead, rightsRead, derivativesRead);
+    || rightsRead.unavailable || derivativesRead.unavailable || evidenceRead.unavailable;
+  const incomplete = unavailable || anyUnhealthy(projectsRead, packsRead, variantsRead, rightsRead, derivativesRead, evidenceRead);
   return {
-    projects, selectedProject, packs, variants, rights, derivatives, preview, rightsVersion, channels,
-    unavailable, incomplete
+    projects, selectedProject, packs, variants, rights, derivatives, evidence, preview, rightsVersion, channels,
+    checklist, unavailable, incomplete
   };
 }
 

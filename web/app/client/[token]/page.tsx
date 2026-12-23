@@ -3,11 +3,11 @@ import { notFound } from 'next/navigation';
 import { stages } from '../../../lib/project';
 import { workerConfigured } from '../../../lib/config';
 import {
-  canClientSign, isPortalToken, paymentLabel, portalDocumentPath, portalImagePath,
-  portalNoticeIsError, portalNotices, safePortal, type ClientPortalData
+  canClientSign, classifyClientRead, isPortalToken, portalDocumentPath, portalImagePath,
+  portalNoticeIsError, portalNotices, portalPaymentText, safePortal
 } from '../../../lib/client-portal';
 import { systemClient } from '../../../lib/supabase';
-import { AuthShell } from '../../shell';
+import { AuthShell } from '../../auth-shell';
 import { decidePortalDecision, signPortalProject } from './actions';
 
 export const dynamic = 'force-dynamic';
@@ -36,11 +36,28 @@ export default async function ClientStatus({ params, searchParams }: {
   const [{ token }, { notice }] = await Promise.all([params, searchParams]);
   if (!workerConfigured() || !isPortalToken(token)) notFound();
   const hash = createHash('sha256').update(token).digest('hex');
-  const { data, error } = await systemClient().rpc('studio_client_portal', { link_hash: hash })
+  const result = await systemClient().rpc('studio_client_portal', { link_hash: hash })
     .maybeSingle<{ portal: unknown }>();
-  if (error || !data) notFound();
-  const portal: ClientPortalData | null = safePortal(data.portal);
-  if (!portal) notFound();
+  const read = classifyClientRead(result);
+  if (read.state === 'missing') notFound();
+  const portal = read.state === 'ready' ? safePortal(read.data.portal) : null;
+  if (!portal) {
+    return <AuthShell>
+      <div className="portal-page">
+        <header className="portal-head">
+          <p className="eyebrow">Own. Interior Design · Project update</p>
+          <h1>This page is temporarily unavailable</h1>
+        </header>
+        <section className="panel" role="alert">
+          <p className="prose">The studio could not load your project update just now. Try again in a moment.</p>
+          <div className="project-buttons">
+            <a className="button secondary" href={`/client/${token}`}>Try again</a>
+            <a className="text-link" href="mailto:desk@ownsupport.co.uk">Email the studio</a>
+          </div>
+        </section>
+      </div>
+    </AuthShell>;
+  }
 
   const stage = stages[portal.project.current_stage]?.[0] ?? 'In progress';
   const message = typeof notice === 'string' ? portalNotices[notice] : undefined;
@@ -141,7 +158,7 @@ export default async function ClientStatus({ params, searchParams }: {
           <div><dt>Quote</dt><dd>{portal.quote
             ? `Version ${portal.quote.version} · ${quoteLabels[portal.quote.status] ?? portal.quote.status}`
             : 'No quote is on file for this project.'}</dd></div>
-          <div><dt>Payment</dt><dd>{paymentLabel(portal.project.payment_status)}</dd></div>
+          <div><dt>Payment</dt><dd>{portalPaymentText(portal.project)}</dd></div>
         </dl>
       </section>
 

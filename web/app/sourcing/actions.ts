@@ -295,7 +295,9 @@ export async function changeSourcingLink(_: ShareLinkState, form: FormData): Pro
   if (!owner || !isEnquiryId(project)) return { message: 'The studio owner manages share links.' };
 
   if (form.get('operation') === 'revoke') {
-    const { error } = await db.from('studio_sourcing_links').delete().eq('project_id', project);
+    // Keep the row for the audit trail. Every token read refuses a revoked link.
+    const { error } = await db.from('studio_sourcing_links')
+      .update({ revoked_at: new Date().toISOString() }).eq('project_id', project);
     return { message: error ? 'The share link could not be revoked.' : 'Share link revoked.' };
   }
   if (form.get('operation') !== 'publish') return { message: 'Choose create or revoke.' };
@@ -304,7 +306,8 @@ export async function changeSourcingLink(_: ShareLinkState, form: FormData): Pro
   const { error } = await db.from('studio_sourcing_links').upsert({
     project_id: project,
     token_hash: createHash('sha256').update(token).digest('hex'),
-    expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString()
+    expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    revoked_at: null
   });
   return error
     ? { message: 'The share link could not be created.' }

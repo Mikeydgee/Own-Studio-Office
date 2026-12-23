@@ -7,8 +7,8 @@ import { sendPrivateFeedback } from './actions';
 import type { ClientReviewBundle } from '../../../../lib/client-review';
 import { notFound } from 'next/navigation';
 import { clientActor, confirmedMilestoneLabel, stableClientPath, type ClientInvoice, type ClientView } from '../../../../lib/client-viewer';
-import { isUuid } from '../../../../lib/client-portal';
-import { AuthShell } from '../../../shell';
+import { classifyClientRead, isUuid } from '../../../../lib/client-portal';
+import { AuthShell } from '../../../auth-shell';
 import { clientViewerSession } from '../access';
 import { leaveClientViewer } from '../../sign-in/actions';
 
@@ -36,8 +36,23 @@ export default async function ClientProject({ params, searchParams }: {
   if (!isUuid(id)) notFound();
   const db = await clientViewerSession(stableClientPath(id));
   const result = await db.rpc('studio_client_viewer', { p_project: id });
-  if (result.error || !result.data) notFound();
-  const viewer = result.data as ClientView;
+  const read = classifyClientRead(result);
+  if (read.state === 'missing') notFound();
+  if (read.state === 'unavailable') {
+    return <AuthShell>
+      <Link className="text-link" href="/client/projects">Your projects</Link>
+      <p className="eyebrow">Own. Interior Design</p>
+      <h1>This project is temporarily unavailable</h1>
+      <section className="panel" role="alert">
+        <p>Your project could not be loaded just now. Try again in a moment.</p>
+        <div className="project-buttons">
+          <a className="button secondary" href={stableClientPath(id)}>Try again</a>
+          <a className="text-link" href="mailto:desk@ownsupport.co.uk">Email the studio</a>
+        </div>
+      </section>
+    </AuthShell>;
+  }
+  const viewer = read.data as ClientView;
   // Separate fail-closed DTO with the same named access check. Do not impersonate
   // a studio owner or fall back to selecting private finance tables.
   const [invoiceResult, reviewResult, handoverResult, promiseResult] = await Promise.all([

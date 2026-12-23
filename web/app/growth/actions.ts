@@ -211,3 +211,88 @@ export async function queueAngela(form: FormData) {
   if (!error && data) startAgentWorkNow(data.id);
   redirect(error ? growthUrl('failed', 'campaigns') : growthUrl('angela', 'campaigns'));
 }
+
+// GR-05: the owner records and approves the evidence that F27 packs may use.
+const evidenceKinds = ['fact', 'quote', 'award', 'before_after', 'visual_review', 'service_term', 'location_term', 'outcome'] as const;
+type EvidenceKind = typeof evidenceKinds[number];
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function evidenceRedirect(projectId: string, notice: string) {
+  const project = uuidPattern.test(projectId) ? `&project=${projectId}` : '';
+  redirect(`/growth?view=content${project}&notice=${notice}#evidence`);
+}
+
+export async function saveProjectEvidence(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/growth?view=content&notice=denied#evidence');
+  const project = value(form, 'project');
+  const kind = value(form, 'kind') as EvidenceKind;
+  if (!uuidPattern.test(project) || !evidenceKinds.includes(kind)) {
+    evidenceRedirect(project, 'evidence-invalid');
+  }
+  const evidenceKey = value(form, 'evidence_key');
+  const label = value(form, 'label');
+  const textValue = value(form, 'value');
+  const sourceRef = value(form, 'source_ref');
+  const clientLabel = value(form, 'client_label');
+  const beforeHash = value(form, 'before_hash');
+  const afterHash = value(form, 'after_hash');
+  const room = value(form, 'room');
+  const viewpointConfirmed = value(form, 'viewpoint') === 'yes';
+  const approved = value(form, 'approved') === 'yes';
+  const verified = value(form, 'verified') === 'yes';
+  if (evidenceKey.length > 120 || label.length > 160 || textValue.length > 2000 ||
+      sourceRef.length > 300 || clientLabel.length > 120 || beforeHash.length > 120 ||
+      afterHash.length > 120 || room.length > 160) {
+    evidenceRedirect(project, 'evidence-invalid');
+  }
+  const needsValue = kind !== 'before_after' && kind !== 'visual_review';
+  const needsSource = kind === 'fact' || kind === 'quote' || kind === 'award' || kind === 'outcome';
+  if ((needsValue && !textValue) || (needsSource && !sourceRef)) {
+    evidenceRedirect(project, 'evidence-invalid');
+  }
+  if (kind === 'before_after' && (!beforeHash || !afterHash)) {
+    evidenceRedirect(project, 'evidence-invalid');
+  }
+  if (kind === 'visual_review' && !evidenceKey) {
+    evidenceRedirect(project, 'evidence-invalid');
+  }
+  const metadata = kind === 'before_after'
+    ? { beforeHash, afterHash, room: room || null, roomIdentity: evidenceKey || room || null,
+      viewpointConfirmed, sameRoom: true }
+    : kind === 'visual_review'
+      ? { room: room || null, viewpointConfirmed }
+      : {};
+  const { error } = await db.from('studio_project_evidence').insert({
+    project_id: project, kind,
+    evidence_key: evidenceKey || null,
+    label: label || null,
+    value: textValue || null,
+    source_ref: sourceRef || null,
+    client_label: kind === 'quote' ? clientLabel || null : null,
+    approved, verified: kind === 'award' || kind === 'outcome' ? verified : false,
+    metadata
+  });
+  evidenceRedirect(project, error ? 'failed' : 'evidence-saved');
+}
+
+export async function deleteProjectEvidence(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/growth?view=content&notice=denied#evidence');
+  const id = value(form, 'evidence');
+  const project = value(form, 'project');
+  if (!uuidPattern.test(id)) evidenceRedirect(project, 'evidence-invalid');
+  const { error } = await db.from('studio_project_evidence').delete().eq('id', id);
+  evidenceRedirect(project, error ? 'failed' : 'evidence-deleted');
+}
+
+export async function setProjectEvidenceApproval(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/growth?view=content&notice=denied#evidence');
+  const id = value(form, 'evidence');
+  const project = value(form, 'project');
+  const approved = value(form, 'approved') === 'yes';
+  if (!uuidPattern.test(id)) evidenceRedirect(project, 'evidence-invalid');
+  const { error } = await db.from('studio_project_evidence').update({ approved }).eq('id', id);
+  evidenceRedirect(project, error ? 'failed' : 'evidence-saved');
+}

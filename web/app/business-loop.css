@@ -5,7 +5,7 @@
    screens instead of pushing the sign-out link out of view. */
 .sidebar{gap:22px}
 .sidebar nav{overflow-y:auto;min-height:0;flex:1 1 auto;align-content:start;scrollbar-width:thin;scrollbar-color:#55473a transparent}
-.sidebar-search{display:flex;align-items:center;gap:8px;min-height:42px;padding:0 11px;background:#2c241e;border:1px solid #4c4035;color:#d9cec1}
+.sidebar-search{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 11px;background:#2c241e;border:1px solid #a99b8c;color:#d9cec1}
 .sidebar-search:focus-within{border-color:#c08a5e;background:#332a23}
 .sidebar-search svg{flex-shrink:0;color:#c08a5e}
 .sidebar-search input{width:100%;min-width:0;border:0;background:transparent;color:var(--paper);font-size:12px;outline:0}
@@ -189,11 +189,11 @@
 .search-head h1{font-size:clamp(3.2rem,5.6vw,5.6rem)}
 .search-panel{margin-bottom:16px}
 .search-form{width:100%}
-.search-box{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 15px;background:var(--paper);border:1px solid var(--stone);min-height:54px}
+.search-box{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 15px;background:var(--paper);border:1px solid var(--soft);min-height:54px}
 .search-box:focus-within{border-color:var(--clay);box-shadow:0 0 0 2px #ead9c9}
 .search-box>svg{flex-shrink:0;color:var(--accent)}
 .search-box input{flex:1;min-width:0;border:0;background:transparent;font-size:15px;outline:0}
-.search-box input::placeholder{color:#8f8375}
+.search-box input::placeholder{color:var(--soft);opacity:1}
 .search-box .button{min-height:42px;flex-shrink:0}
 .search-examples{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:12px}
 .search-examples>span{font-size:10px;font-weight:600;letter-spacing:.11em;text-transform:uppercase;color:var(--soft)}
@@ -281,7 +281,7 @@
      menu no longer sits in a short box with its own scrollbar. */
   .sidebar{position:static;height:auto;min-height:0;align-self:stretch;gap:16px;padding-block:18px}
   .sidebar nav{overflow:visible;flex:0 0 auto;gap:4px}
-  .nav-link{min-height:40px;padding-block:8px}
+  .nav-link{min-height:44px;padding-block:8px}
   .sidebar-footer{margin-top:6px}
 }
 @media(max-width:760px){
@@ -303,8 +303,8 @@
 @media(max-width:680px){
   .sidebar{gap:8px 14px;padding-block:10px}
   .sidebar nav{grid-row:2;gap:3px}
-  .nav-link{min-height:38px;padding:7px 8px;font-size:11.5px}
-  .sidebar-search{grid-column:1/-1;grid-row:3;max-width:none;min-height:38px}
+  .nav-link{min-height:44px;padding:7px 8px;font-size:11.5px}
+  .sidebar-search{grid-column:1/-1;grid-row:3;max-width:none;min-height:44px}
   .sidebar nav{overflow:visible;flex:none}
   .followup-figures{grid-template-columns:repeat(2,minmax(0,1fr))}
   .brief-hero{padding:22px}
@@ -343,7 +343,7 @@
 .quote-document-list{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:8px}
 .quote-document-list li{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--rule)}
 .quote-document-list li:last-child{border-bottom:0}
-.quote-document-list small{display:block;color:var(--stone);font-size:11px;margin-top:3px}
+.quote-document-list small{display:block;color:var(--soft);font-size:11px;margin-top:3px}
 @media (max-width:560px){.quote-document-list li{grid-template-columns:1fr;gap:6px}}
 
 /* Failed email retries sit in a narrow settings card, so stack each row. */

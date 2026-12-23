@@ -112,3 +112,29 @@ export function pendingTemplateRevision(templateId: string, revisions: EmailTemp
   return revisions.find((revision) => revision.template_id === templateId
     && revision.status === 'needs_review') ?? null;
 }
+
+/** PERF-06: revision ids whose subject and body must be read for this page. */
+export function templateBodyIds(
+  templates: EmailTemplateRecord[],
+  revisions: Array<Pick<EmailTemplateRevision, 'id' | 'template_id' | 'revision' | 'status'>>,
+  max = 300
+): string[] {
+  const ids = new Set<string>();
+  const byTemplate = new Map<string, Array<Pick<EmailTemplateRevision, 'id' | 'template_id' | 'revision' | 'status'>>>();
+  for (const revision of revisions) {
+    const list = byTemplate.get(revision.template_id) ?? [];
+    list.push(revision);
+    byTemplate.set(revision.template_id, list);
+  }
+  for (const template of templates) {
+    const list = byTemplate.get(template.id) ?? [];
+    const approved = list.find((revision) => revision.revision === template.version && revision.status === 'approved');
+    if (approved) ids.add(approved.id);
+    for (const revision of list) if (revision.status === 'needs_review') ids.add(revision.id);
+    if (template.status !== 'approved') {
+      const newest = [...list].sort((a, b) => b.revision - a.revision)[0];
+      if (newest) ids.add(newest.id);
+    }
+  }
+  return [...ids].slice(0, max);
+}

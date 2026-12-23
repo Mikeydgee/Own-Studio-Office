@@ -8,7 +8,7 @@ const hooks = registerHooks({
     return specifier === 'server-only' ? { url: 'data:text/javascript,', shortCircuit: true } : next(specifier, context);
   }
 });
-const { connectSettings, deploySavedSettings, readSettingsStatus, writeSettings } = await import('../lib/vercel-integration-settings.ts');
+const { clearIntegrationSettingsCache, connectSettings, deploySavedSettings, readSettingsStatus, writeSettings } = await import('../lib/vercel-integration-settings.ts');
 hooks.deregister();
 
 test('only the active production deployment can write allowlisted settings to its own Vercel project', async (t) => {
@@ -78,11 +78,13 @@ test('only the active production deployment can write allowlisted settings to it
   assert.equal(await deploySavedSettings(), 'dpl_next');
   assert.deepEqual(writes[2]?.body, { name: 'studio-desk', project: 'prj_example', deploymentId: 'dpl_current', target: 'production', meta: { action: 'redeploy' } });
   activeId = 'dpl_other';
+  clearIntegrationSettingsCache();
   assert.equal((await readSettingsStatus()).state, 'old-deployment');
   assert.equal(await deploySavedSettings(), null);
   assert.equal(writes.length, 3);
   activeId = 'dpl_current';
   process.env.STUDIO_VERCEL_TOKEN = '';
+  clearIntegrationSettingsCache();
   assert.deepEqual(await readSettingsStatus(), { state: 'needs-connection', canConnect: true, needsTeam: false });
   assert.deepEqual(await connectSettings('candidate-fixture-token', 'team_other'), { deployment: 'dpl_next' });
   assert.deepEqual(writes[3], { path: '/v10/projects/prj_example/env', method: 'POST', body: {

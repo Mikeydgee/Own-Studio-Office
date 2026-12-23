@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
 import { safeNextPath } from '../../lib/auth-next';
-import { AuthShell } from '../shell';
+import { AuthShell } from '../auth-shell';
 import { signOut } from '../auth-actions';
 import { AuthenticatorForm } from './form';
 import { NextHash } from '../next-hash';

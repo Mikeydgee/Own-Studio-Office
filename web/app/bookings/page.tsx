@@ -8,8 +8,13 @@ import { bookingDiaryHref, bookingDiaryViews, readBookingDiary, type BookingDiar
 import { systemClient } from '../../lib/supabase';
 import { bookingMailEvidence } from '../../lib/commercial';
 import { featureVisible } from '../../lib/rollout/flags';
+import { formatClosureDay } from '../../lib/booking-closures';
 import { Shell } from '../shell';
-import { approveBrief, captureConsultation, decideReschedule, repairAllBookingCalendarSync, repairBookingCalendarSync, updateBooking } from './actions';
+import { ConfirmSubmit } from '../confirm-submit';
+import {
+  approveBrief, captureConsultation, decideReschedule, removeBookingClosure, repairAllBookingCalendarSync,
+  repairBookingCalendarSync, retryBookingEmail, setBookingClosure, updateBooking
+} from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,6 +49,15 @@ const notices: Record<string, string> = {
   'consultation-failed': 'The consultation could not be saved. Check the notes, consent reference and audio permission.',
   'brief-approved': 'Brief revision approved. It can now be used for a proposal.',
   'brief-failed': 'The brief could not be approved.',
+  'booking-email-queued': 'The booking email is queued. The worker will send it.',
+  'booking-email-exists': 'A booking email is already queued for this booking. Check the email receipts.',
+  'booking-email-setup': 'Email is not configured. Set up outbound email, then try again.',
+  'booking-email-pending': 'Confirm or cancel the booking before sending an email.',
+  'booking-email-failed': 'The booking email could not be queued. Try again.',
+  'closure-saved': 'The closure date is saved. That day is no longer offered.',
+  'closure-removed': 'The closure date was removed. The day is offered again.',
+  'closure-invalid': 'Enter a valid closure date and a short note.',
+  'closure-failed': 'The closure date could not be changed. Try again.',
   'feature-off': 'That feature is not enabled for this session.'
 };
 
@@ -75,6 +89,8 @@ const alertNotices = new Set([
   'reschedule-stale', 'reschedule-conflict', 'reschedule-invalid-slot', 'reschedule-expired',
   'reschedule-cancelled', 'reschedule-failed', 'calendar-sync-cancelled', 'calendar-sync-invalid',
   'calendar-sync-stale', 'calendar-sync-failed', 'calendar-sync-record-failed',
+  'booking-email-setup', 'booking-email-failed', 'booking-email-pending',
+  'closure-invalid', 'closure-failed',
   'denied', 'invalid', 'missing', 'failed'
 ]);
 
@@ -88,7 +104,7 @@ function outcomeNotice(notice?: string, calendar?: string, email?: string) {
         ? 'The calendar event is saved.'
         : 'The calendar event was not created. Check the Google Calendar connection.'} ${emailOk
         ? 'The confirmation email is queued.'
-        : 'The confirmation email was not queued. Check the email setup.'}`,
+        : 'The confirmation email was not queued. Check the email setup, then use Retry confirmation email on this booking.'}`,
       tone: calendarOk && emailOk ? 'status' as const : 'alert' as const
     };
   }
@@ -104,7 +120,7 @@ function outcomeNotice(notice?: string, calendar?: string, email?: string) {
           ? 'The calendar event was removed.'
           : 'The calendar event could not be removed. Remove it in Google Calendar.'} ${emailOk
         ? 'The cancellation email is queued.'
-        : 'The cancellation email was not queued. Check the email setup.'}`,
+        : 'The cancellation email was not queued. Check the email setup, then use Retry cancellation email on this booking.'}`,
       tone: (calendarNone || calendarOk) && emailOk ? 'status' as const : 'alert' as const
     };
   }
@@ -146,6 +162,9 @@ export default async function BookingsPage({ searchParams }: {
     ?? (notice === 'calendar-sync-none' ? { text: 'No calendar repairs were available to run.', tone: 'status' as const } : null);
   const diary = await readBookingDiary(systemClient(), { view, page });
   const { rows, error, requestCount, repairCount } = diary;
+  const closuresResult = await systemClient().from('studio_booking_closures')
+    .select('closed_on,note').order('closed_on', { ascending: true }).limit(200);
+  const closures = (closuresResult.data ?? []) as { closed_on: string; note: string | null }[];
   const [consultationsResult, briefsResult] = await Promise.all([
     db.from('studio_consultation').select('*').order('created_at', { ascending: false }).limit(20),
     db.from('studio_brief_revision').select('*').order('created_at', { ascending: false }).limit(20)
@@ -201,6 +220,31 @@ export default async function BookingsPage({ searchParams }: {
           : 'Status is based on the last saved result, not a live Google Calendar check. '}
         A repair never sends a client email.
       </p>
+    </section>
+
+    <section className="panel" id="booking-closures" aria-labelledby="booking-closures-title">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Booking diary</p><h2 id="booking-closures-title">Studio closures</h2></div>
+      </div>
+      <p className="muted">Closed days are not offered on the booking page or the booking API. Bank holidays are always closed.</p>
+      {closuresResult.error ? <p role="alert">Closure dates could not be loaded. Refresh to try again.</p>
+        : closures.length ? <ul className="quote-document-list">{closures.map((row) => <li key={row.closed_on}>
+          <div><strong>{formatClosureDay(row.closed_on)}</strong>{row.note && <small>{row.note}</small>}</div>
+          {owner && <form action={removeBookingClosure}>
+            <input type="hidden" name="date" value={row.closed_on} />
+            <button className="button secondary">Reopen this day</button>
+          </form>}
+        </li>)}</ul> : <p className="muted">No studio closures are set.</p>}
+      {owner && <details className="growth-edit"><summary>Close a day</summary>
+        <form action={setBookingClosure} className="stack">
+          <div className="form-grid">
+            <label>Date<input name="date" type="date" required /></label>
+            <label>Note (optional)<input name="note" maxLength={120} placeholder="Holiday" /></label>
+          </div>
+          <p className="muted">The day is blocked in the booking page, validation and API.</p>
+          <button className="button secondary">Close this day</button>
+        </form>
+      </details>}
     </section>
 
     <section className="panel" id="consultations" aria-labelledby="consultations-title">
@@ -263,12 +307,17 @@ export default async function BookingsPage({ searchParams }: {
         <ul className="project-activity">
           {rows.map((row) => {
             const sync = bookingCalendarSync(row);
+            const kindLabel = isBookingKind(row.kind) ? BOOKING_KINDS[row.kind] : 'Visit';
+            const mailKind = row.status === 'confirmed' ? 'confirmed' : row.status === 'cancelled' ? 'cancelled' : null;
+            const hasMail = mailKind
+              ? (receiptsByBooking.get(row.id) ?? []).some((receipt) => receipt.mail_kind === mailKind)
+              : true;
             const calendarExport = bookingExportOffer({
               id: row.id, status: row.status, starts_at: row.starts_at, kind: row.kind
             });
             return <li key={row.id}>
             <time dateTime={row.starts_at}>{formatBookingDate(row.starts_at)}</time>
-            <p><strong>{row.name}</strong> · {isBookingKind(row.kind) ? BOOKING_KINDS[row.kind] : 'Visit'}
+            <p><strong>{row.name}</strong> · {kindLabel}
               {' '}<span className="status" data-status={statusTone(row.status)}>{row.status === 'pending' ? 'To confirm' : row.status === 'confirmed' ? 'Confirmed' : 'Cancelled'}</span></p>
             <p className="muted">{row.email}{row.phone ? ` · ${row.phone}` : ''}</p>
             {row.notes && <p className="prose">{row.notes}</p>}
@@ -344,9 +393,22 @@ export default async function BookingsPage({ searchParams }: {
                 </form>}
                 <form action={updateBooking}>
                   <input type="hidden" name="booking" value={row.id} />
-                  <button className="button secondary" name="operation" value="cancel">Cancel</button>
+                  <ConfirmSubmit
+                    label="Cancel"
+                    question={`Cancel ${row.name}'s ${kindLabel.toLowerCase()} on ${formatBookingDate(row.starts_at)}? The client will be told.`}
+                    confirmLabel="Yes, cancel booking"
+                    keepLabel="Keep booking"
+                    submitName="operation"
+                    submitValue="cancel"
+                  />
                 </form>
               </>}
+              {mailKind && !hasMail && receiptResult && !receiptResult.error && <form action={retryBookingEmail}>
+                <input type="hidden" name="booking" value={row.id} />
+                <button className="button secondary">
+                  {row.status === 'confirmed' ? 'Retry confirmation email' : 'Retry cancellation email'}
+                </button>
+              </form>}
             </div>}
           </li>;
           })}

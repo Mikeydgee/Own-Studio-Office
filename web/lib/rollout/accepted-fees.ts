@@ -24,6 +24,7 @@ export interface AcceptedBasisRow {
   enquiry_id?: string | null;
   project_id?: string | null;
   total_pence?: number | null;
+  line_trace?: unknown;
   state?: string | null;
   accepted_at?: string | null;
   supersedes_id?: string | null;
@@ -46,7 +47,11 @@ export interface AcceptedFee {
   enquiryId: string | null;
   projectId: string | null;
   revision: number;
+  /** Net fee after VAT (BQ-15): margin and attribution use this figure. */
   netPence: number;
+  grossPence: number;
+  vatPence: number;
+  vatBasis: 'line_trace' | 'standard_20';
   acceptedAt: string | null;
   accepted: true;
   status: 'accepted';
@@ -63,6 +68,33 @@ export interface AcceptedFeeInputs {
 }
 
 const wholePence = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+
+export const STANDARD_VAT_BPS = 2000;
+
+/** Remove standard 20% VAT from a gross total, rounded to the nearest penny. */
+export function netAfterVat(grossPence: number, vatBps = STANDARD_VAT_BPS): number {
+  const gross = Number.isSafeInteger(grossPence) && grossPence > 0 ? grossPence : 0;
+  const bps = Number.isSafeInteger(vatBps) && vatBps >= 0 && vatBps <= 10_000 ? vatBps : STANDARD_VAT_BPS;
+  return Math.round((gross * 10_000) / (10_000 + bps));
+}
+
+/** Sum recorded net and gross amounts from a proposal line trace when every line has a net figure. */
+function traceAmounts(trace: unknown): { netPence: number; grossPence: number } | null {
+  if (!Array.isArray(trace) || !trace.length) return null;
+  let netPence = 0;
+  let grossPence = 0;
+  for (const line of trace) {
+    if (!line || typeof line !== 'object' || Array.isArray(line)) return null;
+    const row = line as Record<string, unknown>;
+    const net = row.netPence;
+    if (typeof net !== 'number' || !Number.isSafeInteger(net) || net < 0) return null;
+    const vat = typeof row.vatPence === 'number' && Number.isSafeInteger(row.vatPence) && row.vatPence >= 0 ? row.vatPence : 0;
+    const gross = typeof row.grossPence === 'number' && Number.isSafeInteger(row.grossPence) && row.grossPence >= net ? row.grossPence : net + vat;
+    netPence += net;
+    grossPence += gross;
+  }
+  return { netPence, grossPence };
+}
 
 function revisionOf(value: unknown): number {
   return Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : 1;
@@ -96,12 +128,15 @@ export function mapAcceptedFees(input: AcceptedFeeInputs): AcceptedFee[] {
     if (!live.length) continue;
     const first = live[0];
     const enquiryId = quoteEnquiry.get(quoteId) ?? (first.project_id ? projectEnquiry.get(first.project_id) ?? null : null);
-    const netPence = live.reduce((sum, row) => sum + wholePence(row.amount_pence), 0);
+    // Invoice rows hold the gross amount including VAT. Margin uses the net fee.
+    const grossPence = live.reduce((sum, row) => sum + wholePence(row.amount_pence), 0);
+    const netPence = netAfterVat(grossPence);
     const revision = Math.max(...rows.map((row) => revisionOf(row.accepted_quote_version)));
     const acceptedAt = rows.map((row) => row.accepted_on).filter((value): value is string => Boolean(value)).sort()[0] ?? null;
     byQuote.set(quoteId, {
       id: quoteId, quoteId, quoteVersion: revision, enquiryId: enquiryId ?? null,
-      projectId: first.project_id ?? null, revision, netPence, acceptedAt,
+      projectId: first.project_id ?? null, revision, netPence,
+      grossPence, vatPence: grossPence - netPence, vatBasis: 'standard_20', acceptedAt,
       accepted: true, status: 'accepted', voided: false,
       evidenceRef: `income:${first.id}`, source: 'income'
     });
@@ -121,9 +156,26 @@ export function mapAcceptedFees(input: AcceptedFeeInputs): AcceptedFee[] {
     const quoteId = row.quote_id ?? row.id;
     const enquiryId = row.enquiry_id ?? quoteEnquiry.get(quoteId) ?? (row.project_id ? projectEnquiry.get(row.project_id) ?? null : null);
     const revision = revisionOf(row.quote_version);
+    // Prefer the recorded line net amounts. Otherwise treat the recorded total
+    // as gross and remove standard 20% VAT.
+    const trace = traceAmounts(row.line_trace);
+    const totalGross = wholePence(row.total_pence);
+    let netPence: number;
+    let grossPence: number;
+    let vatBasis: 'line_trace' | 'standard_20';
+    if (trace && (totalGross === 0 || trace.netPence <= totalGross)) {
+      netPence = trace.netPence;
+      grossPence = Math.max(totalGross, trace.grossPence, netPence);
+      vatBasis = 'line_trace';
+    } else {
+      grossPence = totalGross;
+      netPence = netAfterVat(grossPence);
+      vatBasis = 'standard_20';
+    }
     byQuote.set(key, {
       id: row.id, quoteId, quoteVersion: revision, enquiryId: enquiryId ?? null,
-      projectId: row.project_id ?? null, revision, netPence: wholePence(row.total_pence),
+      projectId: row.project_id ?? null, revision, netPence,
+      grossPence, vatPence: grossPence - netPence, vatBasis,
       acceptedAt: row.accepted_at ?? null, accepted: true, status: 'accepted', voided: false,
       evidenceRef: `proposal:${row.id}:v${revision}`, source: 'proposal'
     });
@@ -142,7 +194,7 @@ export async function loadAcceptedFees(
     .not('accepted_quote_id', 'is', null);
   if (filter.projectId) incomeQuery = incomeQuery.eq('project_id', filter.projectId);
   let basisQuery = db.from('studio_proposal_basis')
-    .select('id,quote_id,quote_version,enquiry_id,project_id,total_pence,state,accepted_at,supersedes_id')
+    .select('id,quote_id,quote_version,enquiry_id,project_id,total_pence,line_trace,state,accepted_at,supersedes_id')
     .eq('state', 'accepted');
   if (filter.projectId && filter.enquiryId) {
     basisQuery = basisQuery.or(`project_id.eq.${filter.projectId},enquiry_id.eq.${filter.enquiryId}`);

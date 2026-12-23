@@ -6,6 +6,8 @@ import {
   addCampaignCost, addCampaignTouch, approveContentVariant, createAttributionCode,
   prepareContentPack, publishContentVariant, withdrawContentVariant
 } from './rollout-actions';
+import { deleteProjectEvidence, saveProjectEvidence, setProjectEvidenceApproval } from './actions';
+import { ConfirmSubmit } from '../confirm-submit';
 
 const notices: Record<string, string> = {
   'pack-created': 'Content pack drafts saved.',
@@ -14,6 +16,9 @@ const notices: Record<string, string> = {
   'variant-withdrawn': 'Variant withdrawn.',
   'touch-saved': 'Attribution touch saved.',
   'cost-saved': 'Campaign cost saved.',
+  'evidence-saved': 'Evidence saved.',
+  'evidence-deleted': 'Evidence deleted.',
+  'evidence-invalid': 'Check the evidence fields and try again.',
   invalid: 'Check the values and try again.',
   blocked: 'The project is not eligible or the pack could not be prepared.',
   denied: 'Only the owner can perform that action.',
@@ -33,7 +38,7 @@ function GrowthTabs({ active }: { active: string }) {
   </nav>;
 }
 
-export function ContentView({ projects, selectedProject, preview, packs, variants, rightsVersion, channels, notice, owner, unavailable = false, incomplete = false }: {
+export function ContentView({ projects, selectedProject, preview, packs, variants, rightsVersion, channels, checklist = [], evidence = [], notice, owner, unavailable = false, incomplete = false }: {
   projects: any[];
   selectedProject: any;
   preview: PrepareCampaignResult | null;
@@ -41,6 +46,8 @@ export function ContentView({ projects, selectedProject, preview, packs, variant
   variants: any[];
   rightsVersion: string;
   channels: string[];
+  checklist?: Array<{ key: string; label: string; ok: boolean }>;
+  evidence?: any[];
   notice?: string;
   owner: boolean;
   unavailable?: boolean;
@@ -65,6 +72,12 @@ export function ContentView({ projects, selectedProject, preview, packs, variant
     </section>
     <section className="panel">
       <div className="panel-heading"><div><p className="eyebrow">Prepare</p><h2>{selectedProject?.title ?? 'No project selected'}</h2></div></div>
+      {selectedProject && checklist.length > 0 && <div className="stack">
+        <h3>Inputs for this project</h3>
+        <ul>
+          {checklist.map((item) => <li key={item.key}>{item.ok ? 'Ready' : 'Missing'} · {item.label}</li>)}
+        </ul>
+      </div>}
       <form className="stack" action={prepareContentPack}>
         <input type="hidden" name="project" value={selectedProject?.id ?? ''} />
         <div className="form-grid">
@@ -113,6 +126,60 @@ export function ContentView({ projects, selectedProject, preview, packs, variant
           </form>}
         </li>)}</ul>
       </div>)}
+    </section>
+    <section className="panel" id="evidence">
+      <div className="panel-heading"><div><p className="eyebrow">Evidence · GR-05</p><h2>Approved project evidence</h2></div></div>
+      <p className="muted">Facts, quotes, awards, outcomes, terms, before/after pairs and visual reviews used by marketing packs. Only approved rows are used. Staff can read them; only the owner can change them.</p>
+      {!selectedProject && <p className="muted">Choose a project to see its evidence.</p>}
+      {selectedProject && evidence.length === 0 && <p className="muted">{unavailable ? 'Evidence could not be loaded.' : 'No evidence saved for this project yet.'}</p>}
+      {selectedProject && evidence.length > 0 && <ul>
+        {evidence.map((row) => <li key={row.id}>
+          <strong>{row.kind}</strong> · {row.approved ? 'approved' : 'not approved'}
+          {row.verified ? ' · verified' : ''}
+          {row.evidence_key ? ` · key ${row.evidence_key}` : ''}
+          {row.label ? ` · ${row.label}` : ''}
+          {row.value ? <> · <span>{String(row.value).slice(0, 240)}</span></> : null}
+          {row.source_ref ? <> · source {row.source_ref}</> : null}
+          {owner && <form action={setProjectEvidenceApproval} style={{ display: 'inline' }}>
+            <input type="hidden" name="evidence" value={row.id} />
+            <input type="hidden" name="project" value={selectedProject.id} />
+            <input type="hidden" name="approved" value={row.approved ? 'no' : 'yes'} />
+            <button className="text-link">{row.approved ? 'Unapprove' : 'Approve'}</button>
+          </form>}
+          {owner && <form action={deleteProjectEvidence} style={{ display: 'inline' }}>
+            <input type="hidden" name="evidence" value={row.id} />
+            <input type="hidden" name="project" value={selectedProject.id} />
+            <ConfirmSubmit className="text-link" label="Delete" question={`Delete this ${row.kind} evidence row?`} confirmLabel="Delete evidence" />
+          </form>}
+        </li>)}
+      </ul>}
+      {owner && selectedProject && <details open={evidence.length === 0}>
+        <summary>Add evidence for {selectedProject.title}</summary>
+        <form className="stack" action={saveProjectEvidence}>
+          <input type="hidden" name="project" value={selectedProject.id} />
+          <div className="form-grid">
+            <label>Kind<select name="kind" defaultValue="fact">
+              {['fact', 'quote', 'award', 'outcome', 'service_term', 'location_term', 'before_after', 'visual_review'].map((kind) => <option key={kind} value={kind}>{kind}</option>)}
+            </select></label>
+            <label>Evidence key (asset hash for visual review)<input name="evidence_key" maxLength={120} /></label>
+            <label>Label<input name="label" maxLength={160} /></label>
+            <label>Client label (quotes only)<input name="client_label" maxLength={120} /></label>
+            <label>Source reference (required for fact, quote, award, outcome)<input name="source_ref" maxLength={300} /></label>
+          </div>
+          <label>Value (text for fact, quote, award, outcome, terms)<textarea name="value" rows={3} maxLength={2000} /></label>
+          <div className="form-grid">
+            <label>Before image hash (before/after)<input name="before_hash" maxLength={120} /></label>
+            <label>After image hash (before/after)<input name="after_hash" maxLength={120} /></label>
+            <label>Room (before/after, visual review)<input name="room" maxLength={160} /></label>
+          </div>
+          <div className="project-buttons">
+            <label><input type="checkbox" name="viewpoint" value="yes" /> Viewpoint confirmed (same angle)</label>
+            <label><input type="checkbox" name="approved" value="yes" defaultChecked /> Approved for marketing</label>
+            <label><input type="checkbox" name="verified" value="yes" /> Verified (awards and outcomes)</label>
+          </div>
+          <button className="button">Save evidence</button>
+        </form>
+      </details>}
     </section>
   </>;
 }

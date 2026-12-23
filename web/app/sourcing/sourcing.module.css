@@ -125,8 +125,9 @@
 .orderForm input {
   min-width: 0;
   width: 100%;
+  min-height: 44px;
   padding: 6px 8px;
-  border: 1px solid var(--stone);
+  border: 1px solid var(--soft);
   background: var(--paper);
   font-size: 11px;
 }

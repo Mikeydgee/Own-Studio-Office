@@ -15,8 +15,10 @@ import { ownerPushConfigured } from '../../lib/owner-push';
 import { PushSettings } from './push-settings';
 import { WebhookSettings } from './webhook-settings';
 import { ApiTokenSettings } from './api-token-settings';
+import { MailApiSettings } from './mail-api-settings';
 import { MailboxSettings } from './mailbox-settings';
 import { readSettingsStatus } from '../../lib/vercel-integration-settings';
+import { ConfirmSubmit } from '../confirm-submit';
 import type { WebhookAttemptRow, WebhookDeliveryRow, WebhookEndpointRow } from '../../lib/webhook-events';
 import type { ApiActivityRow, ApiTokenRow } from '../../lib/api-tokens';
 import type { InboundEventRow } from '../../lib/inbound-events';
@@ -74,7 +76,8 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
   const mailboxes = mailboxConfigFromEnv();
   const runs = () => db.from('studio_runs').select('started_at,status,last_error')
     .order('started_at', { ascending: false }).order('id', { ascending: false });
-  const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts, webhookDeliveries, apiTokens, apiActivity, inboundEvents, idempotencyReady, reconcileReady, syncCheckpoints, reminderCycles] = await Promise.all([
+  // PERF-05: every independent read shares one wave. None waits for another.
+  const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts, webhookDeliveries, apiTokens, apiActivity, inboundEvents, idempotencyReady, reconcileReady, syncCheckpoints, reminderCycles, recent, suppressions] = await Promise.all([
     runs().limit(1).maybeSingle<WorkerRun>(),
     runs().neq('status', 'running').limit(1).maybeSingle<WorkerRun>(),
     runs().eq('status', 'failed').limit(1).maybeSingle<WorkerRun>(),
@@ -92,10 +95,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
     db.rpc('studio_api_idempotency_available'),
     db.rpc('studio_api_reconcile_available'),
     db.from('studio_sync_checkpoint').select('*').order('updated_at', { ascending: false }).limit(20),
-    db.from('studio_reminder_cycle').select('state').limit(500)
-  ]);
-  const unavailable = Boolean(latest.error || completed.error || failure.error || sent.error);
-  const [recent, suppressions] = await Promise.all([
+    db.from('studio_reminder_cycle').select('state').limit(500),
     db.from('studio_outbox')
       .select('id,recipient,subject,status,delivery_status,delivery_event_at,failure_reason,sent_at,approved_at')
       .order('approved_at', { ascending: false }).limit(6),
@@ -103,6 +103,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
       .select('address,reason,detail,updated_at')
       .order('updated_at', { ascending: false }).limit(20)
   ]);
+  const unavailable = Boolean(latest.error || completed.error || failure.error || sent.error);
   const deliveryStamp = new Intl.DateTimeFormat('en-GB', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London'
   });
@@ -155,6 +156,9 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
     events={(inboundEvents.data ?? []) as InboundEventRow[]}
     unavailable={Boolean(apiTokens.error || apiActivity.error || inboundEvents.error || idempotencyReady.error || reconcileReady.error)}
     apiBaseUrl={process.env.STUDIO_DESK_URL?.replace(/\/+$/, '') || null} />
+  <MailApiSettings tokens={(apiTokens.data ?? []) as ApiTokenRow[]}
+    activity={(apiActivity.data ?? []) as ApiActivityRow[]}
+    unavailable={Boolean(apiTokens.error || apiActivity.error)} />
   <section className="panel integration"><h2>Recent email delivery</h2>
     <p>Resend reports later delivery events against each sent queue row. A bounce or complaint also suppresses the address.</p>
     {recent.error ? <p role="alert">Delivery events are unavailable. Apply the mail delivery migration.</p>
@@ -179,8 +183,12 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
           <div><strong>{row.address}</strong>
             <small>{row.reason === 'complained' ? 'Spam complaint' : 'Bounced'}{row.detail ? ` · ${row.detail}` : ''}</small>
             <small className="muted">{deliveryStamp.format(new Date(row.updated_at))}</small></div>
-          <form action={clearMailSuppression}><input type="hidden" name="address" value={row.address} />
-            <button className="button secondary">Remove</button></form>
+          <form action={clearMailSuppression}>
+            <ConfirmSubmit label="Remove" fields={{ address: row.address }}
+              question={`Remove ${row.address} from the suppression list?`}
+              confirmLabel="Yes, remove" keepLabel="Keep"
+              groupLabel={`Remove ${row.address} from the suppression list`} />
+          </form>
         </li>)}</ul> : <p className="muted">No address is suppressed.</p>}
   </section>
   <section className="panel integration"><h2>Model usage this month</h2>

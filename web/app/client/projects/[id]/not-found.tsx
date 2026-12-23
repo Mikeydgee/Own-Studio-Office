@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { AuthShell } from '../../../shell';
+import { AuthShell } from '../../../auth-shell';
 import { clientProjectIndex } from '../../../../lib/client-viewer';
 
 export default function ClientProjectNotFound() {

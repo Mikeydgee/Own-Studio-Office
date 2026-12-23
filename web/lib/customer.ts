@@ -112,6 +112,47 @@ export function customerHref(name?: string | null, email?: string | null, previe
   return query ? `${base}${preview ? '&' : '?'}${query}` : base;
 }
 
+/** Characters that change the meaning of a PostgREST filter value. */
+const unsafeFilterValue = /[,\(\)\*"\\%\u0000-\u001f]/;
+
+/**
+ * PERF-06: values safe to send as a database filter before capping rows. The
+ * page still applies customerMatch in memory, so an unusual name simply falls
+ * back to the bounded unfiltered read.
+ */
+export function customerLookupFilters(input: { name?: string | null; email?: string | null }) {
+  const rawEmail = clean(input.email).toLowerCase();
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) && rawEmail.length <= 254
+    && !unsafeFilterValue.test(rawEmail) ? rawEmail : null;
+  const rawName = clean(input.name);
+  const name = rawName && rawName.length <= 120 && !unsafeFilterValue.test(rawName) ? rawName : null;
+  return { email, name };
+}
+
+/**
+ * The email that owns the customer's email thread. An explicit email wins;
+ * otherwise the first record with the matched name supplies it.
+ */
+export function customerSeedEmail(input: {
+  name?: string | null; email?: string | null;
+  enquiries: { contact_name?: string | null; email?: string | null }[];
+  questions: { asker_name?: string | null; asker_email?: string | null }[];
+  followups: { customer_name?: string | null; customer_email?: string | null }[];
+}) {
+  const wantedName = clean(input.name);
+  const wantedEmail = clean(input.email).toLowerCase();
+  const emailName = input.enquiries.find((row) => normalise(row.email) === wantedEmail)?.contact_name
+    ?? input.questions.find((row) => normalise(row.asker_email) === wantedEmail)?.asker_name
+    ?? input.followups.find((row) => normalise(row.customer_email) === wantedEmail)?.customer_name
+    ?? '';
+  const matchName = wantedName || clean(emailName);
+  return wantedEmail
+    || normalise(input.enquiries.find((row) => normalise(row.contact_name) === normalise(matchName))?.email)
+    || normalise(input.questions.find((row) => normalise(row.asker_name) === normalise(matchName))?.asker_email)
+    || normalise(input.followups.find((row) => normalise(row.customer_name) === normalise(matchName))?.customer_email)
+    || '';
+}
+
 const stageLabel = (stage: number) => stages[stage]?.[0] ?? 'In progress';
 
 const projectLabel = (status: string) =>
@@ -148,10 +189,8 @@ export function buildCustomerProfile(input: CustomerInput, today = londonToday()
     ?? input.followups.find((row) => normalise(row.customer_email) === wantedEmail)?.customer_name
     ?? '';
   const matchName = wantedName || clean(emailName);
-  const seedEmail = wantedEmail
-    || normalise(input.enquiries.find((row) => normalise(row.contact_name) === normalise(matchName))?.email)
-    || normalise(input.questions.find((row) => normalise(row.asker_name) === normalise(matchName))?.asker_email)
-    || normalise(input.followups.find((row) => normalise(row.customer_name) === normalise(matchName))?.customer_email);
+  const seedEmail = customerSeedEmail({ name: input.name, email: input.email,
+    enquiries: input.enquiries, questions: input.questions, followups: input.followups });
 
   const enquiries = input.enquiries.filter((row) => customerMatch(
     { name: row.contact_name, email: row.email }, matchName, wantedEmail

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
-import { buildCustomerProfile, type CustomerEmail, type CustomerProject } from '../../lib/customer';
+import { buildCustomerProfile, customerLookupFilters, customerSeedEmail, type CustomerEmail, type CustomerProject } from '../../lib/customer';
 import { getEnquiries } from '../../lib/enquiries';
 import type { Followup } from '../../lib/followups';
 import { londonToday, type Opportunity } from '../../lib/growth';
@@ -238,44 +238,95 @@ export default async function CustomerPage({ searchParams }: {
     </Shell>;
   }
 
+  // PERF-06: filter each table by the customer in SQL, keep the columns small,
+  // and cap the rows. Only the matched email thread includes message bodies.
+  const lookup = customerLookupFilters({ name, email });
+  const projectSelect = 'id,title,project_type,client_name,status,current_stage,completed_on,updated_at';
+  const questionSelect = 'id,question,public_question,asker_name,asker_email,source,category,status,answer,answered_at,reply_status,reply_sent_at,created_at,updated_at';
+  const followupSelect = 'id,customer_name,customer_email,reason,detail,due_on,status,source,source_id,last_contact_on,snoozed_until,closed_on,message_status,message_sent_at,created_at,updated_at';
+  const leadSelect = 'id,name,channel,stage,value_pence,contact_name,source_note,next_step,next_on,last_contact_on,lesson,outcome_on,campaign_id,source_enquiry_id,created_at,updated_at';
+  let projectsQuery = db.from('studio_projects').select(projectSelect)
+    .order('updated_at', { ascending: false });
+  if (lookup.name) projectsQuery = projectsQuery.ilike('client_name', lookup.name).limit(50);
+  else projectsQuery = projectsQuery.limit(200);
+  let questionsQuery = db.from('studio_questions').select(questionSelect)
+    .order('created_at', { ascending: false });
+  if (lookup.email && lookup.name) {
+    questionsQuery = questionsQuery.or(`asker_email.ilike.${lookup.email},and(asker_email.is.null,asker_name.ilike.${lookup.name})`).limit(100);
+  } else if (lookup.email) questionsQuery = questionsQuery.ilike('asker_email', lookup.email).limit(100);
+  else if (lookup.name) questionsQuery = questionsQuery.ilike('asker_name', lookup.name).limit(100);
+  else questionsQuery = questionsQuery.limit(200);
+  let followupsQuery = db.from('studio_followups').select(followupSelect)
+    .order('due_on', { ascending: false });
+  if (lookup.email && lookup.name) {
+    followupsQuery = followupsQuery.or(`customer_email.ilike.${lookup.email},and(customer_email.is.null,customer_name.ilike.${lookup.name})`).limit(100);
+  } else if (lookup.email) followupsQuery = followupsQuery.ilike('customer_email', lookup.email).limit(100);
+  else if (lookup.name) followupsQuery = followupsQuery.ilike('customer_name', lookup.name).limit(100);
+  else followupsQuery = followupsQuery.limit(200);
+  let leadsQuery = db.from('studio_opportunities').select(leadSelect)
+    .order('updated_at', { ascending: false });
+  if (lookup.name) {
+    leadsQuery = leadsQuery.or(`name.ilike.${lookup.name},contact_name.ilike.${lookup.name}`).limit(100);
+  } else leadsQuery = leadsQuery.limit(200);
+  let outboxQuery = db.from('studio_outbox')
+    .select('id,recipient,subject,status,failure_reason,delivery_status,approved_at,task_id')
+    .order('approved_at', { ascending: false });
+  if (lookup.email) outboxQuery = outboxQuery.ilike('recipient', lookup.email).limit(100);
+  else outboxQuery = outboxQuery.limit(200);
+  let inboundQuery = db.from('studio_tasks')
+    .select('id,title,status,source_email,inbound_message_id,inbound_references,created_at,source_event')
+    .like('source_event', 'resend:%').not('source_email', 'is', null)
+    .order('created_at', { ascending: false });
+  if (lookup.email) inboundQuery = inboundQuery.ilike('source_email', lookup.email).limit(100);
+  else inboundQuery = inboundQuery.limit(200);
   const [projects, questions, followups, leads, feed, outbox, inbound] = await Promise.all([
-    db.from('studio_projects')
-      .select('id,title,project_type,client_name,status,current_stage,completed_on,updated_at')
-      .order('updated_at', { ascending: false }).limit(200),
-    db.from('studio_questions')
-      .select('id,question,public_question,asker_name,asker_email,source,category,status,answer,answered_at,reply_status,reply_sent_at,created_at,updated_at')
-      .order('created_at', { ascending: false }).limit(200),
-    db.from('studio_followups')
-      .select('id,customer_name,customer_email,reason,detail,due_on,status,source,source_id,last_contact_on,snoozed_until,closed_on,message_status,message_sent_at,created_at,updated_at')
-      .order('due_on', { ascending: false }).limit(200),
-    db.from('studio_opportunities')
-      .select('id,name,channel,stage,value_pence,contact_name,source_note,next_step,next_on,last_contact_on,lesson,outcome_on,campaign_id,source_enquiry_id,created_at,updated_at')
-      .order('updated_at', { ascending: false }).limit(200),
+    projectsQuery,
+    questionsQuery,
+    followupsQuery,
+    leadsQuery,
     getEnquiries().then((rows) => ({ rows, ok: true })).catch(() => ({ rows: [], ok: false })),
-    db.from('studio_outbox')
-      .select('id,recipient,subject,body,status,failure_reason,delivery_status,approved_at,task_id')
-      .order('approved_at', { ascending: false }).limit(200),
-    db.from('studio_tasks')
-      .select('id,title,detail,status,source_email,inbound_message_id,inbound_references,created_at,source_event')
-      .like('source_event', 'resend:%').not('source_email', 'is', null)
-      .order('created_at', { ascending: false }).limit(200)
+    outboxQuery,
+    inboundQuery
   ]);
 
+  // PERF-06: read message bodies only for the thread that belongs to this
+  // customer, not for every candidate row.
+  const threadEmail = customerSeedEmail({
+    name, email, enquiries: feed.rows,
+    questions: (questions.data ?? []) as { asker_name?: string | null; asker_email?: string | null }[],
+    followups: (followups.data ?? []) as { customer_name?: string | null; customer_email?: string | null }[]
+  });
+  const cleanEmail = (value: string | null | undefined) => (value ?? '').trim().toLowerCase();
+  const outboxRows = ((outbox.data ?? []) as {
+    id: string; recipient: string; subject: string; status: string;
+    failure_reason: string | null; delivery_status: string | null; approved_at: string; task_id: string | null;
+  }[]).filter((row) => Boolean(threadEmail) && cleanEmail(row.recipient) === threadEmail).slice(0, 100);
+  const inboundRows = ((inbound.data ?? []) as {
+    id: string; title: string; status: string; source_email: string;
+    inbound_message_id: string | null; inbound_references: string | null; created_at: string;
+  }[]).filter((row) => Boolean(threadEmail) && cleanEmail(row.source_email) === threadEmail).slice(0, 100);
+  const outboxIds = outboxRows.map((row) => row.id);
+  const inboundIds = inboundRows.map((row) => row.id);
+  const [outboxBodies, inboundBodies] = await Promise.all([
+    outboxIds.length
+      ? db.from('studio_outbox').select('id,body').in('id', outboxIds).limit(outboxIds.length)
+      : Promise.resolve({ data: [] as { id: string; body: string }[], error: null }),
+    inboundIds.length
+      ? db.from('studio_tasks').select('id,detail').in('id', inboundIds).limit(inboundIds.length)
+      : Promise.resolve({ data: [] as { id: string; detail: string }[], error: null })
+  ]);
+  const outboxBody = new Map(((outboxBodies.data ?? []) as { id: string; body: string }[]).map((row) => [row.id, row.body]));
+  const inboundBody = new Map(((inboundBodies.data ?? []) as { id: string; detail: string }[]).map((row) => [row.id, row.detail]));
+
   const emails: CustomerEmail[] = [
-    ...((outbox.data ?? []) as {
-      id: string; recipient: string; subject: string; body: string; status: string;
-      failure_reason: string | null; delivery_status: string | null; approved_at: string; task_id: string | null;
-    }[]).map((row) => ({
+    ...outboxRows.map((row) => ({
       id: row.id, direction: 'out' as const, email: row.recipient, subject: row.subject,
-      body: row.body, at: row.approved_at, status: row.status, failure_reason: row.failure_reason,
+      body: outboxBody.get(row.id) ?? '', at: row.approved_at, status: row.status, failure_reason: row.failure_reason,
       delivery_status: row.delivery_status, task_id: row.task_id
     })),
-    ...((inbound.data ?? []) as {
-      id: string; title: string; detail: string; status: string; source_email: string;
-      inbound_message_id: string | null; inbound_references: string | null; created_at: string;
-    }[]).map((row) => ({
+    ...inboundRows.map((row) => ({
       id: row.id, direction: 'in' as const, email: row.source_email, subject: row.title,
-      body: row.detail, at: row.created_at, status: row.status, task_id: row.id,
+      body: inboundBody.get(row.id) ?? '', at: row.created_at, status: row.status, task_id: row.id,
       message_id: row.inbound_message_id, references: row.inbound_references
     }))
   ];
@@ -292,7 +343,7 @@ export default async function CustomerPage({ searchParams }: {
   }, today);
 
   const unavailable = Boolean(projects.error || questions.error || followups.error || leads.error
-    || outbox.error || inbound.error) || !feed.ok;
+    || outbox.error || inbound.error || outboxBodies.error || inboundBodies.error) || !feed.ok;
   const timelineData = await loadTimeline(profile.projects.map((project) => ({ id: project.id, title: project.title })));
 
   return <Shell active="customers" owner>

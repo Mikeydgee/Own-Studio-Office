@@ -69,6 +69,14 @@ export interface EnquirySummary {
   enquiry_type: string | null;
   status: string | null;
   received_at: string | null;
+  /** First-party source fields when the website feed supplies them (GR-08). */
+  source?: string | null;
+  utm_source?: string | null;
+  utm_medium?: string | null;
+  utm_campaign?: string | null;
+  utm_content?: string | null;
+  utm_term?: string | null;
+  referrer?: string | null;
 }
 
 export interface Enquiry extends EnquirySummary {
