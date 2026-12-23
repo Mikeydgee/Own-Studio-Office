@@ -65,10 +65,10 @@ test('the CI release gate fails closed when the production env flag variable is 
 test('the release manifest records the approved rollout and promoted deployments', () => {
   const manifest = JSON.parse(read('ops/release-manifest.json'));
   assert.equal(manifest.productionBranch, 'main');
-  assert.equal(manifest.commit, '315111be4f6564e61e848b007821a86f029c0280');
-  assert.equal(manifest.liveSha, '315111be4f6564e61e848b007821a86f029c0280');
-  assert.equal(manifest.parentDeployment, 'dpl_4ejTDo55Ek4oKo3bLeKETfABJ2Qc');
-  assert.equal(manifest.candidateDeployment, 'dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs');
+  assert.equal(manifest.commit, 'a3a5499c34b60644bf07266d540a20359fcd9c96');
+  assert.equal(manifest.liveSha, 'a3a5499c34b60644bf07266d540a20359fcd9c96');
+  assert.equal(manifest.parentDeployment, 'dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs');
+  assert.equal(manifest.candidateDeployment, 'dpl_H4TvTEquKUE4DoE5WEMmpufkAVA9');
   assert.equal(manifest.promotionHold, false);
   assert.match(manifest.promotionDecision, /promoted/);
   assert.equal(manifest.signOff.status, 'approved');
@@ -77,7 +77,9 @@ test('the release manifest records the approved rollout and promoted deployments
   assert.ok(Number.isFinite(Date.parse(manifest.signOff.approvedAt)));
   assert.deepEqual(manifest.productionFlags, manifest.flagDefaults);
   assert.deepEqual(manifest.waivedMigrations, {});
-  for (const name of Object.keys(manifest.migrations).filter((entry) => entry.startsWith('20261219'))) {
+  for (const name of Object.keys(manifest.migrations).filter((entry) => entry.startsWith('20261219') || entry.startsWith('20261223'))) {
     assert.equal(manifest.appliedMigrations[name], manifest.migrations[name], name);
   }
+  assert.equal(manifest.appliedMigrations['20261223000100_response_deadline_alerts.sql'],
+    '7cbfbe201194ec02bb1f6b7a9b35498c965d2f5c2eb9f6ff3cd88da45fad989b');
 });
