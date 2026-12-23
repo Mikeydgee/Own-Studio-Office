@@ -65,10 +65,10 @@ test('the CI release gate fails closed when the production env flag variable is 
 test('the release manifest records the approved rollout and promoted deployments', () => {
   const manifest = JSON.parse(read('ops/release-manifest.json'));
   assert.equal(manifest.productionBranch, 'main');
-  assert.equal(manifest.commit, '49b9bd32f9182e0fbb49ac209490e27a4e88de66');
-  assert.equal(manifest.liveSha, '49b9bd32f9182e0fbb49ac209490e27a4e88de66');
-  assert.equal(manifest.parentDeployment, 'dpl_H4TvTEquKUE4DoE5WEMmpufkAVA9');
-  assert.equal(manifest.candidateDeployment, 'dpl_BjvgQ7DXMgqksEY27RRrAD9566Tt');
+  assert.equal(manifest.commit, '3d3e28265d209e447ff076316d838ac5cdfdb94c');
+  assert.equal(manifest.liveSha, '3d3e28265d209e447ff076316d838ac5cdfdb94c');
+  assert.equal(manifest.parentDeployment, 'dpl_BjvgQ7DXMgqksEY27RRrAD9566Tt');
+  assert.equal(manifest.candidateDeployment, 'dpl_GJL5dVRS2wx7rJYRZ3Km6TcyvVNY');
   assert.equal(manifest.promotionHold, false);
   assert.match(manifest.promotionDecision, /promoted/);
   assert.equal(manifest.signOff.status, 'approved');
@@ -88,4 +88,24 @@ test('the release manifest records the approved rollout and promoted deployments
     'a99d1c683a60e25b47f57215f161f3dd4ae54299c60855fb1f990282d3f3a474');
   assert.equal(manifest.appliedMigrations['20261223000400_usage_reservation_cleanup.sql'],
     'a9fbbd3cf8a8cd3dcd98176e302c19d90b3148718480d2a72ec570db47ea50e9');
+  assert.equal(manifest.appliedMigrations['20261223010100_booking_closures.sql'],
+    '3ac4ce00c7d03a078fc67a01a2a5c2eaea5490abf4bda92fbc80c16911a9b0cf');
+  assert.equal(manifest.appliedMigrations['20261223010200_booking_token_hash.sql'],
+    '78c65a911a0bc962f0ec63d4ad61085422b47f8c0768e1978521f2177791d33c');
+  assert.equal(manifest.appliedMigrations['20261223010400_booking_reschedule_service.sql'],
+    '0d5e578559ee46260a49099ab6dfbe89828dec5eecff06bf82f55919647c715c');
+  assert.equal(manifest.appliedMigrations['20261223020100_client_link_audit_soft_revoke.sql'],
+    'f06497d6f49cf7eac1d73d720a441dc76b14df2c4223233975b511f14f73d626');
+  assert.equal(manifest.appliedMigrations['20261223020200_client_decision_notices.sql'],
+    'c64903ac9e9ae2a467789bbd86d709b6eda985565f2cc1f5f343ca5b6615e5b2');
+  assert.equal(manifest.appliedMigrations['20261223030100_variation_impact_wiring.sql'],
+    'bf2d22fc1627d9cc9c806d0ae614cd02604564986775e7c0d696eeaaaf915e69');
+  assert.equal(manifest.appliedMigrations['20261223030200_content_evidence.sql'],
+    'bfbd2735f1aa2617d6c12f9ae579cadeee9a2ca15cb5f6dd051a4634d26e64c4');
+  assert.equal(manifest.appliedMigrations['20261223030300_enquiry_source_ingest.sql'],
+    '2e21fa433eeb5db976f9a87e61940cf9c476d2a5988d61f444aae476382fae88');
+  assert.equal(manifest.appliedMigrations['20261223040100_legacy_session_gate.sql'],
+    'ff01d5c8baf72cc0eb3aaa82bff962f41b9de30c1bf230f86b04b27adcb92f2d');
+  assert.equal(manifest.appliedMigrations['20261223040200_mail_api_scopes.sql'],
+    '298edc7651b5b585ad654a2852948e881d88085cb20971a84c93c9ddabe797cb');
 });
