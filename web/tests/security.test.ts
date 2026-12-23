@@ -471,11 +471,15 @@ test('staff accept or decline one requested reschedule with a real calendar and 
       outcome: string; starts_at: string | Date | null; calendar_event_id: string | null;
       mail_queued: boolean; request_id: string | null;
     };
-    // Start tomorrow so today's passed slots never reduce the fixture below 19.
-    const tomorrow = new Date();
-    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-    tomorrow.setUTCHours(0, 0, 0, 0);
-    const slots = bookingSlots(tomorrow);
+    // Start tomorrow and move past any bank-holiday window so the fixture has 19 slots.
+    const start = new Date();
+    start.setUTCDate(start.getUTCDate() + 1);
+    start.setUTCHours(0, 0, 0, 0);
+    let slots = bookingSlots(start);
+    for (let step = 0; step < 21 && slots.length < 19; step += 1) {
+      start.setUTCDate(start.getUTCDate() + 1);
+      slots = bookingSlots(start);
+    }
     assert.ok(slots.length >= 19, 'enough future booking slots');
     const token = {
       a: 'a'.repeat(64), b: 'b'.repeat(64), c: 'c'.repeat(64), d: 'd'.repeat(64),

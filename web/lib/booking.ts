@@ -1,3 +1,5 @@
+import { englandWalesHolidays } from './uk-bank-holidays.ts';
+
 export const BOOKING_KINDS = {
   consultation: 'Consultation',
   site_visit: 'Site visit'
@@ -89,12 +91,15 @@ function londonInstant(year: number, month: number, day: number, hour: number) {
   return guess;
 }
 
-// Weekday slots at 10:00 and 14:00 London time. A slot needs two hours' notice.
+// Weekday slots at 10:00 and 14:00 London time, excluding weekends and bank holidays.
+// A slot needs two hours' notice.
 export function bookingSlots(now = new Date(), days = BOOKING_DAYS): BookingSlot[] {
   const today = londonDateParts(now);
   const slots: BookingSlot[] = [];
   for (let offset = 0; offset < days; offset += 1) {
     const date = new Date(Date.UTC(today.year, today.month - 1, today.day + offset, 12));
+    const day = date.toISOString().slice(0, 10);
+    if (englandWalesHolidays.has(day)) continue;
     const weekday = date.getUTCDay();
     if (weekday === 0 || weekday === 6) continue;
     for (const hour of SLOT_HOURS) {
