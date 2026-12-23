@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mfaPath, requestedNext, safeNextPath, signInPath, withLocationHash } from '../lib/auth-next.ts';
+import { mfaPath, normalizeSignInEmail, requestedNext, safeNextPath, signInPath, withLocationHash } from '../lib/auth-next.ts';
 
 test('a deep link survives sign-in and MFA with its query string', () => {
   const target = '/projects/123?portal=created#client-portal';
@@ -24,6 +24,15 @@ test('off-site, auth-loop and API targets fall back to the home page', () => {
   assert.equal(safeNextPath('/growth next'), '/growth%20next');
   assert.equal(requestedNext('/sign-in?next=/growth'), '/');
   assert.equal(requestedNext('/mfa?next=//evil.example'), '/');
+});
+
+test('the verify step keeps a normalised email and use-another-email clears it', () => {
+  assert.equal(normalizeSignInEmail('  Alex@Example.COM '), 'alex@example.com');
+  assert.equal(normalizeSignInEmail('not-an-email'), null);
+  assert.equal(normalizeSignInEmail(''), null);
+  assert.equal(signInPath('/growth', 'sent', ' Alex@Example.COM '), '/sign-in?status=sent&next=%2Fgrowth&email=alex%40example.com');
+  assert.equal(signInPath('/growth', 'sent', 'bad'), '/sign-in?status=sent&next=%2Fgrowth');
+  assert.equal(signInPath('/growth'), '/sign-in?next=%2Fgrowth');
 });
 
 test('the browser fragment stays on the same validated page', () => {

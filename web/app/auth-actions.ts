@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../lib/access';
 import { safeNextPath, signInPath } from '../lib/auth-next';
-import { clientAddress, takeAuthAttempt, turnstileConfigured, verifyTurnstile } from '../lib/auth-throttle';
+import { clientAddress, takeAuthAttempt, THROTTLE_MESSAGE, turnstileConfigured, verifyTurnstile } from '../lib/auth-throttle';
 import { studioAuthConfigured } from '../lib/config';
 import { isEmail } from '../lib/studio';
 import { sessionClient } from '../lib/supabase';
@@ -29,8 +29,9 @@ export async function emailCode(form: FormData) {
   if (!isEmail(email)) redirect(signInPath(next, 'email'));
   const { client, rejected } = await guard('emailRequest', form);
   if (rejected) redirect(signInPath(next, rejected === 'limited' ? 'limited' : 'challenge'));
-  await client.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
-  redirect(signInPath(next, 'sent'));
+  const { error } = await client.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+  if (error) redirect(signInPath(next, 'unavailable', email));
+  redirect(signInPath(next, 'sent', email));
 }
 
 export async function verifyCode(form: FormData) {
@@ -38,11 +39,11 @@ export async function verifyCode(form: FormData) {
   if (!studioAuthConfigured()) redirect(signInPath(next));
   const email = String(form.get('email') ?? '').trim().toLowerCase();
   const token = String(form.get('token') ?? '').trim();
-  if (!isEmail(email) || !/^\d{6,10}$/.test(token)) redirect(signInPath(next, 'code'));
+  if (!isEmail(email) || !/^\d{6,10}$/.test(token)) redirect(signInPath(next, 'code', email));
   const { client, rejected } = await guard('emailVerify', form);
-  if (rejected) redirect(signInPath(next, rejected === 'limited' ? 'limited' : 'challenge'));
+  if (rejected) redirect(signInPath(next, rejected === 'limited' ? 'limited' : 'challenge', email));
   const { error } = await client.auth.verifyOtp({ email, token, type: 'email' });
-  if (error) redirect(signInPath(next, 'code'));
+  if (error) redirect(signInPath(next, 'code', email));
   redirect(next);
 }
 
@@ -52,6 +53,9 @@ export async function verifyFactor(form: FormData) {
   const factorId = String(form.get('factor') ?? '');
   const code = String(form.get('code') ?? '').trim();
   if (!/^\d{6}$/.test(code)) return { message: 'Enter the six-digit authenticator code.' };
+  const incoming = await headers();
+  const attempt = await takeAuthAttempt(db, 'mfaVerify', clientAddress((name) => incoming.get(name)));
+  if (attempt === 'limited') return { message: THROTTLE_MESSAGE };
   const { error } = await db.auth.mfa.challengeAndVerify({ factorId, code });
   if (error) return { message: 'The code could not be verified. Use the current code from your authenticator.' };
   redirect(next);
@@ -60,6 +64,9 @@ export async function verifyFactor(form: FormData) {
 export async function beginFactor() {
   const { db, aal } = await requireMember(false);
   if (aal === 'aal2') redirect('/');
+  const incoming = await headers();
+  const attempt = await takeAuthAttempt(db, 'mfaEnroll', clientAddress((name) => incoming.get(name)));
+  if (attempt === 'limited') return { message: THROTTLE_MESSAGE };
   const { data: list } = await db.auth.mfa.listFactors();
   if (!list || list.totp.length) return { message: 'Use your existing authenticator.' };
   for (const factor of list.all) {

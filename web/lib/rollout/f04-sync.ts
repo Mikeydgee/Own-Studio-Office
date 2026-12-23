@@ -1,3 +1,4 @@
+import { WorkerTimeoutError } from '../worker-health.ts';
 import { clampPageSize, isIsoDateTime, safeText, sha256 } from './shared.ts';
 
 export interface SyncRow {
@@ -164,6 +165,79 @@ export function syncPage(source: string, cursor: string | null | undefined, epoc
     completeness: checkpoint.completeness, checkpoint, skipped,
     duplicates: [...new Set(duplicates)], highWater, hasMore
   };
+}
+
+/**
+ * BQ-18: walk one source with a keyset cursor until complete or the page cap.
+ * A failed page keeps the previous cursor and marks the checkpoint partial.
+ * Every saved page advances the cursor, so rows past the first page are reached.
+ */
+export async function runSyncSource(
+  source: string,
+  previous: Partial<SyncCheckpoint> | null,
+  readPage: (afterId: string | null, limit: number) => Promise<SyncRow[]>,
+  saveCheckpoint: (checkpoint: SyncCheckpoint) => Promise<void>,
+  options: {
+    pageSize?: number; maxPages?: number; now?: () => string;
+    deadline?: number; nowMs?: () => number;
+  } = {}
+): Promise<{ rowsProcessed: number; pages: number; checkpoint: SyncCheckpoint; complete: boolean; changes: SyncChange[] }> {
+  const pageSize = clampPageSize(options.pageSize, 100);
+  const maxPages = Math.max(1, options.maxPages ?? 20);
+  const nowIso = options.now ?? (() => new Date().toISOString());
+  const nowMs = options.nowMs ?? Date.now;
+  const state: SyncCheckpoint = {
+    source, scanEpoch: '', highWater: null, lastAttemptAt: null, lastSuccessAt: null,
+    lastErrorCode: null, pagesProcessed: 0, revision: 0, completeness: 'unknown',
+    ...previous,
+    cursor: typeof previous?.cursor === 'string' && previous.cursor ? previous.cursor : null
+  };
+  state.scanEpoch = safeText(previous?.scanEpoch, 100) ?? nowIso();
+  const baseline = { ...state };
+  const changes: SyncChange[] = [];
+  let pages = 0;
+  let complete = false;
+  let checkpoint = baseline;
+  for (let index = 0; index < maxPages; index += 1) {
+    if (options.deadline !== undefined && nowMs() >= options.deadline) {
+      throw new WorkerTimeoutError('Rollout sync reached its time budget');
+    }
+    let rows: SyncRow[];
+    try {
+      rows = await readPage(checkpoint.cursor, pageSize);
+    } catch (error) {
+      const failed: SyncCheckpoint = {
+        ...checkpoint, lastAttemptAt: nowIso(), lastSuccessAt: checkpoint.lastSuccessAt,
+        lastErrorCode: error instanceof WorkerTimeoutError ? 'timeout' : 'page_read_failed',
+        completeness: 'partial'
+      };
+      await saveCheckpoint(failed);
+      throw error;
+    }
+    const page = syncPage(source, checkpoint.cursor, checkpoint.scanEpoch, {
+      rows, previous: checkpoint, now: nowIso(), pageSize
+    });
+    if (!page.ok) {
+      await saveCheckpoint(page.checkpoint);
+      throw new Error('Rollout sync page failed');
+    }
+    changes.push(...page.changes);
+    pages += 1;
+    const lastId = rows.length ? rows[rows.length - 1].id : null;
+    if (rows.length < pageSize) {
+      checkpoint = {
+        ...page.checkpoint, cursor: null, completeness: 'complete', lastErrorCode: null
+      };
+      complete = true;
+    } else {
+      checkpoint = {
+        ...page.checkpoint, cursor: lastId ?? checkpoint.cursor, completeness: 'partial', lastErrorCode: null
+      };
+    }
+    await saveCheckpoint(checkpoint);
+    if (complete) break;
+  }
+  return { rowsProcessed: changes.length, pages, checkpoint, complete, changes };
 }
 
 export type ReminderCycleState = 'open' | 'sent' | 'closed' | 'suppressed' | 'snoozed' | 'archived';

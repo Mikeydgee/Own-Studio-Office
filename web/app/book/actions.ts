@@ -1,6 +1,10 @@
 'use server';
 
+import { randomUUID } from 'node:crypto';
 import { workerConfigured } from '../../lib/config';
+import {
+  BOOKING_CONSENT_VERSION, bookingLeadRow, bookingTouchRow, parseBookingAttribution
+} from '../../lib/booking-attribution';
 import { googleCalendarConfig } from '../../lib/google-calendar';
 import { createBookingEvent } from '../../lib/calendar-booking';
 import {
@@ -29,9 +33,27 @@ export async function createBooking(_: BookingState, form: FormData): Promise<Bo
 
   const db = systemClient();
   const startsAt = new Date(input.slot).toISOString();
+  const nowIso = new Date().toISOString();
+  const attribution = parseBookingAttribution({
+    utmSource: value(form, 'utm_source'), utmMedium: value(form, 'utm_medium'),
+    utmCampaign: value(form, 'utm_campaign'), utmContent: value(form, 'utm_content'),
+    utmTerm: value(form, 'utm_term'), referrer: value(form, 'referrer'), landingPath: '/book'
+  }, nowIso);
   const { data: existing } = await db.from('studio_bookings').select('id')
     .eq('starts_at', startsAt).in('status', ['pending', 'confirmed']).maybeSingle();
   if (existing) return { ok: false, message: 'That time was just taken. Please choose another.' };
+
+  let campaignId: string | null = null;
+  if (attribution.campaign) {
+    const { data: campaigns, error: campaignError } = await db.from('studio_campaigns')
+      .select('id,name').limit(200);
+    if (!campaignError && Array.isArray(campaigns)) {
+      const match = campaigns.find((row: any) => String(row.id) === attribution.campaign
+        || String(row.name ?? '').toLowerCase() === attribution.campaign!.toLowerCase());
+      campaignId = match?.id ? String(match.id) : null;
+    }
+  }
+  const enquiryId = randomUUID();
 
   const { data: booking, error } = await db.from('studio_bookings').insert({
     name: input.name.slice(0, 120),
@@ -39,7 +61,11 @@ export async function createBooking(_: BookingState, form: FormData): Promise<Bo
     phone: input.phone || null,
     kind: input.kind,
     starts_at: startsAt,
-    notes: input.notes ? input.notes.slice(0, 2000) : null
+    notes: input.notes ? input.notes.slice(0, 2000) : null,
+    enquiry_id: enquiryId,
+    source: attribution.stored,
+    consent_at: nowIso,
+    consent_version: BOOKING_CONSENT_VERSION
   }).select('id,name,email,phone,kind,starts_at,notes').single();
   if (error || !booking) {
     return {
@@ -50,6 +76,21 @@ export async function createBooking(_: BookingState, form: FormData): Promise<Bo
     };
   }
 
+  // One Growth lead and one first-touch record per booking. Attribution
+  // failures are logged and never cancel a valid booking request.
+  const { error: leadError } = await db.from('studio_opportunities').insert(bookingLeadRow({
+    name: input.name, kind: input.kind, startsAt: booking.starts_at,
+    enquiryId, attribution, campaignId
+  }));
+  if (leadError) console.error('Studio Desk booking lead could not be saved');
+  else {
+    const touch = bookingTouchRow({ enquiryId, attribution, campaignId, observedAt: nowIso });
+    if (touch) {
+      const { error: touchError } = await db.from('studio_campaign_touch').insert(touch);
+      if (touchError) console.error('Studio Desk booking touch could not be saved');
+    }
+  }
+
   const label = BOOKING_KINDS[input.kind];
   const when = formatBookingDate(booking.starts_at);
   const detail = [
@@ -58,6 +99,7 @@ export async function createBooking(_: BookingState, form: FormData): Promise<Bo
     `Email: ${input.email}`,
     input.phone ? `Phone: ${input.phone}` : null,
     `Time: ${when} (Europe/London)`,
+    attribution.attributed ? `Source: ${attribution.note}` : null,
     input.notes ? `Note:\n${input.notes}` : null
   ].filter(Boolean).join('\n').slice(0, 8000);
 

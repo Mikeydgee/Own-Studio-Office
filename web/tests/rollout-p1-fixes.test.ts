@@ -8,7 +8,11 @@ import { refreshResponseObligations } from '../lib/rollout/f03-runner.ts';
 import { recheckResponse, upsertResponse } from '../lib/rollout/f03-response.ts';
 import { forecastMargin } from '../lib/rollout/f15-margin.ts';
 import { forecastCash } from '../lib/rollout/f21-cash.ts';
-import { reconcileMonth } from '../lib/rollout/f24-reconciliation.ts';
+import { reconcileMonth, mapAcceptedQuoteSchedules } from '../lib/rollout/f24-reconciliation.ts';
+import { runSyncSource } from '../lib/rollout/f04-sync.ts';
+import {
+  BOOKING_CONSENT_VERSION, bookingAttributionFields, bookingLeadRow, bookingTouchRow, parseBookingAttribution
+} from '../lib/booking-attribution.ts';
 import { reconciliationPeriodDate, saveReconciliationRun } from '../lib/rollout/f24-store.ts';
 import { anyUnhealthy, readRows } from '../lib/rollout/reads.ts';
 
@@ -408,10 +412,15 @@ test('BQ-14/UI-01 margin uses accepted fees and gates reads on error', async () 
   assert.deepEqual(fallback.context.fees, [{ id: 'q2', status: 'accepted', netPence: 45000, evidenceRef: 'proposal:b2:v1' }]);
 });
 
-test('UI-01 reconciliation sourceHealth covers all six sources and failed reads make the close provisional', async () => {
-  const tables = ['studio_income', 'studio_expenses', 'studio_sourcing_items', 'studio_cash_anchor', 'studio_client_promises', 'studio_finance_exception'];
-  const healthKeys = ['ledger', 'expenses', 'sourcing', 'anchors', 'promises', 'priorExceptions'];
-  const empty = () => Object.fromEntries(tables.map((table) => [table, [] as Row[]]));
+test('UI-01 reconciliation sourceHealth covers every source and failed reads make the close provisional', async () => {
+  const tables: Array<[string, string]> = [
+    ['studio_income', 'ledger'], ['studio_expenses', 'expenses'], ['studio_sourcing_items', 'sourcing'],
+    ['studio_cash_anchor', 'anchors'], ['studio_client_promises', 'promises'], ['studio_finance_exception', 'priorExceptions'],
+    ['studio_proposal_basis', 'acceptedQuotes'], ['studio_milestone_invoice_plans', 'acceptedQuotes'],
+    ['studio_milestone_invoice_items', 'acceptedQuotes']
+  ];
+  const healthKeys = ['ledger', 'expenses', 'sourcing', 'anchors', 'promises', 'priorExceptions', 'acceptedQuotes'];
+  const empty = () => Object.fromEntries(tables.map(([table]) => [table, [] as Row[]]));
   const healthy = await loadReconcileContext(asDb(new FakeDb(empty())), '2026-12', '2026-12-31');
   assert.equal(healthy.unavailable, false);
   assert.equal(healthy.incomplete, false);
@@ -422,12 +431,12 @@ test('UI-01 reconciliation sourceHealth covers all six sources and failed reads 
   assert.equal(close.state, 'complete');
   assert.equal(close.incomplete, false);
 
-  for (const [index, table] of tables.entries()) {
+  for (const [table, healthKey] of tables) {
     const db = new FakeDb(empty()).fail(table, 'select');
     const loaded = await loadReconcileContext(asDb(db), '2026-12', '2026-12-31');
     assert.equal(loaded.unavailable, true, table);
     assert.equal(loaded.incomplete, true, table);
-    assert.equal((loaded.context.sourceHealth as Record<string, boolean>)[healthKeys[index]], false, table);
+    assert.equal((loaded.context.sourceHealth as Record<string, boolean>)[healthKey], false, table);
     assert.equal(Object.values(loaded.context.sourceHealth).filter((value) => !value).length, 1, table);
     const result = reconcileMonth('2026-12', '2026-12-31', loaded.context);
     assert.equal(result.ok, true);
@@ -531,4 +540,237 @@ test('BQ-14/UI-01 attribution includes accepted income fees and marks a failed f
   assert.equal(failed.incomplete, true);
   assert.equal(failed.result.incomplete, true);
   assert.equal(failed.result.sourceHealth.enquiries, false);
+});
+
+test('J-19 booking attribution maps UTM and referrer without storing raw URLs or PII', () => {
+  const parsed = parseBookingAttribution({
+    utmSource: 'Instagram', utmMedium: 'social', utmCampaign: 'Winter Rooms',
+    referrer: 'https://www.instagram.com/p/abc?igsh=secret'
+  }, '2026-12-23T10:00:00.000Z');
+  assert.equal(parsed.channel, 'instagram');
+  assert.equal(parsed.attributed, true);
+  assert.equal(parsed.referrerHost, 'instagram.com');
+  assert.equal(parsed.campaign, 'Winter Rooms');
+  assert.equal(JSON.stringify(parsed.stored).includes('igsh'), false);
+  assert.equal(JSON.stringify(parsed.stored).includes('instagram.com/p'), false);
+  assert.equal(parsed.stored.source_channel, 'instagram');
+  assert.equal(BOOKING_CONSENT_VERSION, 'booking-consent-2026-12');
+  const fields = bookingAttributionFields({ utmSource: ' Instagram ', utmMedium: 'social', referrer: 'https://instagram.com/p/1?secret=1' });
+  assert.equal(fields.utm_source, 'Instagram');
+  assert.equal(fields.utm_medium, 'social');
+  assert.equal(fields.referrer.includes('?'), false, 'query strings are not carried into the form');
+
+  const lead = bookingLeadRow({
+    name: 'Sam', kind: 'consultation', startsAt: '2026-12-30T10:00:00.000Z',
+    enquiryId: 'lead-1', attribution: parsed, campaignId: 'camp1'
+  });
+  assert.equal(lead.channel, 'instagram');
+  assert.equal(lead.source_enquiry_id, 'lead-1');
+  assert.equal(lead.stage, 'new');
+  assert.equal(lead.campaign_id, 'camp1');
+  assert.equal(lead.next_on, '2026-12-30');
+  assert.match(lead.source_note, /Instagram/);
+  assert.match(lead.source_note, /Winter Rooms/);
+  const touch = bookingTouchRow({
+    enquiryId: 'lead-1', attribution: parsed, campaignId: 'camp1', observedAt: '2026-12-23T10:00:01.000Z'
+  });
+  assert.equal(touch?.channel, 'instagram');
+  assert.equal(touch?.basis, 'first_touch');
+  assert.equal(touch?.kind, 'social');
+  assert.equal(touch?.enquiry_id, 'lead-1');
+
+  const direct = parseBookingAttribution({ utmSource: '', utmMedium: '', utmCampaign: '', referrer: '' }, '2026-12-23T10:00:00.000Z');
+  assert.equal(direct.channel, 'website');
+  assert.equal(direct.attributed, false);
+  assert.equal(bookingTouchRow({ enquiryId: 'l', attribution: direct, observedAt: '2026-12-23T10:00:00Z' }), null);
+  const google = parseBookingAttribution({ utmSource: 'google', utmMedium: 'cpc', utmCampaign: 'Kitchens', referrer: '' }, '2026-12-23T10:00:00Z');
+  assert.equal(google.channel, 'google');
+  assert.equal(google.attributed, true);
+  const referral = parseBookingAttribution({ utmSource: '', referrer: 'https://www.houzz.co.uk/pro/studio' }, '2026-12-23T10:00:00Z');
+  assert.equal(referral.channel, 'referral');
+  assert.equal(referral.referrerHost, 'houzz.co.uk');
+  assert.equal(referral.attributed, true);
+});
+
+test('J-19 F28 counts booking-linked leads and consultations when the feed has no row', async () => {
+  const tables = () => ({
+    studio_enquiry_feed: [],
+    studio_opportunities: [{
+      id: 'o1', name: 'Sam', channel: 'instagram', stage: 'new', value_pence: null,
+      source_enquiry_id: 'lead-1', campaign_id: 'camp1', created_at: '2026-12-10T10:00:00Z'
+    }],
+    studio_bookings: [{
+      id: 'b1', name: 'Sam', email: 'sam@example.test', starts_at: '2026-12-15T10:00:00Z', status: 'pending',
+      task_id: null, enquiry_id: 'lead-1', created_at: '2026-12-10T10:00:05Z',
+      source: { channel: 'instagram', attributed: true }
+    }],
+    studio_income: [], studio_proposal_basis: [], studio_quote_documents: [], studio_projects: [],
+    studio_campaign_touch: [{
+      id: 't1', campaign_id: 'camp1', channel: 'instagram', enquiry_id: 'lead-1',
+      observed_at: '2026-12-10T10:00:05Z', basis: 'first_touch', kind: 'social',
+      source_code: 'instagram', previous_source: null, correction_reason: null
+    }],
+    studio_campaign_cost: [], studio_campaigns: [{ id: 'camp1', name: 'Winter', channel: 'instagram' }]
+  });
+  const loaded = await loadAttributionData(asDb(new FakeDb(tables())), '2026-12', '2026-12-20');
+  assert.equal(loaded.unavailable, false);
+  assert.equal(loaded.incomplete, false);
+  assert.equal(loaded.result.ok, true);
+  assert.equal(loaded.result.totals?.leads, 1);
+  assert.equal(loaded.result.totals?.consultations, 1);
+  assert.equal(loaded.result.totals?.qualified, 1);
+  const instagram = loaded.result.channels.find((row) => row.channel === 'instagram');
+  assert.equal(instagram?.leads, 1);
+  assert.equal(instagram?.consultations, 1);
+  assert.equal(loaded.result.totals?.knownSourceLeads, 1);
+
+  const failed = await loadAttributionData(asDb(new FakeDb(tables()).fail('studio_enquiry_feed', 'select')), '2026-12', '2026-12-20');
+  assert.equal(failed.incomplete, true);
+  assert.equal(failed.result.incomplete, true);
+  assert.equal(failed.result.sourceHealth.enquiries, false);
+  assert.equal(failed.unavailable, true);
+});
+
+test('BQ-13 close loads accepted quote schedules, milestone invoices and ledger movements from anchors', async () => {
+  const schedules = mapAcceptedQuoteSchedules({
+    incomes: [{
+      id: 'i1', project_id: 'p1', accepted_quote_id: 'q1', accepted_quote_version: 1,
+      accepted_milestone_sequence: 1, amount_pence: 40000, kind: 'invoice', voided_at: null
+    }],
+    bases: [{ id: 'b1', quote_id: 'q1', quote_version: 1, project_id: 'p1', total_pence: 100000, state: 'accepted' }],
+    plans: [{ quote_id: 'q1', quote_version: 1, project_id: 'p1' }],
+    items: [
+      { quote_id: 'q1', sequence: 1, due_on: '2026-12-01', amount_pence: 40000 },
+      { quote_id: 'q1', sequence: 2, due_on: '2027-01-15', amount_pence: 60000 }
+    ]
+  });
+  assert.equal(schedules.length, 1);
+  assert.equal(schedules[0].id, 'q1');
+  assert.equal(schedules[0].acceptedVersion, 1);
+  assert.equal(schedules[0].acceptedValuePence, 100000);
+  assert.equal(schedules[0].milestones?.length, 2);
+  assert.equal(schedules[0].milestones?.[0].dueOn, '2026-12-01');
+  assert.equal(schedules[0].milestones?.[0].amountPence, 40000);
+  assert.equal(schedules[0].milestones?.[0].invoiceId, 'i1', 'the live accepted invoice matches its milestone sequence');
+  assert.equal(schedules[0].milestones?.[1].invoiceId, null);
+
+  const milestoneOnly = mapAcceptedQuoteSchedules({
+    incomes: [],
+    bases: [{ id: 'b2', quote_id: 'q2', quote_version: 1, project_id: null, total_pence: 50000, state: 'accepted' }],
+    plans: [{ quote_id: 'q2', quote_version: 1, project_id: 'p2' }],
+    items: [{ quote_id: 'q2', sequence: 1, due_on: '2026-12-02', amount_pence: 50000 }]
+  });
+  assert.equal(milestoneOnly.length, 1);
+  assert.equal(milestoneOnly[0].milestones?.[0].invoiceId, null, 'no live invoice exposes the missing milestone');
+  assert.equal(milestoneOnly[0].acceptedValuePence, 50000);
+
+  const basisOnly = mapAcceptedQuoteSchedules({
+    incomes: [], items: [],
+    bases: [
+      { id: 'b3', quote_id: 'q3', quote_version: 1, project_id: null, total_pence: 70000, state: 'accepted' },
+      { id: 'b4', quote_id: 'q4', quote_version: 1, project_id: null, total_pence: 80000, state: 'accepted' },
+      { id: 'b-draft', quote_id: 'q5', quote_version: 1, project_id: null, total_pence: 90000, state: 'draft' }
+    ],
+    plans: [{ quote_id: 'q4', quote_version: 1, project_id: 'p4' }]
+  });
+  assert.equal(basisOnly.length, 2, 'accepted basis is used when no invoice or milestone schedule exists');
+  assert.equal(basisOnly.find((row) => row.id === 'q3')?.acceptedValuePence, 70000);
+  assert.equal(basisOnly.some((row) => row.id === 'q5'), false);
+
+  const tables = () => ({
+    studio_income: [
+      {
+        id: 'i1', project_id: 'p1', customer: 'Client', reference: 'INV-1', accepted_quote_id: 'q1',
+        accepted_quote_version: 1, accepted_milestone_sequence: 1, accepted_on: '2026-11-20',
+        amount_pence: 100000, kind: 'invoice', voided_at: null, issued_on: '2026-11-20',
+        due_on: '2026-12-01', status: 'part_paid',
+        movements: [{ id: 'm1', kind: 'payment', amount_pence: 40000, effective_on: '2026-12-05' }]
+      },
+      {
+        id: 'i2', project_id: 'p1', customer: 'Client', reference: 'INV-2', accepted_quote_id: null,
+        accepted_quote_version: null, accepted_milestone_sequence: null, amount_pence: 15000,
+        kind: 'invoice', voided_at: null, issued_on: '2026-12-15', due_on: '2026-12-20', status: 'paid',
+        movements: [{ id: 'm2', kind: 'payment', amount_pence: 15000, effective_on: '2026-12-21' }]
+      }
+    ],
+    studio_expenses: [{
+      id: 'x1', project_id: 'p1', supplier: 'Supplier', reference: 'EXP-1', amount_pence: 5000, vat_pence: 0,
+      document_date: '2026-12-10', paid_on: '2026-12-11', voided_at: null, status: 'paid'
+    }],
+    studio_sourcing_items: [],
+    studio_cash_anchor: [
+      { id: 'a0', as_of: '2026-11-30', balance_pence: 100000, reserve_pence: 0 },
+      { id: 'a1', as_of: '2026-12-31', balance_pence: 150000, reserve_pence: 0 }
+    ],
+    studio_client_promises: [], studio_finance_exception: [],
+    studio_proposal_basis: [{ id: 'b1', quote_id: 'q1', quote_version: 1, project_id: 'p1', total_pence: 100000, state: 'accepted' }],
+    studio_milestone_invoice_plans: [{ quote_id: 'q1', quote_version: 1, project_id: 'p1' }],
+    studio_milestone_invoice_items: [{ quote_id: 'q1', sequence: 1, due_on: '2026-12-01', amount_pence: 100000 }]
+  });
+  const loaded = await loadReconcileContext(asDb(new FakeDb(tables())), '2026-12', '2026-12-31');
+  assert.equal(loaded.unavailable, false);
+  assert.equal(loaded.incomplete, false);
+  assert.equal(loaded.context.acceptedQuotes?.length, 1);
+  assert.equal(loaded.context.acceptedQuotes?.[0].id, 'q1');
+  assert.equal(loaded.context.invoices?.find((row) => row.id === 'i1')?.quoteId, 'q1');
+  assert.deepEqual(loaded.context.openingBalance, { asOf: '2026-11-30', amountPence: 100000 });
+  assert.equal(loaded.context.closingBalancePence, 150000);
+  assert.equal(loaded.context.ledgerMovements?.length, 3);
+  assert.equal(loaded.context.ledgerMovements?.reduce((sum, row) => sum + row.amountPence, 0), 50000);
+  const close = reconcileMonth('2026-12', '2026-12-31', loaded.context);
+  assert.equal(close.ok, true);
+  assert.equal(close.state, 'complete');
+  assert.equal(close.exceptions.length, 0);
+  assert.equal(close.totals?.invoicedPence, 115000);
+  assert.equal(close.totals?.paidPence, 55000);
+  assert.equal(close.totals?.expensePence, 5000);
+
+  const failedQuotes = await loadReconcileContext(asDb(new FakeDb(tables()).fail('studio_proposal_basis', 'select')), '2026-12', '2026-12-31');
+  assert.equal(failedQuotes.incomplete, true);
+  assert.equal(failedQuotes.context.sourceHealth.acceptedQuotes, false);
+  assert.equal(reconcileMonth('2026-12', '2026-12-31', failedQuotes.context).state, 'provisional');
+});
+
+test('BQ-18 runSyncSource walks every page once and keeps the cursor on a failed page', async () => {
+  const rows = Array.from({ length: 250 }, (_, index) => ({
+    id: `row-${String(index + 1).padStart(4, '0')}`, updatedAt: '2026-12-01T00:00:00.000Z'
+  }));
+  const saved: Row[] = [];
+  const cursors: Array<string | null> = [];
+  const result = await runSyncSource('projects', null, async (afterId, limit) => {
+    cursors.push(afterId);
+    const start = rows.findIndex((row) => !afterId || row.id > afterId);
+    return start < 0 ? [] : rows.slice(start, start + limit);
+  }, async (checkpoint) => { saved.push({ ...checkpoint }); }, {
+    pageSize: 100, maxPages: 10, now: () => '2026-12-02T00:00:00.000Z'
+  });
+  assert.equal(result.complete, true);
+  assert.equal(result.pages, 3);
+  assert.equal(result.rowsProcessed, 250);
+  assert.deepEqual(cursors, [null, 'row-0100', 'row-0200']);
+  assert.equal(new Set(result.changes.map((change) => change.id)).size, 250);
+  assert.equal(saved.length, 3, 'each page saves a checkpoint; the short final page completes the scan');
+  assert.equal(saved[0].cursor, 'row-0100');
+  assert.equal(saved[0].completeness, 'partial');
+  assert.equal(saved[1].cursor, 'row-0200');
+  assert.equal(saved[1].completeness, 'partial');
+  assert.equal(saved[2].completeness, 'complete');
+  assert.equal(saved[2].cursor, null);
+
+  const failedSaved: Row[] = [];
+  let calls = 0;
+  await assert.rejects(runSyncSource('projects', null, async (afterId, limit) => {
+    calls += 1;
+    if (calls === 2) throw new Error('db read failed');
+    const start = rows.findIndex((row) => !afterId || row.id > afterId);
+    return rows.slice(start, start + limit);
+  }, async (checkpoint) => { failedSaved.push({ ...checkpoint }); }, {
+    pageSize: 100, maxPages: 10, now: () => '2026-12-02T00:00:00.000Z'
+  }), /db read failed/);
+  assert.equal(calls, 2);
+  assert.equal(failedSaved[0].cursor, 'row-0100');
+  assert.equal(failedSaved[0].completeness, 'partial');
+  assert.equal(failedSaved.at(-1)?.cursor, 'row-0100', 'a failed page keeps the last good cursor');
+  assert.equal(failedSaved.at(-1)?.completeness, 'partial');
+  assert.equal(failedSaved.at(-1)?.lastErrorCode, 'page_read_failed');
 });
