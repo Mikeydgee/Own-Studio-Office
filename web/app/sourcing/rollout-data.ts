@@ -1,7 +1,8 @@
 import type { sessionClient } from '../../lib/supabase';
-import { compareOffers, type OfferRequirement, type SupplierOffer } from '../../lib/rollout/f17-offers';
-import { assessSupply, type ProcurementWatchRow, type SupplyItem, type SupplySubstitution } from '../../lib/rollout/f19-procurement';
-import { londonToday } from '../../lib/rollout/shared';
+import { compareOffers, type OfferRequirement, type SupplierOffer } from '../../lib/rollout/f17-offers.ts';
+import { assessSupply, type ProcurementWatchRow, type SupplyItem, type SupplySubstitution } from '../../lib/rollout/f19-procurement.ts';
+import { anyUnhealthy, readRows } from '../../lib/rollout/reads.ts';
+import { londonToday } from '../../lib/rollout/shared.ts';
 
 type Db = Awaited<ReturnType<typeof sessionClient>>;
 
@@ -22,14 +23,18 @@ export async function loadOffersData(db: Db, today = londonToday(), requirementI
     db.from('studio_supplier_offer').select('*').order('created_at', { ascending: false }).limit(200),
     db.from('studio_offer_line').select('*').limit(1000)
   ]);
-  const items = (itemsResult.data ?? []).filter((row: any) => !row.voided_at);
+  const projectsRead = readRows<any>(projectsResult, 300);
+  const itemsRead = readRows<any>(itemsResult, 300);
+  const offersRead = readRows<any>(offersResult, 200);
+  const linesRead = readRows<any>(linesResult, 1000);
+  const items = itemsRead.rows.filter((row: any) => !row.voided_at);
   const linesByOffer = new Map<string, any[]>();
-  for (const line of linesResult.data ?? []) {
+  for (const line of linesRead.rows) {
     const list = linesByOffer.get(line.offer_id) ?? [];
     list.push(line);
     linesByOffer.set(line.offer_id, list);
   }
-  const offers: SupplierOffer[] = (offersResult.data ?? []).map((row: any) => ({
+  const offers: SupplierOffer[] = offersRead.rows.map((row: any) => ({
     id: row.id, projectId: row.project_id, supplierRef: row.supplier_ref,
     supplierName: row.supplier_name, documentHash: row.document_hash, revision: row.revision,
     currency: row.currency, expiresOn: row.expires_on, verified: row.status === 'verified',
@@ -55,11 +60,14 @@ export async function loadOffersData(db: Db, today = londonToday(), requirementI
   const projectOffers = requirement
     ? offers.filter((offer) => offer.projectId === requirement.projectId)
     : [];
-  const comparison = requirement && projectOffers.length
+  const unavailable = projectsRead.unavailable || itemsRead.unavailable || offersRead.unavailable || linesRead.unavailable;
+  const incomplete = unavailable || anyUnhealthy(projectsRead, itemsRead, offersRead, linesRead);
+  const comparison = !unavailable && requirement && projectOffers.length
     ? compareOffers(requirement.id, projectOffers, { asOf: today, requirement, offers: projectOffers })
     : null;
   return {
-    projects: projectsResult.data ?? [], items, offers, requirement, selectedItem, comparison
+    projects: projectsRead.rows, items, offers, requirement, selectedItem, comparison,
+    unavailable, incomplete
   };
 }
 
@@ -71,7 +79,10 @@ export async function loadSupplyData(db: Db, today = londonToday(), itemId?: str
     db.from('studio_procurement_watch').select('*').order('updated_at', { ascending: false }).limit(500),
     db.from('studio_sourcing_substitutions').select('*').limit(200)
   ]);
-  const items: SupplyItem[] = (itemsResult.data ?? []).filter((row: any) => !row.voided_at).map((row: any) => ({
+  const itemsRead = readRows<any>(itemsResult, 300);
+  const watchesRead = readRows<any>(watchesResult, 500);
+  const substitutionsRead = readRows<any>(substitutionsResult, 200);
+  const items: SupplyItem[] = itemsRead.rows.filter((row: any) => !row.voided_at).map((row: any) => ({
     id: row.id, projectId: row.project_id, termsRevision: row.terms_revision ?? 1,
     title: row.title, room: row.room, status: row.status, supplierName: row.supplier,
     neededOn: row.needed_on, expectedOn: row.expected_on, orderRef: row.order_ref,
@@ -83,22 +94,24 @@ export async function loadSupplyData(db: Db, today = londonToday(), itemId?: str
     costExposurePence: row.price_pence ? row.price_pence * (row.quantity ?? 1) : null,
     evidenceRef: `sourcing:${row.id}`
   }));
-  const watches: ProcurementWatchRow[] = (watchesResult.data ?? []).map((row: any) => ({
+  const watches: ProcurementWatchRow[] = watchesRead.rows.map((row: any) => ({
     id: row.id, itemId: row.item_id, termsRevision: row.terms_revision,
     riskKind: row.risk_kind, triggerOn: row.trigger_on, evidenceRef: row.evidence_ref,
     lastContact: row.last_contact, state: row.state
   }));
-  const substitutions: SupplySubstitution[] = (substitutionsResult.data ?? []).map((row: any) => ({
+  const substitutions: SupplySubstitution[] = substitutionsRead.rows.map((row: any) => ({
     id: row.id, originalItem: row.original_item, replacementItem: row.replacement_item,
     replacementTermsRevision: row.replacement_revision, approved: true, reason: row.reason
   }));
+  const unavailable = itemsRead.unavailable || watchesRead.unavailable || substitutionsRead.unavailable;
+  const incomplete = unavailable || anyUnhealthy(itemsRead, watchesRead, substitutionsRead);
   const selected = items.find((item) => item.id === itemId)
     ?? items.find((item) => ['ordered', 'approved'].includes(String(item.status ?? '').toLowerCase()))
     ?? items[0] ?? null;
-  const assessment = selected
+  const assessment = !unavailable && selected
     ? assessSupply(selected.id, selected.termsRevision, today, {
       item: selected, existing: watches, substitutions
     })
     : null;
-  return { items, watches, substitutions, selected, assessment };
+  return { items, watches, substitutions, selected, assessment, unavailable, incomplete };
 }

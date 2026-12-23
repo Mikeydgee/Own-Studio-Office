@@ -113,10 +113,11 @@ function FollowupCard({ item, today, state, preview }: {
   </article>;
 }
 
-export function FollowupsView({ rows, today, notice, unavailable, sample, heldMail, dueTotal, duePage = 1, owner, flags, obligations = [], aftercareCycles = [], referrals = [] }: {
+export function FollowupsView({ rows, today, notice, unavailable, sample, heldMail, dueTotal, duePage = 1, owner, flags, obligations = [], obligationsUnavailable = false, aftercareUnavailable = false, aftercareCycles = [], referrals = [] }: {
   rows: Followup[]; today: string; notice?: string; unavailable?: boolean; sample?: boolean;
   heldMail?: number | null; dueTotal?: number | null; duePage?: number; owner?: boolean;
   flags?: { F03: boolean; F26: boolean }; obligations?: Record<string, unknown>[];
+  obligationsUnavailable?: boolean; aftercareUnavailable?: boolean;
   aftercareCycles?: Record<string, unknown>[]; referrals?: Record<string, unknown>[];
 }) {
   const buckets = followupBuckets(rows, today);
@@ -148,6 +149,7 @@ export function FollowupsView({ rows, today, notice, unavailable, sample, heldMa
       <div className="panel-heading"><div><p className="eyebrow">F03 · First response</p><h2 id="response-due-title">Response deadlines</h2></div>
         <Link href="/enquiries" className="button secondary">Open enquiries</Link></div>
       {!flags?.F03 ? <p className="muted">F03 response obligations are not enabled.</p>
+        : obligationsUnavailable ? <p className="notice" role="alert">Response obligations could not be loaded. Refresh to try again.</p>
         : obligations.length ? <ul className="project-activity">{obligations.map((row) => <li key={String(row.enquiry_id)}>
           <Link className="text-link" href={`/enquiries?enquiry=${String(row.enquiry_id)}#response-panel`}>{String(row.enquiry_id).slice(0, 8)}</Link>
           {' · '}due {row.due_at ? new Date(String(row.due_at)).toLocaleString('en-GB', { timeZone: 'Europe/London' }) : 'manual triage'}
@@ -159,7 +161,8 @@ export function FollowupsView({ rows, today, notice, unavailable, sample, heldMa
     <section className="panel followup-panel" id="aftercare" aria-labelledby="aftercare-title">
       <div className="panel-heading"><div><p className="eyebrow">F26 · Aftercare</p><h2 id="aftercare-title">Aftercare, feedback and referrals</h2></div></div>
       {!flags?.F26 ? <p className="muted">F26 aftercare is not enabled.</p> : <>
-        {aftercareCycles.length > 0 ? <ul className="project-activity">{aftercareCycles.map((row) => <li key={String(row.id)}>
+        {aftercareUnavailable ? <p className="notice" role="alert">Aftercare cycles could not be loaded. Refresh to try again.</p>
+          : aftercareCycles.length > 0 ? <ul className="project-activity">{aftercareCycles.map((row) => <li key={String(row.id)}>
           Project {String(row.project_id).slice(0, 8)} · {String(row.state)} · anchor {String(row.anchor_on ?? '—')} · next check {String(row.next_check ?? '—')}
           {row.suspension_reason ? ` · ${String(row.suspension_reason)}` : ''}
         </li>)}</ul> : <p className="muted">No aftercare cycles yet. A six-week check-in and eight-week feedback invitation are planned from the accepted handover, or verified completion for legacy projects.</p>}

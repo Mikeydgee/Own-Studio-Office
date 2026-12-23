@@ -58,12 +58,12 @@ function TimelinePanel({ data, name, email }: {
   return <section className="panel" aria-labelledby="rollout-timeline-title">
     <div className="panel-heading">
       <div><p className="eyebrow">Client timeline · F08</p><h2 id="rollout-timeline-title">Ask Robin</h2></div>
-      <span className="status">{events.length} {events.length === 1 ? 'event' : 'events'}</span>
+      {!data.error && <span className="status">{events.length} {events.length === 1 ? 'event' : 'events'}</span>}
     </div>
     <div className="project-card-body">
       {data.error && <p className="notice" role="alert">Timeline records could not be loaded. Refresh to try again.</p>}
       {data.projects.length === 0
-        ? <p className="customer-hint">No projects are available for a scoped timeline yet.</p>
+        ? (data.error ? null : <p className="customer-hint">No projects are available for a scoped timeline yet.</p>)
         : <form action="/customers" method="get" className="stack">
           {name && <input type="hidden" name="name" value={name} />}
           {email && <input type="hidden" name="email" value={email} />}
@@ -120,7 +120,7 @@ function TimelinePanel({ data, name, email }: {
             {event.summary && <p>{event.summary}</p>}
           </div>
         </li>)}</ol>
-        : <p className="customer-hint">No timeline events in this scope yet.</p>}
+        : <p className="customer-hint">{data.error ? 'Timeline events could not be loaded. Refresh to try again.' : 'No timeline events in this scope yet.'}</p>}
       {data.timeline?.nextCursor && <p className="customer-hint">More records are available. Choose a project to narrow the timeline.</p>}
       {data.timeline?.ambiguousIdentities && data.timeline.ambiguousIdentities.length > 0 && <p className="customer-hint">
         Same-name clients are kept separate by project ID.
@@ -238,7 +238,7 @@ export default async function CustomerPage({ searchParams }: {
     </Shell>;
   }
 
-  const [projects, questions, followups, leads, enquiries, outbox, inbound] = await Promise.all([
+  const [projects, questions, followups, leads, feed, outbox, inbound] = await Promise.all([
     db.from('studio_projects')
       .select('id,title,project_type,client_name,status,current_stage,completed_on,updated_at')
       .order('updated_at', { ascending: false }).limit(200),
@@ -251,7 +251,7 @@ export default async function CustomerPage({ searchParams }: {
     db.from('studio_opportunities')
       .select('id,name,channel,stage,value_pence,contact_name,source_note,next_step,next_on,last_contact_on,lesson,outcome_on,campaign_id,source_enquiry_id,created_at,updated_at')
       .order('updated_at', { ascending: false }).limit(200),
-    getEnquiries().catch(() => []),
+    getEnquiries().then((rows) => ({ rows, ok: true })).catch(() => ({ rows: [], ok: false })),
     db.from('studio_outbox')
       .select('id,recipient,subject,body,status,failure_reason,delivery_status,approved_at,task_id')
       .order('approved_at', { ascending: false }).limit(200),
@@ -283,7 +283,7 @@ export default async function CustomerPage({ searchParams }: {
   const profile = buildCustomerProfile({
     name,
     email,
-    enquiries,
+    enquiries: feed.rows,
     projects: (projects.data ?? []) as CustomerProject[],
     questions: (questions.data ?? []) as StudioQuestion[],
     followups: (followups.data ?? []) as Followup[],
@@ -292,7 +292,7 @@ export default async function CustomerPage({ searchParams }: {
   }, today);
 
   const unavailable = Boolean(projects.error || questions.error || followups.error || leads.error
-    || outbox.error || inbound.error);
+    || outbox.error || inbound.error) || !feed.ok;
   const timelineData = await loadTimeline(profile.projects.map((project) => ({ id: project.id, title: project.title })));
 
   return <Shell active="customers" owner>

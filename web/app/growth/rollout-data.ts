@@ -1,7 +1,9 @@
 import type { sessionClient } from '../../lib/supabase';
-import { prepareCampaign, type CampaignProject } from '../../lib/rollout/f27-campaigns';
-import { attributeCohort } from '../../lib/rollout/f28-attribution';
-import { londonToday } from '../../lib/rollout/shared';
+import { loadAcceptedFees } from '../../lib/rollout/accepted-fees.ts';
+import { prepareCampaign, type CampaignProject } from '../../lib/rollout/f27-campaigns.ts';
+import { attributeCohort } from '../../lib/rollout/f28-attribution.ts';
+import { anyUnhealthy, readRows } from '../../lib/rollout/reads.ts';
+import { londonToday } from '../../lib/rollout/shared.ts';
 
 type Db = Awaited<ReturnType<typeof sessionClient>>;
 
@@ -14,7 +16,12 @@ export async function loadContentData(db: Db, today = londonToday(), projectId?:
     db.from('studio_asset_right').select('*').limit(500),
     db.from('studio_derivative').select('*').limit(500)
   ]);
-  const projects = projectsResult.data ?? [];
+  const projectsRead = readRows<any>(projectsResult, 300);
+  const packsRead = readRows<any>(packsResult, 50);
+  const variantsRead = readRows<any>(variantsResult, 300);
+  const rightsRead = readRows<any>(rightsResult, 500);
+  const derivativesRead = readRows<any>(derivativesResult, 500);
+  const projects = projectsRead.rows;
   const selectedProject = projects.find((row: any) => row.id === projectId) ?? projects[0] ?? null;
   const project: CampaignProject | null = selectedProject ? {
     id: selectedProject.id, title: selectedProject.title, status: selectedProject.status,
@@ -25,7 +32,7 @@ export async function loadContentData(db: Db, today = londonToday(), projectId?:
     approvedServices: [], approvedLocations: [], facts: [], beforeAfter: [], quotes: [], awards: [],
     visualReview: {}
   } : null;
-  const rights = (rightsResult.data ?? []).map((row: any) => ({
+  const rights = rightsRead.rows.map((row: any) => ({
     id: row.id, assetId: row.asset_id, assetHash: row.asset_hash, projectId: row.project_id,
     purpose: row.purpose, channel: row.channel, grantorRef: row.grantor_ref,
     licenceRef: row.licence_ref, evidenceRef: row.evidence_ref, allowedFrom: row.allowed_from,
@@ -33,13 +40,13 @@ export async function loadContentData(db: Db, today = londonToday(), projectId?:
     version: row.version, attribution: null, locationGranularity: null,
     blanketGrant: false, conflict: false, licenceExpiresOn: row.allowed_until
   }));
-  const derivatives = (derivativesResult.data ?? []).map((row: any) => ({
+  const derivatives = derivativesRead.rows.map((row: any) => ({
     id: row.id, parentId: row.parent_id, projectId: row.project_id, assetHash: row.asset_hash,
     metadataStripped: Boolean(row.metadata_stripped), reviewState: row.review_state,
     approvedBy: row.review_state === 'approved' ? 'owner' : null, rightsVersion: row.rights_version
   }));
-  const packs = packsResult.data ?? [];
-  const variants = variantsResult.data ?? [];
+  const packs = packsRead.rows;
+  const variants = variantsRead.rows;
   const existingPack = selectedProject
     ? packs.find((pack: any) => pack.project_id === selectedProject.id) ?? null
     : null;
@@ -56,25 +63,37 @@ export async function loadContentData(db: Db, today = londonToday(), projectId?:
       packId: existingPack?.id ?? null, existingPublications
     })
     : null;
-  return { projects, selectedProject, packs, variants, rights, derivatives, preview, rightsVersion, channels };
+  const unavailable = projectsRead.unavailable || packsRead.unavailable || variantsRead.unavailable
+    || rightsRead.unavailable || derivativesRead.unavailable;
+  const incomplete = unavailable || anyUnhealthy(projectsRead, packsRead, variantsRead, rightsRead, derivativesRead);
+  return {
+    projects, selectedProject, packs, variants, rights, derivatives, preview, rightsVersion, channels,
+    unavailable, incomplete
+  };
 }
 
 export async function loadAttributionData(db: Db, month: string, today = londonToday()) {
-  const [feedResult, opportunitiesResult, bookingsResult, quotesResult, touchesResult, costsResult, campaignsResult] = await Promise.all([
+  const [feedResult, opportunitiesResult, bookingsResult, acceptedFees, touchesResult, costsResult, campaignsResult] = await Promise.all([
     db.from('studio_enquiry_feed').select('id,reference,contact_name,email,enquiry_type,brief,status,received_at,company,account_status,account_match,recorded_at')
       .order('received_at', { ascending: false }).limit(1000),
     db.from('studio_opportunities').select('id,name,channel,stage,value_pence,source_enquiry_id,campaign_id,created_at').limit(500),
     db.from('studio_bookings').select('id,name,email,starts_at,status,task_id').limit(500),
-    db.from('studio_quote_documents').select('id,enquiry_id,version,total_pence,status,sent_on').limit(500),
+    loadAcceptedFees(db),
     db.from('studio_campaign_touch').select('*').order('observed_at', { ascending: false }).limit(1000),
     db.from('studio_campaign_cost').select('*').limit(500),
     db.from('studio_campaigns').select('id,name,channel').limit(200)
   ]);
-  const opportunities = opportunitiesResult.data ?? [];
-  const campaigns = campaignsResult.data ?? [];
+  const feedRead = readRows<any>(feedResult, 1000);
+  const opportunitiesRead = readRows<any>(opportunitiesResult, 500);
+  const bookingsRead = readRows<any>(bookingsResult, 500);
+  const touchesRead = readRows<any>(touchesResult, 1000);
+  const costsRead = readRows<any>(costsResult, 500);
+  const campaignsRead = readRows<any>(campaignsResult, 200);
+  const opportunities = opportunitiesRead.rows;
+  const campaigns = campaignsRead.rows;
   const oppByEnquiry = new Map(opportunities.map((row: any) => [row.source_enquiry_id, row]));
   const campaignChannel = new Map(campaigns.map((row: any) => [row.id, row.channel]));
-  const enquiries = (feedResult.data ?? []).map((row: any) => {
+  const enquiries = feedRead.rows.map((row: any) => {
     const opportunity: any = oppByEnquiry.get(row.id);
     return {
       id: row.id, receivedAt: row.received_at, status: row.status,
@@ -83,32 +102,42 @@ export async function loadAttributionData(db: Db, month: string, today = londonT
       campaignId: opportunity?.campaign_id ?? null
     };
   });
-  const bookings = (bookingsResult.data ?? []).map((row: any) => ({
+  const bookings = bookingsRead.rows.map((row: any) => ({
     id: row.id, enquiryId: null, status: row.status, startsAt: row.starts_at
   }));
-  const acceptedQuotes = (quotesResult.data ?? [])
-    .filter((row: any) => ['accepted', 'won'].includes(String(row.status ?? '').toLowerCase()))
-    .map((row: any) => ({
-      id: row.id, quoteId: row.id, enquiryId: row.enquiry_id, revision: row.version,
-      status: row.status, accepted: true, acceptedAt: row.sent_on,
-      netFeePence: row.total_pence, voided: false
-    }));
-  const touches = (touchesResult.data ?? []).map((row: any) => ({
+  const acceptedQuotes = acceptedFees.fees.map((fee) => ({
+    id: fee.id, quoteId: fee.quoteId, enquiryId: fee.enquiryId, revision: fee.revision,
+    status: fee.status, accepted: true, acceptedAt: fee.acceptedAt,
+    netFeePence: fee.netPence, voided: fee.voided
+  }));
+  const touches = touchesRead.rows.map((row: any) => ({
     id: row.id, campaignId: row.campaign_id, channel: row.channel, enquiryId: row.enquiry_id,
     observedAt: row.observed_at, basis: row.basis, kind: row.kind,
     sourceCode: row.source_code, previousSource: row.previous_source,
     correctionReason: row.correction_reason
   }));
-  const costs = (costsResult.data ?? []).map((row: any) => ({
+  const costs = costsRead.rows.map((row: any) => ({
     period: row.period, campaignId: row.campaign_id,
     channel: campaignChannel.get(row.campaign_id) ?? null, pence: Number(row.pence),
     evidenceRef: row.evidence_ref
   }));
+  const sourceHealth = {
+    enquiries: !feedRead.unavailable && !feedRead.capped,
+    opportunities: !opportunitiesRead.unavailable && !opportunitiesRead.capped,
+    bookings: !bookingsRead.unavailable && !bookingsRead.capped,
+    acceptedFees: !acceptedFees.unavailable && !acceptedFees.capped,
+    touches: !touchesRead.unavailable && !touchesRead.capped,
+    costs: !costsRead.unavailable && !costsRead.capped,
+    campaigns: !campaignsRead.unavailable && !campaignsRead.capped
+  };
   const result = attributeCohort(month, today, 'first_touch', {
     enquiries, bookings, opportunities: opportunities.map((row: any) => ({
       id: row.id, enquiryId: row.source_enquiry_id, stage: row.stage
     })),
-    acceptedQuotes, touches, costs, owner: true
+    acceptedQuotes, touches, costs, sourceHealth, owner: true
   });
-  return { result, campaigns, touches, costs, month };
+  const unavailable = feedRead.unavailable || opportunitiesRead.unavailable || bookingsRead.unavailable
+    || acceptedFees.unavailable || touchesRead.unavailable || costsRead.unavailable || campaignsRead.unavailable;
+  const incomplete = unavailable || Object.values(sourceHealth).some((available) => !available);
+  return { result, campaigns, touches, costs, month, unavailable, incomplete };
 }

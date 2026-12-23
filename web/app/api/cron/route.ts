@@ -16,7 +16,7 @@ import { sendWebhook } from '../../../lib/webhook';
 import { runTask } from '../../../lib/worker';
 import { draftStep, drainWorker, trackWork, workerFailures } from '../../../lib/worker-run';
 import { syncPage, planReminderCycles } from '../../../lib/rollout/f04-sync';
-import { upsertResponse } from '../../../lib/rollout/f03-response';
+import { refreshResponseObligations } from '../../../lib/rollout/f03-runner';
 import { planAftercare } from '../../../lib/rollout/f26-aftercare';
 
 export const dynamic = 'force-dynamic';
@@ -92,26 +92,6 @@ async function refreshReminderCycles(db: StudioDb) {
   return count;
 }
 
-async function refreshResponseObligations(db: StudioDb) {
-  const { data: feed } = await db.from('studio_enquiry_feed').select('id,received_at').not('received_at', 'is', null).order('received_at', { ascending: false }).limit(50);
-  let count = 0;
-  for (const row of (feed ?? []) as Array<{ id: string; received_at: string }>) {
-    const { data: existing } = await db.from('studio_response_obligation').select('id').eq('enquiry_id', row.id).maybeSingle();
-    if (existing) continue;
-    const result = upsertResponse(row.id, `cron:${row.id}`, 'london-09-17', { receivedAt: row.received_at, now: new Date().toISOString() });
-    if (!result.ok || !result.obligation?.dueAt) continue;
-    const obligation = result.obligation;
-    const { error } = await db.from('studio_response_obligation').insert({
-      enquiry_id: row.id, received_at: obligation.receivedAt, due_at: obligation.dueAt, assignee: obligation.assignee,
-      calendar_id: obligation.calendarId, calendar_version: obligation.calendarVersion, urgent: obligation.urgent,
-      state: obligation.state, acknowledged_at: obligation.acknowledgedAt, first_response_at: obligation.firstResponseAt,
-      evidence_ref: obligation.evidenceRef, exclusion_reason: obligation.exclusionReason, revision: obligation.revision
-    });
-    if (!error) count += 1;
-  }
-  return count;
-}
-
 async function refreshProcurementWatch(db: StudioDb, today: string) {
   const { data: items } = await db.from('studio_sourcing_items').select('id,terms_revision,expected_on,status').not('expected_on', 'is', null).lt('expected_on', today).limit(25);
   let count = 0;
@@ -166,7 +146,8 @@ async function refreshAftercareCycles(db: StudioDb, today: string) {
 
 async function runRolloutJobs(db: StudioDb, today: string) {
   const counts = await Promise.all([
-    syncRolloutCheckpoints(db), refreshReminderCycles(db), refreshResponseObligations(db),
+    syncRolloutCheckpoints(db), refreshReminderCycles(db),
+    refreshResponseObligations(db, new Date().toISOString()).then((result) => result.created + result.updated),
     refreshProcurementWatch(db, today), refreshCollections(db, today), refreshAftercareCycles(db, today)
   ]);
   return counts.reduce((sum, value) => sum + value, 0);

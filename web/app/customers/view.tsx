@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import {
-  ArrowRight, BriefcaseBusiness, Inbox, Mail, MessageCircleQuestion, Search, Send, Sparkles, TrendingUp
+  ArrowRight, BriefcaseBusiness, CircleAlert, Inbox, Mail, MessageCircleQuestion, Search, Send, Sparkles, TrendingUp
 } from 'lucide-react';
 import { followupDueText, followupReasons } from '../../lib/followups';
 import { formatPounds, isOpenStage } from '../../lib/growth';
@@ -142,7 +142,11 @@ export function CustomerView({ profile, today, unavailable, emailNotice, searchP
       {emailNotices[emailNotice]}
     </p>}
 
-    {profile.nextStep ? <Link className="customer-next" href={profile.nextStep.href} data-tone={profile.nextStep.tone}>
+    {unavailable ? <div className="customer-next" data-tone="review">
+      <span className="customer-next-icon"><CircleAlert size={18} aria-hidden /></span>
+      <span className="customer-next-copy"><small>Next best action</small><strong>Next best action is unavailable.</strong>
+        <span>Some customer records could not be loaded. Refresh to try again.</span></span>
+    </div> : profile.nextStep ? <Link className="customer-next" href={profile.nextStep.href} data-tone={profile.nextStep.tone}>
       <span className="customer-next-icon"><ArrowRight size={18} aria-hidden /></span>
       <span className="customer-next-copy">
         <small>Next best action</small>
@@ -156,18 +160,18 @@ export function CustomerView({ profile, today, unavailable, emailNotice, searchP
         <span>This customer is up to date. A check-in will appear here when it is due.</span></span>
     </div>}
 
-    <dl className="growth-figures customer-figures">
+    {!unavailable && <dl className="growth-figures customer-figures">
       <div className="growth-figure"><dt>Enquiries</dt><dd>{profile.enquiries.length}</dd><small>From the website</small></div>
       <div className="growth-figure"><dt>Projects</dt><dd>{profile.projects.length}</dd><small>{activeProjects.length} still open</small></div>
       <div className="growth-figure" data-tone={waiting.length ? 'lost' : undefined}><dt>Questions waiting</dt><dd>{waiting.length}</dd><small>{waiting.length ? 'Needs your answer' : 'All answered'}</small></div>
       <div className="growth-figure" data-tone={due.length ? 'lost' : 'won'}><dt>Follow-ups due</dt><dd>{due.length}</dd><small>{due.length ? 'Contact them today' : 'Nothing due today'}</small></div>
       <div className="growth-figure"><dt>Leads</dt><dd>{openLeads.length}</dd><small>{recentWins.length ? `${recentWins.length} won` : 'No wins yet'}</small></div>
-    </dl>
+    </dl>}
 
     <section className="panel email-thread-panel" id="email-thread" aria-labelledby="email-thread-title">
       <div className="panel-heading">
         <div><p className="eyebrow">Client email</p><h2 id="email-thread-title">One conversation</h2></div>
-        <span className="status">{profile.emails.length} {profile.emails.length === 1 ? 'message' : 'messages'}</span>
+        {!unavailable && <span className="status">{profile.emails.length} {profile.emails.length === 1 ? 'message' : 'messages'}</span>}
       </div>
       {profile.emails.length ? <ol className="email-thread">
         {profile.emails.map((message) => <li className="email-message" data-direction={message.direction} key={message.id}>
@@ -179,7 +183,7 @@ export function CustomerView({ profile, today, unavailable, emailNotice, searchP
           <details><summary>Read the message</summary><p>{message.body}</p></details>
           <small className="muted">{emailState(message)}</small>
         </li>)}
-      </ol> : <p className="customer-hint">No emails yet. Inbound client replies and replies queued here appear in this thread.</p>}
+      </ol> : <p className="customer-hint">{unavailable ? 'Emails could not be loaded. Refresh to try again.' : 'No emails yet. Inbound client replies and replies queued here appear in this thread.'}</p>}
       {profile.email && <form action={replyToCustomer} className="email-reply stack">
         <input type="hidden" name="email" value={profile.email} />
         <input type="hidden" name="name" value={profile.name} />
@@ -197,7 +201,7 @@ export function CustomerView({ profile, today, unavailable, emailNotice, searchP
       <section className="panel customer-timeline-panel" aria-labelledby="customer-timeline-title">
         <div className="panel-heading">
           <div><p className="eyebrow">Everything in one place</p><h2 id="customer-timeline-title">The story so far</h2></div>
-          <span className="status">{profile.timeline.length} {profile.timeline.length === 1 ? 'record' : 'records'}</span>
+          {!unavailable && <span className="status">{profile.timeline.length} {profile.timeline.length === 1 ? 'record' : 'records'}</span>}
         </div>
         {hasAny ? <ol className="customer-timeline">
           {profile.timeline.map((item) => <li className="customer-item" data-kind={item.kind} key={item.id}>
@@ -211,7 +215,11 @@ export function CustomerView({ profile, today, unavailable, emailNotice, searchP
               <p>{item.detail}</p>
             </div>
           </li>)}
-        </ol> : <div className="customer-empty customer-empty-inline">
+        </ol> : unavailable ? <div className="customer-empty customer-empty-inline">
+          <span className="customer-empty-icon"><CircleAlert size={20} aria-hidden /></span>
+          <div><h3>Records could not be loaded.</h3>
+            <p>Some customer records could not be loaded. Refresh to try again.</p></div>
+        </div> : <div className="customer-empty customer-empty-inline">
           <span className="customer-empty-icon"><Inbox size={20} aria-hidden /></span>
           <div><h3>No records for this customer yet.</h3>
             <p>When an enquiry, question, project or lead arrives, it will appear here.</p></div>
@@ -243,7 +251,7 @@ export function CustomerView({ profile, today, unavailable, emailNotice, searchP
                 <span>{project.project_type} · {stages[project.current_stage]?.[0] ?? 'In progress'}</span>
                 <small>{project.status === 'paused' ? 'Paused' : 'Active project'}</small>
               </li>)}
-            </ul> : <p className="customer-hint">No open project or lead. The next enquiry can start here.</p>}
+            </ul> : <p className="customer-hint">{unavailable ? 'Open work could not be loaded. Refresh to try again.' : 'No open project or lead. The next enquiry can start here.'}</p>}
           </div>
         </section>
 
@@ -260,7 +268,7 @@ export function CustomerView({ profile, today, unavailable, emailNotice, searchP
                 <span>{followupDueText(item.due_on, today)}</span>
                 <small>{item.detail}</small>
               </li>)}
-            </ul> : <p className="customer-hint">No question or follow-up is waiting. Good work.</p>}
+            </ul> : <p className="customer-hint">{unavailable ? 'Questions and follow-ups could not be loaded. Refresh to try again.' : 'No question or follow-up is waiting. Good work.'}</p>}
           </div>
         </section>
       </aside>
