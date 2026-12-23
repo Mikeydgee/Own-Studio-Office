@@ -1,12 +1,12 @@
 {
   "version": 1,
   "productionBranch": "main",
-  "commit": "31f83386369429c77b608a68f2e303684b80e199",
-  "liveSha": "31f83386369429c77b608a68f2e303684b80e199",
-  "parentDeployment": "dpl_J7Vab4CeGPqPRkFmemBcdMAGiKMV",
-  "candidateDeployment": "dpl_Hxb8VQtbN4Rwtv27CZ2pkSsNTgYT",
+  "commit": "315111be4f6564e61e848b007821a86f029c0280",
+  "liveSha": "315111be4f6564e61e848b007821a86f029c0280",
+  "parentDeployment": "dpl_4ejTDo55Ek4oKo3bLeKETfABJ2Qc",
+  "candidateDeployment": "dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs",
   "promotionHold": false,
-  "promotionDecision": "promoted on 2026-12-22: production deployment dpl_Hxb8VQtbN4Rwtv27CZ2pkSsNTgYT built from main@31f83386 with all 141 migrations applied and F01-F28 live now serves own-studio-desk.vercel.app; earlier production deployments dpl_J7Vab4CeGPqPRkFmemBcdMAGiKMV (main@6c89fa8d), dpl_GNsSh6uPZK9FcbZBe2Hu2um337hJ (main@29f92108), dpl_HarSCfBhVLsgGbZdZzaqsXqyhZoq (own/followup-release@29f92108), dpl_AErMZYjzKkTKZj7bkdnr4xYGQDUg (b22f525b), dpl_B2uBdtzW7TmzhQA45HUu8JZheqBs (bc8ac733) and dpl_DiBWucUZ4GRyHZh4WPnxPpG9skrs (761f8a59) kept for rollback",
+  "promotionDecision": "promoted on 2026-12-23: production deployment dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs built from main@315111be with all 142 migrations applied and F01-F28 live now serves own-studio-desk.vercel.app; includes bank-holiday booking exclusion and owner approval source transitions; previous deployments dpl_4ejTDo55Ek4oKo3bLeKETfABJ2Qc (main@258b5157), dpl_GUvfkatGm2W8WCwvt3P2v3xjXEdk (main@66c6d282), dpl_Hxb8VQtbN4Rwtv27CZ2pkSsNTgYT (main@31f83386), dpl_J7Vab4CeGPqPRkFmemBcdMAGiKMV (main@6c89fa8d) and dpl_GNsSh6uPZK9FcbZBe2Hu2um337hJ (main@29f92108) kept for rollback",
   "baselineMigration": "20261218085500_owner_saved_client_search.sql",
   "appliedMigrations": {
     "20261208214334_studio_desk.sql": "f9b29015b2b541042a0d83c661a5b8860c0c47bd9ab5f2fc5cbe07d359d063a8",
