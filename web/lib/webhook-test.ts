@@ -1,4 +1,5 @@
-import { webhookEndpointProblem, webhookHeaders } from './webhook-events.ts';
+import { webhookHeaders } from './webhook-events.ts';
+import { webhookTargetProblem, type WebhookResolver } from './webhook-target.ts';
 import { webhookSignature, webhookSignatureV2 } from './webhook-signature.ts';
 
 /** The test request must finish quickly, so the page never waits long. */
@@ -42,6 +43,7 @@ export async function sendWebhookTest(input: {
   fetcher?: typeof fetch;
   allowLocal?: boolean;
   now?: number;
+  resolver?: WebhookResolver;
 }): Promise<WebhookTestResult> {
   const fetcher = input.fetcher ?? fetch;
   const allowLocal = input.allowLocal ?? process.env.NODE_ENV !== 'production';
@@ -70,7 +72,7 @@ export async function sendWebhookTest(input: {
     }
   };
 
-  const problem = webhookEndpointProblem(target.endpoint_url, allowLocal);
+  const problem = await webhookTargetProblem(target.endpoint_url, allowLocal, input.resolver);
   if (problem) {
     const logged = await record(false, null, problem);
     return {
@@ -92,6 +94,7 @@ export async function sendWebhookTest(input: {
   try {
     const response = await fetcher(target.endpoint_url, {
       method: 'POST',
+      redirect: 'manual',
       headers: webhookHeaders({
         timestamp, signature, signatureV2, event: 'webhook.test', delivery: target.delivery_id
       }),

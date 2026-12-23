@@ -1,6 +1,7 @@
 import type { sessionClient } from '../../lib/supabase';
 import { loadAcceptedFees } from '../../lib/rollout/accepted-fees.ts';
 import { reviewDebt, type CollectionInvoice, type CollectionStep } from '../../lib/rollout/f22-collections.ts';
+import { mapAcceptedQuoteSchedules } from '../../lib/rollout/f24-reconciliation.ts';
 import { anyUnhealthy, readRows, readOne } from '../../lib/rollout/reads.ts';
 import { londonToday } from '../../lib/rollout/shared.ts';
 
@@ -195,28 +196,36 @@ export async function loadCollectionsData(db: Db, today = londonToday()) {
 }
 
 export async function loadReconcileContext(db: Db, period: string, cutoff: string) {
-  const [incomes, expenses, sourcing, anchors, promises, priorExceptions] = await Promise.all([
+  const [incomes, expenses, sourcing, anchors, promises, priorExceptions, basisRows, milestonePlans, milestoneItems] = await Promise.all([
     db.from('studio_income').select(`id,project_id,customer,reference,kind,status,amount_pence,paid_pence,credit_pence,
-      issued_on,due_on,voided_at,
+      issued_on,due_on,voided_at,accepted_quote_id,accepted_quote_version,accepted_milestone_sequence,
       movements:studio_income_movements!studio_income_movements_income_id_fkey(id,kind,amount_pence,effective_on,reverses_id)`)
       .limit(500),
-    db.from('studio_expenses').select('id,project_id,sourcing_item_id,supplier,reference,document_date,amount_pence,vat_pence,status,receipt_url,voided_at')
+    db.from('studio_expenses').select('id,project_id,sourcing_item_id,supplier,reference,document_date,paid_on,amount_pence,vat_pence,status,receipt_url,voided_at')
       .limit(500),
     db.from('studio_sourcing_items').select('id,project_id,title,price_pence,quantity,status,order_ref,committed_on,terms_revision,voided_at')
       .limit(500),
-    db.from('studio_cash_anchor').select('as_of,balance_pence').order('as_of', { ascending: false }).limit(1),
+    db.from('studio_cash_anchor').select('as_of,balance_pence').order('as_of', { ascending: false }).limit(500),
     db.from('studio_client_promises').select('id,project_id,title,due_on,state,evidence').limit(300),
     db.from('studio_finance_exception').select('rule,source_refs,state,material_hash,reviewer,expires_at,resolution_note')
-      .order('updated_at', { ascending: false }).limit(500)
+      .order('updated_at', { ascending: false }).limit(500),
+    db.from('studio_proposal_basis').select('id,quote_id,quote_version,project_id,total_pence,state,supersedes_id')
+      .eq('state', 'accepted').limit(500),
+    db.from('studio_milestone_invoice_plans').select('quote_id,project_id,quote_version').limit(500),
+    db.from('studio_milestone_invoice_items').select('quote_id,sequence,amount_pence,due_on').limit(500)
   ]);
   const incomesRead = readRows<any>(incomes, 500);
   const expensesRead = readRows<any>(expenses, 500);
   const sourcingRead = readRows<any>(sourcing, 500);
-  const anchorsRead = readRows<any>(anchors, 1);
+  const anchorsRead = readRows<any>(anchors, 500);
   const promisesRead = readRows<any>(promises, 300);
   const priorRead = readRows<any>(priorExceptions, 500);
+  const basisRead = readRows<any>(basisRows, 500);
+  const plansRead = readRows<any>(milestonePlans, 500);
+  const itemsRead = readRows<any>(milestoneItems, 500);
   const invoices = incomesRead.rows.map((row: any) => ({
-    id: row.id, reference: row.reference, projectId: row.project_id, customer: row.customer,
+    id: row.id, reference: row.reference, quoteId: row.accepted_quote_id ?? null,
+    projectId: row.project_id, customer: row.customer,
     amountPence: row.amount_pence, issuedOn: row.issued_on, dueOn: row.due_on,
     status: row.status, voided: Boolean(row.voided_at)
   }));
@@ -235,7 +244,39 @@ export async function loadReconcileContext(db: Db, period: string, cutoff: strin
     receiptRef: row.receipt_url ? 'receipt' : null, receiptUrl: row.receipt_url,
     documentDate: row.document_date, status: row.status, voided: Boolean(row.voided_at)
   }));
-  const openingRow = anchorsRead.rows[0] ?? null;
+  const periodStart = /^\d{4}-\d{2}$/.test(period) ? `${period}-01` : period;
+  const usableAnchors = anchorsRead.rows
+    .filter((row: any) => typeof row.as_of === 'string' && row.as_of <= cutoff)
+    .sort((a: any, b: any) => String(b.as_of).localeCompare(String(a.as_of)));
+  const openingRow = usableAnchors.find((row: any) => row.as_of <= periodStart) ?? usableAnchors[0] ?? null;
+  const closingRow = openingRow ? usableAnchors.find((row: any) => row.as_of > openingRow.as_of) ?? null : null;
+  const movementEnd = closingRow?.as_of ?? cutoff;
+  const ledgerMovements = incomesRead.unavailable || expensesRead.unavailable || !openingRow ? undefined
+    : [
+      ...incomesRead.rows.flatMap((row: any) => (row.movements ?? []).flatMap((movement: any) => {
+        const kind = String(movement.kind ?? '');
+        const effectiveOn = typeof movement.effective_on === 'string' ? movement.effective_on : null;
+        const amount = Number(movement.amount_pence);
+        if (!effectiveOn || effectiveOn <= openingRow.as_of || effectiveOn > movementEnd || !Number.isFinite(amount)) return [];
+        if (kind === 'credit') return [];
+        return [{
+          id: String(movement.id), sourceKey: `payment:${movement.id}`,
+          amountPence: kind === 'refund' ? -amount : amount, effectiveOn, reference: row.reference ?? null
+        }];
+      })),
+      ...expensesRead.rows.flatMap((row: any) => {
+        if (row.voided_at || String(row.status ?? '').toLowerCase() !== 'paid') return [];
+        const paidOn = typeof row.paid_on === 'string' ? row.paid_on : null;
+        if (!paidOn || paidOn <= openingRow.as_of || paidOn > movementEnd) return [];
+        return [{
+          id: String(row.id), sourceKey: `expense:${row.id}`,
+          amountPence: -Number(row.amount_pence ?? 0), effectiveOn: paidOn, reference: row.reference ?? null
+        }];
+      })
+    ];
+  const acceptedQuotes = mapAcceptedQuoteSchedules({
+    incomes: incomesRead.rows, bases: basisRead.rows, plans: plansRead.rows, items: itemsRead.rows
+  });
   const promiseRows = promisesRead.rows.map((row: any) => ({
     id: row.id, projectId: row.project_id, title: row.title, dueOn: row.due_on,
     state: row.state, evidenceRef: row.evidence ? 'evidence' : null
@@ -255,15 +296,20 @@ export async function loadReconcileContext(db: Db, period: string, cutoff: strin
     sourcing: !sourcingRead.unavailable && !sourcingRead.capped,
     anchors: !anchorsRead.unavailable && !anchorsRead.capped,
     promises: !promisesRead.unavailable && !promisesRead.capped,
-    priorExceptions: !priorRead.unavailable && !priorRead.capped
+    priorExceptions: !priorRead.unavailable && !priorRead.capped,
+    acceptedQuotes: !basisRead.unavailable && !basisRead.capped && !plansRead.unavailable && !plansRead.capped
+      && !itemsRead.unavailable && !itemsRead.capped
   };
   const unavailable = incomesRead.unavailable || expensesRead.unavailable || sourcingRead.unavailable
-    || anchorsRead.unavailable || promisesRead.unavailable || priorRead.unavailable;
+    || anchorsRead.unavailable || promisesRead.unavailable || priorRead.unavailable
+    || basisRead.unavailable || plansRead.unavailable || itemsRead.unavailable;
   const incomplete = Object.values(sourceHealth).some((available) => !available);
   return {
     context: {
-      invoices, payments, supplierOrders, expenses: expenseRows,
+      invoices, payments, supplierOrders, expenses: expenseRows, acceptedQuotes,
       openingBalance: openingRow ? { asOf: openingRow.as_of, amountPence: openingRow.balance_pence } : null,
+      closingBalancePence: closingRow ? Number(closingRow.balance_pence) : undefined,
+      ledgerMovements,
       promises: promiseRows, priorExceptions: prior,
       sourceHealth,
       owner: true, now: `${cutoff}T12:00:00.000Z`

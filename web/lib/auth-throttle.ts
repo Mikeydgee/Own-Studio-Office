@@ -4,7 +4,9 @@ export const AUTH_LIMITS = {
   emailRequest: { limit: 5, windowSeconds: 600 },
   emailVerify: { limit: 10, windowSeconds: 600 },
   passkeyOptions: { limit: 20, windowSeconds: 600 },
-  passkeyVerify: { limit: 20, windowSeconds: 600 }
+  passkeyVerify: { limit: 20, windowSeconds: 600 },
+  mfaVerify: { limit: 10, windowSeconds: 600 },
+  mfaEnroll: { limit: 10, windowSeconds: 600 }
 } as const;
 
 export type AuthAction = keyof typeof AUTH_LIMITS;

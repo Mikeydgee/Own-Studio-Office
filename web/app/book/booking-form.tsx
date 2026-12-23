@@ -4,7 +4,19 @@ import { useActionState } from 'react';
 import type { BookingSlot, BookingState } from '../../lib/booking';
 import { createBooking } from './actions';
 
-export function BookingForm({ slots }: { slots: BookingSlot[] }) {
+interface BookingAttributionFields {
+  utm_source?: string;
+  utm_medium?: string;
+  utm_campaign?: string;
+  utm_content?: string;
+  utm_term?: string;
+  referrer?: string;
+}
+
+export function BookingForm({ slots, attribution = {} }: {
+  slots: BookingSlot[];
+  attribution?: BookingAttributionFields;
+}) {
   const [state, action, pending] = useActionState(createBooking, {} as BookingState);
 
   if (state.ok) {
@@ -29,7 +41,13 @@ export function BookingForm({ slots }: { slots: BookingSlot[] }) {
       {slots.map((slot) => <option value={slot.start} key={slot.start}>{slot.label}</option>)}
     </select></label>
     <label>What would you like to discuss?<textarea name="notes" maxLength={2000} rows={4} placeholder="Tell the studio about the space, the project or the visit." /></label>
-    <label className="checkbox"><input name="consent" type="checkbox" value="yes" required /> I agree to be contacted about this booking.</label>
+    <label className="checkbox"><input name="consent" type="checkbox" value="yes" required /> I agree to be contacted about this booking. <a className="text-link" href="https://www.own-id.co.uk/legal/privacy" target="_blank" rel="noreferrer">Privacy notice</a></label>
+    <input type="hidden" name="utm_source" value={attribution.utm_source ?? ''} />
+    <input type="hidden" name="utm_medium" value={attribution.utm_medium ?? ''} />
+    <input type="hidden" name="utm_campaign" value={attribution.utm_campaign ?? ''} />
+    <input type="hidden" name="utm_content" value={attribution.utm_content ?? ''} />
+    <input type="hidden" name="utm_term" value={attribution.utm_term ?? ''} />
+    <input type="hidden" name="referrer" value={attribution.referrer ?? ''} />
     <input className="sr-only" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
     <button className="button" disabled={pending}>{pending ? 'Requesting…' : 'Request booking'}</button>
     {state.message && <p className="notice" role="alert">{state.message}</p>}

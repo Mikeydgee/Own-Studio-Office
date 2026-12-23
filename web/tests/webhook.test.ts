@@ -9,6 +9,7 @@ import {
   webhookSignature, webhookSignatureValid, webhookSignatureV2, webhookSignatureV2Valid
 } from '../lib/webhook-signature.ts';
 import { sendWebhookTest, WEBHOOK_TEST_TIMEOUT_MS, type WebhookTestTarget } from '../lib/webhook-test.ts';
+import { isPublicAddress, webhookTargetProblem } from '../lib/webhook-target.ts';
 
 test('webhook signature covers the documented timestamp and raw body', () => {
   const secret = 'a'.repeat(64);
@@ -193,6 +194,56 @@ test('a test on a missing or inactive endpoint reports why it did not start', as
   assert.equal(result.deliveryId, null);
   assert.match(result.message, /could not start/);
   assert.equal(recorded(db.calls), undefined);
+});
+
+test('SEC-01: the send-time target check resolves every address and rejects private ranges', async () => {
+  for (const address of ['8.8.8.8', '93.184.216.34', '2606:4700:4700::1111']) {
+    assert.equal(isPublicAddress(address), true, address);
+  }
+  for (const address of ['127.0.0.1', '10.0.0.5', '172.16.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1',
+    '0.0.0.0', '224.0.0.1', '::1', '::', 'fc00::1', 'fd12::1', 'fe80::1', 'ff02::1',
+    '::ffff:127.0.0.1', '64:ff9b::7f00:1', '2002:7f00:1::', '2001:db8::1']) {
+    assert.equal(isPublicAddress(address), false, address);
+  }
+  assert.equal(isPublicAddress('::ffff:8.8.8.8'), true);
+  const publicResolver = async () => ['93.184.216.34'];
+  const privateResolver = async () => ['93.184.216.34', '10.0.0.5'];
+  const brokenResolver = async () => { throw new Error('dns down'); };
+  assert.equal(await webhookTargetProblem('https://hooks.example.test/studio', false, publicResolver), null);
+  assert.match(await webhookTargetProblem('https://hooks.example.test/studio', false, privateResolver) ?? '', /public/);
+  assert.match(await webhookTargetProblem('https://hooks.example.test/studio', false, brokenResolver) ?? '', /checked/);
+  assert.match(await webhookTargetProblem('https://127.0.0.1/hooks', false) ?? '', /public/);
+  assert.equal(await webhookTargetProblem('http://127.0.0.1:4567/hooks', true), null);
+});
+
+test('SEC-01: a redirect is not followed and a private DNS answer is refused before fetch', async () => {
+  const redirectTarget = testTarget({ endpoint_url: 'https://hooks.example.test/studio' });
+  const db = testDb(redirectTarget);
+  let calls = 0;
+  const fetcher = (async (_url: string | URL | Request, init?: RequestInit) => {
+    calls += 1;
+    assert.equal(init?.redirect, 'manual');
+    return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/admin' } });
+  }) as typeof fetch;
+  const result = await sendWebhookTest({
+    endpointId: 'endpoint-1', db, fetcher, allowLocal: false, resolver: async () => ['93.184.216.34']
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.ok, false);
+  assert.equal(result.responseCode, 302);
+  assert.match(result.message, /HTTP 302/);
+
+  const privateDb = testDb(redirectTarget);
+  let privateCalls = 0;
+  const privateFetcher = (async () => { privateCalls += 1; return new Response('', { status: 200 }); }) as typeof fetch;
+  const refused = await sendWebhookTest({
+    endpointId: 'endpoint-1', db: privateDb, fetcher: privateFetcher, allowLocal: false,
+    resolver: async () => ['127.0.0.1']
+  });
+  assert.equal(privateCalls, 0);
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /public/);
+  assert.equal(recorded(privateDb.calls)?.args?.p_retryable, undefined);
 });
 
 test('a test URL that is not allowed in production is refused before any request', async () => {

@@ -1,6 +1,7 @@
 import 'server-only';
 import { systemClient } from './supabase';
-import { webhookEndpointProblem, webhookHeaders } from './webhook-events';
+import { webhookHeaders } from './webhook-events';
+import { webhookTargetProblem, type WebhookResolver } from './webhook-target';
 import { webhookSignature, webhookSignatureV2 } from './webhook-signature';
 
 export interface ClaimedWebhook {
@@ -21,6 +22,8 @@ export interface ClaimedWebhook {
 export interface WebhookDependencies {
   db?: ReturnType<typeof systemClient>;
   fetcher?: typeof fetch;
+  resolver?: WebhookResolver;
+  allowLocal?: boolean;
 }
 
 /** Claim one due delivery, send it once and record the real result. */
@@ -35,7 +38,11 @@ export async function sendWebhook(deps: WebhookDependencies = {}) {
     throw new Error('Webhook claim returned an invalid delivery');
   }
 
-  const problem = webhookEndpointProblem(delivery.endpoint_url, process.env.NODE_ENV !== 'production');
+  const problem = await webhookTargetProblem(
+    delivery.endpoint_url,
+    deps.allowLocal ?? process.env.NODE_ENV !== 'production',
+    deps.resolver
+  );
   if (problem) {
     const { error: recordError } = await db.rpc('studio_webhook_record_attempt', {
       p_delivery: delivery.delivery_id,
@@ -64,6 +71,7 @@ export async function sendWebhook(deps: WebhookDependencies = {}) {
   try {
     const response = await fetcher(delivery.endpoint_url, {
       method: 'POST',
+      redirect: 'manual',
       headers: webhookHeaders({
         timestamp, signature, signatureV2, event: delivery.event_name, delivery: delivery.delivery_id
       }),

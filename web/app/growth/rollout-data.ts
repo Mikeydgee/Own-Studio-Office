@@ -77,7 +77,7 @@ export async function loadAttributionData(db: Db, month: string, today = londonT
     db.from('studio_enquiry_feed').select('id,reference,contact_name,email,enquiry_type,brief,status,received_at,company,account_status,account_match,recorded_at')
       .order('received_at', { ascending: false }).limit(1000),
     db.from('studio_opportunities').select('id,name,channel,stage,value_pence,source_enquiry_id,campaign_id,created_at').limit(500),
-    db.from('studio_bookings').select('id,name,email,starts_at,status,task_id').limit(500),
+    db.from('studio_bookings').select('id,name,email,starts_at,status,task_id,enquiry_id,created_at,source').limit(500),
     loadAcceptedFees(db),
     db.from('studio_campaign_touch').select('*').order('observed_at', { ascending: false }).limit(1000),
     db.from('studio_campaign_cost').select('*').limit(500),
@@ -93,17 +93,41 @@ export async function loadAttributionData(db: Db, month: string, today = londonT
   const campaigns = campaignsRead.rows;
   const oppByEnquiry = new Map(opportunities.map((row: any) => [row.source_enquiry_id, row]));
   const campaignChannel = new Map(campaigns.map((row: any) => [row.id, row.channel]));
-  const enquiries = feedRead.rows.map((row: any) => {
-    const opportunity: any = oppByEnquiry.get(row.id);
-    return {
-      id: row.id, receivedAt: row.received_at, status: row.status,
-      qualified: ['qualified', 'consultation', 'won', 'accepted'].includes(String(row.status ?? '').toLowerCase()),
-      source: opportunity?.channel ?? null, channel: opportunity?.channel ?? null,
-      campaignId: opportunity?.campaign_id ?? null
-    };
-  });
+  const feedIds = new Set(feedRead.rows.map((row: any) => String(row.id)));
+  const bookingByEnquiry = new Map<string, any>();
+  for (const row of bookingsRead.rows) {
+    if (row.enquiry_id) bookingByEnquiry.set(String(row.enquiry_id), row);
+  }
+  // J-19: a booking creates its own Growth lead. When that lead has no website
+  // enquiry row, count it as a cohort enquiry so the booking becomes a consultation.
+  const bookingLeads = [...bookingByEnquiry.entries()]
+    .filter(([id]) => !feedIds.has(id))
+    .map(([id, booking]) => {
+      const opportunity: any = oppByEnquiry.get(id);
+      const stored = booking.source && typeof booking.source === 'object' ? booking.source : {};
+      const channel = opportunity?.channel ?? stored.source_channel ?? 'website';
+      return {
+        id,
+        receivedAt: booking.created_at ?? opportunity?.created_at ?? booking.starts_at,
+        status: 'consultation', qualified: true,
+        source: channel, channel,
+        campaignId: opportunity?.campaign_id ?? null
+      };
+    });
+  const enquiries = [
+    ...feedRead.rows.map((row: any) => {
+      const opportunity: any = oppByEnquiry.get(row.id);
+      return {
+        id: row.id, receivedAt: row.received_at, status: row.status,
+        qualified: ['qualified', 'consultation', 'won', 'accepted'].includes(String(row.status ?? '').toLowerCase()),
+        source: opportunity?.channel ?? null, channel: opportunity?.channel ?? null,
+        campaignId: opportunity?.campaign_id ?? null
+      };
+    }),
+    ...bookingLeads
+  ];
   const bookings = bookingsRead.rows.map((row: any) => ({
-    id: row.id, enquiryId: null, status: row.status, startsAt: row.starts_at
+    id: row.id, enquiryId: row.enquiry_id ?? null, status: row.status, startsAt: row.starts_at
   }));
   const acceptedQuotes = acceptedFees.fees.map((fee) => ({
     id: fee.id, quoteId: fee.quoteId, enquiryId: fee.enquiryId, revision: fee.revision,

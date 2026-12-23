@@ -31,11 +31,20 @@ export function requestedNext(value: unknown): string {
   return safeNextPath(target);
 }
 
-export function signInPath(next: unknown, status?: string): string {
+export function normalizeSignInEmail(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const email = value.trim().toLowerCase();
+  if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  return email;
+}
+
+export function signInPath(next: unknown, status?: string, email?: unknown): string {
   const target = safeNextPath(next);
   const query = new URLSearchParams();
   if (status) query.set('status', status);
   if (target !== '/') query.set('next', target);
+  const cleanEmail = normalizeSignInEmail(email);
+  if (cleanEmail) query.set('email', cleanEmail);
   const search = query.toString();
   return search ? `/sign-in?${search}` : '/sign-in';
 }
