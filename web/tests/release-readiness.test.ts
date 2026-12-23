@@ -65,10 +65,10 @@ test('the CI release gate fails closed when the production env flag variable is 
 test('the release manifest records the approved rollout and promoted deployments', () => {
   const manifest = JSON.parse(read('ops/release-manifest.json'));
   assert.equal(manifest.productionBranch, 'main');
-  assert.equal(manifest.commit, 'a3a5499c34b60644bf07266d540a20359fcd9c96');
-  assert.equal(manifest.liveSha, 'a3a5499c34b60644bf07266d540a20359fcd9c96');
-  assert.equal(manifest.parentDeployment, 'dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs');
-  assert.equal(manifest.candidateDeployment, 'dpl_H4TvTEquKUE4DoE5WEMmpufkAVA9');
+  assert.equal(manifest.commit, '49b9bd32f9182e0fbb49ac209490e27a4e88de66');
+  assert.equal(manifest.liveSha, '49b9bd32f9182e0fbb49ac209490e27a4e88de66');
+  assert.equal(manifest.parentDeployment, 'dpl_H4TvTEquKUE4DoE5WEMmpufkAVA9');
+  assert.equal(manifest.candidateDeployment, 'dpl_BjvgQ7DXMgqksEY27RRrAD9566Tt');
   assert.equal(manifest.promotionHold, false);
   assert.match(manifest.promotionDecision, /promoted/);
   assert.equal(manifest.signOff.status, 'approved');
@@ -82,4 +82,10 @@ test('the release manifest records the approved rollout and promoted deployments
   }
   assert.equal(manifest.appliedMigrations['20261223000100_response_deadline_alerts.sql'],
     '7cbfbe201194ec02bb1f6b7a9b35498c965d2f5c2eb9f6ff3cd88da45fad989b');
+  assert.equal(manifest.appliedMigrations['20261223000200_booking_attribution.sql'],
+    'cd8dca7eb15169db42c8c12df1beceb1eb74778470a33f27d6c81413e9a21201');
+  assert.equal(manifest.appliedMigrations['20261223000300_cron_rollout_reliability.sql'],
+    'a99d1c683a60e25b47f57215f161f3dd4ae54299c60855fb1f990282d3f3a474');
+  assert.equal(manifest.appliedMigrations['20261223000400_usage_reservation_cleanup.sql'],
+    'a9fbbd3cf8a8cd3dcd98176e302c19d90b3148718480d2a72ec570db47ea50e9');
 });
