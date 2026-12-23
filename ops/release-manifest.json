@@ -1,12 +1,12 @@
 {
   "version": 1,
   "productionBranch": "main",
-  "commit": "a3a5499c34b60644bf07266d540a20359fcd9c96",
-  "liveSha": "a3a5499c34b60644bf07266d540a20359fcd9c96",
-  "parentDeployment": "dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs",
-  "candidateDeployment": "dpl_H4TvTEquKUE4DoE5WEMmpufkAVA9",
+  "commit": "49b9bd32f9182e0fbb49ac209490e27a4e88de66",
+  "liveSha": "49b9bd32f9182e0fbb49ac209490e27a4e88de66",
+  "parentDeployment": "dpl_H4TvTEquKUE4DoE5WEMmpufkAVA9",
+  "candidateDeployment": "dpl_BjvgQ7DXMgqksEY27RRrAD9566Tt",
   "promotionHold": false,
-  "promotionDecision": "promoted on 2026-12-23: production deployment dpl_H4TvTEquKUE4DoE5WEMmpufkAVA9 built from main@a3a5499c with all 143 migrations applied and F01-F28 live now serves own-studio-desk.vercel.app; includes month-end close persistence, accepted fee loading for margin and attribution, response deadline re-evaluation with in-app threshold alerts, and error-gated empty states; previous deployments dpl_Dt8hNp83kArcZdo6B3vxR8GkVjSP (main@161c3c50), dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs (main@315111be), dpl_4ejTDo55Ek4oKo3bLeKETfABJ2Qc (main@258b5157), dpl_GUvfkatGm2W8WCwvt3P2v3xjXEdk (main@66c6d282), dpl_Hxb8VQtbN4Rwtv27CZ2pkSsNTgYT (main@31f83386), dpl_J7Vab4CeGPqPRkFmemBcdMAGiKMV (main@6c89fa8d) and dpl_GNsSh6uPZK9FcbZBe2Hu2um337hJ (main@29f92108) kept for rollback",
+  "promotionDecision": "promoted on 2026-12-23: production deployment dpl_BjvgQ7DXMgqksEY27RRrAD9566Tt built from main@49b9bd32 with all 146 migrations applied and F01-F28 live now serves own-studio-desk.vercel.app; includes F28 booking attribution and consultations, F24 accepted quote schedules and ledger checks, cron keyed-page sync and error/timeout reporting, webhook address checks and no redirect follow, MFA throttles, sign-in verify email carry, and stale usage reservation cleanup; previous deployments dpl_H4TvTEquKUE4DoE5WEMmpufkAVA9 (main@a3a5499c), dpl_Dt8hNp83kArcZdo6B3vxR8GkVjSP (main@161c3c50), dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs (main@315111be), dpl_4ejTDo55Ek4oKo3bLeKETfABJ2Qc (main@258b5157), dpl_GUvfkatGm2W8WCwvt3P2v3xjXEdk (main@66c6d282), dpl_Hxb8VQtbN4Rwtv27CZ2pkSsNTgYT (main@31f83386), dpl_J7Vab4CeGPqPRkFmemBcdMAGiKMV (main@6c89fa8d) and dpl_GNsSh6uPZK9FcbZBe2Hu2um337hJ (main@29f92108) kept for rollback",
   "baselineMigration": "20261218085500_owner_saved_client_search.sql",
   "appliedMigrations": {
     "20261208214334_studio_desk.sql": "f9b29015b2b541042a0d83c661a5b8860c0c47bd9ab5f2fc5cbe07d359d063a8",
@@ -151,7 +151,10 @@
     "20261219100000_rollout_session_gate.sql": "d40ec6d8610c5af862c80cd1429676a76ecbdf24d46a970c3acc0ca54de8eb7e",
     "20261221000000_notice_task_links.sql": "5ea9e3193cfa062501a3520a2ecd970276cb0f4b2f3de26bc57451d9082f2d90",
     "20261223000000_approval_source_transitions.sql": "6483009d37c78714e7c4992ead6cc06b4a941932d33207c6de1ffeae680cff79",
-    "20261223000100_response_deadline_alerts.sql": "7cbfbe201194ec02bb1f6b7a9b35498c965d2f5c2eb9f6ff3cd88da45fad989b"
+    "20261223000100_response_deadline_alerts.sql": "7cbfbe201194ec02bb1f6b7a9b35498c965d2f5c2eb9f6ff3cd88da45fad989b",
+    "20261223000200_booking_attribution.sql": "cd8dca7eb15169db42c8c12df1beceb1eb74778470a33f27d6c81413e9a21201",
+    "20261223000300_cron_rollout_reliability.sql": "a99d1c683a60e25b47f57215f161f3dd4ae54299c60855fb1f990282d3f3a474",
+    "20261223000400_usage_reservation_cleanup.sql": "a9fbbd3cf8a8cd3dcd98176e302c19d90b3148718480d2a72ec570db47ea50e9"
   },
   "waivedMigrations": {},
   "migrations": {
@@ -297,7 +300,10 @@
     "20261219100000_rollout_session_gate.sql": "d40ec6d8610c5af862c80cd1429676a76ecbdf24d46a970c3acc0ca54de8eb7e",
     "20261221000000_notice_task_links.sql": "5ea9e3193cfa062501a3520a2ecd970276cb0f4b2f3de26bc57451d9082f2d90",
     "20261223000000_approval_source_transitions.sql": "6483009d37c78714e7c4992ead6cc06b4a941932d33207c6de1ffeae680cff79",
-    "20261223000100_response_deadline_alerts.sql": "7cbfbe201194ec02bb1f6b7a9b35498c965d2f5c2eb9f6ff3cd88da45fad989b"
+    "20261223000100_response_deadline_alerts.sql": "7cbfbe201194ec02bb1f6b7a9b35498c965d2f5c2eb9f6ff3cd88da45fad989b",
+    "20261223000200_booking_attribution.sql": "cd8dca7eb15169db42c8c12df1beceb1eb74778470a33f27d6c81413e9a21201",
+    "20261223000300_cron_rollout_reliability.sql": "a99d1c683a60e25b47f57215f161f3dd4ae54299c60855fb1f990282d3f3a474",
+    "20261223000400_usage_reservation_cleanup.sql": "a9fbbd3cf8a8cd3dcd98176e302c19d90b3148718480d2a72ec570db47ea50e9"
   },
   "flagDefaults": {
     "F01": "live",
