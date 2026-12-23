@@ -102,9 +102,13 @@ export function issueApprovalConfirmation(input: IssueConfirmationInput): IssueC
   const nowMs = nowDate.getTime();
   if (!subjectRef) return { ok: false, reason: 'subject_invalid', confirmation: null };
   if (!actorCheck.ok) return { ok: false, reason: actorCheck.reason, confirmation: null };
-  if (input.actor!.role !== 'owner' && !input.actor!.owner) return { ok: false, reason: 'owner_required', confirmation: null };
   if (!Number.isSafeInteger(input.version) || input.version < 1) return { ok: false, reason: 'version_invalid', confirmation: null };
   if (!approvalDecisions.includes(input.decision)) return { ok: false, reason: 'decision_invalid', confirmation: null };
+  // Staff may prepare edit, request-changes and delegate confirmations; the owner redeems them.
+  const staffCanPrepare = input.actor!.role === 'staff' && ['edit', 'request_changes', 'delegate'].includes(input.decision);
+  if (input.actor!.role !== 'owner' && !input.actor!.owner && !staffCanPrepare) {
+    return { ok: false, reason: 'owner_required', confirmation: null };
+  }
   if (!Number.isFinite(nowMs)) return { ok: false, reason: 'now_invalid', confirmation: null };
   const expiresInMs = Number.isSafeInteger(input.ttlMs) && input.ttlMs! > 0 && input.ttlMs! <= 600_000 ? input.ttlMs! : 600_000;
   const payloadHash = sha256(input.payload ?? null);
@@ -171,7 +175,13 @@ export function decide(
   if (confirmation.subjectRef !== cleanSubject || confirmation.version !== version || confirmation.decision !== decision) {
     return reject('conflict', 'confirmation_mismatch', 'This confirmation belongs to a different record, revision or action.');
   }
-  if (confirmation.actorId !== context.actor!.uid) return reject('denied', 'confirmation_actor_mismatch', 'This confirmation belongs to another member.');
+  if (confirmation.actorId !== context.actor!.uid) {
+    // Staff may prepare edit, request-changes or delegate confirmations. Only
+    // the owner can redeem them; approval and snooze stay owner-issued.
+    const staffPrepared = context.actor!.role === 'owner'
+      && ['edit', 'request_changes', 'delegate'].includes(confirmation.decision);
+    if (!staffPrepared) return reject('denied', 'confirmation_actor_mismatch', 'This confirmation belongs to another member.');
+  }
   const payloadHash = sha256(context.payload ?? null);
   if (payloadHash !== confirmation.payloadHash) {
     return reject('conflict', 'payload_changed', 'The reviewed content changed. Request a fresh review before deciding.');

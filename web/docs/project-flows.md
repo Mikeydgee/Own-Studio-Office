@@ -138,7 +138,7 @@ eDesign has no separate stage list in the portal. If an eDesign enquiry becomes 
 | 2 | Concept | Develop the moodboards and spatial idea for the space. | Concept board PDF | Studio and client agree the design direction |
 | 3 | Design Development | Produce plans, furniture, finishes and details. Log scope changes as change requests with cost in pounds and working days. | Plans, finishes schedule, shopping list, drawing issues, change requests | Named revision ready for review; any change priced and decided |
 | 4 | 3D Visualisation | Produce photoreal renders and label them with their real status, such as Design visualisation or As built. | Renders linked to the project | Renders match the approved design |
-| 5 | Client Approval | The client reviews a named revision and records approval or asks for changes. Changes loop back to design. | Approval or change request for that revision | Named revision approved. The Desk records decisions only today; see BQ-16 below |
+| 5 | Client Approval | The client reviews a named revision and records approval or asks for changes. Changes loop back to design. | Approval or change request for that revision | Named revision approved. An owner approval in the Approvals inbox advances the named source once; other decisions are notes only |
 | 6 | Implementation | Track each item from Proposed to Sample ordered, Approved, Ordered, Delivered, Installed. Check supplier quotes, budget, deliveries and snagging. Only the owner approves orders, changes and issues. | Purchase orders, delivery checks, snagging list, client updates | Work installed; snags logged; owner approvals in place |
 | 7 | Handover | Close all snags, complete final sign-off and issue the numbered handover pack. The client acknowledges the exact revision. | Handover pack, care guidance, guarantees, outstanding work, completion record | No open snags; client acknowledges the issued revision; project marked completed |
 | After stage 7 | Aftercare | Send a check-in at six weeks and a feedback invitation at eight weeks from the accepted handover. Pause messages if a snag or complaint is open or the client opts out. Record a referral only with explicit permission. | Check-in and feedback drafts, service tasks, referral record if permitted | Checkpoints sent or suppressed; open issues resolved before messages resume |
@@ -157,11 +157,11 @@ eDesign has no separate stage list in the portal. If an eDesign enquiry becomes 
 
 - Website and email eDesign intake creates a **task for review**. It does not create a project or quote by itself.
 - The portal has no separate eDesign stage list. An eDesign project uses the same seven stages.
-- **Approvals (F06) are record-only (BQ-16).** Approving records a decision but does not update the source task, document, email, variation or sourcing item. Treat approval steps as manual until this is fixed.
+- **Approvals (F06) advance the named source on approve.** Approving a task, document revision, email template revision, variation or sourcing proposal updates that source once and removes it from the pending list. A stale revision is refused. Edit, request-changes, delegate and snooze decisions are notes only. Staff can prepare edit, request-changes and delegate confirmations; the owner records every decision.
 - **Response deadlines (F03) never advance (BQ-17).** Past-due obligations stay open and no alert fires. Check due dates by hand.
 - **Month-end close (F24) cannot save (BQ-12).** The action writes `YYYY-MM` into a `date` column, so every default close redirects with `notice=failed`. This affects the finance close, not design delivery.
 - **eDesign package deliverables are not specified** beyond package names, prices and revision rounds. Installation and site supervision are also not described. Confirm both with the owner before quoting them.
-- The `/book` flow accepts a request only. The studio confirms the time. Check the requested date against bank holidays and studio closures before you confirm.
+- The `/book` flow accepts a request only. The studio confirms the time. `/book` now excludes England and Wales bank holidays. Check requested dates against studio closures before you confirm.
 
 ## Sources
 

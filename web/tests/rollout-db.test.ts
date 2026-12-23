@@ -78,6 +78,23 @@ test('rollout tables enforce owner-only boundaries and runtime guards', async ()
     await db.query("insert into studio_approval_confirmation(actor_id,subject_ref,subject_version,decision,payload_hash,expires_at) values ($1,'task:1',1,'approve','h',now()+interval '10 minutes')", [owner]);
     await db.query("insert into studio_approval_record(confirmation_id,actor_id,subject_ref,subject_version,decision,payload_hash,receipt_id) select id,$1,'task:1',1,'approve','h','r2' from studio_approval_confirmation where decision='approve' limit 1", [owner]);
 
+    // F06 source transitions: the index shows the live pending revision, owner approval advances it once, stale and staff calls are refused.
+    await as('service_role');
+    const approvalDoc = (await db.query<{ id: string }>("insert into studio_documents(title,kind,submitted_by) values ('Approval test','policy',$1) returning id", [owner])).rows[0].id;
+    await db.query("insert into studio_document_revisions(document_id,revision,body,change_note,status,submitted_by) values ($1,1,'Body','For review','needs_review',$2)", [approvalDoc, owner]);
+    await as('authenticated', owner);
+    const pendingDoc = await db.query<{ version: number; state: string }>("select version,state from studio_approval_index where source_key=$1", [`document:${approvalDoc}`]);
+    assert.deepEqual(pendingDoc.rows, [{ version: 1, state: 'needs_review' }]);
+    assert.equal((await db.query<{ result: string }>("select studio_approval_apply_source($1,1,'approve') as result", [`document:${approvalDoc}`])).rows[0].result, 'applied');
+    assert.equal((await db.query<{ status: string }>('select status from studio_documents where id=$1', [approvalDoc])).rows[0].status, 'approved');
+    assert.equal((await db.query<{ result: string }>("select studio_approval_apply_source($1,1,'approve') as result", [`document:${approvalDoc}`])).rows[0].result, 'stale');
+    assert.equal((await db.query<{ n: number }>('select count(*)::int as n from studio_approval_index where source_key=$1', [`document:${approvalDoc}`])).rows[0].n, 0);
+    assert.equal((await db.query<{ result: string }>("select studio_approval_apply_source($1,1,'approve') as result", [`sourcing:${item}`])).rows[0].result, 'applied');
+    assert.equal((await db.query<{ status: string }>('select status from studio_sourcing_items where id=$1', [item])).rows[0].status, 'approved');
+    await as('authenticated', staff);
+    await denied("select studio_approval_apply_source($1,1,'approve')", [`sourcing:${item}`]);
+    await as('authenticated', owner);
+
     // F07/F08: brief owner-only; timeline owner visibility filtered.
     await as('authenticated', staff);
     await denied("insert into studio_brief_snapshot(local_day,audience_id,as_of) values ('2026-12-16',$1,now())", [staff]);
