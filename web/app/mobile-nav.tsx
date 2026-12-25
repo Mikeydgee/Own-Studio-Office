@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { LogOut, Menu, Search, X } from 'lucide-react';
+import {
+  BookOpen, BriefcaseBusiness, CalendarClock, CalendarDays, FileText, Globe, Inbox, LayoutGrid,
+  ListTodo, LogOut, Mail, Menu, MessageCircleQuestion, MessagesSquare, PackageSearch, Plug,
+  ReceiptText, Search, Send, Settings, ShieldCheck, TrendingUp, Users, X, type LucideIcon
+} from 'lucide-react';
 import { signOut } from './auth-actions';
 
 export interface MobileNavItem {
@@ -10,9 +14,21 @@ export interface MobileNavItem {
   label: string;
   path: string;
   badge: number;
+  /** Which icon to draw beside the destination in the tools menu. */
+  iconKey?: string;
 }
 
-/** Stable studio destinations, with other permitted tools in one phone sheet. */
+// The server sends a stable key, so the client keeps the icon lookup.
+const navIcons: Record<string, LucideIcon> = {
+  today: CalendarDays, desk: CalendarDays, 'work-queue': ListTodo, brief: FileText,
+  approvals: ListTodo, capacity: CalendarClock, office: LayoutGrid, team: MessagesSquare,
+  bookings: CalendarClock, enquiries: Inbox, questions: MessageCircleQuestion, 'follow-ups': Send,
+  projects: BriefcaseBusiness, finance: ReceiptText, sourcing: PackageSearch, growth: TrendingUp,
+  customers: Users, knowledge: BookOpen, templates: Mail, 'own-site': Globe, 'studio-ai': Settings,
+  'studio-services': FileText, integrations: Plug, security: ShieldCheck
+};
+
+/** Stable studio destinations, with other permitted tools in one overlay menu. */
 export function MobileNav({ primary, groups, active, email, preview, compact }: {
   primary: MobileNavItem[];
   groups: { label: string; items: MobileNavItem[] }[];
@@ -33,10 +49,10 @@ export function MobileNav({ primary, groups, active, email, preview, compact }: 
 
   useEffect(() => {
     if (!open) return;
-    // The sheet disappears above the phone breakpoint. Release its focus and scroll lock too.
-    const phone = window.matchMedia('(max-width: 680px)');
-    const leavePhone = () => { if (!phone.matches) close(false); };
-    phone.addEventListener('change', leavePhone);
+    // The overlay menu disappears at the large breakpoint. Release its focus and scroll lock too.
+    const compactViewport = window.matchMedia('(max-width: 1023px)');
+    const leaveCompact = () => { if (!compactViewport.matches) close(false); };
+    compactViewport.addEventListener('change', leaveCompact);
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (event: KeyboardEvent) => {
@@ -54,19 +70,23 @@ export function MobileNav({ primary, groups, active, email, preview, compact }: 
     document.addEventListener('keydown', onKey);
     sheet.current?.querySelector<HTMLElement>('button, a[href]')?.focus();
     return () => {
-      phone.removeEventListener('change', leavePhone);
+      compactViewport.removeEventListener('change', leaveCompact);
       document.body.style.overflow = previous;
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
 
-  const link = (item: MobileNavItem) => <Link key={item.key} className="mobile-nav-link"
-    href={item.path} aria-current={active === item.key ? 'page' : undefined}
-    aria-label={item.badge ? `${item.label}, ${item.badge} waiting` : undefined}
-    onClick={() => close(false)}>
-    <span>{item.label}</span>
-    {item.badge > 0 && <span className="nav-badge" aria-hidden="true">{item.badge > 9 ? '9+' : item.badge}</span>}
-  </Link>;
+  const link = (item: MobileNavItem) => {
+    const Icon = navIcons[item.iconKey ?? item.key] ?? LayoutGrid;
+    return <Link key={item.key} className="mobile-nav-link"
+      href={item.path} aria-current={active === item.key ? 'page' : undefined}
+      aria-label={item.badge ? `${item.label}, ${item.badge} waiting` : undefined}
+      onClick={() => close(false)}>
+      <Icon aria-hidden size={16} strokeWidth={1.5} />
+      <span>{item.label}</span>
+      {item.badge > 0 && <span className="nav-badge" aria-hidden="true">{item.badge > 9 ? '9+' : item.badge}</span>}
+    </Link>;
+  };
 
   return <div className="mobile-header" data-open={open} data-compact-navigation={compact || undefined}>
     <div className="mobile-bar">
@@ -84,7 +104,7 @@ export function MobileNav({ primary, groups, active, email, preview, compact }: 
       </nav>
       <button className="mobile-more" type="button" ref={trigger} aria-label={toolsLabel}
         aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-        <Menu size={17} aria-hidden /> <span>{preview ? 'More' : 'Tools'}</span>
+        <Menu size={19} aria-hidden /> <span>{preview ? 'More' : 'Tools'}</span>
       </button>
     </div>
 
