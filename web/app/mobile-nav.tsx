@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { LogOut, Menu, Search, X } from 'lucide-react';
+import {
+  BookOpen, BriefcaseBusiness, CalendarClock, CalendarDays, FileText, Globe, Inbox, LayoutGrid,
+  ListTodo, LogOut, Mail, MessageCircleQuestion, MessagesSquare, MoreHorizontal, PackageSearch, Plug,
+  ReceiptText, Search, Send, Settings, ShieldCheck, TrendingUp, Users, X, type LucideIcon
+} from 'lucide-react';
 import { signOut } from './auth-actions';
 
 export interface MobileNavItem {
@@ -10,9 +14,21 @@ export interface MobileNavItem {
   label: string;
   path: string;
   badge: number;
+  /** Which tab icon to draw in the iOS tab bar. */
+  iconKey?: string;
 }
 
-/** Stable studio destinations, with other permitted tools in one phone sheet. */
+// The server sends a stable key, so the client keeps the icon lookup.
+const tabIcons: Record<string, LucideIcon> = {
+  today: CalendarDays, desk: CalendarDays, 'work-queue': ListTodo, brief: FileText,
+  approvals: ListTodo, capacity: CalendarClock, office: LayoutGrid, team: MessagesSquare,
+  bookings: CalendarClock, enquiries: Inbox, questions: MessageCircleQuestion, 'follow-ups': Send,
+  projects: BriefcaseBusiness, finance: ReceiptText, sourcing: PackageSearch, growth: TrendingUp,
+  customers: Users, knowledge: BookOpen, templates: Mail, 'own-site': Globe, 'studio-ai': Settings,
+  'studio-services': FileText, integrations: Plug, security: ShieldCheck
+};
+
+/** Bottom tab bar on iPhone and a sheet of the other tools, following iOS and iPadOS layout. */
 export function MobileNav({ primary, groups, active, email, preview, compact }: {
   primary: MobileNavItem[];
   groups: { label: string; items: MobileNavItem[] }[];
@@ -74,18 +90,22 @@ export function MobileNav({ primary, groups, active, email, preview, compact }: 
         <img src="/wordmark.png" alt="" width={64} height={16} />
         <span>Studio Desk</span>
       </Link>
-      <nav className="mobile-quick" aria-label="Primary">
-        {primary.map((item) => <Link key={item.key} href={item.path}
-          aria-current={active === item.key ? 'page' : undefined}
-          aria-label={item.badge ? `${item.label}, ${item.badge} waiting` : undefined}>
-          <span className="mobile-quick-label">{item.label}</span>
-          {item.badge > 0 && <span className="nav-badge" aria-hidden="true">{item.badge > 9 ? '9+' : item.badge}</span>}
-        </Link>)}
-      </nav>
       <button className="mobile-more" type="button" ref={trigger} aria-label={toolsLabel}
         aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-        <Menu size={17} aria-hidden /> <span>{preview ? 'More' : 'Tools'}</span>
+        <MoreHorizontal size={22} aria-hidden /> <span>{preview ? 'More' : 'Tools'}</span>
       </button>
+      <nav className="mobile-quick" aria-label="Primary">
+        {primary.map((item) => {
+          const Icon = tabIcons[item.iconKey ?? item.key] ?? LayoutGrid;
+          return <Link key={item.key} href={item.path}
+            aria-current={active === item.key ? 'page' : undefined}
+            aria-label={item.badge ? `${item.label}, ${item.badge} waiting` : undefined}>
+            <Icon aria-hidden size={22} strokeWidth={1.8} />
+            <span className="mobile-quick-label">{item.label}</span>
+            {item.badge > 0 && <span className="nav-badge" aria-hidden="true">{item.badge > 9 ? '9+' : item.badge}</span>}
+          </Link>;
+        })}
+      </nav>
     </div>
 
     {open && <>
