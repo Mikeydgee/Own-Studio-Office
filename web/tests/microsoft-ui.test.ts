@@ -51,6 +51,7 @@ test('layout follows Fluent size ranges: header, left nav, supporting pane', () 
   assert.match(css, /grid-template-columns: 260px minmax\(0, 1fr\)/);
   assert.match(css, /width: min\(360px, 92vw\)/, 'right-hand menu panel');
   assert.match(css, /box-shadow: var\(--fl-shadow64\)/, 'quick add dialog elevation');
+  assert.match(css, /html body \.quick-add-panel \{\s*\n\s*inset: 0;\s*\n\s*margin: auto;\s*\n\s*z-index: 80;/, 'quick add dialog is centred in the viewport');
   assert.match(css, /html body \.office-plan, html body \.office-plan\[data-finance='false'\] \{ grid-template-columns: minmax\(0, 1fr\); \}/, 'office cards stack in one column on a phone');
   assert.match(css, /outline: 2px solid var\(--fl-focus2\)/, 'two-tone Fluent focus stroke');
   assert.match(mobileNav, /max-width: 1023px/, 'menu panel closes when the left nav appears');

@@ -1124,8 +1124,6 @@ html body .quick-add-backdrop { background: rgba(0, 0, 0, .4); }
 html body .quick-add-panel {
   inset: 0;
   margin: auto;
-  right: auto;
-  bottom: auto;
   z-index: 80;
   width: min(420px, calc(100vw - 32px));
   height: fit-content;
