@@ -16,15 +16,15 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'Studio Desk' }
 };
 
-// Carbon White and g100 page backgrounds for browser chrome.
+// Own paper and night canvas for browser chrome.
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
   colorScheme: 'light dark',
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)', color: '#161616' }
+    { media: '(prefers-color-scheme: light)', color: '#f4f1ea' },
+    { media: '(prefers-color-scheme: dark)', color: '#1c1a16' }
   ]
 };
 
