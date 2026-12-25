@@ -17,24 +17,30 @@ test('the Google UI stylesheet loads after the legacy sheets, unchanged', () => 
   assert.ok(existsSync(new URL('../public/roboto-latin.woff2', import.meta.url)), 'Roboto is self-hosted');
 });
 
-test('the viewport follows Material colour roles in light and dark', () => {
+test('the viewport follows the Own paper and night canvas in light and dark', () => {
   assert.match(layout, /export const viewport: Viewport/);
   assert.match(layout, /colorScheme: 'light dark'/);
-  assert.match(layout, /media: '\(prefers-color-scheme: light\)', color: '#fef7ff'/);
-  assert.match(layout, /media: '\(prefers-color-scheme: dark\)', color: '#141218'/);
+  assert.match(layout, /media: '\(prefers-color-scheme: light\)', color: '#f4f1ea'/);
+  assert.match(layout, /media: '\(prefers-color-scheme: dark\)', color: '#1c1a16'/);
 });
 
-test('tokens use Roboto, Material 3 baseline roles, shape and elevation', () => {
+test('tokens use Roboto, Own colours, shape and elevation', () => {
   assert.match(css, /font-family: "Roboto"/);
-  assert.match(css, /--m3-primary: #6750a4/);
-  assert.match(css, /--m3-on-primary: #ffffff/);
-  assert.match(css, /--m3-primary-container: #eaddff/);
-  assert.match(css, /--m3-surface: #fef7ff/);
-  assert.match(css, /--m3-surface-container-lowest: #ffffff/);
+  assert.match(css, /--m3-primary: #8d4f2c/);
+  assert.match(css, /--m3-on-primary: #faf8f3/);
+  assert.match(css, /--m3-primary-container: #f1e5dd/);
+  assert.match(css, /--m3-secondary-container: #e4ddd1/);
+  assert.match(css, /--m3-surface: #f4f1ea/);
+  assert.match(css, /--m3-surface-container-lowest: #faf8f3/);
+  assert.match(css, /--m3-surface-container-low: #ede8e0/);
+  assert.match(css, /--state-done-bg: #e5eadf/);
+  assert.match(css, /--state-progress-bg: #e9e4d7/);
   assert.match(css, /--m3-shape-xl: 28px/);
   assert.match(css, /--m3-elev-3:/);
   assert.match(css, /@media \(prefers-color-scheme: dark\)/);
-  assert.match(css, /--m3-primary: #d0bcff/);
+  assert.match(css, /--m3-primary: #d6a984/);
+  assert.match(css, /--m3-surface: #1c1a16/);
+  assert.doesNotMatch(css, /#6750a4|#eaddff|#fef7ff|#d0bcff|#141218/, 'Material purples and surfaces are replaced with Own colours');
   assert.match(css, /prefers-reduced-motion: reduce/);
 });
 

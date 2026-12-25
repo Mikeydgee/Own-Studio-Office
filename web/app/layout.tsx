@@ -16,15 +16,15 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'Studio Desk' }
 };
 
-// Material 3 colour scheme: the browser chrome follows the tonal surface in light and dark.
+// Own paper and night canvas for browser chrome.
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
   colorScheme: 'light dark',
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#fef7ff' },
-    { media: '(prefers-color-scheme: dark)', color: '#141218' }
+    { media: '(prefers-color-scheme: light)', color: '#f4f1ea' },
+    { media: '(prefers-color-scheme: dark)', color: '#1c1a16' }
   ]
 };
 
