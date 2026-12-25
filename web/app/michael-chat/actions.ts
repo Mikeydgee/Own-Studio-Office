@@ -13,6 +13,7 @@ import type { StudioDraft } from '../../lib/draft';
 import { internalChatBody, isInternalTask } from '../../lib/internal-message';
 import { createChatTask } from '../../lib/chat-task';
 import { readChatMessage, readChatSearch } from '../../lib/chat-search';
+import { markChatFollowUpsRead } from '../../lib/chat-followups';
 import { fileBucket } from '../../lib/intake-files';
 import { deliverInternalMessage, replyAsMichael } from '../../lib/michael-chat';
 import { team, type Agent } from '../../lib/studio';
@@ -89,14 +90,18 @@ export async function sendChatMessage(form: FormData): Promise<SendChatResult> {
   return { ok: true, messages: [chatMessage(sent as ChatMessageRow), chatMessage(thinking as ChatMessageRow)] };
 }
 
-/** Clears the wait on important messages when the owner can see the chat. */
-export async function markChatRead(): Promise<{ ok: boolean }> {
+/** Clears the wait on important messages and live follow-ups when the owner can see the chat. */
+export async function markChatRead(followUpIds: string[]): Promise<{ ok: boolean }> {
   const { owner } = await requireMember();
   if (!owner) return { ok: false };
-  const { error } = await systemClient().from('studio_chat_messages')
-    .update({ owner_read_at: new Date().toISOString() })
-    .eq('author', 'michael').eq('needs_input', true).is('owner_read_at', null);
-  return { ok: !error };
+  const db = systemClient();
+  const [{ error }, followUpsRead] = await Promise.all([
+    db.from('studio_chat_messages')
+      .update({ owner_read_at: new Date().toISOString() })
+      .eq('author', 'michael').eq('needs_input', true).is('owner_read_at', null),
+    markChatFollowUpsRead(db, followUpIds)
+  ]);
+  return { ok: !error && followUpsRead };
 }
 
 /**

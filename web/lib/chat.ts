@@ -2,6 +2,7 @@ import type { RobinClientEmailChange } from './robin-client-email-change.ts';
 export type { RobinClientEmailChange } from './robin-client-email-change.ts';
 import type { RobinIntakeSnapshot } from './robin-intake.ts';
 export type { RobinIntakeSnapshot } from './robin-intake.ts';
+import { isChatFollowUpKind, type ChatFollowUpKind } from './chat-followups.ts';
 import type { Agent } from './studio.ts';
 import type { TaskDraft } from './task-create.ts';
 
@@ -28,6 +29,8 @@ export interface ChatMessage {
   created_at: string;
   /** An important message that still needs the owner's input. */
   needs_input?: boolean;
+  /** Robin Banks marked this message as an important follow-up. */
+  followUpKind?: ChatFollowUpKind;
   intake?: RobinIntakeSnapshot;
   clientEmailChange?: RobinClientEmailChange;
   projectId?: string;
@@ -45,13 +48,14 @@ export interface ChatMessageRow {
   attachments: ChatAttachment[];
   created_at: string;
   needs_input?: boolean | null;
+  follow_up_kind?: string | null;
   owner_read_at?: string | null;
   studio_project_id?: string | null;
   context_room_id?: string | null;
   task_id?: string | null;
 }
 
-export const chatColumns = 'id,author,body,state,attachments,created_at,needs_input,owner_read_at,task_id,studio_project_id,context_room_id';
+export const chatColumns = 'id,author,body,state,attachments,created_at,needs_input,follow_up_kind,owner_read_at,task_id,studio_project_id,context_room_id';
 
 /** One message in the shape the chat uses. Only an unread Robin Banks message needs input. */
 export function chatMessage(row: ChatMessageRow): ChatMessage {
@@ -60,6 +64,7 @@ export function chatMessage(row: ChatMessageRow): ChatMessage {
     attachments: Array.isArray(row.attachments) ? row.attachments : [],
     created_at: row.created_at,
     needs_input: row.author === 'michael' && Boolean(row.needs_input) && !row.owner_read_at,
+    ...(row.author === 'michael' && isChatFollowUpKind(row.follow_up_kind) ? { followUpKind: row.follow_up_kind } : {}),
     task_id: row.task_id ?? null,
     ...(row.studio_project_id ? { projectId: row.studio_project_id } : {}),
     ...(row.context_room_id ? { roomId: row.context_room_id } : {})
