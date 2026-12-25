@@ -33,10 +33,10 @@ export function MobileNav({ primary, groups, active, email, preview, compact }: 
 
   useEffect(() => {
     if (!open) return;
-    // The sheet disappears above the phone breakpoint. Release its focus and scroll lock too.
-    const phone = window.matchMedia('(max-width: 680px)');
-    const leavePhone = () => { if (!phone.matches) close(false); };
-    phone.addEventListener('change', leavePhone);
+    // The panel disappears at the large breakpoint, where the left nav takes over.
+    const compact = window.matchMedia('(max-width: 1023px)');
+    const leaveCompact = () => { if (!compact.matches) close(false); };
+    compact.addEventListener('change', leaveCompact);
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (event: KeyboardEvent) => {
@@ -54,7 +54,7 @@ export function MobileNav({ primary, groups, active, email, preview, compact }: 
     document.addEventListener('keydown', onKey);
     sheet.current?.querySelector<HTMLElement>('button, a[href]')?.focus();
     return () => {
-      phone.removeEventListener('change', leavePhone);
+      compact.removeEventListener('change', leaveCompact);
       document.body.style.overflow = previous;
       document.removeEventListener('keydown', onKey);
     };

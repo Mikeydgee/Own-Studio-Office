@@ -70,7 +70,8 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
   });
   const ownerPrimary = ['desk', 'work-queue', 'projects', 'customers'];
   const primary = pick(robinPilot ? ownerPrimary : ['today', 'office', 'projects']);
-  const phonePrimary = pick(robinPilot ? ownerPrimary : preview ? ['today'] : ['today', 'projects']);
+  // Fluent nav: the same four top-level destinations fit the compact header strip.
+  const phonePrimary = pick(robinPilot ? ownerPrimary : ['today', 'office', 'projects', 'customers']);
   // One tools drawer, with headings for scanning rather than more expandable menus.
   const toolGroups = [
     { label: 'Studio work', keys: ['brief', 'approvals', 'capacity', 'office', 'team', 'bookings', 'enquiries', 'questions', 'follow-ups'] },
@@ -97,7 +98,7 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
       <item.icon aria-hidden size={17} strokeWidth={1.65} /><span>{item.label}</span>{badge(count)}
     </Link>;
   };
-  return <div className={`shell${inlineChat ? ' robin-home-shell' : owner && !preview && !focusedQueue ? ' has-chat' : ''}`}>
+  return <div className={`shell fluent-shell${inlineChat ? ' robin-home-shell' : owner && !preview && !focusedQueue ? ' has-chat' : ''}`}>
     {!preview && <RegisterStudioWorker />}
     <SearchShortcut preview={preview} />
     {!preview && accountId && <Suspense fallback={null}><RememberWorkspace viewer={accountId} owner={owner} /></Suspense>}
@@ -141,7 +142,7 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
       </div>
     </aside>
     <main id="main" className="workspace" tabIndex={-1}>
-      {preview && <p className="notice">Sample workspace</p>}
+      {preview && <p className="notice preview-notice">Sample workspace</p>}
       {owner && !preview && !focusedQueue && <OwnerNoticeBar />}
       {!preview && nav.back && <Link className="text-link" href={nav.back.href}>{nav.back.label}</Link>}
       {children}
