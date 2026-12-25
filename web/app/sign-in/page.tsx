@@ -25,14 +25,16 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
   }
   const verify = status === 'sent' || status === 'code';
   const turnstile = turnstileConfigured();
+  const sample = sampleEnabled(process.env.NODE_ENV, process.env.STUDIO_DEMO_ENABLED, configured);
   return <AuthShell>
     <p className="eyebrow">Private workspace</p>
     <h1>Studio sign-in</h1>
     {!configured ? <>
       <p>Connect the Studio Desk Supabase project to enable staff sign-in.</p>
-      {sampleEnabled(process.env.NODE_ENV, process.env.STUDIO_DEMO_ENABLED, configured) && <Link className="button" href="/preview">View sample workspace</Link>}
+      {sample && <Link className="button" href="/preview">View sample workspace</Link>}
     </> : <>
       <p>{verify ? 'If your account is registered, a code will arrive by email.' : 'Use a passkey, or request a sign-in code by email.'}</p>
+      {sample && <p className="auth-sample"><Link className="button secondary" href="/preview">Open sample workspace</Link></p>}
       {status === 'denied' && <p role="alert" className="notice">This account does not have access to Studio Desk.</p>}
       {status === 'email' && <p role="alert" className="notice">Enter a valid studio email address.</p>}
       {status === 'code' && <p role="alert" className="notice">The sign-in code was invalid or expired.</p>}

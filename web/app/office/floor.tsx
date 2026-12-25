@@ -162,7 +162,7 @@ export function StudioFloor({ work, owner, now, preview, unavailable }: {
 
   return <>
     <figure className="office-stage" aria-label="Live view of the studio floor">
-      <svg className="floor-svg" viewBox="0 0 1120 640" role="img"
+      <svg className="floor-svg" viewBox="0 0 1120 640" role="group"
         aria-label={`Studio floor. ${people.map((agent) => {
           const item = byAgent.get(agent);
           return `${team[agent].name} ${statusLabel[statusOf(item, now, unavailable)].toLowerCase()}`;
