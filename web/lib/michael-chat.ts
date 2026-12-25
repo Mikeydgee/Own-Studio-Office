@@ -7,6 +7,7 @@ import {
   type ChatAttachment, type ChatMessage, type ChatMessageRow
 } from './chat.ts';
 import { zipTexts } from './chat-zip.ts';
+import { parseChatFollowUpLine } from './chat-followups.ts';
 import { modelConfigured } from './config.ts';
 import { documentExcerpt } from './document-text.ts';
 import { fileBucket } from './intake-files.ts';
@@ -53,7 +54,8 @@ export async function deliverInternalMessage(taskId: string, body: string): Prom
   if (!clean) return { id: null, error: false };
   const db = systemClient();
   const { data, error } = await db.from('studio_chat_messages').insert({
-    author: 'michael', body: clean, state: 'sent', attachments: [], needs_input: true, task_id: taskId
+    author: 'michael', body: clean, state: 'sent', attachments: [], needs_input: true,
+    follow_up_kind: 'question', task_id: taskId
   }).select('id').single();
   if (error?.code === '23505') {
     const { data: existing } = await db.from('studio_chat_messages').select('id').eq('task_id', taskId).maybeSingle();
@@ -152,6 +154,9 @@ After your message, add two lines. John never sees these lines.
 Only add a Memory line when John gives a new fact that is not already in memory.
 Memory: <one short fact John just told you that is useful later, or none>
 Question: <one short detail you still need from John, or none>
+If the Question line asks John for something he must do, decide or unblock, add one more line with exactly one word:
+FollowUp: <action, blocker or decision>
+Use action for a job or reply, blocker for work that cannot move until John answers, and decision for a choice or approval. Omit the FollowUp line when there is no question.
 If John has just answered a question from open_questions, add a third line:
 Answered: <the exact question from open_questions that he answered>
 Put nothing after these lines.`; }
@@ -305,7 +310,7 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
     const projectPolicy = Boolean(projectId) || studioProjectContextPilot(process.env.STUDIO_PROJECT_CONTEXT_ENABLED);
     const workEvidence = projectId ? await readWorkEvidence(db, { projectId, roomId }, latestOwner,
       undefined, { includePolicy: true }) : null;
-    const text = await generateText(
+    const raw = await generateText(
       replyId,
       chatSystem(projectPolicy),
       JSON.stringify({
@@ -329,11 +334,14 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
       900,
       false
     );
-    const parsed = parseMemoryReply(text);
+    const followUp = parseChatFollowUpLine(raw);
+    const parsed = parseMemoryReply(followUp.text);
     const body = parsed.reply.slice(0, chatBodyLimit);
     if (!body) throw new Error('empty reply');
+    const followUpKind = parsed.question ? followUp.kind ?? 'question' : null;
     const { error: saveError } = await db.from('studio_chat_messages').update({
-      body, state: 'sent', updated_at: new Date().toISOString()
+      body, state: 'sent', updated_at: new Date().toISOString(),
+      follow_up_kind: followUpKind, ...(parsed.question ? { needs_input: true } : {})
     }).eq('id', replyId).eq('author', 'michael');
     if (saveError) throw new Error('reply could not be saved');
     // Keep a scoped conversation out of studio-wide free-text memory.

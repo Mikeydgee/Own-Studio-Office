@@ -15,6 +15,7 @@ import type { Project } from '../../lib/project';
 import { Shell } from '../shell';
 import { RobinHome } from '../robin-home';
 import { MichaelChat } from '../michael-chat/chat';
+import { sampleChatFollowUps } from '../../lib/chat-followups';
 import { showWorkQueue } from '../../lib/robin-home';
 import { sampleEnabled } from '../../lib/web-security';
 import { studioAuthConfigured } from '../../lib/config';
@@ -254,7 +255,8 @@ export default async function Preview({ searchParams }: {
   const params = await searchParams;
   if (params.view === 'desk') return <Shell active="today" owner preview inlineChat>
     <RobinHome sample waiting={{ reviewTasks: 2, documents: 0, templates: 0, questions: 1, followups: 1 }}
-      conversation={<MichaelChat initial={[]} presentation="inline" sample draftScope="sample" />} />
+      conversation={<MichaelChat initial={[]} presentation="inline" sample draftScope="sample"
+        initialFollowUps={sampleChatFollowUps} />} />
   </Shell>;
   const chainIds = new Set(sampleHandoffs
     .filter((row) => row.source_task_id === params.task || row.task_id === params.task)

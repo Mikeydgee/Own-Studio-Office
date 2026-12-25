@@ -234,7 +234,8 @@ test('the chat reads shared memory, asks for plain text and saves the reply', as
   assert.match(source, /readMemory\(db\)/);
   assert.match(source, /open_questions/);
   assert.match(source, /900,\n\s+false/);
-  assert.match(source, /parseMemoryReply\(text\)/);
+  assert.match(source, /parseChatFollowUpLine\(raw\)/);
+  assert.match(source, /parseMemoryReply\(followUp\.text\)/);
   assert.match(source, /body = parsed\.reply/);
   assert.match(source, /if \(projectId\) return;[\s\S]{0,80}remember\(db, replyId, local, \{/);
   assert.match(source, /fact: parsed.fact && !isProvisionalProjectText\(parsed.fact\) \? parsed.fact : null/);

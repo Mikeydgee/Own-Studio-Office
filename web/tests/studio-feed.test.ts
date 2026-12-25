@@ -255,7 +255,7 @@ test('the chat carries internal messages and marks the button', async () => {
     readFile(new URL('../app/api/michael-chat/route.ts', import.meta.url), 'utf8')
   ]);
   assert.match(chat, /michael-launcher-alert/);
-  assert.match(chat, /markChatRead\(\)/);
+  assert.match(chat, /markChatRead\(/);
   assert.match(actions, /sendTaskDraftToChat/);
   assert.match(actions, /owner_read_at/);
   assert.match(worker, /isInternalTask\(task\)/);

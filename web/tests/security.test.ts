@@ -95,7 +95,7 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_webhook_endpoints', 'studio_webhook_deliveries', 'studio_webhook_attempts',
       'studio_api_tokens', 'studio_api_activity', 'studio_api_idempotency', 'studio_inbound_events',
       'studio_expenses', 'studio_handoffs', 'studio_social_plans', 'studio_task_questions',
-      'studio_feed_dismissals', 'studio_team_messages', 'studio_team_reads', 'studio_auth_session_meta', 'studio_security_events',
+      'studio_chat_followup_reads', 'studio_feed_dismissals', 'studio_team_messages', 'studio_team_reads', 'studio_auth_session_meta', 'studio_security_events',
       'studio_auth_throttle', 'studio_security_notify_log', 'studio_security_failures']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
@@ -103,8 +103,11 @@ test('migrations apply in order to a clean Postgres database', async () => {
       "select routine_name from information_schema.routines where routine_name in ('studio_raise_task_question','studio_answer_task_question') order by routine_name"
     )).rows.map((row) => row.routine_name), ['studio_answer_task_question', 'studio_raise_task_question']);
     assert.deepEqual((await db.query<{ column_name: string }>(
-      "select column_name from information_schema.columns where table_name='studio_chat_messages' and column_name in ('task_id','needs_input','owner_read_at') order by column_name"
-    )).rows.map((row) => row.column_name), ['needs_input', 'owner_read_at', 'task_id']);
+      "select column_name from information_schema.columns where table_name='studio_chat_messages' and column_name in ('task_id','needs_input','owner_read_at','follow_up_kind') order by column_name"
+    )).rows.map((row) => row.column_name), ['follow_up_kind', 'needs_input', 'owner_read_at', 'task_id']);
+    assert.deepEqual((await db.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name='studio_chat_followup_reads' and column_name in ('follow_up_id','read_at') order by column_name"
+    )).rows.map((row) => row.column_name), ['follow_up_id', 'read_at']);
     assert.deepEqual((await db.query<{ column_name: string }>(
       "select column_name from information_schema.columns where table_name='studio_feed_dismissals' and column_name in ('item_id','dismissed_by','dismissed_at') order by column_name"
     )).rows.map((row) => row.column_name), ['dismissed_at', 'dismissed_by', 'item_id']);
