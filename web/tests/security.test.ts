@@ -3,7 +3,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
-import { parseAgentMemory, readMemory, remember, saveMemory } from '../lib/agent-memory.ts';
+import { parseAgentMemory, readMemory, remember, saveMemory, undoMemory } from '../lib/agent-memory.ts';
 import { startNamedTask } from '../lib/agent-start.ts';
 import { bookingSlots } from '../lib/booking.ts';
 import { chatMessageFromTask, chatSearchPattern, chatTaskDraft } from '../lib/chat.ts';
@@ -103,8 +103,8 @@ test('migrations apply in order to a clean Postgres database', async () => {
       "select routine_name from information_schema.routines where routine_name in ('studio_raise_task_question','studio_answer_task_question') order by routine_name"
     )).rows.map((row) => row.routine_name), ['studio_answer_task_question', 'studio_raise_task_question']);
     assert.deepEqual((await db.query<{ column_name: string }>(
-      "select column_name from information_schema.columns where table_name='studio_chat_messages' and column_name in ('task_id','needs_input','owner_read_at','follow_up_kind') order by column_name"
-    )).rows.map((row) => row.column_name), ['follow_up_kind', 'needs_input', 'owner_read_at', 'task_id']);
+      "select column_name from information_schema.columns where table_name='studio_chat_messages' and column_name in ('task_id','needs_input','owner_read_at','follow_up_kind','suggestions') order by column_name"
+    )).rows.map((row) => row.column_name), ['follow_up_kind', 'needs_input', 'owner_read_at', 'suggestions', 'task_id']);
     assert.deepEqual((await db.query<{ column_name: string }>(
       "select column_name from information_schema.columns where table_name='studio_chat_followup_reads' and column_name in ('follow_up_id','read_at') order by column_name"
     )).rows.map((row) => row.column_name), ['follow_up_id', 'read_at']);
@@ -205,9 +205,9 @@ test('migrations apply in order to a clean Postgres database', async () => {
       "select column_name from information_schema.columns where table_name='studio_outbox' and column_name='mailbox_id'"
     )).rows.map((row) => row.column_name), ['mailbox_id']);
     assert.deepEqual((await db.query<{ column_name: string }>(
-      "select column_name from information_schema.columns where table_name='studio_agent_memory' and column_name in ('agent','area','subject','subject_id','approval','source','source_id') order by column_name"
+      "select column_name from information_schema.columns where table_name='studio_agent_memory' and column_name in ('agent','area','subject','subject_id','approval','source','source_id','answered_by_message_id') order by column_name"
     )).rows.map((row) => row.column_name), [
-      'agent', 'approval', 'area', 'source', 'source_id', 'subject', 'subject_id'
+      'agent', 'answered_by_message_id', 'approval', 'area', 'source', 'source_id', 'subject', 'subject_id'
     ]);
   } finally {
     await db.close();
@@ -5220,11 +5220,44 @@ function memoryClient(db: PGlite): MemoryDb {
     }
   };
 
+  const remove = (table: string) => {
+    const filters: MemoryFilter[] = [];
+    const builder: Record<string, unknown> = {};
+    const run = async () => {
+      const params: unknown[] = [];
+      const where = filters.map((filter) => {
+        if (filter.isNull) return `${filter.column} is null`;
+        params.push(filter.value);
+        return `${filter.column} = $${params.length}`;
+      }).join(' and ');
+      const sql = `delete from ${table}${where ? ` where ${where}` : ''}`;
+      try {
+        await db.query(sql, params);
+        return { error: null };
+      } catch (error) {
+        return { error };
+      }
+    };
+    builder.then = (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+      run().then(resolve, reject);
+    builder.eq = (column: string, value: unknown) => {
+      filters.push({ column, value, isNull: false });
+      return builder;
+    };
+    builder.is = (column: string, value: unknown) => {
+      if (value !== null) throw new Error('The memory test adapter only supports is(null).');
+      filters.push({ column, value: null, isNull: true });
+      return builder;
+    };
+    return builder;
+  };
+
   return {
     from: (table: string) => ({
       select: (fields: string) => select(table, fields),
       insert: (row: Record<string, unknown>) => insert(table, row),
-      update: (values: Record<string, unknown>) => update(table, values)
+      update: (values: Record<string, unknown>) => update(table, values),
+      delete: () => remove(table)
     })
   } as unknown as MemoryDb;
 }
@@ -5311,6 +5344,54 @@ test('shared memory keeps a fact and its context across agents', async () => {
     assert.equal(afterDuplicate.facts.filter(
       (fact) => fact.body.toLowerCase() === 'harts wants the snug oak sample.'
     ).length, 1);
+  } finally {
+    await db.close();
+  }
+});
+
+test('undoing a Robin Banks reply removes its fact and question and reopens the question it closed', async () => {
+  const db = await install();
+  try {
+    const memory = memoryClient(db);
+    const { rows: [olderReply, undoneReply, keptReply] } = await db.query<{ id: string }>(
+      `insert into studio_chat_messages(author, body, state, attachments) values
+        ('michael','Which finish suits the snug?','sent','[]'),
+        ('michael','Noted the fitting.','sent','[]'),
+        ('michael','Noted the sample.','sent','[]')
+       returning id`
+    );
+    await db.query(
+      "insert into studio_agent_memory(kind, body, source_message_id) values ('question','Which finish suits the snug?',$1)",
+      [olderReply.id]
+    );
+    await db.query(
+      `insert into studio_agent_memory(kind, body, agent, area, subject, source, source_message_id, source_id)
+       values ('fact','The Harts brief is missing the snug width.','pam','customer','Harts','task',$1,$1)`,
+      [keptReply.id]
+    );
+
+    const before = await readMemory(memory);
+    assert.deepEqual(await remember(memory, undoneReply.id, before, {
+      reply: 'Noted.', fact: 'The fitting is on Friday.', question: 'Which paint finish?',
+      answered: 'Which finish suits the snug?'
+    }), { error: false });
+
+    const readRows = () => db.query<{
+      kind: string; body: string; answered_at: string | null; answered_by_message_id: string | null;
+    }>('select kind, body, answered_at, answered_by_message_id from studio_agent_memory order by body');
+    const saved = (await readRows()).rows;
+    assert.equal(saved.length, 4);
+    const closed = saved.find((row) => row.body === 'Which finish suits the snug?');
+    assert.ok(closed?.answered_at);
+    assert.equal(closed?.answered_by_message_id, undoneReply.id);
+
+    assert.deepEqual(await undoMemory(memory, undoneReply.id), { error: false });
+    const reversed = (await readRows()).rows;
+    assert.deepEqual(reversed.map((row) => row.body), [
+      'The Harts brief is missing the snug width.', 'Which finish suits the snug?'
+    ]);
+    assert.equal(reversed[1].answered_at, null);
+    assert.equal(reversed[1].answered_by_message_id, null);
   } finally {
     await db.close();
   }

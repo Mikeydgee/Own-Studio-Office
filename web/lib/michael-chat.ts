@@ -8,6 +8,7 @@ import {
 } from './chat.ts';
 import { zipTexts } from './chat-zip.ts';
 import { parseChatFollowUpLine } from './chat-followups.ts';
+import { parseChatSuggestionLines } from './chat-suggestions.ts';
 import { modelConfigured } from './config.ts';
 import { documentExcerpt } from './document-text.ts';
 import { fileBucket } from './intake-files.ts';
@@ -159,7 +160,9 @@ FollowUp: <action, blocker or decision>
 Use action for a job or reply, blocker for work that cannot move until John answers, and decision for a choice or approval. Omit the FollowUp line when there is no question.
 If John has just answered a question from open_questions, add a third line:
 Answered: <the exact question from open_questions that he answered>
-Put nothing after these lines.`; }
+Add one to three Next lines when your reply points to clear jobs John can ask you to do next. Each line starts with a short task label under six words, then a vertical bar, then the full message John would send you. The full message must stand alone and follow on from your reply.
+Next: <short task label> | <detailed message John could send you next>
+Omit the Next lines when your reply has no clear next task. Put nothing after these lines.`; }
 
 /** Produce Robin Banks's reply for one placeholder row. Never throws out of the background run. */
 export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') {
@@ -334,14 +337,16 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
       900,
       false
     );
-    const followUp = parseChatFollowUpLine(raw);
+    const suggested = parseChatSuggestionLines(raw);
+    const followUp = parseChatFollowUpLine(suggested.text);
     const parsed = parseMemoryReply(followUp.text);
     const body = parsed.reply.slice(0, chatBodyLimit);
     if (!body) throw new Error('empty reply');
     const followUpKind = parsed.question ? followUp.kind ?? 'question' : null;
     const { error: saveError } = await db.from('studio_chat_messages').update({
       body, state: 'sent', updated_at: new Date().toISOString(),
-      follow_up_kind: followUpKind, ...(parsed.question ? { needs_input: true } : {})
+      follow_up_kind: followUpKind, ...(parsed.question ? { needs_input: true } : {}),
+      suggestions: suggested.suggestions
     }).eq('id', replyId).eq('author', 'michael');
     if (saveError) throw new Error('reply could not be saved');
     // Keep a scoped conversation out of studio-wide free-text memory.

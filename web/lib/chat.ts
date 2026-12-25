@@ -3,6 +3,7 @@ export type { RobinClientEmailChange } from './robin-client-email-change.ts';
 import type { RobinIntakeSnapshot } from './robin-intake.ts';
 export type { RobinIntakeSnapshot } from './robin-intake.ts';
 import { isChatFollowUpKind, type ChatFollowUpKind } from './chat-followups.ts';
+import { readChatSuggestions, type ChatSuggestion } from './chat-suggestions.ts';
 import type { Agent } from './studio.ts';
 import type { TaskDraft } from './task-create.ts';
 
@@ -31,6 +32,8 @@ export interface ChatMessage {
   needs_input?: boolean;
   /** Robin Banks marked this message as an important follow-up. */
   followUpKind?: ChatFollowUpKind;
+  /** Short next tasks that Robin Banks offered with this reply. */
+  suggestions?: ChatSuggestion[];
   intake?: RobinIntakeSnapshot;
   clientEmailChange?: RobinClientEmailChange;
   projectId?: string;
@@ -49,22 +52,25 @@ export interface ChatMessageRow {
   created_at: string;
   needs_input?: boolean | null;
   follow_up_kind?: string | null;
+  suggestions?: unknown;
   owner_read_at?: string | null;
   studio_project_id?: string | null;
   context_room_id?: string | null;
   task_id?: string | null;
 }
 
-export const chatColumns = 'id,author,body,state,attachments,created_at,needs_input,follow_up_kind,owner_read_at,task_id,studio_project_id,context_room_id';
+export const chatColumns = 'id,author,body,state,attachments,created_at,needs_input,follow_up_kind,suggestions,owner_read_at,task_id,studio_project_id,context_room_id';
 
 /** One message in the shape the chat uses. Only an unread Robin Banks message needs input. */
 export function chatMessage(row: ChatMessageRow): ChatMessage {
+  const suggestions = row.author === 'michael' && row.state === 'sent' ? readChatSuggestions(row.suggestions) : [];
   return {
     id: row.id, author: row.author, body: row.body, state: row.state,
     attachments: Array.isArray(row.attachments) ? row.attachments : [],
     created_at: row.created_at,
     needs_input: row.author === 'michael' && Boolean(row.needs_input) && !row.owner_read_at,
     ...(row.author === 'michael' && isChatFollowUpKind(row.follow_up_kind) ? { followUpKind: row.follow_up_kind } : {}),
+    ...(suggestions.length ? { suggestions } : {}),
     task_id: row.task_id ?? null,
     ...(row.studio_project_id ? { projectId: row.studio_project_id } : {}),
     ...(row.context_room_id ? { roomId: row.context_room_id } : {})

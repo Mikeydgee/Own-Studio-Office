@@ -140,6 +140,20 @@ export function mem0SearchRequest(
   };
 }
 
+/** Removes one memory from Mem0 by its id. */
+export function mem0DeleteRequest(settings: Mem0Settings, memoryId: string): Mem0Request | null {
+  const id = memoryId.trim();
+  if (!/^[A-Za-z0-9-]{1,100}$/.test(id)) return null;
+  return {
+    url: `${settings.baseUrl}/v1/memories/${encodeURIComponent(id)}/`,
+    headers: {
+      Authorization: `Token ${settings.apiKey}`,
+      Accept: 'application/json'
+    },
+    body: {}
+  };
+}
+
 interface Mem0Match {
   id: string | null;
   text: string;
@@ -287,5 +301,23 @@ export async function saveFact(
     return readMem0Add(await response.json());
   } catch {
     return { ok: false, id: null };
+  }
+}
+
+/** Deletes one fact from Mem0. A fact that is already gone counts as deleted. */
+export async function deleteFact(
+  settings: Mem0Settings, memoryId: string, fetcher: Fetcher = fetch
+): Promise<{ ok: boolean }> {
+  const request = mem0DeleteRequest(settings, memoryId);
+  if (!request) return { ok: false };
+  try {
+    const response = await fetcher(request.url, {
+      method: 'DELETE',
+      headers: request.headers,
+      signal: AbortSignal.timeout(4000)
+    });
+    return { ok: response.ok || response.status === 404 };
+  } catch {
+    return { ok: false };
   }
 }

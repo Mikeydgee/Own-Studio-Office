@@ -16,6 +16,7 @@ import { Shell } from '../shell';
 import { RobinHome } from '../robin-home';
 import { MichaelChat } from '../michael-chat/chat';
 import { sampleChatFollowUps } from '../../lib/chat-followups';
+import type { ChatMessage } from '../../lib/chat';
 import { showWorkQueue } from '../../lib/robin-home';
 import { sampleEnabled } from '../../lib/web-security';
 import { studioAuthConfigured } from '../../lib/config';
@@ -116,6 +117,23 @@ const sampleAnsweredQuestion: TaskQuestion = {
   status: 'answered', answer: 'Use the 18 December window. The client confirmed it in the release note.',
   asked_at: '2026-12-10T09:00:00Z', answered_at: '2026-12-10T10:00:00Z'
 };
+
+const sampleChatMessages: ChatMessage[] = [
+  {
+    id: 'sample-chat-owner', author: 'owner', state: 'sent', attachments: [],
+    body: 'What is next for the bedroom brief?', created_at: '2026-12-10T09:10:00Z'
+  },
+  {
+    id: 'sample-chat-robin', author: 'michael', state: 'sent', attachments: [],
+    body: 'The bedroom brief still needs the ceiling height before the layout check. The curtain heading also needs a choice.',
+    created_at: '2026-12-10T09:10:30Z', followUpKind: 'blocker',
+    suggestions: [
+      { label: 'Ask Pam for the brief', prompt: 'Show me what the bedroom brief still needs before the layout check, and who is waiting on it.' },
+      { label: 'Chase the ceiling height', prompt: 'Draft a short message to the client to ask for the bedroom ceiling height so the layout check can start.' },
+      { label: 'Compare curtain headings', prompt: 'Compare pencil pleat and wave curtain headings for the bedroom and tell me what each means for the fabric quantity.' }
+    ]
+  }
+];
 
 const officeSampleTime = new Date('2026-12-10T10:00:00Z');
 const officeWork: OfficeWork[] = tasks.flatMap(({ id, title, lane, agent, status, due_at }) => {
@@ -255,7 +273,7 @@ export default async function Preview({ searchParams }: {
   const params = await searchParams;
   if (params.view === 'desk') return <Shell active="today" owner preview inlineChat>
     <RobinHome sample waiting={{ reviewTasks: 2, documents: 0, templates: 0, questions: 1, followups: 1 }}
-      conversation={<MichaelChat initial={[]} presentation="inline" sample draftScope="sample"
+      conversation={<MichaelChat initial={sampleChatMessages} presentation="inline" sample draftScope="sample"
         initialFollowUps={sampleChatFollowUps} />} />
   </Shell>;
   const chainIds = new Set(sampleHandoffs

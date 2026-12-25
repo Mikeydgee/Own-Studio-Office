@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
   emptyMemory, markMem0Fact, memoryFactLimit, memoryQuestionLimit, parseAgentMemory, parseMemoryReply,
-  readMemory, readPendingFacts, remember, saveMemory, type MemoryState
+  readMemory, readPendingFacts, remember, saveMemory, undoMemory, type MemoryState
 } from '../lib/agent-memory.ts';
 
 type MemoryDb = Parameters<typeof readMemory>[0];
@@ -173,6 +173,77 @@ test('the question John answered is closed', async () => {
   assert.equal(calls.updated.length, 1);
   assert.equal(calls.updated[0].id, 'question-1');
   assert.ok(typeof calls.updated[0].values.answered_at === 'string');
+  assert.equal(calls.updated[0].values.answered_by_message_id, 'reply-3');
+});
+
+function undoDb(options: {
+  facts?: { mem0_id: string | null }[]; readError?: boolean; deleteError?: boolean; updateError?: boolean;
+} = {}) {
+  const removed: { kind: unknown; reply: unknown; openOnly: boolean }[] = [];
+  const reopened: { column: string; values: Record<string, unknown>; reply: unknown }[] = [];
+  const db = {
+    from: () => ({
+      select: () => {
+        const builder = {
+          eq: () => builder,
+          then: (resolve: (value: { data: unknown; error: unknown }) => unknown) =>
+            resolve({ data: options.facts ?? [], error: options.readError ? { message: 'no' } : null })
+        };
+        return builder;
+      },
+      delete: () => {
+        const filters: Record<string, unknown> = {};
+        let openOnly = false;
+        const builder: Record<string, unknown> = {};
+        builder.eq = (column: string, value: unknown) => { filters[column] = value; return builder; };
+        builder.is = (column: string, value: unknown) => {
+          if (column === 'answered_at' && value === null) openOnly = true;
+          return builder;
+        };
+        builder.then = (resolve: (value: { error: unknown }) => unknown) => {
+          removed.push({ kind: filters.kind, reply: filters.source_message_id, openOnly });
+          return resolve({ error: options.deleteError ? { message: 'no' } : null });
+        };
+        return builder;
+      },
+      update: (values: Record<string, unknown>) => ({
+        eq: (column: string, value: unknown) => {
+          reopened.push({ column, values, reply: value });
+          return { error: options.updateError ? { message: 'no' } : null };
+        }
+      })
+    })
+  } as unknown as MemoryDb;
+  return { db, removed, reopened };
+}
+
+test('undoing a reply reverses its memory changes, including the Mem0 fact', async () => {
+  const replyId = '20000000-0000-4000-8000-000000000009';
+  const { db, removed, reopened } = undoDb({ facts: [{ mem0_id: 'mem-7' }, { mem0_id: null }] });
+  const calls: string[] = [];
+  const fetcher = (async (url: string, init: RequestInit) => {
+    calls.push(`${init.method} ${url}`);
+    return new Response('{}', { status: 200 });
+  }) as typeof fetch;
+  const settings = { apiKey: 'm0-test-key-123456', baseUrl: 'https://api.mem0.ai' };
+  assert.deepEqual(await undoMemory(db, replyId, { settings, fetcher }), { error: false });
+  assert.deepEqual(calls, ['DELETE https://api.mem0.ai/v1/memories/mem-7/']);
+  assert.deepEqual(removed, [
+    { kind: 'fact', reply: replyId, openOnly: false },
+    { kind: 'question', reply: replyId, openOnly: true }
+  ]);
+  assert.deepEqual(reopened, [{
+    column: 'answered_by_message_id', reply: replyId,
+    values: { answered_at: null, answered_by_message_id: null }
+  }]);
+
+  for (const broken of [{ readError: true }, { deleteError: true }, { updateError: true }]) {
+    assert.deepEqual(await undoMemory(undoDb(broken).db, replyId), { error: true });
+  }
+  const blocked = undoDb({ facts: [{ mem0_id: 'mem-8' }] });
+  const down = (async () => new Response('down', { status: 503 })) as typeof fetch;
+  assert.deepEqual(await undoMemory(blocked.db, replyId, { settings, fetcher: down }), { error: true });
+  assert.deepEqual(blocked.removed, []);
 });
 
 test('a memory save failure is reported but does not throw', async () => {
@@ -234,7 +305,8 @@ test('the chat reads shared memory, asks for plain text and saves the reply', as
   assert.match(source, /readMemory\(db\)/);
   assert.match(source, /open_questions/);
   assert.match(source, /900,\n\s+false/);
-  assert.match(source, /parseChatFollowUpLine\(raw\)/);
+  assert.match(source, /parseChatSuggestionLines\(raw\)/);
+  assert.match(source, /parseChatFollowUpLine\(suggested\.text\)/);
   assert.match(source, /parseMemoryReply\(followUp\.text\)/);
   assert.match(source, /body = parsed\.reply/);
   assert.match(source, /if \(projectId\) return;[\s\S]{0,80}remember\(db, replyId, local, \{/);

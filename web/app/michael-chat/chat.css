@@ -244,6 +244,27 @@
 }
 .chat-message[data-author='owner'] time { color: #c9b9a5; }
 .chat-message[data-author='owner'] .chat-task { color: #e2d3bf; }
+.chat-copy,
+.chat-undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 26px;
+  padding: 0 2px;
+  color: var(--soft);
+  font-size: 11px;
+  letter-spacing: .02em;
+  line-height: 1;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.chat-copy:hover,
+.chat-undo:hover { color: var(--ink); }
+.chat-copy:focus-visible,
+.chat-undo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chat-undo { color: var(--accent); }
+.chat-message[data-author='owner'] :is(.chat-copy, .chat-undo) { color: #e2d3bf; }
+.chat-message[data-author='owner'] :is(.chat-copy, .chat-undo):hover { color: var(--paper); }
 .chat-task-done { display: inline-flex; align-items: center; gap: 4px; color: #e2d3bf; font-size: 9.5px; letter-spacing: .04em; }
 .chat-task-error {
   margin-top: 6px;
@@ -330,10 +351,12 @@
 .michael-chat-empty p { font-size: 12.5px; line-height: 1.5; max-width: 29ch; }
 
 /* Suggestions float above the chat box and scroll sideways when there are more. */
+.chat-suggestions-row { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
 .chat-suggestions {
+  flex: 1;
+  min-width: 0;
   display: flex;
   gap: 6px;
-  margin-bottom: 8px;
   padding: 2px 1px 5px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -359,6 +382,33 @@
   cursor: pointer;
 }
 .chat-suggestion:is(:hover, :focus-visible) { border-color: var(--accent); color: var(--accent); background: var(--paper); }
+.chat-suggestion:disabled { opacity: .55; cursor: default; }
+.chat-suggestions-hide {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--soft);
+}
+.chat-suggestions-hide:hover { color: var(--ink); border-color: var(--clay); }
+.chat-suggestion-sending {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: 1px dashed var(--rule);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--soft);
+  font-size: 12px;
+  line-height: 1.3;
+}
 
 .michael-chat-compose {
   border-top: 1px solid var(--rule);

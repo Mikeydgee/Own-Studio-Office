@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { saveFact, type Mem0Settings } from './mem0.ts';
+import { deleteFact, saveFact, type Mem0Settings } from './mem0.ts';
 import { team, type Agent } from './studio.ts';
 
 export type MemoryArea = 'general' | 'customer' | 'document' | 'process' | 'automation';
@@ -230,7 +230,7 @@ export async function remember(
   const answered = answeredText ? memory.questions.find((note) => same(note.body, answeredText)) : null;
   if (answered) {
     const { error } = await db.from('studio_agent_memory')
-      .update({ answered_at: new Date().toISOString() })
+      .update({ answered_at: new Date().toISOString(), answered_by_message_id: messageId })
       .eq('id', answered.id).is('answered_at', null);
     failed ||= Boolean(error);
   }
@@ -243,4 +243,36 @@ export async function remember(
     failed ||= Boolean(error);
   }
   return { error: failed };
+}
+
+type MemoryFetcher = (input: string, init: RequestInit) => Promise<Response>;
+
+/**
+ * Reverses what one Robin Banks reply did to memory when John undoes the reply.
+ * Removes the fact or open question the reply saved, removes its fact from
+ * Mem0, and opens again any question the reply closed. A Mem0 failure stops
+ * the undo before the journal changes, so the same undo can be tried again.
+ */
+export async function undoMemory(
+  db: Pick<SupabaseClient, 'from'>, messageId: string,
+  options: { settings?: Mem0Settings | null; fetcher?: MemoryFetcher } = {}
+): Promise<{ error: boolean }> {
+  const table = () => db.from('studio_agent_memory');
+  const { data: facts, error: factRead } = await table().select('mem0_id')
+    .eq('kind', 'fact').eq('source_message_id', messageId);
+  if (factRead) return { error: true };
+  const settings = options.settings ?? null;
+  if (settings) {
+    for (const row of (Array.isArray(facts) ? facts : []) as { mem0_id?: unknown }[]) {
+      if (typeof row.mem0_id !== 'string' || !row.mem0_id) continue;
+      const removed = await deleteFact(settings, row.mem0_id, options.fetcher);
+      if (!removed.ok) return { error: true };
+    }
+  }
+  const [fact, question, reopened] = await Promise.all([
+    table().delete().eq('kind', 'fact').eq('source_message_id', messageId),
+    table().delete().eq('kind', 'question').eq('source_message_id', messageId).is('answered_at', null),
+    table().update({ answered_at: null, answered_by_message_id: null }).eq('answered_by_message_id', messageId)
+  ]);
+  return { error: Boolean(fact.error || question.error || reopened.error) };
 }
