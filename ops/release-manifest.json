@@ -1,12 +1,12 @@
 {
   "version": 1,
   "productionBranch": "main",
-  "commit": "6f2e4e3bda33f297ac84c672077f55b54231fef3",
-  "liveSha": "6f2e4e3bda33f297ac84c672077f55b54231fef3",
-  "parentDeployment": "dpl_GJL5dVRS2wx7rJYRZ3Km6TcyvVNY",
-  "candidateDeployment": "dpl_CKBodktLa4fb8SAkoDi6Apbw1JAG",
+  "commit": "2c2d1b2dcd2c76fe45d3eaefbfeff68d451037cd",
+  "liveSha": "2c2d1b2dcd2c76fe45d3eaefbfeff68d451037cd",
+  "parentDeployment": "dpl_CKBodktLa4fb8SAkoDi6Apbw1JAG",
+  "candidateDeployment": "dpl_6ZyW3rwvk93pmzAueEwsDJCkCsHs",
   "promotionHold": false,
-  "promotionDecision": "promoted on 2026-12-25: production deployment dpl_CKBodktLa4fb8SAkoDi6Apbw1JAG built from main@6f2e4e3b with all 159 migrations applied and F01-F28 live now serves own-studio-desk.vercel.app; includes live Robin Banks follow-up cards with a scrollable suggestion strip, a phone chat launcher badge for unseen live follow-ups and important messages that clears when John opens the chat, the follow_up_kind message column and the studio_chat_followup_reads table; previous deployments dpl_GJL5dVRS2wx7rJYRZ3Km6TcyvVNY (main@3d3e2826), dpl_BjvgQ7DXMgqksEY27RRrAD9566Tt (main@49b9bd32), dpl_H4TvTEquKUE4DoE5WEMmpufkAVA9 (main@a3a5499c), dpl_Dt8hNp83kArcZdo6B3vxR8GkVjSP (main@161c3c50), dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs (main@315111be), dpl_4ejTDo55Ek4oKo3bLeKETfABJ2Qc (main@258b5157), dpl_GUvfkatGm2W8WCwvt3P2v3xjXEdk (main@66c6d282), dpl_Hxb8VQtbN4Rwtv27CZ2pkSsNTgYT (main@31f83386) and dpl_J7Vab4CeGPqPRkFmemBcdMAGiKMV (main@6c89fa8d) kept for rollback",
+  "promotionDecision": "promoted on 2026-12-25: production deployment dpl_6ZyW3rwvk93pmzAueEwsDJCkCsHs built from main@2c2d1b2d with all 161 migrations applied and F01-F28 live now serves own-studio-desk.vercel.app; includes Robin Banks next-task suggestion pills that expand into a detailed prompt and auto-submit, Copy and Hide controls, Undo that reverses the removed reply memory changes (removes its saved fact from the desk and Mem0, removes its open question and reopens the question it answered), and the suggestions and answered_by_message_id migrations; previous deployments dpl_CKBodktLa4fb8SAkoDi6Apbw1JAG (main@6f2e4e3b), dpl_GJL5dVRS2wx7rJYRZ3Km6TcyvVNY (main@3d3e2826), dpl_BjvgQ7DXMgqksEY27RRrAD9566Tt (main@49b9bd32), dpl_H4TvTEquKUE4DoE5WEMmpufkAVA9 (main@a3a5499c), dpl_Dt8hNp83kArcZdo6B3vxR8GkVjSP (main@161c3c50), dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs (main@315111be), dpl_4ejTDo55Ek4oKo3bLeKETfABJ2Qc (main@258b5157), dpl_GUvfkatGm2W8WCwvt3P2v3xjXEdk (main@66c6d282), dpl_Hxb8VQtbN4Rwtv27CZ2pkSsNTgYT (main@31f83386) and dpl_J7Vab4CeGPqPRkFmemBcdMAGiKMV (main@6c89fa8d) kept for rollback",
   "baselineMigration": "20261218085500_owner_saved_client_search.sql",
   "appliedMigrations": {
     "20261208214334_studio_desk.sql": "f9b29015b2b541042a0d83c661a5b8860c0c47bd9ab5f2fc5cbe07d359d063a8",
@@ -167,7 +167,9 @@
     "20261223040100_legacy_session_gate.sql": "ff01d5c8baf72cc0eb3aaa82bff962f41b9de30c1bf230f86b04b27adcb92f2d",
     "20261223040200_mail_api_scopes.sql": "298edc7651b5b585ad654a2852948e881d88085cb20971a84c93c9ddabe797cb",
     "20261224000000_chat_followup_kind.sql": "975a6d2dd2e424ba38154790ffc5e1e18765b2d903b73714288872f45f6479c6",
-    "20261224010000_chat_followup_reads.sql": "2c5e89acdd2db6c1e3f0ac4ebf797beaf1529ba9e146f7cb9afdccccb636955f"
+    "20261224010000_chat_followup_reads.sql": "2c5e89acdd2db6c1e3f0ac4ebf797beaf1529ba9e146f7cb9afdccccb636955f",
+    "20261225000000_chat_suggestions.sql": "873057ceb92fdbe7b8e26dbbab90d857674efc8c71483d75935d119db7f47111",
+    "20261225010000_memory_reply_undo.sql": "ccf992f566141083a626c843e74cf72d5d024875baf8729e6f0412bdd786b364"
   },
   "waivedMigrations": {},
   "migrations": {
@@ -329,7 +331,9 @@
     "20261223040100_legacy_session_gate.sql": "ff01d5c8baf72cc0eb3aaa82bff962f41b9de30c1bf230f86b04b27adcb92f2d",
     "20261223040200_mail_api_scopes.sql": "298edc7651b5b585ad654a2852948e881d88085cb20971a84c93c9ddabe797cb",
     "20261224000000_chat_followup_kind.sql": "975a6d2dd2e424ba38154790ffc5e1e18765b2d903b73714288872f45f6479c6",
-    "20261224010000_chat_followup_reads.sql": "2c5e89acdd2db6c1e3f0ac4ebf797beaf1529ba9e146f7cb9afdccccb636955f"
+    "20261224010000_chat_followup_reads.sql": "2c5e89acdd2db6c1e3f0ac4ebf797beaf1529ba9e146f7cb9afdccccb636955f",
+    "20261225000000_chat_suggestions.sql": "873057ceb92fdbe7b8e26dbbab90d857674efc8c71483d75935d119db7f47111",
+    "20261225010000_memory_reply_undo.sql": "ccf992f566141083a626c843e74cf72d5d024875baf8729e6f0412bdd786b364"
   },
   "flagDefaults": {
     "F01": "live",

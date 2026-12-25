@@ -65,10 +65,10 @@ test('the CI release gate fails closed when the production env flag variable is 
 test('the release manifest records the approved rollout and promoted deployments', () => {
   const manifest = JSON.parse(read('ops/release-manifest.json'));
   assert.equal(manifest.productionBranch, 'main');
-  assert.equal(manifest.commit, '6f2e4e3bda33f297ac84c672077f55b54231fef3');
-  assert.equal(manifest.liveSha, '6f2e4e3bda33f297ac84c672077f55b54231fef3');
-  assert.equal(manifest.parentDeployment, 'dpl_GJL5dVRS2wx7rJYRZ3Km6TcyvVNY');
-  assert.equal(manifest.candidateDeployment, 'dpl_CKBodktLa4fb8SAkoDi6Apbw1JAG');
+  assert.equal(manifest.commit, '2c2d1b2dcd2c76fe45d3eaefbfeff68d451037cd');
+  assert.equal(manifest.liveSha, '2c2d1b2dcd2c76fe45d3eaefbfeff68d451037cd');
+  assert.equal(manifest.parentDeployment, 'dpl_CKBodktLa4fb8SAkoDi6Apbw1JAG');
+  assert.equal(manifest.candidateDeployment, 'dpl_6ZyW3rwvk93pmzAueEwsDJCkCsHs');
   assert.equal(manifest.promotionHold, false);
   assert.match(manifest.promotionDecision, /promoted/);
   assert.equal(manifest.signOff.status, 'approved');
@@ -77,7 +77,7 @@ test('the release manifest records the approved rollout and promoted deployments
   assert.ok(Number.isFinite(Date.parse(manifest.signOff.approvedAt)));
   assert.deepEqual(manifest.productionFlags, manifest.flagDefaults);
   assert.deepEqual(manifest.waivedMigrations, {});
-  for (const name of Object.keys(manifest.migrations).filter((entry) => entry.startsWith('20261219') || entry.startsWith('20261223') || entry.startsWith('20261224'))) {
+  for (const name of Object.keys(manifest.migrations).filter((entry) => entry.startsWith('20261219') || entry.startsWith('20261223') || entry.startsWith('20261224') || entry.startsWith('20261225'))) {
     assert.equal(manifest.appliedMigrations[name], manifest.migrations[name], name);
   }
   assert.equal(manifest.appliedMigrations['20261223000100_response_deadline_alerts.sql'],
@@ -112,4 +112,8 @@ test('the release manifest records the approved rollout and promoted deployments
     '975a6d2dd2e424ba38154790ffc5e1e18765b2d903b73714288872f45f6479c6');
   assert.equal(manifest.appliedMigrations['20261224010000_chat_followup_reads.sql'],
     '2c5e89acdd2db6c1e3f0ac4ebf797beaf1529ba9e146f7cb9afdccccb636955f');
+  assert.equal(manifest.appliedMigrations['20261225000000_chat_suggestions.sql'],
+    '873057ceb92fdbe7b8e26dbbab90d857674efc8c71483d75935d119db7f47111');
+  assert.equal(manifest.appliedMigrations['20261225010000_memory_reply_undo.sql'],
+    'ccf992f566141083a626c843e74cf72d5d024875baf8729e6f0412bdd786b364');
 });
