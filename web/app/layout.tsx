@@ -16,15 +16,15 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'Studio Desk' }
 };
 
-// Fluent 2 neutral canvas and its dark counterpart for browser chrome.
+// Own paper and night canvas for browser chrome.
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
   colorScheme: 'light dark',
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f5f5f5' },
-    { media: '(prefers-color-scheme: dark)', color: '#141414' }
+    { media: '(prefers-color-scheme: light)', color: '#f4f1ea' },
+    { media: '(prefers-color-scheme: dark)', color: '#1c1a16' }
   ]
 };
 

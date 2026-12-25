@@ -19,27 +19,33 @@ test('the Microsoft UI stylesheet loads after the legacy sheets, unchanged', () 
   }
 });
 
-test('the viewport follows the Fluent neutral canvas in light and dark', () => {
+test('the viewport follows the Own paper and night canvas in light and dark', () => {
   assert.match(layout, /export const viewport: Viewport/);
   assert.match(layout, /colorScheme: 'light dark'/);
-  assert.match(layout, /media: '\(prefers-color-scheme: light\)', color: '#f5f5f5'/);
-  assert.match(layout, /media: '\(prefers-color-scheme: dark\)', color: '#141414'/);
+  assert.match(layout, /media: '\(prefers-color-scheme: light\)', color: '#f4f1ea'/);
+  assert.match(layout, /media: '\(prefers-color-scheme: dark\)', color: '#1c1a16'/);
 });
 
-test('tokens use Segoe UI, the Fluent brand ramp, stroke, radius and elevation', () => {
+test('tokens use Segoe UI, the Own palette, radius and elevation', () => {
   assert.match(css, /"Segoe UI", "Segoe UI Variable Text", "Segoe UI Variable", Selawik/);
   assert.match(css, /font-family: "Selawik"/);
-  assert.match(css, /--fl-brand: #0f6cbd/);
-  assert.match(css, /--fl-brand-hover: #115ea3/);
-  assert.match(css, /--fl-brand-pressed: #0c3b5e/);
-  assert.match(css, /--fl-brand-bg2: #ebf3fc/);
-  assert.match(css, /--fl-bg3: #f5f5f5/);
-  assert.match(css, /--fl-stroke1: #d1d1d1/);
+  assert.match(css, /--fl-brand: #8d4f2c/);
+  assert.match(css, /--fl-brand-hover: #7a4224/);
+  assert.match(css, /--fl-brand-pressed: #63351d/);
+  assert.match(css, /--fl-brand-bg2: #f1e5dd/);
+  assert.match(css, /--fl-bg1: #faf8f3/);
+  assert.match(css, /--fl-bg3: #f4f1ea/);
+  assert.match(css, /--fl-fg1: #27241f/);
+  assert.match(css, /--fl-stroke1: #cfc6b8/);
+  assert.match(css, /--state-done-bg: #e5eadf/);
+  assert.match(css, /--state-action-bg: #f1e5dd/);
+  assert.match(css, /--state-alert-bg: #f1d6c3/);
   assert.match(css, /--fl-shadow64:/);
   assert.match(css, /border-radius: 4px/);
   assert.match(css, /@media \(prefers-color-scheme: dark\)/);
-  assert.match(css, /--fl-bg3: #141414/);
-  assert.match(css, /--fl-brand: #115ea3/);
+  assert.match(css, /--fl-bg3: #1c1a16/);
+  assert.match(css, /--fl-brand: #c08a5e/);
+  assert.doesNotMatch(css, /#0f6cbd|#115ea3|#479ef5|#ebf3fc|#141414/, 'Fluent blues and greys are replaced with Own colours');
   assert.match(css, /prefers-reduced-motion: reduce/);
 });
 
