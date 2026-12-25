@@ -65,10 +65,10 @@ test('the CI release gate fails closed when the production env flag variable is 
 test('the release manifest records the approved rollout and promoted deployments', () => {
   const manifest = JSON.parse(read('ops/release-manifest.json'));
   assert.equal(manifest.productionBranch, 'main');
-  assert.equal(manifest.commit, '3d3e28265d209e447ff076316d838ac5cdfdb94c');
-  assert.equal(manifest.liveSha, '3d3e28265d209e447ff076316d838ac5cdfdb94c');
-  assert.equal(manifest.parentDeployment, 'dpl_BjvgQ7DXMgqksEY27RRrAD9566Tt');
-  assert.equal(manifest.candidateDeployment, 'dpl_GJL5dVRS2wx7rJYRZ3Km6TcyvVNY');
+  assert.equal(manifest.commit, '6f2e4e3bda33f297ac84c672077f55b54231fef3');
+  assert.equal(manifest.liveSha, '6f2e4e3bda33f297ac84c672077f55b54231fef3');
+  assert.equal(manifest.parentDeployment, 'dpl_GJL5dVRS2wx7rJYRZ3Km6TcyvVNY');
+  assert.equal(manifest.candidateDeployment, 'dpl_CKBodktLa4fb8SAkoDi6Apbw1JAG');
   assert.equal(manifest.promotionHold, false);
   assert.match(manifest.promotionDecision, /promoted/);
   assert.equal(manifest.signOff.status, 'approved');
@@ -77,7 +77,7 @@ test('the release manifest records the approved rollout and promoted deployments
   assert.ok(Number.isFinite(Date.parse(manifest.signOff.approvedAt)));
   assert.deepEqual(manifest.productionFlags, manifest.flagDefaults);
   assert.deepEqual(manifest.waivedMigrations, {});
-  for (const name of Object.keys(manifest.migrations).filter((entry) => entry.startsWith('20261219') || entry.startsWith('20261223'))) {
+  for (const name of Object.keys(manifest.migrations).filter((entry) => entry.startsWith('20261219') || entry.startsWith('20261223') || entry.startsWith('20261224'))) {
     assert.equal(manifest.appliedMigrations[name], manifest.migrations[name], name);
   }
   assert.equal(manifest.appliedMigrations['20261223000100_response_deadline_alerts.sql'],
@@ -108,4 +108,8 @@ test('the release manifest records the approved rollout and promoted deployments
     'ff01d5c8baf72cc0eb3aaa82bff962f41b9de30c1bf230f86b04b27adcb92f2d');
   assert.equal(manifest.appliedMigrations['20261223040200_mail_api_scopes.sql'],
     '298edc7651b5b585ad654a2852948e881d88085cb20971a84c93c9ddabe797cb');
+  assert.equal(manifest.appliedMigrations['20261224000000_chat_followup_kind.sql'],
+    '975a6d2dd2e424ba38154790ffc5e1e18765b2d903b73714288872f45f6479c6');
+  assert.equal(manifest.appliedMigrations['20261224010000_chat_followup_reads.sql'],
+    '2c5e89acdd2db6c1e3f0ac4ebf797beaf1529ba9e146f7cb9afdccccb636955f');
 });

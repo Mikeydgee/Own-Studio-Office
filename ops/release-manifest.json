@@ -1,12 +1,12 @@
 {
   "version": 1,
   "productionBranch": "main",
-  "commit": "3d3e28265d209e447ff076316d838ac5cdfdb94c",
-  "liveSha": "3d3e28265d209e447ff076316d838ac5cdfdb94c",
-  "parentDeployment": "dpl_BjvgQ7DXMgqksEY27RRrAD9566Tt",
-  "candidateDeployment": "dpl_GJL5dVRS2wx7rJYRZ3Km6TcyvVNY",
+  "commit": "6f2e4e3bda33f297ac84c672077f55b54231fef3",
+  "liveSha": "6f2e4e3bda33f297ac84c672077f55b54231fef3",
+  "parentDeployment": "dpl_GJL5dVRS2wx7rJYRZ3Km6TcyvVNY",
+  "candidateDeployment": "dpl_CKBodktLa4fb8SAkoDi6Apbw1JAG",
   "promotionHold": false,
-  "promotionDecision": "promoted on 2026-12-23: production deployment dpl_GJL5dVRS2wx7rJYRZ3Km6TcyvVNY built from main@3d3e2826 with all 157 migrations applied and F01-F28 live now serves own-studio-desk.vercel.app; includes SEC-01 webhook DNS pinning and the 22 Dec portal audit P2 close-out across booking closures, tokens and throttles, client portal audit and notices, net-of-VAT fees and variation margin, owner project evidence, enquiry source ingest, scoped mail API tokens, performance, UI, public indexing for /book and /answers, and ops runbooks; previous deployments dpl_BjvgQ7DXMgqksEY27RRrAD9566Tt (main@49b9bd32), dpl_H4TvTEquKUE4DoE5WEMmpufkAVA9 (main@a3a5499c), dpl_Dt8hNp83kArcZdo6B3vxR8GkVjSP (main@161c3c50), dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs (main@315111be), dpl_4ejTDo55Ek4oKo3bLeKETfABJ2Qc (main@258b5157), dpl_GUvfkatGm2W8WCwvt3P2v3xjXEdk (main@66c6d282), dpl_Hxb8VQtbN4Rwtv27CZ2pkSsNTgYT (main@31f83386), dpl_J7Vab4CeGPqPRkFmemBcdMAGiKMV (main@6c89fa8d) and dpl_GNsSh6uPZK9FcbZBe2Hu2um337hJ (main@29f92108) kept for rollback",
+  "promotionDecision": "promoted on 2026-12-25: production deployment dpl_CKBodktLa4fb8SAkoDi6Apbw1JAG built from main@6f2e4e3b with all 159 migrations applied and F01-F28 live now serves own-studio-desk.vercel.app; includes live Robin Banks follow-up cards with a scrollable suggestion strip, a phone chat launcher badge for unseen live follow-ups and important messages that clears when John opens the chat, the follow_up_kind message column and the studio_chat_followup_reads table; previous deployments dpl_GJL5dVRS2wx7rJYRZ3Km6TcyvVNY (main@3d3e2826), dpl_BjvgQ7DXMgqksEY27RRrAD9566Tt (main@49b9bd32), dpl_H4TvTEquKUE4DoE5WEMmpufkAVA9 (main@a3a5499c), dpl_Dt8hNp83kArcZdo6B3vxR8GkVjSP (main@161c3c50), dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs (main@315111be), dpl_4ejTDo55Ek4oKo3bLeKETfABJ2Qc (main@258b5157), dpl_GUvfkatGm2W8WCwvt3P2v3xjXEdk (main@66c6d282), dpl_Hxb8VQtbN4Rwtv27CZ2pkSsNTgYT (main@31f83386) and dpl_J7Vab4CeGPqPRkFmemBcdMAGiKMV (main@6c89fa8d) kept for rollback",
   "baselineMigration": "20261218085500_owner_saved_client_search.sql",
   "appliedMigrations": {
     "20261208214334_studio_desk.sql": "f9b29015b2b541042a0d83c661a5b8860c0c47bd9ab5f2fc5cbe07d359d063a8",
@@ -165,7 +165,9 @@
     "20261223030200_content_evidence.sql": "bfbd2735f1aa2617d6c12f9ae579cadeee9a2ca15cb5f6dd051a4634d26e64c4",
     "20261223030300_enquiry_source_ingest.sql": "2e21fa433eeb5db976f9a87e61940cf9c476d2a5988d61f444aae476382fae88",
     "20261223040100_legacy_session_gate.sql": "ff01d5c8baf72cc0eb3aaa82bff962f41b9de30c1bf230f86b04b27adcb92f2d",
-    "20261223040200_mail_api_scopes.sql": "298edc7651b5b585ad654a2852948e881d88085cb20971a84c93c9ddabe797cb"
+    "20261223040200_mail_api_scopes.sql": "298edc7651b5b585ad654a2852948e881d88085cb20971a84c93c9ddabe797cb",
+    "20261224000000_chat_followup_kind.sql": "975a6d2dd2e424ba38154790ffc5e1e18765b2d903b73714288872f45f6479c6",
+    "20261224010000_chat_followup_reads.sql": "2c5e89acdd2db6c1e3f0ac4ebf797beaf1529ba9e146f7cb9afdccccb636955f"
   },
   "waivedMigrations": {},
   "migrations": {
@@ -325,7 +327,9 @@
     "20261223030200_content_evidence.sql": "bfbd2735f1aa2617d6c12f9ae579cadeee9a2ca15cb5f6dd051a4634d26e64c4",
     "20261223030300_enquiry_source_ingest.sql": "2e21fa433eeb5db976f9a87e61940cf9c476d2a5988d61f444aae476382fae88",
     "20261223040100_legacy_session_gate.sql": "ff01d5c8baf72cc0eb3aaa82bff962f41b9de30c1bf230f86b04b27adcb92f2d",
-    "20261223040200_mail_api_scopes.sql": "298edc7651b5b585ad654a2852948e881d88085cb20971a84c93c9ddabe797cb"
+    "20261223040200_mail_api_scopes.sql": "298edc7651b5b585ad654a2852948e881d88085cb20971a84c93c9ddabe797cb",
+    "20261224000000_chat_followup_kind.sql": "975a6d2dd2e424ba38154790ffc5e1e18765b2d903b73714288872f45f6479c6",
+    "20261224010000_chat_followup_reads.sql": "2c5e89acdd2db6c1e3f0ac4ebf797beaf1529ba9e146f7cb9afdccccb636955f"
   },
   "flagDefaults": {
     "F01": "live",
