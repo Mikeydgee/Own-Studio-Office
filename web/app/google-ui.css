@@ -1394,6 +1394,8 @@ html body .quick-add-panel .button { width: 100%; min-height: 44px; }
   html body .michael-chat[data-presentation='inline'] .michael-send { width: auto; }
   html body .brief-hero { padding: 20px 16px; border-radius: 16px; }
   html body .briefing { padding: 18px 16px; border-radius: 16px; }
+  html body .office-plan, html body .office-plan[data-finance='false'] { grid-template-columns: minmax(0, 1fr); }
+  html body .office-desk[data-desk='michael'] { grid-column: auto; }
 
   /* FABs stack above the navigation bar. */
   html body .michael-launcher { display: flex; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); border-radius: 16px; }

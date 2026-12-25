@@ -48,6 +48,7 @@ test('layout follows window size classes: bottom bar, rail, then drawer', () => 
   assert.match(css, /height: calc\(80px \+ env\(safe-area-inset-bottom/, '80dp navigation bar');
   assert.match(css, /height: 32px;\n\s+border-radius: 999px;/, '64x32dp active indicator');
   assert.match(css, /border-radius: 28px 28px 0 0/, '28dp bottom sheet corners');
+  assert.match(css, /html body \.office-plan, html body \.office-plan\[data-finance='false'\] \{ grid-template-columns: minmax\(0, 1fr\); \}/, 'office cards stack in one column on a phone');
   assert.match(css, /background: var\(--m3-primary-container\);\n\s+color: var\(--m3-on-primary-container\);\n\s+font-size: 0;/, '56dp FAB');
   assert.doesNotMatch(layout, /user-scalable=no|maximumScale/, 'do not disable pinch zoom');
 });
