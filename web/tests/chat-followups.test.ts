@@ -6,7 +6,9 @@ import {
   countUnreadChatFollowUps, markChatFollowUpsRead, parseChatFollowUpLine,
   readChatFollowUps, sampleChatFollowUps, type ChatFollowUp
 } from '../lib/chat-followups.ts';
-import { buildChatSuggestions, chatSuggestionLimit } from '../lib/chat-suggestions.ts';
+import {
+  buildChatSuggestions, chatReplySuggestionLimit, chatSuggestionLimit, parseChatSuggestionLines, readChatSuggestions
+} from '../lib/chat-suggestions.ts';
 
 type Db = Parameters<typeof readChatFollowUps>[0];
 
@@ -186,37 +188,52 @@ test('a follow-up kind is kept only on a Robin Banks message', () => {
   assert.ok(chatMessage({ ...row, follow_up_kind: null }).followUpKind === undefined);
 });
 
-const message = (over: Partial<ChatMessage> = {}): Pick<ChatMessage, 'author' | 'body' | 'state'> => ({
+test('next-task suggestions stay only on a sent Robin Banks message', () => {
+  const suggestions = [{ label: 'Send Alex the quote', prompt: 'Send Alex the revised quote for the kitchen and confirm the lead time.' }];
+  const row: ChatMessageRow = {
+    id: 'm', author: 'michael', body: 'The quote is ready.', state: 'sent', attachments: [],
+    created_at: '2026-12-25T09:00:00Z', suggestions
+  };
+  assert.deepEqual(chatMessage(row).suggestions, suggestions);
+  assert.equal(chatMessage({ ...row, author: 'owner' }).suggestions, undefined);
+  assert.equal(chatMessage({ ...row, state: 'thinking', body: '' }).suggestions, undefined);
+  assert.equal(chatMessage({ ...row, suggestions: 'not a list' }).suggestions, undefined);
+  assert.equal(chatMessage({ ...row, suggestions: null }).suggestions, undefined);
+});
+
+const message = (over: Partial<ChatMessage> = {}): Pick<ChatMessage, 'author' | 'body' | 'state' | 'suggestions'> => ({
   author: 'michael', body: 'Ready.', state: 'sent', ...over
 });
 
 test('suggestions start from the live follow-ups and keep the old starter question', () => {
   const base = buildChatSuggestions({ messages: [] });
-  assert.equal(base[0], 'What needs my decision today?');
+  assert.equal(base[0].label, 'What needs my decision today?');
+  assert.equal(base[0].prompt, base[0].label);
   assert.ok(base.length <= chatSuggestionLimit);
 
   const urgent = buildChatSuggestions({
     messages: [], followUps: [{ kind: 'blocker' }, { kind: 'decision' }, { kind: 'question' }, { kind: 'action' }]
   });
-  assert.deepEqual(urgent.slice(0, 3), [
+  assert.deepEqual(urgent.slice(0, 3).map((item) => item.label), [
     'What is blocking work right now?', 'What needs my decision today?', 'What needs doing next?'
   ]);
 });
 
 test('suggestions change with the latest topic and the chosen project', () => {
-  const client = buildChatSuggestions({
+  const labels = (items: { label: string }[]) => items.map((item) => item.label);
+  const client = labels(buildChatSuggestions({
     messages: [message({ author: 'owner', body: 'Help me write to the client about the follow-up' })]
-  });
+  }));
   assert.ok(client.includes('Help me draft a client follow-up'));
   assert.ok(client.includes('Who has not had a reply?'));
 
-  const money = buildChatSuggestions({
+  const money = labels(buildChatSuggestions({
     messages: [message({ body: 'The invoice is overdue and the payment has not arrived.' })]
-  });
+  }));
   assert.ok(money.includes('What invoices are overdue?'));
   assert.ok(money.includes('What is my cash position this month?'));
 
-  const project = buildChatSuggestions({ messages: [], projectSelected: true });
+  const project = labels(buildChatSuggestions({ messages: [], projectSelected: true }));
   assert.ok(project.includes('What is next on this project?'));
   assert.ok(project.includes('What is waiting on the client?'));
 });
@@ -228,19 +245,85 @@ test('suggestions never repeat and stop at the limit', () => {
     projectSelected: true
   });
   assert.equal(all.length, chatSuggestionLimit);
-  assert.equal(new Set(all.map((prompt) => prompt.toLowerCase())).size, all.length);
-  assert.ok(all.every((prompt) => prompt.length > 0));
+  assert.equal(new Set(all.map((item) => item.label.toLowerCase())).size, all.length);
+  assert.ok(all.every((item) => item.label.length > 0 && item.prompt.length > 0));
 });
 
-test('the chat shows bordered follow-ups and a scrollable suggestion strip', async () => {
-  const [chat, css, route, actions, model, migration, readsMigration] = await Promise.all([
+test('pills follow the next tasks from the last reply and ignore older replies', () => {
+  const older = message({
+    author: 'michael', body: 'Old reply',
+    suggestions: [{ label: 'Old task', prompt: 'An old prompt to send.' }]
+  });
+  const latest = message({
+    author: 'michael', body: 'The quote for Alex is ready to send.',
+    suggestions: [
+      { label: 'Send Alex the quote', prompt: 'Send Alex the revised quote for the kitchen and confirm the three-week lead time.' },
+      { label: 'Check the lead time', prompt: 'Check the current lead time for the oak worktop before I reply to Alex.' }
+    ]
+  });
+  const pills = buildChatSuggestions({ messages: [older, message({ author: 'owner', body: 'Thanks' }), latest] });
+  assert.deepEqual(pills, latest.suggestions);
+  assert.equal(buildChatSuggestions({ messages: [older] })[0].label, 'Old task');
+  assert.notDeepEqual(pills, buildChatSuggestions({ messages: [older] }));
+  const fallback = buildChatSuggestions({ messages: [{ ...latest, suggestions: [] }] });
+  assert.ok(fallback.some((item) => item.label === 'What invoices are overdue?'));
+  assert.notDeepEqual(fallback, pills);
+});
+
+test('hidden Next lines are removed and capped to three pills', () => {
+  const parsed = parseChatSuggestionLines([
+    'The quote for Alex is ready.',
+    '',
+    'Next: Send Alex the quote | Send Alex the revised quote for the kitchen and confirm the lead time.',
+    'Next: Check the oak lead time | Check the current lead time for the oak worktop before I reply to Alex.',
+    'Next: Book the measure | Book the measure visit for Alex next week.',
+    'Next: Fourth task | This fourth prompt is dropped by the limit.',
+    'Next: Missing bar line',
+    'Next:  | prompt with no label',
+    'Next: Empty prompt | ',
+    'Memory: none'
+  ].join('\n'));
+  assert.equal(parsed.text, 'The quote for Alex is ready.\n\nMemory: none');
+  assert.equal(parsed.suggestions.length, chatReplySuggestionLimit);
+  assert.deepEqual(parsed.suggestions[0], {
+    label: 'Send Alex the quote',
+    prompt: 'Send Alex the revised quote for the kitchen and confirm the lead time.'
+  });
+  assert.equal(parsed.suggestions[2].label, 'Book the measure');
+  assert.deepEqual(parseChatSuggestionLines('No next tasks.'), { text: 'No next tasks.', suggestions: [] });
+});
+
+test('stored suggestions are read safely', () => {
+  const rows = readChatSuggestions([
+    { label: '  Send the quote  ', prompt: 'Send Alex the revised quote for the kitchen.' },
+    { label: 'Send the quote again', prompt: 'Send Alex the revised quote for the kitchen.' },
+    { label: '', prompt: 'No label.' },
+    { label: 'No prompt', prompt: '   ' },
+    null, 'text', { label: 7, prompt: 'Wrong type.' },
+    { label: 'Check the oak lead time', prompt: 'Check the current lead time for the oak worktop.' },
+    { label: 'Book the measure', prompt: 'Book the measure visit for Alex next week.' },
+    { label: 'Fourth task', prompt: 'This fourth prompt is dropped.' }
+  ]);
+  assert.deepEqual(rows, [
+    { label: 'Send the quote', prompt: 'Send Alex the revised quote for the kitchen.' },
+    { label: 'Check the oak lead time', prompt: 'Check the current lead time for the oak worktop.' },
+    { label: 'Book the measure', prompt: 'Book the measure visit for Alex next week.' }
+  ]);
+  assert.deepEqual(readChatSuggestions(null), []);
+  assert.deepEqual(readChatSuggestions({ label: 'Not a list', prompt: 'x' }), []);
+});
+
+test('the chat shows bordered follow-ups, follow-on pills, hide, copy and undo controls', async () => {
+  const [chat, css, route, actions, model, migration, readsMigration, suggestionsMigration, undoMigration] = await Promise.all([
     readFile(new URL('../app/michael-chat/chat.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../app/michael-chat/chat.css', import.meta.url), 'utf8'),
     readFile(new URL('../app/api/michael-chat/route.ts', import.meta.url), 'utf8'),
     readFile(new URL('../app/michael-chat/actions.ts', import.meta.url), 'utf8'),
     readFile(new URL('../lib/michael-chat.ts', import.meta.url), 'utf8'),
     readFile(new URL('../supabase/migrations/20261224000000_chat_followup_kind.sql', import.meta.url), 'utf8'),
-    readFile(new URL('../supabase/migrations/20261224010000_chat_followup_reads.sql', import.meta.url), 'utf8')
+    readFile(new URL('../supabase/migrations/20261224010000_chat_followup_reads.sql', import.meta.url), 'utf8'),
+    readFile(new URL('../supabase/migrations/20261225000000_chat_suggestions.sql', import.meta.url), 'utf8'),
+    readFile(new URL('../supabase/migrations/20261225010000_memory_reply_undo.sql', import.meta.url), 'utf8')
   ]);
   assert.match(chat, /buildChatSuggestions/);
   assert.match(chat, /chat-followup-list/);
@@ -260,10 +343,34 @@ test('the chat shows bordered follow-ups and a scrollable suggestion strip', asy
   assert.match(chat, /setAttention\(needsInput \+ unreadFollowUps\)/);
   assert.match(chat, /data-attention=\{attention > 0/);
   assert.match(chat, /markChatRead\(followUps\.map\(\(item\) => item\.id\)\)/);
+  assert.match(chat, /chat-suggestions-row/);
+  assert.match(chat, /chat-suggestions-hide/);
+  assert.match(chat, /aria-label="Hide suggestions"/);
+  assert.match(chat, /title=\{suggestion\.prompt\}/);
+  assert.match(chat, /updateDraft\(suggestion\.prompt, files\)/);
+  assert.match(chat, /setTimeout\(\(\) => \{[\s\S]{0,160}void send\(\{ text: suggestion\.prompt \}\)/);
+  assert.match(chat, /navigator\.clipboard\.writeText\(message\.body\)/);
+  assert.match(chat, /className="quiet chat-copy"/);
+  assert.match(chat, /className="quiet chat-undo"/);
+  assert.match(chat, /onUndo=\{undoId === message\.id/);
+  assert.match(chat, /undoChatReply\(id\)/);
+  assert.match(css, /\.chat-copy,\s*\n\.chat-undo\s*\{/);
+  assert.match(css, /\.chat-suggestion-sending\s*\{/);
+  assert.match(actions, /export async function undoChatReply/);
+  assert.match(actions, /Only the last reply from Robin Banks can be undone/);
+  const undoSource = actions.slice(actions.indexOf('export async function undoChatReply'));
+  assert.match(undoSource, /undoMemory\(db, id,[\s\S]{0,400}state: 'thinking'[\s\S]{0,200}suggestions: \[\][\s\S]{0,500}after\(\(\) => replyAsMichael\(id, uid\)\)/);
+  assert.match(undoMigration, /add column if not exists answered_by_message_id uuid/);
+  assert.match(undoMigration, /on delete set null/);
   assert.match(model, /FollowUp: <action, blocker or decision>/);
-  assert.match(model, /parseChatFollowUpLine\(raw\)/);
+  assert.match(model, /Next: <short task label> \| <detailed message John could send you next>/);
+  assert.match(model, /parseChatSuggestionLines\(raw\)/);
+  assert.match(model, /parseChatFollowUpLine\(suggested\.text\)/);
   assert.match(model, /follow_up_kind: followUpKind/);
+  assert.match(model, /suggestions: suggested\.suggestions/);
   assert.match(migration, /follow_up_kind in \('action', 'blocker', 'decision', 'question'\)/);
   assert.match(readsMigration, /create table public\.studio_chat_followup_reads/);
   assert.match(readsMigration, /enable row level security/);
+  assert.match(suggestionsMigration, /add column if not exists suggestions jsonb not null default '\[\]'::jsonb/);
+  assert.match(suggestionsMigration, /jsonb_array_length\(suggestions\) <= 3/);
 });

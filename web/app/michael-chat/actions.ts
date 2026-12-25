@@ -13,7 +13,9 @@ import type { StudioDraft } from '../../lib/draft';
 import { internalChatBody, isInternalTask } from '../../lib/internal-message';
 import { createChatTask } from '../../lib/chat-task';
 import { readChatMessage, readChatSearch } from '../../lib/chat-search';
+import { undoMemory } from '../../lib/agent-memory';
 import { markChatFollowUpsRead } from '../../lib/chat-followups';
+import { mem0Settings } from '../../lib/mem0';
 import { fileBucket } from '../../lib/intake-files';
 import { deliverInternalMessage, replyAsMichael } from '../../lib/michael-chat';
 import { team, type Agent } from '../../lib/studio';
@@ -228,6 +230,51 @@ export async function retryChatReply(id: string): Promise<{ ok: true } | { ok: f
   }).eq('id', id).eq('author', 'michael').eq('state', 'failed')
     .or(`owner_user_id.eq.${uid},owner_user_id.is.null`).select('id').maybeSingle();
   if (error || !data) return { ok: false, error: 'That reply could not be retried. Send a new message.' };
+  after(() => replyAsMichael(id, uid));
+  return { ok: true };
+}
+
+/** Clears the last Robin Banks reply and asks him again, keeping its place in the chat. */
+export async function undoChatReply(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { uid, owner } = await requireMember();
+  if (!owner) return { ok: false, error: 'The chat with Robin Banks is for the studio owner.' };
+  if (!uuid.test(id)) return { ok: false, error: 'That reply could not be found.' };
+
+  const db = systemClient();
+  const { data: reply, error: replyError } = await db.from('studio_chat_messages')
+    .select('id,author,state,task_id,owner_user_id').eq('id', id).maybeSingle();
+  if (replyError || !reply) return { ok: false, error: 'That reply could not be found.' };
+  if (reply.author !== 'michael' || reply.state !== 'sent' || reply.task_id
+      || (reply.owner_user_id && reply.owner_user_id !== uid)) {
+    return { ok: false, error: 'That reply cannot be undone.' };
+  }
+
+  const { data: newest, error: newestError } = await db.from('studio_chat_messages')
+    .select('id').order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
+  if (newestError) return { ok: false, error: 'The chat could not be checked. Try again.' };
+  if (!newest || newest.id !== id) return { ok: false, error: 'Only the last reply from Robin Banks can be undone.' };
+
+  // A save card is a record John may already have acted on, so it stays.
+  const [intake, emailChange] = await Promise.all([
+    db.from('studio_robin_intake_drafts').select('reply_id').eq('reply_id', id).limit(1).maybeSingle(),
+    db.from('studio_robin_client_email_changes').select('reply_id').eq('reply_id', id).limit(1).maybeSingle()
+  ]);
+  if (intake.error || emailChange.error) return { ok: false, error: 'The reply could not be checked. Try again.' };
+  if (intake.data || emailChange.data) {
+    return { ok: false, error: 'This reply has a save card and cannot be undone.' };
+  }
+
+  // Reverse the removed reply's memory changes before Robin answers again.
+  const settings = mem0Settings(process.env);
+  const memory = await undoMemory(db, id, settings ? { settings } : {});
+  if (memory.error) return { ok: false, error: 'That reply could not be undone. Try again.' };
+
+  const { data: reset, error } = await db.from('studio_chat_messages').update({
+    state: 'thinking', body: '', updated_at: new Date().toISOString(),
+    needs_input: false, follow_up_kind: null, owner_read_at: null, suggestions: []
+  }).eq('id', id).eq('author', 'michael').eq('state', 'sent')
+    .or(`owner_user_id.eq.${uid},owner_user_id.is.null`).select('id').maybeSingle();
+  if (error || !reset) return { ok: false, error: 'That reply could not be undone. Try again.' };
   after(() => replyAsMichael(id, uid));
   return { ok: true };
 }

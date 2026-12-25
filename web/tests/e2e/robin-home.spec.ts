@@ -23,24 +23,48 @@ for (const width of [320, 390, 768, 1440]) {
   });
 }
 
+const samplePrompt = 'Show me what the bedroom brief still needs before the layout check, and who is waiting on it.';
+
 test('questions link to their source and going back keeps the draft', async ({ page }) => {
   await page.goto(sample);
   const composer = page.getByRole('textbox', { name: 'Message Robin Banks' });
-  await page.getByRole('button', { name: 'What needs my decision today?' }).click();
+  await page.getByRole('button', { name: 'Ask Pam for the brief' }).click();
   await expect(composer).toBeFocused();
-  await expect(composer).toHaveValue('What needs my decision today?');
+  await expect(composer).toHaveValue(samplePrompt);
   await composer.press('Enter');
   await composer.pressSequentially('Before lunch');
-  await expect(composer).toHaveValue('What needs my decision today?\nBefore lunch');
+  await expect(composer).toHaveValue(`${samplePrompt}\nBefore lunch`);
   await page.getByText('Needs you', { exact: false }).filter({ hasText: 'Needs attention' }).first().click();
   await page.getByRole('link', { name: /Customer questions/ }).click();
   await expect(page).toHaveURL(/view=questions/);
   await page.goBack();
-  await expect(composer).toHaveValue('What needs my decision today?\nBefore lunch');
+  await expect(composer).toHaveValue(`${samplePrompt}\nBefore lunch`);
   await composer.press('Control+Enter');
   await expect(page.getByRole('region', { name: 'Chat with Robin Banks' }).getByRole('alert'))
     .toHaveText('Sample workspace. Nothing was sent.');
-  await expect(composer).toHaveValue('What needs my decision today?\nBefore lunch');
+  await expect(composer).toHaveValue(`${samplePrompt}\nBefore lunch`);
+});
+
+test('a follow-on pill expands its prompt, tries to send, copies a message and hides the pills', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(sample);
+  const chat = page.getByRole('region', { name: 'Chat with Robin Banks' });
+  const composer = chat.getByRole('textbox', { name: 'Message Robin Banks' });
+  const prompt = 'Draft a short message to the client to ask for the bedroom ceiling height so the layout check can start.';
+  await chat.getByRole('button', { name: 'Chase the ceiling height' }).click();
+  await expect(composer).toHaveValue(prompt);
+  await expect(chat.getByRole('status')).toHaveText('Sending “Chase the ceiling height”…');
+  await expect(chat.getByRole('alert')).toHaveText('Sample workspace. Nothing was sent.');
+  await expect(composer).toHaveValue(prompt);
+
+  const copy = page.locator('.chat-message[data-author="michael"] .chat-copy');
+  await copy.click();
+  await expect(copy).toHaveAttribute('aria-label', 'Message copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText()))
+    .toBe('The bedroom brief still needs the ceiling height before the layout check. The curtain heading also needs a choice.');
+
+  await chat.getByRole('button', { name: 'Hide suggestions' }).click();
+  await expect(chat.getByRole('group', { name: 'Suggestions for what to ask next' })).toHaveCount(0);
 });
 
 test('inline conversation search closes with Escape and restores focus', async ({ page }) => {
