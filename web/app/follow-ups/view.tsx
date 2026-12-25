@@ -1,4 +1,5 @@
 import { isEmail } from '../../lib/studio';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { Composer } from './composer';
 import { modelConfigured } from '../../lib/config';
 import Link from 'next/link';
@@ -131,7 +132,7 @@ export function FollowupsView({ rows, today, notice, unavailable, sample, heldMa
     <header className="page-heading followup-heading">
       <div>
         <p className="eyebrow">Customer care</p>
-        <h1>Follow-ups<span className="period">.</span></h1>
+        <h1>Follow-ups<span className="period" aria-hidden="true" /></h1>
         <p>Start with customers waiting for a reply. Write a message, mark a call as made or snooze until a better day.</p>
       </div>
       <div className="project-buttons">
@@ -140,6 +141,7 @@ export function FollowupsView({ rows, today, notice, unavailable, sample, heldMa
         </Link>
       </div>
     </header>
+    {!sample && <SectionTabs section="clients" active="follow-ups" owner={Boolean(owner)} />}
 
     <Notice notice={notice} sample={sample} />
     {unavailable && <p role="alert" className="notice">Follow-ups could not be loaded. Refresh to try again.</p>}

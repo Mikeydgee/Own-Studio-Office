@@ -58,7 +58,7 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
         ? <section className="review-message" aria-label="Internal message">
           <div className="review-message-head">
             <p className="eyebrow">Internal message · not an email</p>
-            {chatMessageId && <Link className="text-link" href={`/?chat=${chatMessageId}`}>Open in chat</Link>}
+            {chatMessageId && <Link className="text-link" href={`/ask?chat=${chatMessageId}`}>Open in chat</Link>}
           </div>
           {draft && <p className="review-message-text">{draft}</p>}
           {!chatMessageId && <>

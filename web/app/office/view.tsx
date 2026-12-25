@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { ArrowUpRight, BookOpen, ClipboardList, DraftingCompass, Laptop, Megaphone, MessagesSquare, ReceiptText } from 'lucide-react';
 import { draftTiming, reviewOverdue, type OfficeWork } from '../../lib/office';
 import { team, ukDate, type Agent } from '../../lib/studio';
@@ -73,13 +74,14 @@ export function OfficeView({ work, owner, now, preview, unavailable }: {
 
   return <>
     <header className="page-heading office-heading">
-      <div><h1>Office<span className="period">.</span></h1><p>See who’s working on what across Own. Interior Design.</p></div>
+      <div><h1>Office<span className="period" aria-hidden="true" /></h1><p>See who’s working on what across Own. Interior Design.</p></div>
       {!unavailable && <p className="office-open" data-waiting={waiting > 0}>
         <span className="office-open-dot" aria-hidden="true" />
         {open ? `${open} open ${open === 1 ? 'task' : 'tasks'}` : 'The studio is clear'}
         {waiting > 0 && <strong>{waiting} ready for you</strong>}
       </p>}
     </header>
+    {!preview && <SectionTabs section="work" active="office" owner={owner} />}
     {unavailable && <p className="notice" role="alert">The Desk couldn’t load current work. Try refreshing the page.</p>}
     <section className="office-floor" aria-labelledby="office-floor-title">
       <header className="office-floor-header">

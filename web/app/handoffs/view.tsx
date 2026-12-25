@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SectionTabs } from '../daybook/SectionTabs';
 import {
   handoffGroupTask, handoffMapSections, handoffOutcome, handoffRequestSummary,
   type Handoff, type HandoffMapTasks
@@ -21,9 +22,10 @@ export function HandoffsView({ handoffs, tasks, questions = [], owner, unavailab
   const hasMap = handoffs.length > 0 || questions.length > 0;
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Agent communication</p><h1>Handoffs<span className="period">.</span></h1>
+      <div><p className="eyebrow">Agent communication</p><h1>Handoffs<span className="period" aria-hidden="true" /></h1>
         <p>The map, the action still needed, or the outcome.</p></div>
     </header>
+    <SectionTabs section="work" active="handoffs" owner={owner} />
     {unavailable && <p className="notice" role="alert">Handoffs could not be loaded. Check the database migration, then refresh.</p>}
     {hasMap && <section className="panel handoff-map-panel" aria-labelledby="handoff-map-title">
       <div className="panel-heading"><div><p className="eyebrow">Task map</p><h2 id="handoff-map-title">How the work travels</h2></div></div>
@@ -67,7 +69,7 @@ export function HandoffsView({ handoffs, tasks, questions = [], owner, unavailab
               {outcome.body && <p className="prose handoff-outcome-text">{outcome.body}</p>}
               <div className="handoff-outcome-actions">
                 {outcome.chatMessageId
-                  ? <Link className="text-link" href={`/?chat=${outcome.chatMessageId}`}>Open in chat</Link>
+                  ? <Link className="text-link" href={`/ask?chat=${outcome.chatMessageId}`}>Open in chat</Link>
                   : <span className="muted">Waiting for Robin Banks to send the note to chat.</span>}
               </div>
             </div>}

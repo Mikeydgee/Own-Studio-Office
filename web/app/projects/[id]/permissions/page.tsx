@@ -65,7 +65,7 @@ export default async function ProjectPermissionsPage({ params, searchParams }: {
   const actor = { uid, role: owner ? 'owner' : 'staff', owner, enabled: true, aal };
   if (!featureVisible('F25', actor, process.env)) {
     return <Shell active="projects" owner={owner}>
-      <header className="page-heading"><div><h1>Portfolio permissions<span className="period">.</span></h1>
+      <header className="page-heading"><div><h1>Portfolio permissions<span className="period" aria-hidden="true" /></h1>
         <p>F25 is not enabled for this user.</p></div></header>
     </Shell>;
   }
@@ -95,7 +95,7 @@ export default async function ProjectPermissionsPage({ params, searchParams }: {
     <header className="page-heading"><div>
       <Link className="text-link" href={`/projects/${id}`}>Back to project</Link>
       <p className="eyebrow">Retention and growth</p>
-      <h1>Portfolio permissions<span className="period">.</span></h1>
+      <h1>Portfolio permissions<span className="period" aria-hidden="true" /></h1>
       <p>{String(projectResult.data?.title ?? 'Project')} · Default deny. Every use needs documented purpose, channel, dates, evidence and grantor or licence.</p>
     </div></header>
     {message && <p className={message.error ? 'notice' : 'security-notice'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}

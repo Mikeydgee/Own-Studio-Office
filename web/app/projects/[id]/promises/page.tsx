@@ -107,7 +107,7 @@ export default async function ProjectPromises({ params, searchParams }: {
   return <Shell active="projects" owner={owner}>
     <header className="page-heading"><div>
       <Link className="text-link" href={`/projects/${id}`}>Back to project</Link>
-      <h1>Client promises<span className="period">.</span></h1>
+      <h1>Client promises<span className="period" aria-hidden="true" /></h1>
       <p>{project.data?.title ?? 'Project details unavailable'}</p>
     </div>{owner && <Link className="button secondary" href="/follow-ups/promises">Due and blocked promises</Link>}</header>
     {filters.notice && Object.hasOwn(notices, filters.notice) && <p className="notice" role="status">{notices[filters.notice]}</p>}

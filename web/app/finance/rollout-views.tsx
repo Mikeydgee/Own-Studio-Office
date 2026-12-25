@@ -50,7 +50,7 @@ export function MarginView({ projects, snapshots, selectedProject, result, today
 }) {
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Finance · F15</p><h1>Forecast project profitability<span className="period">.</span></h1>
+      <div><p className="eyebrow">Finance · F15</p><h1>Forecast project profitability<span className="period" aria-hidden="true" /></h1>
         <p>Owner-only contribution and margin, with missing inputs shown as unknown rather than green.</p></div>
     </header>
     <FinanceTabs active="margin" />
@@ -111,7 +111,7 @@ export function ForecastView({ anchors, schedules, runs, forecasts, today, notic
   const scenarios: Array<[CashScenario, string]> = [['base', 'Base'], ['delayed_receipt', 'Delayed receipts (+14 days)'], ['pipeline', 'Pipeline']];
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Finance · F21</p><h1>Thirteen-week cash forecast<span className="period">.</span></h1>
+      <div><p className="eyebrow">Finance · F21</p><h1>Thirteen-week cash forecast<span className="period" aria-hidden="true" /></h1>
         <p>Monday-based London weeks from the reconciled anchor. Undated and overdue items stay in a separate action list.</p></div>
     </header>
     <FinanceTabs active="forecast" />
@@ -186,7 +186,7 @@ export function CollectionsView({ cases, invoices, today, notice }: {
   const available = invoices.filter((invoice) => !invoice.voided_at && !openInvoiceIds.has(invoice.id));
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Finance · F22</p><h1>Payment follow-up and disputes<span className="period">.</span></h1>
+      <div><p className="eyebrow">Finance · F22</p><h1>Payment follow-up and disputes<span className="period" aria-hidden="true" /></h1>
         <p>Owner-only collection checkpoints. Suppressed cases stay visible and never send a backlogged burst.</p></div>
     </header>
     <FinanceTabs active="collections" />
@@ -239,7 +239,7 @@ export function CloseView({ period, cutoff, result, runs, exceptions, notice }: 
 }) {
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Finance · F24</p><h1>Reconciliation and month-end exceptions<span className="period">.</span></h1>
+      <div><p className="eyebrow">Finance · F24</p><h1>Reconciliation and month-end exceptions<span className="period" aria-hidden="true" /></h1>
         <p>Owner-only read-only checks. No posting, write-off or destructive ledger adjustment.</p></div>
     </header>
     <FinanceTabs active="close" />

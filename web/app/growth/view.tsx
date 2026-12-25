@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SectionTabs } from '../daybook/SectionTabs';
 import {
   ArrowRight, CalendarClock, CalendarDays, Check, CircleAlert, Megaphone, Plus, Sparkles,
   Target, TrendingUp, Trophy
@@ -534,15 +535,15 @@ export function enquiryWatch(enquiries: EnquirySummary[], pipeline: PipelineWatc
   return rows.sort((a, b) => b.days - a.days);
 }
 
-export function GrowthView({ opportunities, campaigns, socialPosts = [], reviewFocus = null, watch = [], feedAvailable = true, notice, today, preview, unavailable }: {
-  opportunities: Opportunity[]; campaigns: Campaign[]; socialPosts?: SocialPost[];
+export function GrowthView({ opportunities, campaigns, socialPosts = [], reviewFocus = null, watch = [], feedAvailable = true, notice, today, preview, unavailable, owner = true }: {
+  opportunities: Opportunity[]; campaigns: Campaign[]; socialPosts?: SocialPost[]; owner?: boolean;
   reviewFocus?: GrowthReviewRecord | null; watch?: EnquiryWatch[]; feedAvailable?: boolean;
   notice?: string; today: string; preview?: boolean; unavailable?: boolean;
 }) {
   const due = nextOpportunities(opportunities, today);
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Owner view</p><h1>Growth<span className="period">.</span></h1>
+      <div><p className="eyebrow">Owner view</p><h1>Growth<span className="period" aria-hidden="true" /></h1>
         <p>Leads, campaigns and what the studio has learned. Add a lead when someone shows interest, then record what happened.</p></div>
       {!preview && <div className="project-buttons">
         <Link className="button secondary" href="/growth/social">Social studio</Link>
@@ -550,6 +551,7 @@ export function GrowthView({ opportunities, campaigns, socialPosts = [], reviewF
         <a className="button" href="#add-lead"><Plus size={16} aria-hidden /> Add a lead</a>
       </div>}
     </header>
+    {!preview && <SectionTabs section="money" active="growth" owner={owner} />}
     <Notice notice={notice} />
     {unavailable && <p role="alert" className="notice">Growth records could not be loaded. Refresh to try again.</p>}
     <Figures opportunities={opportunities} campaigns={campaigns} today={today} />

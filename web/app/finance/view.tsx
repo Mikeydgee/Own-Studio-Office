@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { AlertTriangle, Download, ExternalLink, Plus, ReceiptText } from 'lucide-react';
+import { SectionTabs } from '../daybook/SectionTabs';
 import {
   expenseCategories, expenseStatuses, financeDate, formatExpensePounds, type Expense, type ExpenseSummary
 } from '../../lib/finance';
@@ -415,7 +416,7 @@ export function FinanceView({ expenses, projects, sourcing, decisions, owner, to
     <header className="page-heading">
       <div>
         <p className="eyebrow">Finance</p>
-        <h1>{owner ? 'Studio ledger' : 'Expenses'}<span className="period">.</span></h1>
+        <h1>{owner ? 'Studio ledger' : 'Expenses'}<span className="period" aria-hidden="true" /></h1>
         <p>{owner
           ? 'See what is committed, invoiced and paid across every project.'
           : 'Submit a receipt or a commitment. The owner sees the full ledger.'}</p>
@@ -424,6 +425,7 @@ export function FinanceView({ expenses, projects, sourcing, decisions, owner, to
         <a className="button secondary" href={csvHref}><Download size={15} aria-hidden /> Export expenses CSV</a>
       </div>}
     </header>
+    <SectionTabs section="money" active="finance" owner={owner} />
 
     {unavailable && <p className="notice" role="alert">The ledger could not be loaded. Refresh to try again.</p>}
     {notice && notices[notice] && <p className="notice" role={goodNotice(notice) ? 'status' : 'alert'}>{notices[notice]}</p>}

@@ -230,7 +230,7 @@ test('a chat task links back to its message', () => {
   assert.equal(chatMessageFromTask('ENQ-024'), null);
   assert.equal(chatMessageFromTask('chat:not-a-message'), null);
   assert.equal(chatMessageFromTask(null), null);
-  assert.equal(chatMessageHref('task-1', id), `/?task=task-1&chat=${id}#review`);
+  assert.equal(chatMessageHref('task-1', id), `/ask?chat=${id}`);
 });
 
 test('a task link reads one message even when it is not in the recent list', async () => {

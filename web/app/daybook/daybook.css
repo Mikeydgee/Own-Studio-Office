@@ -136,7 +136,7 @@
 
 .daybook ::selection { background: var(--db-blush-line); color: var(--db-ink); }
 .daybook :focus-visible { outline: 2px solid var(--db-link); outline-offset: 3px; }
-.daybook h1, .daybook h2, .daybook h3, .daybook h4 { font-family: var(--serif); font-weight: 500; }
+.daybook h1, .daybook h2, .daybook h3, .daybook h4 { font-family: var(--serif); font-weight: 600; letter-spacing: -.008em; }
 .daybook h1, .daybook h2, .daybook h3 { line-height: 1.04; }
 .daybook p { margin: 0; }
 .daybook img { max-width: 100%; }
@@ -144,7 +144,8 @@
 .daybook button { border-radius: 0; }
 .daybook textarea, .daybook input { border-radius: 0; }
 .daybook button:disabled { cursor: not-allowed; }
-.daybook .db-period { color: var(--db-clay-bright); }
+/* The page-title mark: a brown square from the original wordmark, never a dot. */
+.daybook .db-period, .period { display: inline-block; width: .24em; height: .24em; margin-left: .09em; background: var(--db-clay-bright); color: transparent; font-size: inherit; line-height: 1; overflow: hidden; vertical-align: baseline; -webkit-text-fill-color: transparent; user-select: none; }
 
 /* Shared type */
 .db-eyebrow { margin: 0 0 8px; color: var(--db-eyebrow); font-size: 10.5px; font-weight: 600; letter-spacing: .15em; text-transform: uppercase; line-height: 1.4; }

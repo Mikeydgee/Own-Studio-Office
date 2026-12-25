@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { enquiryIntakeFingerprint } from '../../lib/studio-operations';
 import { ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardList, Compass, DraftingCompass, Hammer, Image as ImageIcon, KeyRound, MessageSquare, Pencil, Plus } from 'lucide-react';
 import {
@@ -41,17 +42,18 @@ export function ProjectNotice({ notice }: { notice?: string }) {
 
 type Summary = Pick<Project, 'id' | 'title' | 'project_type' | 'location' | 'current_stage' | 'status'>;
 
-export function ProjectIndex({ rows, preview, unavailable, notice }: {
-  rows: Summary[]; preview?: boolean; unavailable?: boolean; notice?: string;
+export function ProjectIndex({ rows, preview, unavailable, notice, owner = true }: {
+  rows: Summary[]; preview?: boolean; unavailable?: boolean; notice?: string; owner?: boolean;
 }) {
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Studio work</p><h1>Projects<span className="period">.</span></h1><p>Design stages, project details and decisions.</p></div>
+      <div><p className="eyebrow">Studio work</p><h1>Projects<span className="period" aria-hidden="true" /></h1><p>Design stages, project details and decisions.</p></div>
       {!preview && <div className="project-buttons">
         <Link className="button secondary" href="/projects/decisions">Open decisions</Link>
         <Link className="button" href="/projects/new"><Plus size={16} aria-hidden /> New project</Link>
       </div>}
     </header>
+    {!preview && <SectionTabs section="projects" active="all" owner={owner} />}
     <ProjectNotice notice={notice} />
     <section className="panel" aria-labelledby="project-list">
       <div className="panel-heading"><h2 id="project-list">Studio projects</h2></div>
@@ -76,7 +78,7 @@ export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry |
   return <>
     <header className="page-heading"><div>
       <Link className="text-link project-return" href="/projects"><ArrowLeft size={15} aria-hidden /> Projects</Link>
-      <h1>New project<span className="period">.</span></h1>
+      <h1>New project<span className="period" aria-hidden="true" /></h1>
       <p>{enquiry ? `From enquiry ${enquiry.reference}. Review the brief before creating the project.` : 'Start with a project title, type and the brief you want Holly Daze to review.'}</p>
     </div></header>
     <ProjectNotice notice={notice} />
@@ -270,7 +272,7 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
     <header className="page-heading project-head"><div>
       <Link className="text-link project-return" href={preview ? '/preview?view=projects' : '/projects'}><ArrowLeft size={15} aria-hidden /> Projects</Link>
       <p className="eyebrow">{project.project_type} · {project.status}</p>
-      <h1>{project.title}</h1><p>{[project.location, stages[project.current_stage]?.[0]].filter(Boolean).join(' · ')}</p>
+      <h1>{project.title}<span className="period" aria-hidden="true" /></h1><p>{[project.location, stages[project.current_stage]?.[0]].filter(Boolean).join(' · ')}</p>
     </div>{!preview && <Link className="button secondary" href={`/projects/${project.id}/operations`}>Survey and operations</Link>}</header>
     <ProjectNotice notice={notice} />
     {statusPanel}

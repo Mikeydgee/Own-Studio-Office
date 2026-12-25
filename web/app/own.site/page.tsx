@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { ArrowUpRight, Globe } from 'lucide-react';
 import { requireMember } from '../../lib/access';
 import { sitePreviewMatches, siteReleaseConfig } from '../../lib/site-release';
@@ -93,9 +94,10 @@ export default async function OwnSite({ searchParams }: { searchParams: Promise<
   const rows = (suggestions.data ?? []).filter((item) => Object.hasOwn(siteChecks, item.code) && (item.present || item.state !== 'new'));
   return <Shell active="own-site" owner>
     <header className="page-heading"><div>
-      <h1>own<span className="period">.</span>site</h1>
+      <h1>own.site<span className="period" aria-hidden="true" /></h1>
       <p>Website checks and improvements for <a className="text-link" href={siteOrigin}>own-id.co.uk</a>.</p>
     </div><form action={scanSite}><button className="button">Run site checks</button></form></header>
+    <SectionTabs section="studio" active="own-site" owner />
     {notice && Object.hasOwn(notices, notice) && <p className="notice" role="status">{notices[notice as keyof typeof notices]}</p>}
     <section className="panel integration integration-connection" aria-label="Website connection">
       <div className="integration-head"><Globe aria-hidden size={21} />

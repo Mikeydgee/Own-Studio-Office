@@ -81,7 +81,7 @@ export default async function ClientViewerAdmin({ params, searchParams }: {
 
   return <Shell active="projects" owner>
     <Link className="text-link" href={`/projects/${id}`}>Back to project</Link>
-    <h1>Client Viewer</h1>
+    <h1>Client Viewer<span className="period" aria-hidden="true" /></h1>
     <p>Share only what the client should see. Internal project fields are never copied to this page.</p>
     {status && messages[status] && <p role="status" className="notice">{messages[status]}</p>}
     <section className="panel" aria-labelledby="viewer-summary">

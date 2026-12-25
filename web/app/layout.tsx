@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from 'next';
 import { Suspense, type ReactNode } from 'react';
 import './studio.css';
 import './business-loop.css';
+import './daybook/daybook.css';
+import './daybook/app.css';
 import { NavigationLoader } from './navigation-loader';
 import { PageLoader } from './page-loader';
 

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { requireMember } from '../../lib/access';
 import { buildCustomerProfile, type CustomerEmail, type CustomerProject } from '../../lib/customer';
 import { getEnquiries } from '../../lib/enquiries';
@@ -218,11 +219,12 @@ export default async function CustomerPage({ searchParams }: {
     const timelineData = await loadTimeline((timelineProjects?.data ?? []) as Array<{ id: string; title: string }>);
     return <Shell active="customers" owner>
       <header className="page-heading customer-head">
-        <div><p className="eyebrow">Studio records</p><h1>Clients<span className="period">.</span></h1>
+        <div><p className="eyebrow">Studio records</p><h1>Clients<span className="period" aria-hidden="true" /></h1>
           <p>Manage saved contacts, browse project clients, or look up contact history.</p>
         </div>
         <Link href="/customers/client/new" className="button">Add client</Link>
       </header>
+      <SectionTabs section="clients" active="clients" owner />
       <SavedClients initial={savedClients} />
       <CustomerDirectory initial={directory} />
       <section className="panel customer-lookup">
@@ -296,7 +298,7 @@ export default async function CustomerPage({ searchParams }: {
   const timelineData = await loadTimeline(profile.projects.map((project) => ({ id: project.id, title: project.title })));
 
   return <Shell active="customers" owner>
-    <CustomerView profile={profile} today={today} unavailable={unavailable} emailNotice={params.notice} />
+    <CustomerView profile={profile} today={today} unavailable={unavailable} emailNotice={params.notice} tabs />
     <TimelinePanel data={timelineData} name={profile.name} email={profile.email ?? undefined} />
   </Shell>;
 }

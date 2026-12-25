@@ -38,7 +38,7 @@ export async function FinanceRolloutPage({ view, params }: {
   if (!visible) {
     return <Shell active="finance" owner={member.owner}>
       <section className="panel"><div className="empty">
-        <h1>{titles[view]}</h1>
+        <h1>{titles[view]}<span className="period" aria-hidden="true" /></h1>
         <p>This feature is not enabled.</p>
         <p className="muted">Set STUDIO_{features[view]}_MODE to pilot or live for an authorised member.</p>
       </div></section>
@@ -47,7 +47,7 @@ export async function FinanceRolloutPage({ view, params }: {
   if (!member.owner) {
     return <Shell active="finance" owner={member.owner}>
       <section className="panel"><div className="empty">
-        <h1>{titles[view]}</h1>
+        <h1>{titles[view]}<span className="period" aria-hidden="true" /></h1>
         <p>Only the owner can view this finance view.</p>
       </div></section>
     </Shell>;

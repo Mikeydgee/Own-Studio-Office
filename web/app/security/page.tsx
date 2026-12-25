@@ -1,4 +1,5 @@
 import { ShieldCheck } from 'lucide-react';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { requireMember } from '../../lib/access';
 import { sessionDevice, sessionPlace, groupSessionsByRecency, type AuthSessionRow, type PasskeyItem } from '../../lib/auth-sessions';
 import { listSecurityEvents } from '../../lib/security-events';
@@ -52,10 +53,11 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
     <header className="page-heading">
       <div>
         <p className="eyebrow">Account security</p>
-        <h1>Sign-in and devices<span className="period">.</span></h1>
+        <h1>Sign-in and devices<span className="period" aria-hidden="true" /></h1>
         <p>Review where your account is signed in. End any session you do not recognise. This window stays signed in.</p>
       </div>
     </header>
+    <SectionTabs section="studio" active="security" owner={owner} />
 
     {message && <p role={message.error ? 'alert' : 'status'} className={message.error ? 'notice' : 'security-notice'}>{message.text}</p>}
 

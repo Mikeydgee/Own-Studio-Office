@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { requireMember } from '../../lib/access';
+import { SectionTabs } from '../daybook/SectionTabs';
 import {
   BOOKING_KINDS, bookingCalendarSync, bookingExportOffer, calendarRepairAllNotice, calendarRepairNotice,
   formatBookingDate, isBookingKind, rescheduleDecisionNotice
@@ -172,11 +173,12 @@ export default async function BookingsPage({ searchParams }: {
     <header className="page-heading">
       <div>
         <p className="eyebrow">Studio diary</p>
-        <h1>Bookings<span className="period">.</span></h1>
+        <h1>Bookings<span className="period" aria-hidden="true" /></h1>
         <p>Consultation and site-visit requests from the public booking page.</p>
       </div>
       <Link className="button secondary" href="/book">Open booking page</Link>
     </header>
+    <SectionTabs section="clients" active="bookings" owner={owner} />
 
     {outcome && <p className="notice" role={outcome.tone}>{outcome.text}</p>}
     {!outcome && notice && notices[notice] && <p className="notice" role={alertNotices.has(notice) ? 'alert' : 'status'}>

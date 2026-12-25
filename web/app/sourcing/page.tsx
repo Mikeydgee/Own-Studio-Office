@@ -24,7 +24,7 @@ export default async function Sourcing({ searchParams }: {
         ? <SourcingView projects={[scoped.project]} items={scoped.active.rows ?? []} decisions={scoped.decisionOptions}
           links={scoped.links ?? []} owner={owner} notice={notice} scoped={scoped} today={sourcingToday()} />
         : <section className="panel"><div className="empty">
-          <h1>Project procurement unavailable</h1>
+          <h1>Project procurement unavailable<span className="period" aria-hidden="true" /></h1>
           <p>{scoped.status === 'missing' ? 'This project could not be opened.' : 'The Desk could not check this project. Refresh to try again.'}</p>
           <Link className="text-link" href="/sourcing">View all procurement</Link>
         </div></section>}

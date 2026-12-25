@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SectionTabs } from '../daybook/SectionTabs';
 import {
   ArrowRight, BriefcaseBusiness, Inbox, Mail, MessageCircleQuestion, Search, Send, Sparkles, TrendingUp
 } from 'lucide-react';
@@ -78,17 +79,18 @@ export function LookupForm({ name = '', email = '', action = '/customers' }: {
   </form>;
 }
 
-export function CustomerLookup({ name = '', email = '', action = '/customers' }: {
-  name?: string; email?: string; action?: string;
+export function CustomerLookup({ name = '', email = '', action = '/customers', tabs = false }: {
+  name?: string; email?: string; action?: string; tabs?: boolean;
 }) {
   return <>
     <header className="page-heading customer-head">
       <div>
         <p className="eyebrow">Customer record</p>
-        <h1>Customer<span className="period">.</span></h1>
+        <h1>Customer<span className="period" aria-hidden="true" /></h1>
         <p>One place for every message, project and note about a customer. Start with a name or an email.</p>
       </div>
     </header>
+    {tabs && <SectionTabs section="clients" active="clients" owner />}
     <section className="panel customer-lookup">
       <div className="panel-heading">
         <div><p className="eyebrow">Find a customer</p><h2>Who do you want to look at?</h2></div>
@@ -106,9 +108,9 @@ export function CustomerLookup({ name = '', email = '', action = '/customers' }:
   </>;
 }
 
-export function CustomerView({ profile, today, unavailable, emailNotice, searchPath = '/search', lookupPath = '/customers' }: {
+export function CustomerView({ profile, today, unavailable, emailNotice, searchPath = '/search', lookupPath = '/customers', tabs = false }: {
   profile: CustomerProfile; today: string; unavailable?: boolean; emailNotice?: string;
-  searchPath?: string; lookupPath?: string;
+  searchPath?: string; lookupPath?: string; tabs?: boolean;
 }) {
   const waiting = profile.questions.filter((row) => row.status === 'waiting');
   const due = profile.followups.filter((row) => row.status === 'open' && row.due_on <= today);
@@ -127,7 +129,7 @@ export function CustomerView({ profile, today, unavailable, emailNotice, searchP
       <div>
         <Link className="text-link customer-back" href={lookupPath}><Search size={14} aria-hidden /> {lookupPath === '/customers' ? 'Back to Clients' : 'Find another customer'}</Link>
         <p className="eyebrow">Customer record</p>
-        <h1>{profile.name}<span className="period">.</span></h1>
+        <h1>{profile.name}<span className="period" aria-hidden="true" /></h1>
         <p>{profile.email ? <><Mail size={14} aria-hidden /> {profile.email}</> : 'No email recorded yet. Add one when you next speak.'}</p>
       </div>
       <div className="project-buttons">
@@ -136,6 +138,7 @@ export function CustomerView({ profile, today, unavailable, emailNotice, searchP
         </Link>
       </div>
     </header>
+    {tabs && <SectionTabs section="clients" active="clients" owner />}
 
     {unavailable && <p role="alert" className="notice">Some customer records could not be loaded. Try refreshing the page.</p>}
     {emailNotice && emailNotices[emailNotice] && <p className="notice" role={emailNotice === 'reply-queued' ? 'status' : 'alert'}>

@@ -54,7 +54,7 @@ export function ContactDetails({ id, email, contact, emailReview }: {
         } else {
           const review = await requestClientEmailReview(id, editor.email, String(form.get('new_email') ?? ''));
           if (!review.ok) return setError(review.error);
-          router.push(`/?chat=${review.replyId}`);
+          router.push(`/ask?chat=${review.replyId}`);
         }
       } catch {
         setError(editor.kind === 'details' ? 'Refresh to check whether the changes were saved.'

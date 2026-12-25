@@ -1,4 +1,5 @@
 import catalogue from '../../brand/emails/catalogue.json';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { Check, FilePlus2, Mail, X } from 'lucide-react';
 import {
   approvedTemplateRevision, emailDate, emailTemplateStatuses, emailUseCases, mergeFieldLabel,
@@ -51,10 +52,11 @@ export function TemplatesView({ templates, revisions, owner, viewer, notice, una
 
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Studio communication</p><h1>Email templates<span className="period">.</span></h1>
+      <div><p className="eyebrow">Studio communication</p><h1>Email templates<span className="period" aria-hidden="true" /></h1>
         <p>Reusable email text by use case. Fill the fields, approve the exact message and send from a task.</p></div>
       <Mail size={22} strokeWidth={1.5} aria-hidden />
     </header>
+    <SectionTabs section="studio" active="templates" owner={owner} />
     {notice && Object.hasOwn(notices, notice) && <p role="status" className="notice">{notices[notice]}</p>}
     {unavailable && <p role="alert" className="notice">Templates could not be loaded. Refresh to try again.</p>}
 

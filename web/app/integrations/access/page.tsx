@@ -52,7 +52,7 @@ export default async function AccessReviewPage({ searchParams }: { searchParams:
     <header className="page-heading">
       <div>
         <p className="eyebrow">Owner access review</p>
-        <h1>Members and sessions<span className="period">.</span></h1>
+        <h1>Members and sessions<span className="period" aria-hidden="true" /></h1>
         <p>See who can sign in, where their sessions are open and which passkeys they hold. Disabling a member ends every session at once.</p>
       </div>
       <Link className="text-link" href="/integrations">Back to Integrations</Link>

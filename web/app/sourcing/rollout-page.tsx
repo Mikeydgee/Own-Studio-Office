@@ -25,7 +25,7 @@ export async function SourcingRolloutPage({ view, params }: {
   if (!visible) {
     return <Shell active="sourcing" owner={member.owner}>
       <section className="panel"><div className="empty">
-        <h1>{view === 'offers' ? 'Supplier quotations and comparison' : 'Procurement watch and supplier chasers'}</h1>
+        <h1>{view === 'offers' ? 'Supplier quotations and comparison' : 'Procurement watch and supplier chasers'}<span className="period" aria-hidden="true" /></h1>
         <p>This feature is not enabled.</p>
         <p className="muted">Set STUDIO_{feature}_MODE to pilot or live for an authorised member.</p>
       </div></section>

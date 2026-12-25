@@ -13,7 +13,7 @@ export function PageHead({ eyebrow, title, lede, aside }: {
   return <header className="db-page-head">
     <div className="db-page-head-copy">
       <p className="db-eyebrow">{eyebrow}</p>
-      <h1>{title}<span className="db-period">.</span></h1>
+      <h1>{title}<span className="db-period" aria-hidden="true" /></h1>
       <p className="db-lede">{lede}</p>
     </div>
     {aside && <div className="db-page-head-aside">{aside}</div>}

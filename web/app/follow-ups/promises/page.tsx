@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { SectionTabs } from '../../daybook/SectionTabs';
 import { requireMember } from '../../../lib/access';
 import { promiseLabels, type PromiseState } from '../../../lib/client-promises';
 import { showProjectDate } from '../../../lib/project';
@@ -20,12 +21,13 @@ export default async function PromisesDue({ searchParams }: { searchParams: Prom
   const { data, error } = await db.rpc('studio_client_promise_due', { p_offset: (page - 1) * 25 });
   const rows = (data ?? []) as DuePromise[];
   const shown = rows[0]?.total ?? 0;
-  return <Shell active="follow-ups" owner>
+  return <Shell active="projects" owner>
     <header className="page-heading"><div>
       <Link className="text-link" href="/follow-ups">Back to follow-ups</Link>
-      <h1>Due and blocked client promises<span className="period">.</span></h1>
+      <h1>Due and blocked client promises<span className="period" aria-hidden="true" /></h1>
       <p>Projects with a promise due, blocked, needing confirmation or requiring reassignment.</p>
     </div></header>
+    <SectionTabs section="projects" active="promises" owner={owner} />
     <section className="panel project-card" aria-label="Client promise exceptions"><div className="project-card-body">
       {error ? <p role="status">Client promises unavailable. Retry before relying on this list.</p>
         : rows.length ? <ul className="enquiry-list">{rows.map((row) => <li key={row.id}>

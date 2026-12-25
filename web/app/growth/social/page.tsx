@@ -47,7 +47,7 @@ export default async function SocialStudio({ searchParams }: {
     <header className="page-heading">
       <div>
         <p className="eyebrow">Growth · Social</p>
-        <h1>Social studio<span className="period">.</span></h1>
+        <h1>Social studio<span className="period" aria-hidden="true" /></h1>
         <p>Build a campaign from the public studio website. Get the plan, the captions and the prompts for your image and video tools.</p>
       </div>
       <div className="project-buttons">

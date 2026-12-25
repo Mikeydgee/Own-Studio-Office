@@ -156,7 +156,7 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
   ];
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">{today}</p><h1>Today<span className="period">.</span></h1><p>Decisions, deadlines and work across the studio.</p></div>
+      <div><p className="eyebrow">{today}</p><h1>Today<span className="period" aria-hidden="true" /></h1><p>Decisions, deadlines and work across the studio.</p></div>
       {!preview && <Link href="/?new=1#new-task" className="button"><Plus size={16} aria-hidden /> New task</Link>}
     </header>
     {briefing && <OwnerBriefing counts={briefing} waitingTaskQuestions={waitingTaskQuestions} tasks={tasks} root={root} />}

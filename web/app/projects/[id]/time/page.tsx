@@ -38,7 +38,7 @@ export default async function ProjectTimePage({ params, searchParams }: {
   const actor = { uid, role: owner ? 'owner' : 'staff', owner, enabled: true, aal };
   if (!featureVisible('F13', actor, process.env)) {
     return <Shell active="projects" owner={owner}>
-      <header className="page-heading"><div><h1>Labour capture<span className="period">.</span></h1>
+      <header className="page-heading"><div><h1>Labour capture<span className="period" aria-hidden="true" /></h1>
         <p>F13 is not enabled for this user.</p></div></header>
     </Shell>;
   }
@@ -74,7 +74,7 @@ export default async function ProjectTimePage({ params, searchParams }: {
     <header className="page-heading"><div>
       <Link className="text-link" href={`/projects/${id}`}>Back to project</Link>
       <p className="eyebrow">Profit and scope</p>
-      <h1>Labour capture<span className="period">.</span></h1>
+      <h1>Labour capture<span className="period" aria-hidden="true" /></h1>
       <p>{String(projectResult.data?.title ?? 'Project')} · Staff submit their own minutes. Only John sees internal cost references.</p>
     </div></header>
     {message && <p className={message.error ? 'notice' : 'security-notice'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}

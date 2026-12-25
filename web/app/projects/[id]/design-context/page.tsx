@@ -67,7 +67,7 @@ export default async function ProjectDesignContext({ params, searchParams }: {
   const playbook = ukPlaybook({ jurisdiction: design.data?.jurisdiction ?? null, building: design.data?.building_type ?? null,
     stage: project.data.current_stage, unusualGeometry: design.data?.unusual_geometry });
   return <Shell active="projects" owner={owner}>
-    <header className="page-heading"><div><p className="eyebrow">{project.data.title}</p><h1>Design evidence<span className="period">.</span></h1></div>
+    <header className="page-heading"><div><p className="eyebrow">{project.data.title}</p><h1>Design evidence<span className="period" aria-hidden="true" /></h1></div>
       <Link className="button secondary" href={`/projects/${id}`}>Back to project</Link></header>
     {status === 'saved' && <p className="notice" role="status">Saved. Check dependent drafts before issue.</p>}
     {['invalid', 'changed'].includes(status ?? '') && <p className="notice" role="alert">Not saved. Check the current room, source revision and values.</p>}

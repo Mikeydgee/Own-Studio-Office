@@ -6,8 +6,8 @@ import { studioProjectContextPilot } from '../../lib/studio-project-context';
 import { loadWorkContextPicker } from '../../lib/studio-work-context-server';
 
 /** The owner's chat sits in the shell on every page. */
-export async function MichaelChatPanel({ presentation, draftScope, messageId }: {
-  presentation?: 'inline'; draftScope?: string; messageId?: string;
+export async function MichaelChatPanel({ presentation, draftScope, messageId, initialDraft }: {
+  presentation?: 'inline'; draftScope?: string; messageId?: string; initialDraft?: string;
 } = {}) {
   const { db, owner, uid } = await requireMember();
   if (!owner) return null;
@@ -25,5 +25,5 @@ export async function MichaelChatPanel({ presentation, draftScope, messageId }: 
     unavailable = true;
   }
   return <MichaelChat initial={messages} initialNeedsInput={needsInput} presentation={presentation}
-    draftScope={draftScope} messageId={messageId} initialUnavailable={unavailable} contextPicker={await scope} />;
+    draftScope={draftScope} messageId={messageId} initialDraft={initialDraft} initialUnavailable={unavailable} contextPicker={await scope} />;
 }

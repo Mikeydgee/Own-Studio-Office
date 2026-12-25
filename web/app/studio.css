@@ -13,11 +13,11 @@ button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--clay);outline-offset:4px}
 h1,h2,h3,p{margin:0}
-h1,h2,h3{font-family:var(--serif);font-weight:500;line-height:1.04}
+h1,h2,h3{font-family:var(--serif);font-weight:600;line-height:1.04;letter-spacing:-.008em}
 h1{font-size:clamp(4rem,7vw,6.5rem);letter-spacing:-.06em}
 h2{font-size:2.15rem;letter-spacing:-.03em}
 h3{font-size:1.55rem}
-.period{color:var(--clay)}
+.period{display:inline-block;width:.24em;height:.24em;margin-left:.09em;background:var(--clay);color:transparent;font-size:inherit;line-height:1;overflow:hidden;vertical-align:baseline;-webkit-text-fill-color:transparent;user-select:none}
 .eyebrow{margin:0 0 9px;color:var(--accent);font-size:11px;font-weight:600;letter-spacing:.145em;text-transform:uppercase}
 .skip-link{position:absolute;z-index:5;left:12px;top:12px;padding:10px 16px;background:var(--paper);transform:translateY(-160%)}
 .skip-link:focus-visible{transform:none;z-index:50}

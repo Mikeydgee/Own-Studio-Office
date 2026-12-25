@@ -16,7 +16,7 @@ export default async function Projects({ searchParams }: { searchParams: Promise
     config ? upcomingStudioCalendar(config).catch(() => null) : null
   ]);
   return <Shell active="projects" owner={owner}>
-    <ProjectIndex rows={data ?? []} unavailable={Boolean(error)} notice={notice} />
+    <ProjectIndex rows={data ?? []} unavailable={Boolean(error)} notice={notice} owner={owner} />
     {config && <StudioCalendar appointments={appointments} owner={owner} />}
   </Shell>;
 }

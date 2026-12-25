@@ -25,7 +25,7 @@ export async function GrowthRolloutPage({ view, params }: {
   if (!visible) {
     return <Shell active="growth" owner={member.owner}>
       <section className="panel"><div className="empty">
-        <h1>{view === 'content' ? 'Marketing pack and publishing review' : 'Campaign and referral attribution'}</h1>
+        <h1>{view === 'content' ? 'Marketing pack and publishing review' : 'Campaign and referral attribution'}<span className="period" aria-hidden="true" /></h1>
         <p>This feature is not enabled.</p>
         <p className="muted">Set STUDIO_{feature}_MODE to pilot or live for an authorised member.</p>
       </div></section>
@@ -34,7 +34,7 @@ export async function GrowthRolloutPage({ view, params }: {
   if (view === 'results' && !member.owner) {
     return <Shell active="growth" owner={member.owner}>
       <section className="panel"><div className="empty">
-        <h1>Campaign and referral attribution</h1>
+        <h1>Campaign and referral attribution<span className="period" aria-hidden="true" /></h1>
         <p>Only the owner can view attribution results.</p>
       </div></section>
     </Shell>;

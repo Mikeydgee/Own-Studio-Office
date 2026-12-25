@@ -30,7 +30,7 @@ export default async function ProjectUpdatesPage({ params, searchParams }: {
   const actor = { uid, role: owner ? 'owner' : 'staff', owner, enabled: true, aal };
   if (!featureVisible('F20', actor, process.env)) {
     return <Shell active="projects" owner={owner}>
-      <header className="page-heading"><div><h1>Weekly client updates<span className="period">.</span></h1>
+      <header className="page-heading"><div><h1>Weekly client updates<span className="period" aria-hidden="true" /></h1>
         <p>F20 is not enabled for this user.</p></div></header>
     </Shell>;
   }
@@ -55,7 +55,7 @@ export default async function ProjectUpdatesPage({ params, searchParams }: {
     <header className="page-heading"><div>
       <Link className="text-link" href={`/projects/${id}`}>Back to project</Link>
       <p className="eyebrow">Delivery and capacity</p>
-      <h1>Weekly client updates<span className="period">.</span></h1>
+      <h1>Weekly client updates<span className="period" aria-hidden="true" /></h1>
       <p>{String(projectResult.data?.title ?? 'Project')} · Client-safe previews are built before any narration. Private margin, supplier negotiations and internal notes never enter a pack.</p>
     </div></header>
     {message && <p className={message.error ? 'notice' : 'security-notice'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}

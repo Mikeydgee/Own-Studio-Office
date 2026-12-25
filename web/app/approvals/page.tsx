@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { requireMember } from '../../lib/access';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { featureVisible } from '../../lib/rollout/flags';
 import { approvalCountSummary, approvalGroups, type ApprovalItem } from '../../lib/rollout/f06-approvals';
 import { londonToday } from '../../lib/rollout/shared';
@@ -31,8 +32,9 @@ export default async function ApprovalsPage({ searchParams }: {
   const actor = { uid, role: owner ? 'owner' : 'staff', owner, enabled: true, aal };
   if (!featureVisible('F06', actor, process.env)) {
     return <Shell active="today" owner={owner}>
-      <header className="page-heading"><div><h1>Approvals<span className="period">.</span></h1>
+      <header className="page-heading"><div><h1>Approvals<span className="period" aria-hidden="true" /></h1>
         <p>F06 is not enabled for this user.</p></div></header>
+      <SectionTabs section="today" active="approvals" owner={owner} />
     </Shell>;
   }
   const [indexResult, confirmationsResult, recordsResult, membersResult] = await Promise.all([
@@ -62,9 +64,10 @@ export default async function ApprovalsPage({ searchParams }: {
   return <Shell active="today" owner={owner}>
     <header className="page-heading"><div>
       <p className="eyebrow">Owner workspace</p>
-      <h1>Review and approvals<span className="period">.</span></h1>
+      <h1>Review and approvals<span className="period" aria-hidden="true" /></h1>
       <p>One inbox for decisions. Staff prepare; John approves. A confirmation is bound to the exact reviewed revision and can be used once.</p>
     </div><span className="status">{summary.label}</span></header>
+    <SectionTabs section="today" active="approvals" owner={owner} />
     {message && <p className={message.error ? 'notice' : 'security-notice'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
     {indexResult.error && <p role="alert" className="notice">Approval sources are unavailable. Apply the rollout migration and refresh.</p>}
     {!owner && <section className="panel"><p>Staff can prepare records and request changes. Only John can approve, edit, change, delegate or snooze a decision.</p></section>}

@@ -10,7 +10,7 @@ export default async function BookPage() {
   if (!workerConfigured()) {
     return <AuthShell>
       <p className="eyebrow">Own. Interior Design</p>
-      <h1>Book a visit<span className="period">.</span></h1>
+      <h1>Book a visit<span className="period" aria-hidden="true" /></h1>
       <p className="prose">The booking diary is not available right now. Please email <a className="text-link" href="mailto:desk@ownsupport.co.uk">desk@ownsupport.co.uk</a>.</p>
     </AuthShell>;
   }
@@ -21,7 +21,7 @@ export default async function BookPage() {
 
   return <AuthShell>
     <p className="eyebrow">Own. Interior Design · Nottingham</p>
-    <h1>Book a visit<span className="period">.</span></h1>
+    <h1>Book a visit<span className="period" aria-hidden="true" /></h1>
     <p className="prose">Choose a consultation or site visit to request a time. Wait for the studio to confirm it.</p>
 
     {diaryUnavailable ? <p className="notice" role="alert">The booking diary could not be read. Please email <a className="text-link" href="mailto:desk@ownsupport.co.uk">desk@ownsupport.co.uk</a>.</p>

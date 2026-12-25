@@ -117,8 +117,9 @@ export function chatMessageFromTask(sourceRef: string | null | undefined) {
 }
 
 /** The task screen opens the chat at the message the task came from. */
-export function chatMessageHref(taskId: string, messageId: string) {
-  return `/?task=${encodeURIComponent(taskId)}&chat=${encodeURIComponent(messageId)}#review`;
+export function chatMessageHref(_taskId: string, messageId: string) {
+  // Robin's conversation is its own page; Today and Work stay for studio work.
+  return `/ask?chat=${encodeURIComponent(messageId)}`;
 }
 
 /** A search term is one line, trimmed, and at most 80 characters. */

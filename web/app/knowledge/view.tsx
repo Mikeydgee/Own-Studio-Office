@@ -1,4 +1,5 @@
 import { BookOpen, Check, FilePlus2, PenLine, Send, X } from 'lucide-react';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { documentKinds, documentStatuses, approvedBody, knowledgeDate, pendingRevision, revisionsFor, type DocumentRevision, type KnowledgeDocument } from '../../lib/knowledge';
 import { askDocumentationWriter, createDocument, reviewDocument, reviseDocument } from './actions';
 
@@ -57,10 +58,11 @@ export function KnowledgeView({ documents, revisions, drafts, owner, viewer, not
 
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Company knowledge</p><h1>Knowledge<span className="period">.</span></h1>
+      <div><p className="eyebrow">Company knowledge</p><h1>Knowledge<span className="period" aria-hidden="true" /></h1>
         <p>Policy, terms and process notes that every agent can read.</p></div>
       <BookOpen size={22} strokeWidth={1.5} aria-hidden />
     </header>
+    <SectionTabs section="studio" active="knowledge" owner={owner} />
     {notice && Object.hasOwn(notices, notice) && <p role="status" className="notice">{notices[notice]}</p>}
     {unavailable && <p role="alert" className="notice">Knowledge could not be loaded. Refresh to try again.</p>}
 

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { requireMember } from '../../../lib/access';
+import { SectionTabs } from '../../daybook/SectionTabs';
 import { featureVisible } from '../../../lib/rollout/flags';
 import {
   planCapacity, type Allocation, type CapacityBlock, type CapacityRule, type EffortVersion
@@ -29,8 +30,9 @@ export default async function CapacityPage({ searchParams }: {
   const actor = { uid, role: owner ? 'owner' : 'staff', owner, enabled: true, aal };
   if (!featureVisible('F18', actor, process.env)) {
     return <Shell active="projects" owner={owner}>
-      <header className="page-heading"><div><h1>Capacity and start dates<span className="period">.</span></h1>
+      <header className="page-heading"><div><h1>Capacity and start dates<span className="period" aria-hidden="true" /></h1>
         <p>F18 is not enabled for this user.</p></div></header>
+      <SectionTabs section="projects" active="capacity" owner={owner} />
     </Shell>;
   }
   const windowStart = params.week && isIsoDate(params.week) ? weekStartMonday(params.week) : weekStartMonday(londonToday());
@@ -101,9 +103,10 @@ export default async function CapacityPage({ searchParams }: {
     <header className="page-heading"><div>
       <Link className="text-link" href="/projects">Back to projects</Link>
       <p className="eyebrow">Delivery and capacity</p>
-      <h1>Capacity and start dates<span className="period">.</span></h1>
+      <h1>Capacity and start dates<span className="period" aria-hidden="true" /></h1>
       <p>13 London weeks from {windowStart}. Existing client appointments are never moved automatically.</p>
     </div></header>
+    <SectionTabs section="projects" active="capacity" owner={owner} />
     {message && <p className={message.error ? 'notice' : 'security-notice'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
     {rulesResult.error || blocksResult.error || allocationsResult.error ? <p role="alert" className="notice">Capacity records are unavailable. Apply the rollout migration and refresh.</p> : null}
     <section className="panel">

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SectionTabs } from '../daybook/SectionTabs';
 import {
   ArrowRight, ArrowUpRight, CalendarDays, Check, CircleAlert, Globe2, Inbox,
   Mail, MessageCircleQuestion, Send, Sparkles, Target, TrendingUp, Trophy
@@ -58,7 +59,7 @@ export function BriefView({ brief, notice, emailReady }: {
     <header className="page-heading brief-heading">
       <div>
         <p className="eyebrow">Owner brief · {brief.window.label}</p>
-        <h1>Your studio,<br />this week<span className="period">.</span></h1>
+        <h1>Your studio,<br />this week<span className="period" aria-hidden="true" /></h1>
         <p>The last seven days, the week ahead, and the one thing to do next.</p>
       </div>
       <div className="brief-actions">
@@ -72,6 +73,7 @@ export function BriefView({ brief, notice, emailReady }: {
           </p>}
       </div>
     </header>
+    <SectionTabs section="today" active="brief" owner />
 
     <Notice notice={notice} />
     {brief.unavailable && <p className="notice" role="alert">

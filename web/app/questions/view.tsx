@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SectionTabs } from '../daybook/SectionTabs';
 import {
   ArrowRight, Check, CircleHelp, Globe2, Inbox, Mail, MailCheck, MessageCircle, Plus, Send, SkipForward, Sparkles
 } from 'lucide-react';
@@ -113,9 +114,9 @@ function AnsweredCard({ question, today, preview }: { question: StudioQuestion; 
   </article>;
 }
 
-export function QuestionsView({ questions, drafts, today, notice, origin, unavailable }: {
+export function QuestionsView({ questions, drafts, today, notice, origin, unavailable, owner = false }: {
   questions: StudioQuestion[]; drafts: Record<string, AnswerDraft>; today: string; notice?: string;
-  origin: 'questions' | 'preview'; unavailable?: boolean;
+  origin: 'questions' | 'preview'; unavailable?: boolean; owner?: boolean;
 }) {
   const waiting = questions.filter((question) => question.status === 'waiting')
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -126,16 +127,17 @@ export function QuestionsView({ questions, drafts, today, notice, origin, unavai
     <header className="page-heading questions-heading">
       <div>
         <p className="eyebrow">Customer care</p>
-        <h1>Questions<span className="period">.</span></h1>
+        <h1>Questions<span className="period" aria-hidden="true" /></h1>
         <p>Every question a customer has asked, in one place. The studio writes a suggested reply from what you already say about the work. You check it, then publish. When the customer left an email address, the same answer goes into the approved email queue.</p>
       </div>
       <div className="project-buttons">
         <Link className="button secondary" href="/answers" target="_blank" rel="noreferrer">
           <Globe2 size={16} aria-hidden /> View public answers
         </Link>
-        <a className="button" href="#add-question"><Plus size={16} aria-hidden /> Add a question</a>
+                  <a className="button" href="#add-question"><Plus size={16} aria-hidden /> Add a question</a>
       </div>
     </header>
+    {origin !== 'preview' && <SectionTabs section="clients" active="questions" owner={owner} />}
 
     <Notice notice={notice} sample={origin === 'preview'} />
     {unavailable && <p role="alert" className="notice">Questions could not be loaded. Refresh to try again.</p>}

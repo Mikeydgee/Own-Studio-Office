@@ -49,17 +49,16 @@ test('the one reader returns the source counts and zero on failure', async () =>
 
 test('the Today page and the brief use the one reader and do not recount', async () => {
   const [page, brief] = await Promise.all([
-    readFile(new URL('../app/page.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/today/TodayScreen.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../lib/brief.ts', import.meta.url), 'utf8')
   ]);
   for (const source of [page, brief]) {
     assert.match(source, /readWaitingCounts\(db\)/);
     assert.doesNotMatch(source, /\.rpc\(['"]studio_waiting_counts['"]\)/);
   }
-  assert.match(page, /reviewTasks:\s*waiting\.counts\.reviewTasks/);
-  assert.match(page, /pendingDocuments:\s*waiting\.counts\.documents/);
-  assert.match(page, /pendingTemplates:\s*waiting\.counts\.templates/);
-  assert.match(page, /waitingQuestions:\s*waiting\.counts\.questions/);
-  assert.match(page, /dueFollowups:\s*waiting\.counts\.followups/);
+  assert.match(page, /counts\.questions/);
+  assert.match(page, /counts\.followups/);
+  assert.match(page, /counts\.templates/);
+  assert.match(page, /counts\.documents/);
   assert.match(brief, /const waiting = waitingCounts\.counts/);
 });

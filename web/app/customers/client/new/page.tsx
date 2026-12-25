@@ -17,7 +17,7 @@ export default async function AddClientPage() {
     <header className="page-heading customer-head"><div>
       <Link href="/customers" className="text-link customer-back"><ArrowLeft size={14} aria-hidden /> Back to Clients</Link>
       <p className="eyebrow">Studio-only client record</p>
-      <h1>Add client<span className="period">.</span></h1>
+      <h1>Add client<span className="period" aria-hidden="true" /></h1>
     </div></header>
     <section className="panel customer-lookup" aria-labelledby="new-contact">
       <div className="panel-heading"><h2 id="new-contact">Contact details</h2></div>

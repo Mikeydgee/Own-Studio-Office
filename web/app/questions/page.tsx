@@ -22,6 +22,6 @@ export default async function Questions({ searchParams }: { searchParams: Promis
 
   return <Shell active="questions" owner>
     <QuestionsView questions={board.questions} drafts={drafts} today={londonToday()} notice={notice}
-      unavailable={board.unavailable} origin="questions" />
+      unavailable={board.unavailable} origin="questions" owner={owner} />
   </Shell>;
 }

@@ -138,7 +138,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
   </section>
   <MailboxSettings mailboxes={mailboxes} settings={settings} notice={mailboxNotice}
     sendingReady={outboundConfigured()} webhookReady={inboundConfigured()} deskUrl={process.env.STUDIO_DESK_URL} />
-  <Integrations settings={settings} supabaseNotice={supabase} resendNotice={resend} calendarNotice={calendar} ownerUid={uid} ownerEmail={email}
+  <Integrations settings={settings} supabaseNotice={supabase} resendNotice={resend} calendarNotice={calendar} ownerUid={uid} ownerEmail={email} owner={owner}
     outboundIssue={outboundProblem() ?? undefined} retryable={(retryable?.data ?? []) as RetryableMail[]} mailNotice={mail} health={{
     state: unavailable ? 'unavailable' : workerState(latest.data, completed.data),
     lastAt: latest.data?.started_at,

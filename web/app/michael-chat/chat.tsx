@@ -150,14 +150,16 @@ function latestReply(messages: ChatMessage[]) {
   return messages.findLast((message) => message.author === 'michael' && message.state !== 'thinking');
 }
 
-export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable = false, presentation, draftScope, messageId, sample = false, contextPicker }: {
+export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable = false, presentation, draftScope, messageId, initialDraft, sample = false, contextPicker }: {
   initial: ChatMessage[]; initialNeedsInput?: number; initialUnavailable?: boolean; presentation?: 'inline';
-  draftScope?: string; messageId?: string; sample?: boolean;
+  draftScope?: string; messageId?: string; initialDraft?: string; sample?: boolean;
   contextPicker?: import('../../lib/studio-work-context-server').WorkContextPicker;
 }) {
   const inline = presentation === 'inline';
   const [messages, setMessages] = useState<ChatMessage[]>(initial);
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialDraft?.trim() ?? '');
+  // A question handed over from "Search or ask Robin" seeds the inline draft once.
+  const initialDraftRef = useRef(initialDraft?.trim() ?? '');
   const [files, setFiles] = useState<File[]>([]);
   // Undefined means use the saved scope and allow an explicit Desk link to switch it.
   // A chosen empty option means the owner explicitly selected General.
@@ -205,6 +207,9 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
   useEffect(() => {
     if (!inline || !draftScope) return;
     if (draftMemory?.scope !== draftScope) draftMemory = { scope: draftScope, text: '', files: [], scroll: null };
+    const seed = initialDraftRef.current;
+    initialDraftRef.current = '';
+    if (seed && draftMemory.scope === draftScope) draftMemory = { scope: draftScope, text: seed, files: [], scroll: null };
     setText(draftMemory.text);
     setFiles(draftMemory.files);
     restoreScroll.current = draftMemory.scroll;
@@ -624,7 +629,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
           : messages.length === 0
             ? <div className="michael-chat-empty">
               <MichaelPortrait size={54} />
-              <h2>Start with Robin Banks<span className="period">.</span></h2>
+              <h2>Start with Robin Banks<span className="period" aria-hidden="true" /></h2>
               {(!inline || !unavailable) && <p>Ask about the work queue, a project or what needs your decision.</p>}
               {inline && !unavailable && !text && <div className="michael-start-prompts" aria-label="Suggested messages">
                 {starterPrompts.map((prompt) => <button key={prompt} type="button" onClick={() => {

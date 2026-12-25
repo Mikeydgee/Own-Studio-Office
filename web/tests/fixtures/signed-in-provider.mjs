@@ -378,6 +378,10 @@ export async function startProvider() {
             return put(active);
           case 'studio_auth_session_touch': return put(null);
           case 'studio_nav_counts': return put(studio && actor.studioRole === 'owner' ? { questions: 1, today: 14, handoffs: 12 } : {});
+          case 'studio_waiting_counts': return put(studio ? {
+            review_tasks: fixtureQueue.filter(row => row.status === 'review' || row.status === 'failed').length,
+            documents: 2, templates: 1, questions: 1, followups: 2
+          } : null);
           case 'studio_task_handoffs': return put(studio && navigationActive && input.target === navigation.taskId
             ? [fixtureHandoff] : []);
           case 'studio_apply_robin_client_email_change': {
@@ -544,12 +548,18 @@ export async function startProvider() {
         source_email: null, project_id: projectId, reopen_reason: 'Review again after fixture sample renewed',
         draft_sections: { draft: '', summary: 'Fixture oak finish review.', nextAction: 'Check the sample card.', missing: [] }
       }];
+      if (studio && navigationActive && table === 'studio_tasks' && !rows.length && filters.get('id')?.startsWith('eq.')) {
+        const queued = fixtureQueue.find(row => row.id === filters.get('id').slice(3));
+        if (queued) rows = [{ ...queued, detail: 'Fixture queue task for Daybook checks.', source_email: 'client@example.test',
+          project_id: null, approval_revision: 1, context_criteria_needs_redraft: false, draft_sections: null }];
+      }
       if (studio && navigationActive && table === 'studio_tasks' && filters.get('id')?.startsWith('in.')) {
         const ids = new Set(filters.get('id').slice(4, -1).split(','));
         rows = fixtureQueue.filter(row => ids.has(row.id));
       }
       if (studio && navigationActive && table === 'studio_tasks'
-        && !filters.has('id') && !filters.has('project_id') && filters.get('select') === 'id,title,lane,agent,status,due_at') {
+        && !filters.has('id') && !filters.has('project_id')
+        && (filters.get('select') === 'id,title,lane,agent,status,due_at' || filters.get('select') === 'id')) {
         rows = pageRows(fixtureQueue.filter(row => {
           const status = filters.get('status');
           const agent = filters.get('agent');
@@ -600,6 +610,11 @@ export async function startProvider() {
           id: project_id, title: project_title, project_type: 'Residential', location: 'Fixture address area',
           current_stage: 1, status: 'active'
         }));
+        if (navigationActive && filters.get('select') === 'id,title,project_type,location,current_stage,progress,client_name,status,renders_url'
+          && !filters.has('id')) rows = directoryEntries.slice(0,3).map(({ project_id, project_title, client_name }, index) => ({
+          id: project_id, title: project_title, client_name, project_type: index === 2 ? 'Commercial' : 'Residential',
+          location: 'Nottingham', current_stage: [3, 1, 5][index], progress: [52, 24, 78][index], status: 'active', renders_url: null, updated_at: time
+        }));
         if (entry) rows = [{ id: entry.project_id, title: entry.project_title, client_name: entry.client_name,
           client_company: entry.client_company, project_type: 'Residential', status: 'active', current_stage: 0,
           rooms: [], team: [], progress: 0, version: 1, updated_at: time, created_at: time }];
@@ -646,7 +661,9 @@ export async function startProvider() {
         (matches('limestone') || filters.get('id') === `eq.${questionId}`)) rows = [
         { id: questionId, question, category: 'timing', status: 'waiting', created_at: time, answer: 'Internal owner note' }
       ];
-      return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (rows[0] ?? null) : rows, 200, range);
+      // Count-only queries (select id, count exact, head true) rely on the total
+      // in content-range. Report the matched rows when nothing was paged.
+      return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (rows[0] ?? null) : rows, 200, range ?? `*/${rows.length}`);
     } catch {
       return fail(500, 'Fixture received an unexpected request');
     }

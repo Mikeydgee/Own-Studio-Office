@@ -39,7 +39,7 @@ export function OffersView({ projects, items, offers, requirement, comparison, n
   const projectName = new Map(projects.map((project) => [project.id, project.title]));
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Sourcing · F17</p><h1>Supplier quotations and comparison<span className="period">.</span></h1>
+      <div><p className="eyebrow">Sourcing · F17</p><h1>Supplier quotations and comparison<span className="period" aria-hidden="true" /></h1>
         <p>Compare verified offers like-for-like. Incomplete or expired offers are never marked cheapest, and no order is placed.</p></div>
     </header>
     <SourcingTabs active="offers" />
@@ -131,7 +131,7 @@ export function RisksView({ items, selected, assessment, notice, owner }: {
 }) {
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Sourcing · F19</p><h1>Procurement watch and supplier chasers<span className="period">.</span></h1>
+      <div><p className="eyebrow">Sourcing · F19</p><h1>Procurement watch and supplier chasers<span className="period" aria-hidden="true" /></h1>
         <p>One active risk per item and kind. Chaser drafts need owner approval and nothing is sent automatically.</p></div>
     </header>
     <SourcingTabs active="risks" />

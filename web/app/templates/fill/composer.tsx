@@ -62,7 +62,7 @@ export function Composer({ templateKey, title, subject, body, today, projects, s
   return <>
     <Link href="/templates" className="text-link">Back to templates</Link>
     <header className="page-heading">
-      <div><p className="eyebrow">Template studio</p><h1>{title}<span className="period">.</span></h1>
+      <div><p className="eyebrow">Template studio</p><h1>{title}<span className="period" aria-hidden="true" /></h1>
         <p>Type directly or use a field like <code>{'{{contract_terms}}'}</code> anywhere. Matching fields share one value.</p>
         <a className="text-link" href="#shared-values">Go to shared values</a>
       </div>

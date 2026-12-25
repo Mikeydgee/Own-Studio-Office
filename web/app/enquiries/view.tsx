@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ArrowRight, Plus } from 'lucide-react';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { customerHref } from '../../lib/customer';
 import { formatPounds, growthDate } from '../../lib/growth';
 import { enquiryLane, ukDate, type Enquiry, type EnquirySummary } from '../../lib/studio';
@@ -270,8 +271,9 @@ export function Enquiries({ rows, selected, configured, unavailable, requested, 
   const root = preview ? '/preview?view=enquiries&' : '/enquiries?';
   return <>
     <header className="page-heading"><div><p className="eyebrow">Own. Interior Design</p>
-      <h1>Enquiries<span className="period">.</span></h1><p>Website submissions, contact details and studio briefs.</p></div>
+      <h1>Enquiries<span className="period" aria-hidden="true" /></h1><p>Website submissions, contact details and studio briefs.</p></div>
     </header>
+    {!preview && <SectionTabs section="clients" active="enquiries" owner={Boolean(owner)} />}
     {(pipelineError || notice === 'error') && <p className="notice" role="alert">The pipeline could not be updated or loaded.</p>}
     {notice === 'saved' && <p className="notice" role="status">Pipeline updated.</p>}
     {notice === 'quote-saved' && <p className="notice" role="status">Quote saved. The pipeline now says Quoted.</p>}

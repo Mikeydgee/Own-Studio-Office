@@ -48,7 +48,7 @@ export function PublicAnswers({ answers, all, term, category, unavailable }: {
     <section className="answers-hero" aria-labelledby="answers-title">
       <div className="answers-hero-inner">
         <p className="eyebrow">Own. Interior Design</p>
-        <h1 id="answers-title">Your questions,<br /><em>answered.</em></h1>
+        <h1 id="answers-title">Your questions,<br /><em>answered<span className="period" aria-hidden="true" /></em></h1>
         <p className="answers-lede">How the studio works, what things cost, how long a room takes and what happens after handover. Real answers to real questions from our clients.</p>
         <form className="answers-search" action="/answers" method="get" role="search">
           {active && <input type="hidden" name="category" value={active} />}

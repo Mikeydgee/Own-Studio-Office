@@ -18,7 +18,7 @@ export default async function NewProject({ searchParams }: { searchParams: Promi
     if (!enquiry) notice = 'source';
   }
   return <Shell active="projects" owner={owner}>{params.enquiry != null && !enquiry
-    ? <section className="panel work-form"><h1>Source enquiry unavailable</h1>
+    ? <section className="panel work-form"><h1>Source enquiry unavailable<span className="period" aria-hidden="true" /></h1>
       <p role="status">A linked project cannot be created until the enquiry can be verified.</p>
       <Link href="/enquiries" className="text-link">Back to enquiries</Link></section>
     : <NewProjectForm enquiry={enquiry} model={modelConfigured()} notice={notice} />}</Shell>;

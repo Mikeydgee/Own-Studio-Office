@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { SectionTabs } from '../../daybook/SectionTabs';
 import { requireMember } from '../../../lib/access';
 import { featureVisible } from '../../../lib/rollout/flags';
 import { showProjectDate } from '../../../lib/project';
@@ -53,9 +54,10 @@ export default async function DecisionsPage({ searchParams }: { searchParams: Pr
   return <Shell active="projects" owner={owner}>
     <header className="page-heading"><div>
       <Link className="text-link project-return" href="/projects"><ArrowLeft size={15} aria-hidden /> Projects</Link>
-      <h1>Open decisions<span className="period">.</span></h1>
+      <h1>Open decisions<span className="period" aria-hidden="true" /></h1>
       <p>Design choices and scope changes still awaiting an outcome.</p>
     </div></header>
+    <SectionTabs section="projects" active="decisions" owner={owner} />
     <section className="panel" aria-label="Open decisions across projects">
       {error ? <p className="empty" role="status">Project decisions are unavailable.</p>
         : rows.length ? <ul className="enquiry-list">{rows.slice(0, pageSize).map((row) => {

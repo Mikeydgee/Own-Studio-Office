@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ExternalLink, Image as ImageIcon } from 'lucide-react';
+import { SectionTabs } from '../daybook/SectionTabs';
 import {
   buyingGroups, canAdvanceSourcing, canDecideSourcing, formatSourcingDate, formatSourcingLine,
   formatSourcingQuantity, formatSourcingTotal, hasCurrentSourcingApproval, procurementSummary, sourcingDecisionLabel,
@@ -136,7 +137,7 @@ export function SourcingView({ projects, items, decisions, links, owner, notice,
     <header className="page-heading">
       <div>
         <p className="eyebrow">Procurement</p>
-        <h1>Furniture and finishes<span className="period">.</span></h1>
+        <h1>Furniture and finishes<span className="period" aria-hidden="true" /></h1>
         {scoped
           ? <p>Project: <strong>{scoped.project.title}</strong></p>
           : <p>Plan quantities, samples, orders and delivery dates. See what is late and what is ready to buy.</p>}
@@ -146,6 +147,7 @@ export function SourcingView({ projects, items, decisions, links, owner, notice,
         <Link className="text-link" href="/sourcing">View all procurement</Link>
       </div>}
     </header>
+    <SectionTabs section="money" active="procurement" owner={owner} />
 
     {unavailable && <p className="notice" role="alert">Some procurement records could not be loaded. Refresh to try again.</p>}
     {notice && notices[notice] && <p className="notice" role={goodNotice(notice) ? 'status' : 'alert'}>{notices[notice]}</p>}

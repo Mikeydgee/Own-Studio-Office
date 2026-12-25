@@ -46,6 +46,7 @@ export default async function Growth({ searchParams }: { searchParams: Promise<{
       watch={watch}
       feedAvailable={feedResult.ok && enquiryFeedConfigured()}
       unavailable={Boolean(opportunities.error || campaigns.error || social.error || review.error)}
+      owner={owner}
     />
   </Shell>;
 }

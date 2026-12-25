@@ -1,0 +1,396 @@
+/* Own. Studio Desk · Daybook applied to the real signed-in app.
+   daybook.css holds the design tokens and the components shared with the
+   prototype. This file bridges the existing tools (studio.css) into the
+   Daybook skin and adds the pieces only the real shell uses. Everything is
+   scoped to .db-app so auth pages and the /preview prototype are unchanged. */
+
+/* ── Signed-in app root ─────────────────────────────────────────────── */
+
+.db-app {
+  /* Legacy design tokens now read from the Daybook palette, so every existing
+     panel, form and badge follows the paper canvas and the dark theme. */
+  --paper: var(--db-canvas);
+  --plaster: var(--db-sunken);
+  --card: var(--db-surface);
+  --linen: var(--db-sunken);
+  --stone: var(--db-line);
+  --rule: var(--db-line);
+  --ink: var(--db-ink);
+  --soft: var(--db-soft);
+  --clay: var(--db-clay-bright);
+  --accent: var(--db-clay-bright);
+  --blush: var(--db-blush);
+  --walnut: var(--db-ink);
+  --night: var(--db-night);
+}
+
+.db-app .db-main { outline: none; }
+/* Keep the brown square with the last word of a heading instead of wrapping
+   it onto a line of its own on narrow screens. */
+.db-app h1 { text-wrap: balance; }
+
+/* The footer keeps Sign out available on desktop as well as in the More sheet. */
+.db-app .db-foot-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; }
+.db-app .db-foot-meta form { display: inline-flex; margin: 0; }
+.db-app .db-foot-signout {
+  display: inline-flex; align-items: center; gap: 5px; padding: 0; background: none; border: 0;
+  color: var(--db-soft); font: inherit; font-size: 12px; line-height: 1.5;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer;
+}
+.db-app .db-foot-signout:hover { color: var(--db-ink); }
+.db-app .db-main > :first-child { margin-top: 0; }
+.db-app a { text-underline-offset: 3px; }
+.db-app ::placeholder { color: var(--db-faint); opacity: 1; }
+
+@media (min-width: 981px) {
+  .db-app .db-bottom-nav { display: none; }
+  .db-app .db-sheet-backdrop { display: none; }
+}
+
+.db-app .db-bottom-nav svg { opacity: .92; }
+
+/* Quick add floats clear of the phone bottom bar. */
+.db-app .quick-add-trigger {
+  right: 22px; bottom: 22px; z-index: 55;
+  border-radius: 0; padding: 11px 16px;
+  background: var(--db-btn-bg); color: var(--db-btn-ink);
+  font: 600 12.5px/1.3 var(--sans); letter-spacing: .01em; text-transform: none;
+}
+.db-app .quick-add-trigger:hover { background: var(--db-btn-hover); color: var(--db-btn-hover-ink); }
+.db-app .quick-add-panel {
+  border-radius: 0; background: var(--db-surface); border: 1px solid var(--db-line-strong);
+  color: var(--db-ink); box-shadow: none;
+}
+.db-app .quick-add-tabs button { border-radius: 0; }
+.db-app .quick-add-ok, .db-app .quick-add-error { border-radius: 0; }
+@media (max-width: 980px) {
+  .db-app .quick-add-trigger { right: 14px; bottom: calc(74px + env(safe-area-inset-bottom)); }
+  .db-app .quick-add-panel { left: 12px; right: 12px; bottom: calc(132px + env(safe-area-inset-bottom)); width: auto; max-height: calc(100dvh - 168px); }
+}
+
+/* ── Shared links, buttons, fields ──────────────────────────────────── */
+
+.db-app .db-link {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 0; background: none; border: 0; color: var(--db-link);
+  font: 600 12.5px/1.4 var(--sans); text-decoration: underline;
+  text-decoration-thickness: 1px; text-underline-offset: 4px; cursor: pointer;
+}
+.db-app .db-link:hover { color: var(--db-ink); }
+
+.db-app .button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 42px; padding: 10px 18px;
+  background: var(--db-btn-bg); color: var(--db-btn-ink); border: 1px solid var(--db-btn-bg); border-radius: 0;
+  font: 600 12.5px/1.3 var(--sans); letter-spacing: .01em; text-transform: none; white-space: nowrap;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.db-app .button:hover { background: var(--db-btn-hover); border-color: var(--db-btn-hover); color: var(--db-btn-hover-ink); }
+.db-app .button.secondary { background: transparent; color: var(--db-ink); border-color: var(--db-line-strong); }
+.db-app .button.secondary:hover { background: var(--db-sunken); border-color: var(--db-ink); color: var(--db-ink); }
+.db-app .button:disabled { opacity: .5; cursor: not-allowed; }
+
+.db-app .text-link {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--db-link); font-size: inherit; font-weight: 600;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px;
+}
+.db-app .text-link:hover { color: var(--db-ink); }
+
+.db-app .eyebrow {
+  color: var(--db-eyebrow); font-size: 10.5px; font-weight: 600; letter-spacing: .15em; line-height: 1.4; text-transform: uppercase;
+}
+
+/* Form fields across the legacy tools. The chat keeps its own composer. */
+.db-app :is(
+  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']):not([type='submit']):not([type='button']):not([type='range']),
+  select, textarea
+):not(.michael-chat *) {
+  background: var(--db-field-bg); border-color: var(--db-field-line); border-radius: 0; color: var(--db-ink);
+  font-family: var(--sans); caret-color: var(--db-clay-bright);
+}
+.db-app :is(input, select, textarea) { accent-color: var(--db-clay-bright); }
+.db-app :is(button, input, select, textarea) { border-radius: 0; }
+.db-app :is(.stack input:not([type='checkbox']):not([type='radio']), .stack textarea, .stack select) { padding: 11px 12px; }
+
+/* ── Page headings and section tabs ─────────────────────────────────── */
+
+.db-app .page-heading {
+  align-items: flex-end; justify-content: space-between; gap: 20px 28px; flex-wrap: wrap;
+  border-bottom: 1px solid var(--db-line); padding-bottom: 24px; margin-bottom: 26px;
+}
+.db-app .page-heading:has(+ .db-app-tabs) { border-bottom: 0; padding-bottom: 8px; margin-bottom: 0; }
+.db-app .page-heading > div:first-child { min-width: 0; }
+.db-app .page-heading h1 {
+  margin: 0 0 8px; color: var(--db-ink);
+  font-family: var(--serif); font-weight: 600; font-size: clamp(2.7rem, 4.8vw, 4.35rem); letter-spacing: -.04em; line-height: .98; overflow-wrap: anywhere;
+}
+.db-app .page-heading .eyebrow { margin-bottom: 8px; }
+.db-app .page-heading p:not(.eyebrow) { color: var(--db-soft); font-size: 15px; line-height: 1.5; max-width: 72ch; }
+.db-app .page-heading p:not(.eyebrow) + p:not(.eyebrow) { margin-top: 6px; }
+.db-app .db-app-tabs { margin-top: 0; margin-bottom: 26px; }
+.db-app .page-heading + .db-app-tabs { margin-top: 0; }
+@media (max-width: 680px) {
+  .db-app .page-heading { align-items: flex-start; margin-bottom: 22px; padding-bottom: 20px; }
+  .db-app .page-heading:has(+ .db-app-tabs) { padding-bottom: 6px; margin-bottom: 0; }
+  .db-app .page-heading h1 { font-size: clamp(2.35rem, 10vw, 3.2rem); }
+  .db-app .db-app-tabs { margin-bottom: 22px; }
+}
+
+/* ── Panels and legacy UI pieces ────────────────────────────────────── */
+
+.db-app .panel, .db-app .question-card, .db-app .metric {
+  background: var(--db-surface); border: 1px solid var(--db-line); border-radius: 0; box-shadow: none;
+}
+.db-app .panel-heading { align-items: flex-start; padding: 20px 22px 16px; border-bottom: 1px solid var(--db-line-soft); }
+.db-app .panel-heading h2 {
+  margin: 0; color: var(--db-ink);
+  font-family: var(--serif); font-weight: 600; font-size: clamp(1.6rem, 2.2vw, 2rem); letter-spacing: -.02em; line-height: 1.06; overflow-wrap: anywhere;
+}
+.db-app .panel-heading .eyebrow { margin-bottom: 6px; }
+.db-app .panel-heading > svg { color: var(--db-eyebrow); }
+.db-app .empty, .db-app .integration-note { color: var(--db-soft); }
+
+.db-app .status {
+  align-self: center; padding: 3px 8px; border: 1px solid var(--db-line);
+  background: var(--db-sunken); color: var(--db-soft);
+  font-size: 10.5px; font-weight: 600; letter-spacing: .04em; line-height: 1.4; white-space: nowrap;
+}
+.db-app .status[data-status='review'], .db-app .status[data-status='attention'], .db-app .status[data-status='failed'] {
+  background: var(--db-blush); border-color: var(--db-blush-line); color: var(--db-blush-ink);
+}
+.db-app .status[data-status='running'], .db-app .status[data-status='queued'] {
+  background: var(--db-sand-bg); border-color: var(--db-sand-line); color: var(--db-sand-ink);
+}
+.db-app .status[data-status='done'] { background: var(--db-olive-bg); border-color: var(--db-olive-line); color: var(--db-olive); }
+
+.db-app .notice {
+  padding: 12px 15px; margin-bottom: 16px; border: 0; border-left: 3px solid var(--db-clay-bright);
+  background: var(--db-blush); color: var(--db-blush-ink); font-size: 13px; line-height: 1.5;
+}
+.db-app .filters { border-bottom: 1px solid var(--db-line-soft); }
+.db-app .filters a { color: var(--db-soft); }
+.db-app .filters a:hover, .db-app .filters a[aria-current='page'] { background: var(--db-blush); color: var(--db-ink); }
+.db-app .task-row:hover, .db-app .enquiry-row:hover, .db-app .team li a:hover { background: var(--db-hover); }
+.db-app .task-list li + li, .db-app .team li + li, .db-app .enquiry-list li + li { border-top-color: var(--db-line-soft); }
+.db-app .task-text small, .db-app .team li small, .db-app .enquiry-row small { color: var(--db-soft); }
+.db-app .metrics { gap: 14px; }
+.db-app .metric { border-radius: 0; }
+.db-app .metric[data-tone='review'] { background: var(--db-blush); border-color: var(--db-blush-line); }
+.db-app .metric small { color: var(--db-soft); }
+.db-app .site-suggestion { border-radius: 0; }
+.db-app .site-suggestion[data-held='true'] { background: var(--db-blush); border-color: var(--db-blush-line); }
+.db-app .prose { color: var(--db-ink); }
+.db-app .muted { color: var(--db-soft); }
+
+/* Detail lists and tables keep the paper lines. */
+.db-app hr { border: 0; border-top: 1px solid var(--db-line); }
+
+/* ── Review panel (the real TaskReview) ─────────────────────────────── */
+
+.db-app .review.panel { background: var(--db-surface); border: 1px solid var(--db-line); margin-bottom: 0; }
+.db-app .review.panel > .panel-heading { padding: 20px 24px 18px; gap: 12px 16px; align-items: flex-start; }
+.db-app .review.panel > .panel-heading > div { min-width: 0; }
+.db-app .review.panel > .panel-heading h2 { font-size: clamp(1.55rem, 2vw, 1.95rem); letter-spacing: -.02em; line-height: 1.06; margin: 0; }
+.db-app .review.panel > .panel-heading .eyebrow { margin-bottom: 8px; }
+.db-app .review.panel > p.muted { padding: 10px 24px 0; font-size: 12.5px; }
+.db-app .review-message, .db-app .suggested-reply { padding: 18px 24px; gap: 10px; border-top: 1px solid var(--db-line-soft); }
+.db-app .review-message { background: var(--db-canvas); }
+.db-app .suggested-reply { background: var(--db-blush); }
+.db-app .review-message h3 { margin: 0; font-size: 1.5rem; letter-spacing: -.018em; line-height: 1.12; overflow-wrap: anywhere; }
+.db-app .review-message .muted { font-size: 13px; line-height: 1.5; }
+.db-app .suggested-reply-text {
+  max-height: 260px; padding: 14px 15px; background: var(--db-surface); border: 1px solid var(--db-blush-line); color: var(--db-ink);
+  font-size: 13.5px; line-height: 1.6;
+}
+.db-app .review-columns { grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--db-line-soft); }
+.db-app .review-columns > div { padding: 16px 24px 18px; }
+.db-app .review-columns > div + div { border-left: 0; border-top: 1px solid var(--db-line-soft); background: var(--db-canvas); }
+.db-app .review-columns h3 { margin: 0 0 7px; color: var(--db-ink); font-size: 1.36rem; letter-spacing: -.012em; line-height: 1.14; }
+.db-app .review-actions { gap: 13px; padding: 16px 24px 20px; border-top: 1px solid var(--db-line-soft); }
+.db-app .review-actions > form { display: flex; flex-wrap: wrap; gap: 8px; }
+.db-app .review .proposal-list div { border-top-color: var(--db-line-soft); }
+.db-app .review .proposal-list dt { color: var(--db-faint); font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.db-app .review .proposal-list dd { color: var(--db-ink); font-weight: 500; line-height: 1.5; }
+.db-app .review .mail summary { min-height: 36px; display: inline-flex; align-items: center; gap: 6px; color: var(--db-ink); font-weight: 600; }
+
+.db-app .task-question-panel { background: var(--db-blush); border: 1px dashed var(--db-blush-line); }
+.db-app .task-question-panel[data-state='answered'] { background: var(--db-olive-bg); border: 1px solid var(--db-olive-line); }
+.db-app .task-question-chip { background: var(--db-blush); border-color: var(--db-clay); color: var(--db-blush-ink); }
+.db-app .task-question-chip[data-state='answered'] { background: var(--db-olive-bg); border-color: var(--db-olive-line); color: var(--db-olive); }
+.db-app .task-question-state { background: var(--db-sunken); color: var(--db-soft); }
+.db-app .task-question-state[data-state='waiting'] { background: var(--db-blush); color: var(--db-blush-ink); }
+.db-app .task-question-state[data-state='answered'] { background: var(--db-olive-bg); color: var(--db-olive); }
+.db-app .task-question-answer { border-top-color: var(--db-line); }
+.db-app .task-question-panel .notice { color: var(--db-ink); }
+
+@media (max-width: 680px) {
+  .db-app .review.panel > .panel-heading, .db-app .review-message, .db-app .suggested-reply { padding-inline: 16px; }
+  .db-app .review.panel > p.muted { padding-inline: 16px; }
+  .db-app .review-columns > div, .db-app .review-actions { padding-inline: 16px; }
+}
+
+/* ── Today additions ────────────────────────────────────────────────── */
+
+.db-app .db-notice {
+  margin: 16px 0 0; padding: 12px 15px; border-left: 3px solid var(--db-clay-bright);
+  background: var(--db-blush); color: var(--db-blush-ink); font-size: 13px; line-height: 1.5;
+}
+.db-app .db-notice--alert { border-left-color: #a2543a; }
+.db-app .db-today-head + .db-notice { margin-bottom: -6px; }
+.db-app .db-extra-queue { list-style: none; margin: 0; padding: 0; }
+.db-app .db-need-row--queue { grid-template-columns: minmax(0, 1fr) auto 20px; align-items: center; }
+.db-app .db-need-row--queue .db-need-title { font-size: 1.3rem; line-height: 1.16; }
+.db-app .db-need-row--queue .db-rank { min-height: 0; padding-top: 0; color: var(--db-clay-bright); font-size: 14px; align-self: center; }
+.db-app .db-need-row--queue .db-need-arrow { align-self: center; }
+.db-app .db-feature[data-plate] { background: var(--db-night); }
+.db-app .db-feature-plate {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: radial-gradient(120% 120% at 18% 8%, #2c241d 0%, var(--db-night) 62%);
+  color: rgba(250, 248, 243, .13); font: 600 clamp(7rem, 16vw, 13rem)/1 var(--serif); letter-spacing: -.04em; user-select: none;
+}
+.db-app .db-feature h3 a { color: inherit; }
+.db-app .db-feature h3 a:hover { text-decoration: underline; text-decoration-color: #e3b793; text-underline-offset: 4px; }
+.db-app .db-feature--empty {
+  display: grid; place-items: center; padding: 28px; aspect-ratio: 16 / 10; background: var(--db-surface);
+  border: 1px solid var(--db-line); color: var(--db-soft); font-size: 13.5px; line-height: 1.55; text-align: center;
+}
+.db-app .db-next-copy a { color: inherit; }
+.db-app .db-next-copy a:hover { text-decoration: underline; text-decoration-color: var(--db-clay-bright); text-underline-offset: 3px; }
+.db-app .db-empty {
+  display: grid; gap: 6px; padding: 20px 16px; background: var(--db-surface); border: 1px solid var(--db-line-soft);
+  color: var(--db-soft); font-size: 13.5px; line-height: 1.5;
+}
+.db-app .db-empty strong { color: var(--db-ink); font: 500 1.45rem/1.1 var(--serif); letter-spacing: -.015em; }
+.db-app .db-empty--quiet { padding: 4px 0; background: transparent; border: 0; }
+.db-app .db-empty--quiet p:first-child { color: var(--db-ink); font: 500 1.3rem/1.2 var(--serif); letter-spacing: -.012em; }
+.db-app .db-needs-empty + .db-needs-divider { border-top: 0; }
+
+/* ── Work additions ─────────────────────────────────────────────────── */
+
+.db-app .db-work-grid { margin-top: 0; }
+.db-app .db-work-list > .db-needs-head { align-items: baseline; }
+.db-app .db-work-list .db-needs-title h2 { font-size: clamp(1.7rem, 2.4vw, 2.05rem); }
+.db-app .db-work-filters { margin: 14px 0 10px; gap: 6px; }
+.db-app .db-filter-btn { text-decoration: none; }
+.db-app .db-filter-btn[aria-current='page'] { background: var(--db-btn-bg); border-color: var(--db-btn-bg); color: var(--db-btn-ink); font-weight: 600; }
+.db-app .db-filter-btn span { padding: 1px 6px; background: var(--db-sunken); color: var(--db-soft); font-size: 10.5px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.db-app .db-filter-btn[aria-current='page'] span { background: rgba(250, 248, 243, .16); color: inherit; }
+.db-app .db-assignee {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 8px; padding: 10px 12px;
+  background: var(--db-canvas); border: 1px solid var(--db-line-soft); color: var(--db-soft); font-size: 12px;
+}
+.db-app .db-assignee label { color: var(--db-faint); font-size: 10px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+.db-app .db-assignee select { min-height: 36px; padding: 6px 9px; font-size: 12.5px; }
+.db-app .db-assignee .db-link { min-height: 36px; font-size: 12px; }
+.db-app .db-queue-note { margin: 0 0 10px; color: var(--db-soft); font-size: 12.5px; line-height: 1.45; }
+.db-app a.db-work-row { text-decoration: none; }
+.db-app .db-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-top: 14px; color: var(--db-soft); font-size: 12.5px; }
+.db-app .db-pager a { display: inline-flex; align-items: center; min-height: 36px; color: var(--db-link); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.db-app .db-pager a:hover { color: var(--db-ink); }
+.db-app .db-work-foot { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--db-line-soft); }
+.db-app .db-work-single { margin-top: 24px; max-width: 940px; }
+.db-app .db-panel { background: var(--db-surface); border: 1px solid var(--db-line); }
+.db-app .db-work-placeholder { display: grid; gap: 8px; align-content: start; min-height: 220px; padding: 24px; }
+.db-app .db-work-placeholder h2 { margin: 0; font-size: clamp(1.6rem, 2.2vw, 2rem); letter-spacing: -.02em; line-height: 1.06; }
+.db-app .db-work-placeholder p:last-child { max-width: 48ch; color: var(--db-soft); font-size: 13.5px; line-height: 1.55; }
+.db-app .work-form.panel { margin-top: 24px; max-width: 940px; }
+@media (max-width: 980px) {
+  .db-app .db-work-review { scroll-margin-top: 72px; }
+  .db-app .db-work-single { margin-top: 20px; }
+}
+
+/* ── Ask Robin page ─────────────────────────────────────────────────── */
+
+.db-app .db-ask-page { margin-top: 24px; max-width: 940px; }
+.db-app .db-ask-page .michael-chat[data-presentation='inline'] {
+  height: clamp(30rem, calc(100dvh - 18rem), 62rem); background: var(--db-surface); border: 1px solid var(--db-line);
+}
+.db-app .db-ask-page .michael-chat[data-presentation='inline'] .michael-chat-head { padding: 13px 18px; background: var(--db-canvas); border-bottom: 1px solid var(--db-line); }
+.db-app .db-ask-page .michael-chat-head strong { font-family: var(--serif); font-weight: 600; font-size: 1.55rem; letter-spacing: -.015em; }
+.db-app .db-ask-page .michael-chat[data-presentation='inline'] .michael-chat-log { padding: 18px; }
+.db-app .db-ask-page .michael-chat[data-presentation='inline'] .michael-chat-compose { background: var(--db-canvas); border-top: 1px solid var(--db-line); }
+.db-app .db-ask-page .michael-chat[data-presentation='inline'] .michael-send { background: var(--db-btn-bg); color: var(--db-btn-ink); border-color: var(--db-btn-bg); }
+.db-app .db-ask-page .michael-chat[data-presentation='inline'] .michael-send:hover { background: var(--db-btn-hover); color: var(--db-btn-hover-ink); }
+.db-app .db-ask-page .michael-chat[data-presentation='inline'] .michael-chat-compose textarea { background: var(--db-field-bg); }
+@media (max-width: 680px) {
+  .db-app .db-ask-page .michael-chat[data-presentation='inline'] { height: clamp(24rem, calc(100dvh - 22rem), 48rem); }
+}
+
+/* ── More sheet, account and search palette additions ───────────────── */
+
+.db-app .db-icon-btn {
+  display: inline-grid; place-items: center; width: 40px; height: 40px;
+  background: transparent; border: 1px solid transparent; color: var(--db-soft);
+}
+.db-app .db-icon-btn:hover { color: var(--db-ink); border-color: var(--db-line); }
+.db-app .db-sheet { width: min(100%, 480px); }
+.db-app .db-sheet-body { padding: 2px 12px 8px; }
+.db-app .db-sheet-group { padding: 4px 0 2px; }
+.db-app .db-sheet-group-title {
+  margin: 12px 8px 2px; color: var(--db-faint);
+  font-size: 10.5px; font-weight: 600; letter-spacing: .13em; line-height: 1.4; text-transform: uppercase;
+}
+.db-app .db-sheet-foot { padding: 12px 20px calc(14px + env(safe-area-inset-bottom)); }
+.db-app .db-sheet-foot form { margin: 0; }
+.db-app .db-sheet-account { display: grid; gap: 1px; min-width: 0; color: var(--db-ink); font-size: 12.5px; font-weight: 600; line-height: 1.35; text-transform: capitalize; }
+.db-app .db-sheet-account span { color: var(--db-faint); font-size: 11.5px; font-weight: 400; text-transform: none; overflow-wrap: anywhere; }
+.db-app .db-sheet-signout { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--db-link); font-size: 12.5px; font-weight: 600; text-decoration: none; }
+.db-app .db-sheet-signout:hover { color: var(--db-ink); }
+
+.db-app .db-palette-body { gap: 14px; }
+.db-app .db-palette-results { display: grid; }
+.db-app .db-palette-result {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; gap: 10px 12px; align-items: center;
+  width: 100%; min-height: 54px; padding: 9px 8px; background: transparent; border: 0; border-bottom: 1px solid var(--db-line-soft);
+  color: var(--db-ink); text-align: left; transition: background-color .12s ease;
+}
+.db-app .db-palette-result:hover, .db-app .db-palette-result[aria-selected='true'] { background: var(--db-blush); }
+.db-app .db-palette-result-main { display: grid; gap: 2px; min-width: 0; }
+.db-app .db-palette-result-main strong { font-size: 13.5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.db-app .db-palette-result-main small { color: var(--db-soft); font-size: 11.5px; line-height: 1.4; }
+.db-app .db-palette-result-group { color: var(--db-faint); font-size: 10px; font-weight: 600; letter-spacing: .1em; line-height: 1.4; text-transform: uppercase; white-space: nowrap; }
+.db-app .db-palette-result > svg { color: var(--db-faint); }
+.db-app .db-palette-empty { padding: 18px 6px; color: var(--db-soft); font-size: 13px; line-height: 1.5; }
+.db-app .db-palette-foot {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 16px;
+  border-top: 1px solid var(--db-line-soft); background: var(--db-canvas); color: var(--db-faint); font-size: 11.5px; line-height: 1.4;
+}
+.db-app .db-palette-foot kbd {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 20px; min-height: 20px; margin-right: 3px; padding: 1px 5px;
+  background: var(--db-surface); border: 1px solid var(--db-line); color: var(--db-soft); font: 600 10px/1 var(--sans);
+}
+.db-app .db-palette-foot span:last-child { margin-left: auto; }
+.db-app .db-ask-card .db-ask-actions .db-btn { width: auto; }
+@media (max-width: 680px) {
+  .db-app .db-palette-result { grid-template-columns: minmax(0, 1fr) 16px; }
+  .db-app .db-palette-result-group { display: none; }
+  .db-app .db-palette-foot span:last-child { margin-left: 0; flex-basis: 100%; }
+}
+
+/* ── Studio hub and other plain link lists ──────────────────────────── */
+
+.db-app .db-studio-list { list-style: none; margin: 14px 0 0; padding: 0; border-top: 1px solid var(--db-line-strong); }
+.db-app .db-studio-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 20px; align-items: center;
+  padding: 16px 4px; border-bottom: 1px solid var(--db-line);
+}
+.db-app .db-studio-main { min-width: 0; }
+.db-app .db-studio-main strong { display: block; color: var(--db-ink); font: 600 1.42rem/1.12 var(--serif); letter-spacing: -.012em; }
+.db-app .db-studio-main p { margin-top: 4px; max-width: 70ch; color: var(--db-soft); font-size: 13.5px; line-height: 1.5; }
+.db-app .db-studio-main small { display: block; margin-top: 5px; color: var(--db-eyebrow); font-size: 11.5px; font-weight: 600; line-height: 1.4; }
+.db-app .db-studio-side { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.db-app .db-list-section { margin-top: 28px; max-width: 1020px; }
+.db-app .db-list-section + .db-list-section { margin-top: 36px; }
+.db-app .db-section-lede { margin-top: 8px; color: var(--db-soft); font-size: 14px; line-height: 1.5; max-width: 66ch; }
+@media (max-width: 980px) {
+  .db-app .db-studio-row { grid-template-columns: minmax(0, 1fr); }
+  .db-app .db-studio-side { justify-content: flex-start; }
+}
+
+/* ── Print ──────────────────────────────────────────────────────────── */
+
+@media print {
+  .db-app .db-top, .db-app .db-bottom-nav, .db-app .db-footer, .db-app .db-tabs, .db-app .quick-add-trigger, .db-app .quick-add-panel { display: none !important; }
+  .db-app .db-main { max-width: none; padding: 0; }
+}

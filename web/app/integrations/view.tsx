@@ -1,3 +1,4 @@
+import { SectionTabs } from '../daybook/SectionTabs';
 import { ownerNotificationConfigured } from '../../lib/owner-notifications';
 import { Bell, Database, Inbox, Mail, Sparkles, Timer } from 'lucide-react';
 import { inboundConfigured, linkConfigured, modelConfigured, outboundConfigured, studioAuthConfigured, workerConfigured } from '../../lib/config';
@@ -23,8 +24,8 @@ interface Health {
   sentToday?: number;
 }
 
-export function Integrations({ preview, health, settings, supabaseNotice, resendNotice, calendarNotice, ownerUid, ownerEmail, outboundIssue, retryable = [], mailNotice }: {
-  preview?: boolean; health?: Health; settings?: SettingsStatus; supabaseNotice?: string; resendNotice?: string; calendarNotice?: string; ownerUid?: string; ownerEmail?: string;
+export function Integrations({ preview, health, settings, supabaseNotice, resendNotice, calendarNotice, ownerUid, ownerEmail, outboundIssue, retryable = [], mailNotice, owner = true }: {
+  preview?: boolean; owner?: boolean; health?: Health; settings?: SettingsStatus; supabaseNotice?: string; resendNotice?: string; calendarNotice?: string; ownerUid?: string; ownerEmail?: string;
   outboundIssue?: string; retryable?: import('../../lib/mail-retry').RetryableMail[]; mailNotice?: string;
 }) {
   const model = !preview ? resolveModelSettings(process.env) : null;
@@ -44,8 +45,9 @@ export function Integrations({ preview, health, settings, supabaseNotice, resend
   const scheduled = !preview && (process.env.CRON_SECRET?.length ?? 0) >= 32 && workerConfigured();
   const [workerLabel, workerStatus] = scheduled && health ? healthLabels[health.state] : ['Setup required', 'queued'];
   return <>
-    <header className="page-heading"><div><p className="eyebrow">Owner settings</p><h1>Integrations<span className="period">.</span></h1>
+    <header className="page-heading"><div><p className="eyebrow">Owner settings</p><h1>Integrations<span className="period" aria-hidden="true" /></h1>
       <p>Connection settings for the studio’s data, email and agents.</p></div></header>
+    {!preview && <SectionTabs section="studio" active="integrations" owner={owner} />}
     <SettingsConnection settings={settings} preview={preview} />
     <div className="integrations-grid">
       {entries.map(({ group, label, detail, icon: Icon, status }) => <section className="panel integration" key={group}>
