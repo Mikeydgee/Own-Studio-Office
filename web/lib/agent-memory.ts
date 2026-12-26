@@ -70,7 +70,7 @@ export function parseMemoryReply(text: string): MemoryReply {
     const key = match[1].toLowerCase();
     if (key === 'memory') fact = empty(value) ? null : value;
     else if (key === 'question') question = empty(value) ? null : value;
-    else if (key === 'action') action = empty(value) ? null : match[2].trim().slice(0, 2000) || null;
+    else if (key === 'action') action = empty(value) ? null : match[2].trim().slice(0, 8000) || null;
     else answered = empty(value) ? null : value;
   }
   return { reply: kept.join('\n').replace(/[ \t]+$/gm, '').trim(), fact, question, answered, action };

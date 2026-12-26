@@ -18,6 +18,7 @@ import {
   isRobinClientEmailChangeRequest, prepareRobinClientEmailChange, readRobinActionMetadata, robinClientEmailChangeFlag, robinEmailPrepareCopy
 } from './robin-client-email-change.ts';
 import { parseChatAction, stageRobinChatAction } from './robin-chat-actions.ts';
+import { parseRobinRequestAction, stageRobinChatRequest, stageRobinIntakeRequest } from './robin-requests.ts';
 import { londonTime } from './studio-time.ts';
 import { readWorkEvidence } from './studio-work-evidence-server.ts';
 import {
@@ -109,7 +110,7 @@ async function studioContext() {
     db.from('studio_handoffs').select('from_agent,to_agent,subject').in('status', ['queued', 'accepted']).limit(5),
     db.from('studio_enquiry_feed').select('contact_name,reference,enquiry_type,status')
       .ilike('status', 'new').order('received_at', { ascending: false }).limit(5),
-    db.from('studio_task_questions').select('asked_by,question,asked_at,studio_tasks(title,status)')
+    db.from('studio_task_questions').select('id,task_id,asked_by,question,asked_at,studio_tasks(title,status)')
       .eq('status', 'waiting').order('asked_at', { ascending: true }).limit(5)
   ]);
 
@@ -147,7 +148,7 @@ ${robinClientEmailChangeFlag(process.env.STUDIO_ROBIN_CLIENT_EMAIL_CHANGE_ENABLE
   ? 'For a client contact email change, Robin chat can prepare a preview in General workspace. Ask for one message like “Change the email for Alex Smith to new@example.com” with the exact name and new address. Only the owner can apply it using Confirm email change on the review card. Never infer details from memory or claim a preview, change or invitation from chat text.'
   : 'Do not offer client email changes in chat.'}
 Name the Desk screen or task John should open when work is needed. Do not repeat the question back.
-A task question means a desk is waiting on John through you. Name the task and the exact fact he must give, and tell him to answer it on the task. Do not answer it yourself.
+A task question means a desk is waiting on John through you. Never answer it yourself. When studio.taskQuestions has a question, say who is waiting and show the question Action line below so John can answer in the chat.
 
 After your message, add hidden lines. John never sees these lines.
 Only add a Memory line when John gives a new fact that is not already in memory.
@@ -155,6 +156,10 @@ Memory: <one short fact John just told you that is useful later, or none>
 Question: <one short detail you still need from John, or none>
 If John has just answered a question from open_questions, add one line:
 Answered: <the exact question from open_questions that he answered>
+When John asks for work to be done, route it to the right agent with one Action line. Choose the agent whose role fits: angela for marketing, social posts and campaigns; iris for documents, policies and process writing; pam for clients, briefs and client emails; meredith for projects, milestones, suppliers and handovers; oscar for finance and bookkeeping; nick for the website, portal and IT; michael for anything else.
+Action: {"request":{"agent":"angela","title":"<short task title>","detail":"<what John asked, in his words>","lane":"Studio","fields":[{"key":"goal","label":"What should the campaign do?","required":true,"multiline":true}]}}
+Use John's own words for the title and detail. lane is eDesign, Home, Commercial or Studio; pick the one that fits. Use fields only for facts you still need from John before the agent can start, and mark each one required or optional. If you already have what the agent needs, send "fields":[] and the Desk starts the task at once. Never invent a detail John did not give. Do not add a request when you are only answering a question or giving advice. Say who will do the work and what John should expect. Never say the work is finished.
+When a desk is waiting on a task question in studio.taskQuestions, add one Action line instead: {"question":"<question id from studio.taskQuestions>","fields":[{"key":"height","label":"Ceiling height","required":true,"multiline":false}]}. Add one field for each fact the question needs, or leave out fields to show one answer box.
 When a decision is due, add one Action line with JSON. Use only ids that appear in studio.review or studio.documentsWaiting.
 Action: {"draft":"<task id from studio.review>"} shows John that written draft in the chat with Approve, Edit draft and later buttons.
 Action: {"document":"<document id from studio.documentsWaiting>"} shows John that document waiting for review in the chat with Approve, Edit draft and later buttons.
@@ -248,7 +253,7 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
         });
       const bodies = {
         draft: 'Review the details below. Use the buttons to save each record separately.',
-        missing: 'Give me the client’s exact name. For a project, also give its title and type. No records were created.',
+        missing: 'Fill in the details below and press Save and submit. Nothing is saved until you do.',
         existing: 'A project with that title already exists. Nothing new was created.',
         'existing-context': 'This request relates to an existing project or task. No new client or project was created.',
         unavailable: 'I couldn’t prepare a save card. No client or project was created. Try again or use Clients and Projects.'
@@ -257,7 +262,16 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
         body: bodies[prepared.kind], state: 'sent', updated_at: new Date().toISOString()
       }).eq('id', replyId).eq('author', 'michael').eq('owner_user_id', taggedOwner).eq('state', 'thinking');
       if (saveError) throw new Error('intake reply could not be saved');
-      // No task, mail, portal invitation, memory ingestion, or project work before an explicit button.
+      if (prepared.kind === 'missing' && taggedOwner) {
+        try {
+          if (!(await stageRobinIntakeRequest(db, replyId, taggedOwner))) {
+            console.error('Studio Desk intake request card was not stored');
+          }
+        } catch {
+          console.error('Studio Desk intake request card could not be saved');
+        }
+      }
+      // No task, mail, portal invitation, memory ingestion, or project work before an explicit button or form submit.
       return;
     }
     let prior = base();
@@ -349,8 +363,12 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
       if (action && taggedOwner && !(await stageRobinChatAction(db, replyId, taggedOwner, action))) {
         console.error('Studio Desk chat action card was not stored');
       }
+      const request = parseRobinRequestAction(parsed.action);
+      if (request && taggedOwner && !(await stageRobinChatRequest(db, replyId, taggedOwner, request))) {
+        console.error('Studio Desk chat request card was not stored');
+      }
     } catch {
-      console.error('Studio Desk chat action card could not be saved');
+      console.error('Studio Desk chat card could not be saved');
     }
     // Keep a scoped conversation out of studio-wide free-text memory.
     if (projectId) return;

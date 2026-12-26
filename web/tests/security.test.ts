@@ -96,7 +96,7 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_api_tokens', 'studio_api_activity', 'studio_api_idempotency', 'studio_inbound_events',
       'studio_expenses', 'studio_handoffs', 'studio_social_plans', 'studio_task_questions',
       'studio_feed_dismissals', 'studio_team_messages', 'studio_team_reads', 'studio_auth_session_meta', 'studio_security_events',
-      'studio_auth_throttle', 'studio_security_notify_log', 'studio_security_failures']) {
+      'studio_auth_throttle', 'studio_security_notify_log', 'studio_security_failures', 'studio_robin_chat_requests']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
     assert.deepEqual((await db.query<{ routine_name: string }>(

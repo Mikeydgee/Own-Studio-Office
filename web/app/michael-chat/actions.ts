@@ -18,13 +18,17 @@ import { readChatMessage, readChatSearch } from '../../lib/chat-search';
 import { outboundConfigured } from '../../lib/config';
 import { fileBucket } from '../../lib/intake-files';
 import { deliverInternalMessage, replyAsMichael } from '../../lib/michael-chat';
-import { team, type Agent } from '../../lib/studio';
+import { team, lanes, type Agent, type Lane } from '../../lib/studio';
 import { systemClient } from '../../lib/supabase';
-import { robinIntakeApplyResult, robinIntakeFlag, type RobinIntakeAction, type RobinIntakeResult } from '../../lib/robin-intake';
+import { robinIntakeApplyResult, robinIntakeFlag, parseRobinIntakeAnswers, type RobinIntakeAction, type RobinIntakeResult } from '../../lib/robin-intake';
 import { robinTaskApprove } from '../../lib/robin-chat-actions';
+import {
+  collectRequestValues, composeQuestionAnswer, composeRequestDetail, createRobinRequestTask,
+  parseRequestFields, robinRequestDetailLimit
+} from '../../lib/robin-requests';
 import { readRobinActionMetadata, robinClientEmailChangeApplyResult, robinClientEmailChangeFlag, type RobinClientEmailChangeResult } from '../../lib/robin-client-email-change';
 import { approveTaskEmail } from '../../lib/task-email-approval';
-import { waitingForFact } from '../../lib/task-questions';
+import { parseTaskAnswer, taskAnswerMax, waitingForFact } from '../../lib/task-questions';
 import { studioProjectContextPilot } from '../../lib/studio-project-context';
 import { chooseWorkContext, parseStoredWorkContext } from '../../lib/studio-work-context';
 import { canUseWorkContext, readOwnerWorkContext } from '../../lib/studio-work-context-server';
@@ -36,6 +40,20 @@ export type RobinChatActionResult =
   | { ok: true; state: 'open' | 'later' | 'approved' | 'done'; resolution: string | null }
   | { ok: false; error: string };
 export type RobinChatEditResult = { ok: true; text: string } | { ok: false; error: string };
+export type RobinChatRequestResult =
+  | { ok: true; state: 'open' | 'later' | 'submitted' | 'done'; resolution: string | null;
+    taskId: string | null; clientId: string | null; projectId: string | null }
+  | { ok: false; error: string };
+
+const robinRequestColumns = 'reply_id,kind,agent,title,detail,lane,fields,state,resolution,task_id,question_id,client_id,project_id';
+const requestId = (value: unknown) => typeof value === 'string' && uuid.test(value) ? value : null;
+
+async function saveRobinRequestSubmitted(replyId: string, ownerId: string, update: Record<string, unknown>) {
+  const { error } = await systemClient().from('studio_robin_chat_requests')
+    .update({ ...update, state: 'submitted', updated_at: new Date().toISOString() })
+    .eq('reply_id', replyId).eq('owner_id', ownerId);
+  if (error) console.error('Studio Desk chat request state could not be saved');
+}
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -367,6 +385,145 @@ export async function setRobinChatActionLater(replyId: string, later: boolean): 
     .update({ state, updated_at: new Date().toISOString() }).eq('reply_id', replyId).eq('owner_id', uid);
   if (updateError) return { ok: false, error: 'The card could not be updated. Try again.' };
   return { ok: true, state, resolution };
+}
+
+/**
+ * Sends the owner's typed answers for one request card. The card, its fields
+ * and its target come from the live row. Only the typed values come from the
+ * browser. A routed task starts at once; a task question answer continues the
+ * work; an intake form saves the client and optional project through the
+ * normal intake RPC.
+ */
+export async function submitRobinChatRequest(replyId: string, values: Record<string, string>): Promise<RobinChatRequestResult> {
+  const { db, owner, uid } = await requireMember();
+  if (!owner) return { ok: false, error: 'Only the studio owner can send this.' };
+  if (typeof replyId !== 'string' || !uuid.test(replyId) || !values || typeof values !== 'object' || Array.isArray(values)) {
+    return { ok: false, error: 'This request could not be found.' };
+  }
+  const typed: Record<string, string> = {};
+  for (const [key, value] of Object.entries(values).slice(0, 12)) {
+    if (typeof value === 'string') typed[key] = value;
+  }
+  const { data, error } = await db.from('studio_robin_chat_requests')
+    .select(robinRequestColumns).eq('reply_id', replyId).eq('owner_id', uid).maybeSingle();
+  if (error || !data) return { ok: false, error: 'This request could not be found.' };
+  const row = data as Record<string, unknown>;
+  const done = row.state === 'submitted' || row.state === 'done' ? row.state : null;
+  const existingTask = requestId(row.task_id);
+  const existingClient = requestId(row.client_id);
+  const existingProject = requestId(row.project_id);
+  const existingResolution = typeof row.resolution === 'string' && row.resolution.trim() ? row.resolution.trim() : null;
+  if (done) {
+    return { ok: true, state: done, resolution: existingResolution, taskId: existingTask, clientId: existingClient, projectId: existingProject };
+  }
+  const fields = parseRequestFields(row.fields);
+  if (!fields) return { ok: false, error: 'This request could not be read. Ask Robin Banks for a new one.' };
+  const collected = collectRequestValues(fields, typed);
+  if (!collected.ok) return { ok: false, error: collected.error };
+  const agent = typeof row.agent === 'string' && Object.hasOwn(team, row.agent) ? row.agent as Agent : null;
+  try {
+    if (row.kind === 'task') {
+      if (!agent) return { ok: false, error: 'This request could not be read. Ask Robin Banks for a new one.' };
+      const lane = typeof row.lane === 'string' && (lanes as readonly string[]).includes(row.lane) ? row.lane as Lane : 'Studio';
+      const title = typeof row.title === 'string' ? row.title.replace(/\s+/g, ' ').trim() : '';
+      const detail = composeRequestDetail(String(row.detail ?? title), fields, collected.values);
+      if (detail.length > robinRequestDetailLimit) {
+        return { ok: false, error: 'The answers are too long to save. Shorten them and try again.' };
+      }
+      const created = await createRobinRequestTask(db, { replyId, title, detail, lane, agent });
+      if (!created.ok) return { ok: false, error: 'The task could not be created. Try again.' };
+      if (created.created) startAgentWorkNow(created.taskId);
+      const resolution = `Sent to ${team[agent].name}. Open the task to follow the work.`;
+      await saveRobinRequestSubmitted(replyId, uid, { task_id: created.taskId, resolution });
+      return { ok: true, state: 'submitted', resolution, taskId: created.taskId, clientId: null, projectId: null };
+    }
+    if (row.kind === 'question') {
+      if (!agent) return { ok: false, error: 'This request could not be read. Ask Robin Banks for a new one.' };
+      const questionId = requestId(row.question_id);
+      const taskId = requestId(row.task_id);
+      if (!questionId || !taskId) return { ok: false, error: 'This question could not be found. Open the task to answer it.' };
+      const answer = composeQuestionAnswer(fields, collected.values);
+      if (!answer) return { ok: false, error: 'Write the answer before you send it.' };
+      if (answer.length > taskAnswerMax) return { ok: false, error: 'Keep the answer under 4,000 characters.' };
+      if (!parseTaskAnswer(answer)) return { ok: false, error: 'Check the answer for characters that cannot be saved.' };
+      const name = team[agent].name;
+      let resolution: string;
+      // Continuing restarts the desk with the stored answer. A task with a project or
+      // queued mail cannot continue, so the answer is saved and the task stays in review.
+      const continued = await db.rpc('studio_answer_and_continue_task', { task: taskId, question: questionId, answer });
+      if (!continued.error && continued.data === true) {
+        startAgentWorkNow(taskId);
+        resolution = `Answer saved. ${name} will continue the task.`;
+      } else {
+        const answered = await db.rpc('studio_answer_task_question', { question: questionId, answer });
+        if (answered.error || answered.data !== true) {
+          return { ok: false, error: 'The answer could not be saved. The task may have changed. Open the task to check.' };
+        }
+        resolution = `Answer saved. The task is back with ${name}.`;
+      }
+      await saveRobinRequestSubmitted(replyId, uid, { resolution });
+      return { ok: true, state: 'submitted', resolution, taskId, clientId: null, projectId: null };
+    }
+    if (row.kind === 'intake') {
+      if (!robinIntakeFlag(process.env.STUDIO_ROBIN_INTAKE_ENABLED)) {
+        return { ok: false, error: 'Saving a new client from Robin’s chat is not available.' };
+      }
+      const answers = parseRobinIntakeAnswers(collected.values);
+      if (!answers.ok) return { ok: false, error: answers.error };
+      const draft = answers.draft;
+      const { error: draftError } = await systemClient().from('studio_robin_intake_drafts')
+        .insert({ reply_id: replyId, owner_id: uid, payload: draft });
+      if (draftError && draftError.code !== '23505') return { ok: false, error: 'The details could not be saved. Try again.' };
+      const clientResult = await db.rpc('studio_apply_robin_intake', { p_reply: replyId, p_action: 'client' }).maybeSingle();
+      const savedClient = robinIntakeApplyResult('client', clientResult.data,
+        clientResult.error ? clientResult.error.code || 'unavailable' : undefined);
+      if (!savedClient.ok) return { ok: false, error: savedClient.error };
+      let projectId: string | null = null;
+      let resolution = 'Client saved.';
+      if (draft.projectTitle && draft.projectType) {
+        const projectResult = await db.rpc('studio_apply_robin_intake', { p_reply: replyId, p_action: 'project' }).maybeSingle();
+        const savedProject = robinIntakeApplyResult('project', projectResult.data,
+          projectResult.error ? projectResult.error.code || 'unavailable' : undefined);
+        if (savedProject.ok) {
+          projectId = savedProject.projectId;
+          resolution = 'Client and project saved.';
+        } else if (projectResult.error?.code === '23505') {
+          resolution = 'Client saved. A project with that title already exists.';
+        } else {
+          return { ok: false, error: `The client was saved, but the project was not. ${savedProject.error} Press Save and submit again.` };
+        }
+      }
+      await saveRobinRequestSubmitted(replyId, uid, { resolution, client_id: savedClient.clientId, project_id: projectId });
+      return { ok: true, state: 'submitted', resolution, taskId: null, clientId: savedClient.clientId, projectId };
+    }
+    return { ok: false, error: 'This request could not be read. Ask Robin Banks for a new one.' };
+  } catch {
+    return { ok: false, error: 'The request could not be sent. Try again.' };
+  }
+}
+
+/** Puts a request card aside for later, or shows it again. A sent card stays sent. */
+export async function setRobinChatRequestLater(replyId: string, later: boolean): Promise<RobinChatRequestResult> {
+  const { db, owner, uid } = await requireMember();
+  if (!owner) return { ok: false, error: 'Only the studio owner can change this.' };
+  if (typeof replyId !== 'string' || !uuid.test(replyId) || typeof later !== 'boolean') {
+    return { ok: false, error: 'This request could not be found.' };
+  }
+  const { data, error } = await db.from('studio_robin_chat_requests')
+    .select('state,resolution,task_id,client_id,project_id').eq('reply_id', replyId).eq('owner_id', uid).maybeSingle();
+  if (error || !data) return { ok: false, error: 'This request could not be found.' };
+  const taskId = requestId(data.task_id);
+  const clientId = requestId(data.client_id);
+  const projectId = requestId(data.project_id);
+  const resolution = typeof data.resolution === 'string' ? data.resolution : null;
+  if (data.state === 'submitted' || data.state === 'done') {
+    return { ok: true, state: data.state, resolution, taskId, clientId, projectId };
+  }
+  const state = later ? 'later' : 'open';
+  const { error: updateError } = await systemClient().from('studio_robin_chat_requests')
+    .update({ state, updated_at: new Date().toISOString() }).eq('reply_id', replyId).eq('owner_id', uid);
+  if (updateError) return { ok: false, error: 'The card could not be updated. Try again.' };
+  return { ok: true, state, resolution, taskId, clientId, projectId };
 }
 
 /** Opens one message when a task links back to it. */

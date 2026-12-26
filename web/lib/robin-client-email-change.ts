@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readRobinChatActions } from './robin-chat-actions.ts';
+import { readRobinChatRequests } from './robin-requests.ts';
 import { readRobinIntake, robinIntakeFlag, splitRobinIntakeRequest } from './robin-intake.ts';
 import { isEmail } from './studio.ts';
 
@@ -239,5 +240,10 @@ export async function readRobinActionMetadata<T extends IntakeMessage>(
     robinClientEmailChangeFlag(process.env.STUDIO_ROBIN_CLIENT_EMAIL_CHANGE_ENABLED) ? readRobinClientEmailChanges(db, messages) : messages
   ]);
   const merged = messages.map((_message, index) => ({ ...intakes[index], ...changes[index] }));
-  return readRobinChatActions(db, merged, options);
+  const [actions, requests] = await Promise.all([
+    readRobinChatActions(db, merged, options),
+    readRobinChatRequests(db, merged)
+  ]);
+  return actions.map((message, index) => requests[index]?.request
+    ? { ...message, request: requests[index].request } : message);
 }

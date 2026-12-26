@@ -167,6 +167,49 @@ export async function startProvider() {
     return [{ ...seed, author: 'michael', state: 'sent', attachments: [], created_at: time, needs_input: false,
       owner_user_id: actors[0].id, task_id: null, studio_project_id: null, context_room_id: null }];
   };
+  // Request card mode: one routed task with two missing fields and one
+  // waiting task question. The chat page and server actions run for real.
+  const request = {
+    taskReplyId: '94000000-0000-4000-8000-000000000004',
+    questionReplyId: '94000000-0000-4000-8000-000000000005',
+    existingTaskId: '93000000-0000-4000-8000-000000000003',
+    questionId: '95000000-0000-4000-8000-000000000001',
+    createdTaskId: '93000000-0000-4000-8000-000000000004',
+    taskTitle: 'Plan March social posts',
+    questionTitle: 'Reply to Sam',
+    questionText: 'What colour is the oak sample?'
+  };
+  let requestMode = 'off';
+  const newRequestCounts = () => ({ stateWrites: 0, tasksCreated: 0, continues: 0, answers: 0, laterWrites: 0 });
+  let requestCounts = newRequestCounts();
+  const initialRequestStates = () => ({
+    [request.taskReplyId]: {
+      reply_id: request.taskReplyId, owner_id: actors[0].id, kind: 'task', agent: 'angela',
+      title: request.taskTitle, detail: 'Plan social posts for March for the studio.', lane: 'Studio',
+      fields: [
+        { key: 'goal', label: 'Campaign goal', required: true, multiline: true, placeholder: 'For example, book three consultations' },
+        { key: 'start', label: 'Start date', required: false, multiline: false, placeholder: 'For example, 2 March' }
+      ],
+      state: 'open', resolution: null, task_id: null, question_id: null, client_id: null, project_id: null, updated_at: time
+    },
+    [request.questionReplyId]: {
+      reply_id: request.questionReplyId, owner_id: actors[0].id, kind: 'question', agent: 'pam',
+      title: request.questionTitle, detail: null, lane: null,
+      fields: [{ key: 'answer', label: 'Your answer', required: true, multiline: true, placeholder: null }],
+      state: 'open', resolution: null, task_id: request.existingTaskId, question_id: request.questionId,
+      client_id: null, project_id: null, updated_at: time
+    }
+  });
+  let requestStates = initialRequestStates();
+  let requestMessages = [];
+  const requestSeed = () => [
+    { id: request.taskReplyId, author: 'michael', body: 'Tell me what the March social posts should do.', state: 'sent',
+      attachments: [], created_at: time, needs_input: false, owner_user_id: actors[0].id, task_id: null,
+      studio_project_id: null, context_room_id: null },
+    { id: request.questionReplyId, author: 'michael', body: 'I need one more detail before I send the reply to Sam.', state: 'sent',
+      attachments: [], created_at: time, needs_input: false, owner_user_id: actors[0].id, task_id: null,
+      studio_project_id: null, context_room_id: null }
+  ];
   let holdPreview = false;
   const isComposing = () => emailMode === 'compose' || emailMode === 'blank';
   const initialEmail = () => emailMode === 'blank' ? null : change.oldEmail;
@@ -272,6 +315,18 @@ export async function startProvider() {
           docApproved = false;
         }
         return put(actionCounts);
+      }
+      if (path === '/__fixture/robin-request' && ['GET', 'POST'].includes(req.method)) {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        if (req.method === 'POST') {
+          const next = url.searchParams.get('state');
+          if (!['active', 'off'].includes(next)) return fail(400, 'Unknown request fixture state');
+          requestMode = next;
+          requestCounts = newRequestCounts();
+          requestStates = initialRequestStates();
+          requestMessages = next === 'off' ? [] : requestSeed();
+        }
+        return put(requestCounts);
       }
       if (path === '/__fixture/navigation' && req.method === 'POST') {
         if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
@@ -505,6 +560,21 @@ export async function startProvider() {
             docApproved = true;
             return put(true);
           }
+          case 'studio_answer_and_continue_task': {
+            if (requestMode === 'off') return fail(404, 'RPC not in fixture');
+            if (!studio || actor.studioRole !== 'owner' || input.task !== request.existingTaskId
+              || input.question !== request.questionId || typeof input.answer !== 'string' || !input.answer.trim())
+              return fail(403, 'Owner fixture access only');
+            requestCounts.continues++;
+            return put(true);
+          }
+          case 'studio_answer_task_question': {
+            if (requestMode === 'off') return fail(404, 'RPC not in fixture');
+            if (!studio || actor.studioRole !== 'owner' || input.question !== request.questionId
+              || typeof input.answer !== 'string' || !input.answer.trim()) return fail(403, 'Owner fixture access only');
+            requestCounts.answers++;
+            return put(true);
+          }
           case 'studio_apply_robin_client_email_change': {
             if (!studio || actor.studioRole !== 'owner' || emailMode === 'off'
               || Object.keys(input).length !== 1 || !stagedReply || input.p_reply !== stagedReply)
@@ -615,6 +685,52 @@ export async function startProvider() {
           const selected = matches.slice(0, Number(url.searchParams.get('limit') ?? matches.length))
             .map(row => holdPreview && !service && row.id === stagedReply ? { ...row, state: 'thinking', body: '' } : row);
           return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (selected[0] ?? null) : selected);
+        }
+        return fail(403, 'Unexpected synthetic chat request');
+      }
+      // Request card mode: two seeded replies, their stored cards and the
+      // waiting task question. The browser actions run for real.
+      if (requestMode !== 'off' && path === '/rest/v1/studio_robin_chat_requests') {
+        if (req.method === 'PATCH' && req.headers.apikey === secretKey) {
+          const reply = url.searchParams.get('reply_id')?.replace(/^eq\./, '');
+          const row = requestStates[reply];
+          if (!row) return fail(404, 'Fixture request not found');
+          if (typeof input.state === 'string') {
+            if (input.state === 'later' || input.state === 'open') requestCounts.laterWrites++;
+            row.state = input.state;
+          }
+          if (typeof input.resolution === 'string') row.resolution = input.resolution;
+          if (typeof input.task_id === 'string') row.task_id = input.task_id;
+          row.updated_at = new Date().toISOString();
+          requestCounts.stateWrites++;
+          return put(null);
+        }
+        if (req.method === 'GET' && studio && actor.studioRole === 'owner') {
+          const filter = url.searchParams.get('reply_id') ?? '';
+          const ids = filter.startsWith('eq.') ? [filter.slice(3)]
+            : filter.startsWith('in.(') ? filter.slice(4, -1).split(',').map(value => value.replace(/^"|"$/g, '')) : [];
+          const rows = Object.values(requestStates)
+            .filter(row => ids.includes(row.reply_id)
+              && (!url.searchParams.get('owner_id') || url.searchParams.get('owner_id') === `eq.${row.owner_id}`))
+            .map(({ owner_id, ...row }) => row);
+          return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (rows[0] ?? null) : rows);
+        }
+        return fail(403, 'Unexpected synthetic request card call');
+      }
+      if (requestMode !== 'off' && path === '/rest/v1/studio_task_questions' && req.method === 'GET'
+        && studio && actor.studioRole === 'owner') {
+        return put([{ id: request.questionId, question: request.questionText,
+          status: requestCounts.continues || requestCounts.answers ? 'answered' : 'waiting' }]);
+      }
+      if (requestMode !== 'off' && path === '/rest/v1/studio_tasks' && req.method === 'POST') {
+        if (!studio || actor.studioRole !== 'owner') return fail(403, 'Owner fixture access only');
+        if (typeof input.source_ref !== 'string' || !input.source_ref.startsWith('chat:')) return fail(400, 'Chat source required');
+        requestCounts.tasksCreated++;
+        return put({ id: request.createdTaskId, status: 'queued', due_at: null, created_at: time, project_id: null, ...input }, 201);
+      }
+      if (requestMode !== 'off' && path === '/rest/v1/studio_chat_messages') {
+        if (req.method === 'GET' && studio && actor.studioRole === 'owner') {
+          return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (requestMessages[0] ?? null) : requestMessages);
         }
         return fail(403, 'Unexpected synthetic chat request');
       }

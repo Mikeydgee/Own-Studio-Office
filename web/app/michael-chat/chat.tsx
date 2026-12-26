@@ -14,6 +14,7 @@ import {
 import { RobinIntakeCard } from './intake-card';
 import { RobinClientEmailCard } from './client-email-card';
 import { RobinActionCard } from './action-card';
+import { RobinRequestCard } from './request-card';
 import './chat.css';
 
 const accepted = 'image/*,video/*,.zip,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.json';
@@ -71,7 +72,7 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, onRepl
   const [agent, setAgent] = useState<Agent>('michael');
   return <li className="chat-message" data-author={mine ? 'owner' : 'michael'} data-state={message.state}>
     {!mine && <MichaelPortrait size={26} />}
-    <div className="chat-bubble" data-action={message.action ? 'true' : undefined}>
+    <div className="chat-bubble" data-action={message.action || message.request ? 'true' : undefined}>
       {message.needs_input && message.state === 'sent' &&
         <span className="chat-needs-input"><Bell size={11} aria-hidden /> Needs your input</span>}
       {message.state === 'thinking'
@@ -90,6 +91,8 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, onRepl
         <RobinClientEmailCard key={message.id} replyId={message.id} change={message.clientEmailChange} />}
       {!mine && message.state === 'sent' && message.action &&
         <RobinActionCard key={message.id} replyId={message.id} action={message.action} onReply={onReply} />}
+      {!mine && message.state === 'sent' && message.request &&
+        <RobinRequestCard key={message.id} replyId={message.id} request={message.request} />}
       {message.attachments.length > 0 && <ul className="chat-files">
         {message.attachments.map((file) => <li key={file.path}>
           {file.type.startsWith('image/')
@@ -148,7 +151,7 @@ let draftMemory: { scope: string; text: string; files: File[]; scroll: number | 
 const starterPrompts = ['What needs my decision today?', 'What’s happening on my projects?', 'Help me draft a client follow-up'];
 
 function replyVersion(reply?: ChatMessage | null) {
-  return reply ? `${reply.id}:${reply.state}:${Boolean(reply.intake)}:${Boolean(reply.clientEmailChange)}` : '';
+  return reply ? `${reply.id}:${reply.state}:${Boolean(reply.intake)}:${Boolean(reply.clientEmailChange)}:${Boolean(reply.action)}:${Boolean(reply.request)}` : '';
 }
 
 function latestReply(messages: ChatMessage[]) {

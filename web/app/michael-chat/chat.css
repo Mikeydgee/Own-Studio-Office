@@ -251,6 +251,37 @@
 .chat-action-tucked .button { min-height: 44px; padding: 8px 12px; font-size: .76rem; white-space: normal; }
 .chat-action-tucked .chat-action-error { flex: 1 1 100%; }
 
+/* Request card: a task routed to an agent, a task question or an intake form.
+   Each field is a list row with its label on the left and a text box on the right. */
+.chat-request-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-request-question {
+  padding: 8px 9px; border-left: 2px solid var(--clay); background: var(--blush);
+  color: #794528; font-size: .8rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.chat-request-form { display: grid; gap: 8px; min-width: 0; }
+.chat-request-fields { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; min-width: 0; }
+.chat-request-row {
+  display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+  gap: 8px; align-items: start; min-width: 0;
+}
+.chat-request-field-label {
+  display: grid; gap: 1px; padding-top: 7px; min-width: 0;
+  font-size: .78rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere;
+}
+.chat-request-field-label small {
+  color: var(--soft); font-size: .64rem; font-weight: 500; letter-spacing: .04em; text-transform: uppercase;
+}
+.chat-request-row :is(input, textarea) {
+  display: block; width: 100%; min-width: 0; min-height: 38px; padding: 7px 8px;
+  border: 1px solid #978a78; border-radius: 2px; background: var(--card);
+  color: var(--ink); font: 400 .8rem/1.4 var(--sans);
+}
+.chat-request-row textarea { min-height: 62px; resize: vertical; }
+.chat-request-row :is(input, textarea)::placeholder { color: #8b7d6d; }
+.chat-request-row :is(input, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chat-request-row :is(input, textarea):disabled { opacity: .65; }
+.chat-request-result:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chat-request .chat-action-foot { justify-content: flex-start; }
 
 .chat-message[data-author='owner'] .chat-bubble {
   background: var(--walnut);

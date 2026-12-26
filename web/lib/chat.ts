@@ -4,6 +4,8 @@ import type { RobinIntakeSnapshot } from './robin-intake.ts';
 export type { RobinIntakeSnapshot } from './robin-intake.ts';
 import type { RobinChatAction } from './robin-chat-actions.ts';
 export type { RobinChatAction } from './robin-chat-actions.ts';
+import type { RobinChatRequest } from './robin-requests.ts';
+export type { RobinChatRequest } from './robin-requests.ts';
 import type { Agent } from './studio.ts';
 import type { TaskDraft } from './task-create.ts';
 
@@ -34,6 +36,8 @@ export interface ChatMessage {
   clientEmailChange?: RobinClientEmailChange;
   /** A draft, document or choices waiting for the owner's decision. */
   action?: RobinChatAction;
+  /** A routed task request, task question or intake form waiting for the owner. */
+  request?: RobinChatRequest;
   projectId?: string;
   roomId?: string;
   /** The task this message came from, when an agent sent it. */
