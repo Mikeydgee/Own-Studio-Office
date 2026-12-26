@@ -424,6 +424,11 @@ test('the chat prompt, reply save, actions and card render the request workflow'
   assert.match(chatLib, /nick for the website, portal and IT/);
   assert.match(chatLib, /michael for anything else/);
   assert.match(chatLib, /"fields":\[\] and the Desk starts the task at once/);
+  assert.match(chatLib, /Never reply that you cannot do a job from chat/);
+  assert.match(chatLib, /If an earlier reply said a job could not be done from chat, treat that as a mistake/);
+  assert.match(chatLib, /For a new project, use meredith and add fields for the client and the project type/);
+  assert.match(chatLib, /"agent":"meredith","title":"Set up the project Maple House"/);
+  assert.match(chatLib, /When John says "try again" or points back, use the request from the earlier message he means/);
   assert.match(chatLib, /Action line instead: \{"question":"<question id from studio\.taskQuestions>"/);
   assert.match(chatLib, /select\('id,task_id,asked_by,question,asked_at,studio_tasks!studio_task_questions_task_id_fkey\(title,status\)'\)/);
   assert.match(chatLib, /parseRobinRequestAction\(parsed\.action\)/);
