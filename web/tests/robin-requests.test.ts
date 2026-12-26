@@ -405,7 +405,7 @@ test('the intake form asks for the client details and checks typed answers befor
 });
 
 test('the chat prompt, reply save, actions and card render the request workflow', async () => {
-  const [chatLib, chatActions, card, css, migration, chat, metadata, worker, handoffQuestion, chatQuestion] = await Promise.all([
+  const [chatLib, chatActions, card, css, migration, chat, metadata, worker, handoffQuestion, chatQuestion, chatOutcome] = await Promise.all([
     readFile(new URL('../lib/michael-chat.ts', import.meta.url), 'utf8'),
     readFile(new URL('../app/michael-chat/actions.ts', import.meta.url), 'utf8'),
     readFile(new URL('../app/michael-chat/request-card.tsx', import.meta.url), 'utf8'),
@@ -415,7 +415,8 @@ test('the chat prompt, reply save, actions and card render the request workflow'
     readFile(new URL('../lib/robin-client-email-change.ts', import.meta.url), 'utf8'),
     readFile(new URL('../lib/worker.ts', import.meta.url), 'utf8'),
     readFile(new URL('../supabase/migrations/20261226190000_robin_handoff_question.sql', import.meta.url), 'utf8'),
-    readFile(new URL('../supabase/migrations/20261226200000_robin_chat_task_questions.sql', import.meta.url), 'utf8')
+    readFile(new URL('../supabase/migrations/20261226200000_robin_chat_task_questions.sql', import.meta.url), 'utf8'),
+    readFile(new URL('../supabase/migrations/20261226210000_robin_chat_task_outcome.sql', import.meta.url), 'utf8')
   ]);
   // A handoff note that lists missing facts becomes a chat question card.
   assert.match(worker, /studio_stage_handoff_question/);
@@ -436,6 +437,19 @@ test('the chat prompt, reply save, actions and card render the request workflow'
   assert.match(chatQuestion, /insert into public\.studio_chat_messages \(author, body, state, attachments, needs_input\)/);
   assert.match(chatQuestion, /grant execute on function public\.studio_stage_chat_task_question\(uuid, uuid, text, text\) to service_role/);
   assert.match(chatQuestion, /perform studio_private\.stage_chat_task_question\(candidate\.id, delivered, null, null\)/);
+  // A continued chat task that needs nothing more posts its outcome in the chat once per answered round.
+  assert.match(worker, /studio_stage_chat_task_outcome/);
+  assert.match(worker, /chatSource && reviewOnly && task\.resume_question_id && sections && !handoffTask/);
+  assert.match(worker, /const openWork = Boolean\(sections\.heldForVerification \|\| sections\.assumptions\?\.length \|\| sections\.missing\.length\)/);
+  assert.match(worker, /const hasDraftForReview = !isInternalTask\(task\) && Boolean\(sections\.draft\.trim\(\)\)/);
+  assert.match(worker, /draft: isInternalTask\(task\) \? sections\.draft : ''/);
+  assert.match(chatOutcome, /create table public\.studio_chat_task_outcomes/);
+  assert.match(chatOutcome, /alter table public\.studio_chat_task_outcomes enable row level security/);
+  assert.match(chatOutcome, /create function studio_private\.stage_chat_task_outcome\(p_task uuid, p_body text\)/);
+  assert.match(chatOutcome, /values \('michael', left\(clean_body, 4000\), 'sent', '\[\]'::jsonb, false\)/);
+  assert.match(chatOutcome, /on conflict \(task_id, question_id\) do nothing/);
+  assert.match(chatOutcome, /grant execute on function public\.studio_stage_chat_task_outcome\(uuid, text\) to service_role/);
+  assert.match(chatOutcome, /perform studio_private\.stage_chat_task_outcome\(candidate\.id, null\)/);
   // The model is told how to route requests and answer waiting questions.
   assert.match(chatLib, /Action: \{"request":\{"agent":"angela"/);
   assert.match(chatLib, /angela for marketing, social posts and campaigns/);

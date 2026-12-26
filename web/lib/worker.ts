@@ -282,6 +282,24 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
       console.error('Studio Desk chat task question card could not be stored');
     }
   }
+  // A continued chat task that now needs nothing more from John posts its
+  // outcome in the chat too, not only on the task. The staging function keeps
+  // one outcome for each answered round and skips open cards or drafts.
+  if (chatSource && reviewOnly && task.resume_question_id && sections && !handoffTask) {
+    const openWork = Boolean(sections.heldForVerification || sections.assumptions?.length || sections.missing.length);
+    const hasDraftForReview = !isInternalTask(task) && Boolean(sections.draft.trim());
+    if (!openWork && !hasDraftForReview && !task.project_id) {
+      const body = internalChatBody({ ...sections, draft: isInternalTask(task) ? sections.draft : '' });
+      try {
+        const { error: outcomeError } = await db.rpc('studio_stage_chat_task_outcome', {
+          p_task: task.id, p_body: body
+        });
+        if (outcomeError) console.error('Studio Desk chat task outcome could not be stored');
+      } catch {
+        console.error('Studio Desk chat task outcome could not be stored');
+      }
+    }
+  }
   const finalStatus = workerFinalStatus({
     project: Boolean(task.project_id || reviewOnly),
     internal: Boolean(internalMessage),
