@@ -310,8 +310,9 @@ export async function approveRobinChatAction(replyId: string): Promise<RobinChat
   const { db, owner, uid } = await requireMember();
   if (!owner) return { ok: false, error: 'Only the studio owner can approve this.' };
   if (typeof replyId !== 'string' || !uuid.test(replyId)) return { ok: false, error: 'This action could not be found.' };
+  // Signed-in members cannot read owner_id. The row policy scopes the row to the owner.
   const { data: action, error } = await db.from('studio_robin_chat_actions')
-    .select('reply_id,task_id,document_id,state,resolution').eq('reply_id', replyId).eq('owner_id', uid).maybeSingle();
+    .select('reply_id,task_id,document_id,state,resolution').eq('reply_id', replyId).maybeSingle();
   if (error || !action) return { ok: false, error: 'This action could not be found.' };
   const current = action.state === 'later' || action.state === 'approved' || action.state === 'done' ? action.state : 'open';
   const prior = typeof action.resolution === 'string' ? action.resolution : null;
@@ -341,7 +342,7 @@ export async function approveRobinChatAction(replyId: string): Promise<RobinChat
 
 /** Saves the owner's edited words into the draft or pending document revision on one card. */
 export async function saveRobinChatActionEdit(replyId: string, text: string): Promise<RobinChatEditResult> {
-  const { db, owner, uid } = await requireMember();
+  const { db, owner } = await requireMember();
   if (!owner) return { ok: false, error: 'Only the studio owner can edit this.' };
   if (typeof replyId !== 'string' || !uuid.test(replyId) || typeof text !== 'string') {
     return { ok: false, error: 'The draft could not be saved.' };
@@ -350,7 +351,7 @@ export async function saveRobinChatActionEdit(replyId: string, text: string): Pr
   if (!body) return { ok: false, error: 'Write the draft before you save it.' };
   if (body.length > 20000) return { ok: false, error: 'Keep the text under 20,000 characters.' };
   const { data: action, error } = await db.from('studio_robin_chat_actions')
-    .select('task_id,document_id,state').eq('reply_id', replyId).eq('owner_id', uid).maybeSingle();
+    .select('task_id,document_id,state').eq('reply_id', replyId).maybeSingle();
   if (error || !action) return { ok: false, error: 'This action could not be found.' };
   if (action.state === 'approved' || action.state === 'done') return { ok: false, error: 'This decision is already closed.' };
   if (action.task_id) {
@@ -375,7 +376,7 @@ export async function setRobinChatActionLater(replyId: string, later: boolean): 
     return { ok: false, error: 'This action could not be found.' };
   }
   const { data: action, error } = await db.from('studio_robin_chat_actions')
-    .select('state,resolution').eq('reply_id', replyId).eq('owner_id', uid).maybeSingle();
+    .select('state,resolution').eq('reply_id', replyId).maybeSingle();
   if (error || !action) return { ok: false, error: 'This action could not be found.' };
   const current = action.state === 'later' || action.state === 'approved' || action.state === 'done' ? action.state : 'open';
   const resolution = typeof action.resolution === 'string' ? action.resolution : null;
@@ -404,8 +405,9 @@ export async function submitRobinChatRequest(replyId: string, values: Record<str
   for (const [key, value] of Object.entries(values).slice(0, 12)) {
     if (typeof value === 'string') typed[key] = value;
   }
+  // Signed-in members cannot read owner_id. The row policy scopes the row to the owner.
   const { data, error } = await db.from('studio_robin_chat_requests')
-    .select(robinRequestColumns).eq('reply_id', replyId).eq('owner_id', uid).maybeSingle();
+    .select(robinRequestColumns).eq('reply_id', replyId).maybeSingle();
   if (error || !data) return { ok: false, error: 'This request could not be found.' };
   const row = data as Record<string, unknown>;
   const done = row.state === 'submitted' || row.state === 'done' ? row.state : null;
@@ -509,8 +511,9 @@ export async function setRobinChatRequestLater(replyId: string, later: boolean):
   if (typeof replyId !== 'string' || !uuid.test(replyId) || typeof later !== 'boolean') {
     return { ok: false, error: 'This request could not be found.' };
   }
+  // Signed-in members cannot read owner_id. The row policy scopes the row to the owner.
   const { data, error } = await db.from('studio_robin_chat_requests')
-    .select('state,resolution,task_id,client_id,project_id').eq('reply_id', replyId).eq('owner_id', uid).maybeSingle();
+    .select('state,resolution,task_id,client_id,project_id').eq('reply_id', replyId).maybeSingle();
   if (error || !data) return { ok: false, error: 'This request could not be found.' };
   const taskId = requestId(data.task_id);
   const clientId = requestId(data.client_id);

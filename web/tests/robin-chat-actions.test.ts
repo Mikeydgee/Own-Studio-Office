@@ -359,7 +359,8 @@ test('the chat prompt, reply save, actions and card render the decision workflow
   assert.match(chatActions, /studio_robin_save_task_draft/);
   assert.match(chatActions, /studio_robin_save_document_draft/);
   assert.match(chatActions, /recordApproval\(/);
-  assert.match(chatActions, /\.eq\('owner_id', uid\)/);
+  // Signed-in members cannot read owner_id, so card reads never filter on it; RLS scopes the row.
+  assert.doesNotMatch(chatActions, /\.select\([^)]*\)\.eq\('reply_id', replyId\)\.eq\('owner_id', uid\)/);
   assert.match(chatActions, /Only the studio owner can approve this\./);
   assert.doesNotMatch(chatActions, /studio_approve_review_email/);
 
