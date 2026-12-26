@@ -158,7 +158,7 @@ export function WorkView({ tab, item, resolved, drafts, onTab, onSelect, onDraft
 
     {tab === 'office' && <section className="db-list-section" aria-labelledby="office-title">
       <div className="db-section-head">
-        <h2 id="office-title">In the office<span className="db-period">.</span></h2>
+        <h2 id="office-title">In the office<span className="db-period" aria-hidden="true" /></h2>
         <button type="button" className="db-link" onClick={() => onOpenWorkItem(progressWorks[0]?.id ?? 'need-brief')}>
           Open work in progress <ArrowRight size={14} aria-hidden="true" />
         </button>
@@ -179,7 +179,7 @@ export function WorkView({ tab, item, resolved, drafts, onTab, onSelect, onDraft
 
     {tab === 'handoffs' && <section className="db-list-section" aria-labelledby="handoffs-title">
       <div className="db-section-head">
-        <h2 id="handoffs-title">Handoffs<span className="db-period">.</span></h2>
+        <h2 id="handoffs-title">Handoffs<span className="db-period" aria-hidden="true" /></h2>
         <span className="db-section-aside">Bedroom brief · ED-024</span>
       </div>
       <p className="db-section-lede">How one piece of work moves between the team, and where it waits for a person.</p>
@@ -201,7 +201,7 @@ export function WorkView({ tab, item, resolved, drafts, onTab, onSelect, onDraft
 
     {tab === 'capacity' && <section className="db-list-section" aria-labelledby="capacity-title">
       <div className="db-section-head">
-        <h2 id="capacity-title">Capacity<span className="db-period">.</span></h2>
+        <h2 id="capacity-title">Capacity<span className="db-period" aria-hidden="true" /></h2>
         <span className="db-section-aside">Next two weeks</span>
       </div>
       <p className="db-section-lede">A simple guide to who has room for new work and who is close to full.</p>

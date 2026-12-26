@@ -131,13 +131,13 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, children
             type="button"
             className="db-search-trigger"
             onClick={() => { setMoreOpen(false); setSearchOpen(true); }}
-            aria-label="Search or ask Robin"
+            aria-label="Search or ask Robin K"
             aria-haspopup="dialog"
             aria-expanded={searchOpen}
           >
             <Search size={15} aria-hidden="true" />
             <span>Search or ask Robin</span>
-            <kbd>⌘K</kbd>
+            <kbd aria-hidden="true">⌘K</kbd>
           </button>
           <button
             ref={searchIconRef}
@@ -194,7 +194,7 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, children
 
     {searchOpen && <AppSearch jumps={nav.jumps} askRobin={nav.owner} onClose={closeSearch} />}
 
-    {moreOpen && <div className="db-sheet-backdrop" onClick={() => closeMore()} aria-hidden="true">
+    {moreOpen && <div className="db-sheet-backdrop" onClick={() => closeMore()}>
       <div
         className="db-sheet"
         role="dialog"

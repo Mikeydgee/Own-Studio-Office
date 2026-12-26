@@ -42,13 +42,13 @@ export function ReviewPanel({ need, variant, draft, onDraft, resolution, onResol
           <span className="db-review-context">{need.context}</span>
           <span className="db-pill" data-tone={approved ? 'done' : 'attention'}>{approved ? 'Handled' : 'Sent back'}</span>
         </div>
-        <h3 id={titleId}>{need.title}<span className="db-period">.</span></h3>
+        <h3 id={titleId}>{need.title}<span className="db-period" aria-hidden="true" /></h3>
         <p className="db-review-byline">{need.owner} · {need.ownerRole} <span aria-hidden="true">·</span> {need.due}</p>
       </header>
       <div className="db-review-body db-resolved">
         <span className="db-resolved-mark" aria-hidden="true"><Check size={24} strokeWidth={1.8} /></span>
         <p className="db-resolved-kicker">{approved ? 'Done and moving' : 'Back to the team'}</p>
-        <h4>{heading}<span className="db-period">.</span></h4>
+        <h4>{heading}<span className="db-period" aria-hidden="true" /></h4>
         <p className="db-resolved-text">{body}</p>
         {resolution.note && <blockquote className="db-resolved-note">“{resolution.note}”</blockquote>}
         <p className="db-resolved-next">{next}</p>
@@ -70,7 +70,7 @@ export function ReviewPanel({ need, variant, draft, onDraft, resolution, onResol
         <span className="db-review-context">{need.context}</span>
         {variant === 'work' && <span className="db-pill" data-tone="attention">Needs you</span>}
       </div>
-      <h3 id={titleId}>{need.title}<span className="db-period">.</span></h3>
+      <h3 id={titleId}>{need.title}<span className="db-period" aria-hidden="true" /></h3>
       <p className="db-review-byline">{need.owner} · {need.ownerRole} <span aria-hidden="true">·</span> {need.due}</p>
     </header>
 
@@ -165,7 +165,7 @@ export function ExtraWorkPanel({ work, onOpenLink }: { work: ExtraWork; onOpenLi
         <span className="db-review-context">{work.context}</span>
         <span className="db-pill" data-tone={statusTone(work.status)}>{work.statusLabel}</span>
       </div>
-      <h3 id={titleId}>{work.title}<span className="db-period">.</span></h3>
+      <h3 id={titleId}>{work.title}<span className="db-period" aria-hidden="true" /></h3>
       <p className="db-review-byline">{work.owner} · {work.ownerRole} <span aria-hidden="true">·</span> {work.due}</p>
     </header>
 

@@ -100,7 +100,7 @@ export function ClientsView({ tab, item, resolved, drafts, onTab, onSelect, onDr
         <header className="db-client-head">
           <div>
             <p className="db-eyebrow">{selectedClient.type} · {selectedClient.location}</p>
-            <h3>{selectedClient.name}<span className="db-period">.</span></h3>
+            <h3>{selectedClient.name}<span className="db-period" aria-hidden="true" /></h3>
           </div>
           <span className="db-pill" data-tone={clientTone(selectedClient.status)}>{selectedClient.status}</span>
         </header>
@@ -132,7 +132,7 @@ export function ClientsView({ tab, item, resolved, drafts, onTab, onSelect, onDr
 
     {tab === 'enquiries' && <section className="db-list-section" aria-labelledby="enquiries-title">
       <div className="db-section-head">
-        <h2 id="enquiries-title">Enquiries<span className="db-period">.</span></h2>
+        <h2 id="enquiries-title">Enquiries<span className="db-period" aria-hidden="true" /></h2>
         <span className="db-section-aside">New and open</span>
       </div>
       <p className="db-section-lede">Everything that came in through the website, a referral or a direct message.</p>
@@ -188,7 +188,7 @@ export function ClientsView({ tab, item, resolved, drafts, onTab, onSelect, onDr
               {selectedQuestionStatus === 'published' ? 'Published' : selectedQuestionStatus === 'changes' ? 'Sent back' : 'Waiting'}
             </span>
           </div>
-          <h3>{selectedQuestion.question}<span className="db-period">.</span></h3>
+          <h3>{selectedQuestion.question}<span className="db-period" aria-hidden="true" /></h3>
           <p className="db-review-byline">{selectedQuestion.name} <span aria-hidden="true">·</span> {selectedQuestion.asked}</p>
         </header>
 
@@ -222,7 +222,7 @@ export function ClientsView({ tab, item, resolved, drafts, onTab, onSelect, onDr
           <div className="db-review-body db-resolved">
             <span className="db-resolved-mark" aria-hidden="true"><Check size={24} strokeWidth={1.8} /></span>
             <p className="db-resolved-kicker">{selectedQuestionStatus === 'published' ? 'Done and moving' : 'Back to the team'}</p>
-            <h4>{selectedQuestionStatus === 'published' ? 'Answer approved' : 'Answer sent back'}<span className="db-period">.</span></h4>
+            <h4>{selectedQuestionStatus === 'published' ? 'Answer approved' : 'Answer sent back'}<span className="db-period" aria-hidden="true" /></h4>
             <p className="db-resolved-text">
               {selectedQuestionStatus === 'published'
                 ? selectedNeedQuestion?.approval?.outcome === 'approved'
@@ -246,7 +246,7 @@ export function ClientsView({ tab, item, resolved, drafts, onTab, onSelect, onDr
 
     {tab === 'follow-ups' && <section className="db-list-section" aria-labelledby="followups-title">
       <div className="db-section-head">
-        <h2 id="followups-title">Follow-ups<span className="db-period">.</span></h2>
+        <h2 id="followups-title">Follow-ups<span className="db-period" aria-hidden="true" /></h2>
         <span className="db-section-aside">Next seven days</span>
       </div>
       <p className="db-section-lede">A gentle nudge keeps a good conversation moving. Nothing is sent without your approval.</p>
@@ -284,7 +284,7 @@ export function ClientsView({ tab, item, resolved, drafts, onTab, onSelect, onDr
 
     {tab === 'bookings' && <section className="db-list-section" aria-labelledby="bookings-title">
       <div className="db-section-head">
-        <h2 id="bookings-title">Bookings<span className="db-period">.</span></h2>
+        <h2 id="bookings-title">Bookings<span className="db-period" aria-hidden="true" /></h2>
         <span className="db-section-aside">Week of 14 December</span>
       </div>
       <p className="db-section-lede">Consultations, site visits and calls coming up in the diary.</p>

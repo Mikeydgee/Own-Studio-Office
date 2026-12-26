@@ -3,6 +3,7 @@ import { requireMember } from '../lib/access';
 import { Shell } from './shell';
 import { TodayScreen } from './today/TodayScreen';
 import { WorkScreen } from './work/WorkScreen';
+import { activityQueueState } from '../lib/work-activity-navigation';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,14 +26,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<Que
   if (owner && chat && /^[\da-f-]{36}$/i.test(chat)) redirect(`/ask?chat=${encodeURIComponent(chat)}`);
 
   // Studio activity moved off Today onto its own Work route; keep its filters.
-  if (owner && params.view === 'activity') {
+  if (params.view === 'activity') {
+    if (!owner) redirect('/work');
+    const state = activityQueueState(params);
     const back = new URLSearchParams();
-    const filter = typeof params.filter === 'string' && params.filter !== 'all' ? params.filter : null;
-    const agent = typeof params.agent === 'string' && /^[a-z0-9-]{1,32}$/i.test(params.agent) ? params.agent : null;
-    const page = typeof params.page === 'string' && /^\d{1,5}$/.test(params.page) && params.page !== '1' ? params.page : null;
-    if (filter) back.set('filter', filter);
-    if (agent) back.set('agent', agent);
-    if (page) back.set('page', page);
+    if (state.filter) back.set('filter', state.filter);
+    if (state.agent) back.set('agent', state.agent);
+    if (state.page > 1) back.set('page', String(state.page));
     const search = back.toString();
     redirect(`/work/activity${search ? `?${search}` : ''}`);
   }

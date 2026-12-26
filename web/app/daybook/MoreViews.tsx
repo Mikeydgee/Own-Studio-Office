@@ -43,7 +43,7 @@ export function MoneyView({ tab, onTab, onNavigate }: {
       <div className="db-money-grid">
         <section aria-labelledby="money-in-title">
           <div className="db-section-head">
-            <h2 id="money-in-title">Money in<span className="db-period">.</span></h2>
+            <h2 id="money-in-title">Money in<span className="db-period" aria-hidden="true" /></h2>
             <span className="db-section-aside">Invoices</span>
           </div>
           <ul className="db-money-list">
@@ -59,7 +59,7 @@ export function MoneyView({ tab, onTab, onNavigate }: {
         </section>
         <section aria-labelledby="money-out-title">
           <div className="db-section-head">
-            <h2 id="money-out-title">Money out<span className="db-period">.</span></h2>
+            <h2 id="money-out-title">Money out<span className="db-period" aria-hidden="true" /></h2>
             <span className="db-section-aside">Bills and orders</span>
           </div>
           <ul className="db-money-list">
@@ -79,7 +79,7 @@ export function MoneyView({ tab, onTab, onNavigate }: {
 
     {tab === 'procurement' && <section className="db-list-section" aria-labelledby="procurement-title">
       <div className="db-section-head">
-        <h2 id="procurement-title">Procurement<span className="db-period">.</span></h2>
+        <h2 id="procurement-title">Procurement<span className="db-period" aria-hidden="true" /></h2>
         <span className="db-section-aside">Orders and quotes</span>
       </div>
       <p className="db-section-lede">Everything ordered for a project, with the next delivery date in view.</p>
@@ -111,7 +111,7 @@ export function MoneyView({ tab, onTab, onNavigate }: {
     {tab === 'growth' && <div className="db-growth-grid">
       <section className="db-growth-col" aria-labelledby="growth-title">
         <div className="db-section-head">
-          <h2 id="growth-title">Growth<span className="db-period">.</span></h2>
+          <h2 id="growth-title">Growth<span className="db-period" aria-hidden="true" /></h2>
           <span className="db-section-aside">Possible work</span>
         </div>
         <p className="db-section-lede">Enquiries and proposals that could become projects.</p>
@@ -131,7 +131,7 @@ export function MoneyView({ tab, onTab, onNavigate }: {
       </section>
       <section className="db-growth-col" aria-labelledby="campaigns-title">
         <div className="db-section-head">
-          <h2 id="campaigns-title">Campaigns<span className="db-period">.</span></h2>
+          <h2 id="campaigns-title">Campaigns<span className="db-period" aria-hidden="true" /></h2>
           <span className="db-section-aside">Marketing</span>
         </div>
         <p className="db-section-lede">Simple campaigns with one goal and one clear measure.</p>
@@ -169,7 +169,7 @@ export function StudioView({ tab, onTab, onNavigate }: {
     <SectionTabs view="studio" active={tab} onChange={onTab} />
     <section className="db-list-section" aria-labelledby="studio-panel-title">
       <div className="db-section-head">
-        <h2 id="studio-panel-title">{DAYBOOK_STUDIO_TABS.find((entry) => entry.id === tab)?.label ?? 'own.site'}<span className="db-period">.</span></h2>
+        <h2 id="studio-panel-title">{DAYBOOK_STUDIO_TABS.find((entry) => entry.id === tab)?.label ?? 'own.site'}<span className="db-period" aria-hidden="true" /></h2>
       </div>
       <p className="db-section-lede">{panel.intro}</p>
       <ul className="db-studio-list">
@@ -229,7 +229,7 @@ export function BriefView({ resolved, onNavigate }: {
     <div className="db-brief-grid">
       <section className="db-brief-moved" aria-labelledby="moved-title">
         <div className="db-section-head">
-          <h2 id="moved-title">What moved<span className="db-period">.</span></h2>
+          <h2 id="moved-title">What moved<span className="db-period" aria-hidden="true" /></h2>
         </div>
         <ol className="db-moved-list">
           {DAYBOOK_WEEK.moved.map((item, index) => <li key={item.title}>
@@ -255,7 +255,7 @@ export function BriefView({ resolved, onNavigate }: {
 
     <section className="db-brief-needs" aria-labelledby="brief-needs-title">
       <div className="db-section-head">
-        <h2 id="brief-needs-title">Still waiting on you<span className="db-period">.</span></h2>
+        <h2 id="brief-needs-title">Still waiting on you<span className="db-period" aria-hidden="true" /></h2>
         <button type="button" className="db-link" onClick={() => onNavigate({ view: 'work', tab: 'queue', item: openNeeds[0]?.id ?? 'need-brief' })}>Open Work <ArrowRight size={14} aria-hidden="true" /></button>
       </div>
       {openNeeds.length === 0
@@ -287,7 +287,7 @@ export function ApprovalsView({ resolved, onNavigate }: {
     <PageHead eyebrow="Today · Approvals" title="Approvals" lede="Templates, documents and messages that need your sign-off." />
     <section className="db-list-section" aria-labelledby="approvals-title">
       <div className="db-section-head">
-        <h2 id="approvals-title">Waiting for sign-off<span className="db-period">.</span></h2>
+        <h2 id="approvals-title">Waiting for sign-off<span className="db-period" aria-hidden="true" /></h2>
       </div>
       {openNeeds.length === 0
         ? <p className="db-empty">Nothing is waiting for sign-off. You are clear.</p>
@@ -304,7 +304,7 @@ export function ApprovalsView({ resolved, onNavigate }: {
     </section>
     {handledNeeds.length > 0 && <section className="db-list-section" aria-labelledby="approvals-handled-title">
       <div className="db-section-head">
-        <h2 id="approvals-handled-title">Handled today<span className="db-period">.</span></h2>
+        <h2 id="approvals-handled-title">Handled today<span className="db-period" aria-hidden="true" /></h2>
       </div>
       <ul className="db-handled-list">
         {handledNeeds.map((need) => {

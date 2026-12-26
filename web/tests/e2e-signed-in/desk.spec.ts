@@ -29,26 +29,30 @@ async function signIntoStudio(page: Page, email: string) {
 test.describe('signed-in mobile navigation', () => {
   test.use({ hasTouch: true });
 
-  test('owner has four stable primary destinations and separate Studio tools', async ({ page }) => {
+  test('owner has four stable phone destinations, a More sheet and six desktop destinations', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
     await signIntoStudio(page, fixture.ownerEmail);
-    const phone = page.getByRole('navigation', { name: 'Primary', exact: true });
-    const desk = phone.getByRole('link', { name: /^Desk(?:,|$)/ });
-    const work = phone.getByRole('link', { name: /^Work(?:,|$)/ });
-    const tools = page.getByRole('button', { name: 'Studio tools', exact: true });
+    const phone = page.getByRole('navigation', { name: 'Primary mobile', exact: true });
+    const today = phone.getByRole('link', { name: 'Today', exact: true });
+    const work = phone.getByRole('link', { name: 'Work', exact: true });
+    const projects = phone.getByRole('link', { name: 'Projects', exact: true });
+    const clients = phone.getByRole('link', { name: 'Clients', exact: true });
+    const more = phone.getByRole('button', { name: 'More', exact: true });
     const main = page.getByRole('main');
-    const primaryOrder = ['Desk', 'Work', 'Projects', 'Clients'];
+    const primaryOrder = ['Today', 'Work', 'Projects', 'Clients'];
     const labels = (raw: string[]) => raw.map(label => label.trim().replace(/\s*\d+\+?$/, ''));
     const active = async (name: string) => {
-      const link = phone.getByRole('link', { name: new RegExp(`^${name}(?:,|$)`) });
+      const link = phone.getByRole('link', { name, exact: true });
       await expect(link).toHaveAttribute('aria-current', 'page');
       await expect(phone.locator('[aria-current="page"]')).toHaveCount(1);
     };
 
     expect(labels(await phone.getByRole('link').allTextContents())).toEqual(primaryOrder);
-    await expect(desk).toHaveAttribute('href', '/');
-    await expect(work).toHaveAttribute('href', '/?view=queue');
-    for (const locator of [...await phone.getByRole('link').all(), tools]) {
+    await expect(today).toHaveAttribute('href', '/');
+    await expect(work).toHaveAttribute('href', '/work');
+    await expect(projects).toHaveAttribute('href', '/projects');
+    await expect(clients).toHaveAttribute('href', '/customers');
+    for (const locator of [...await phone.getByRole('link').all(), more]) {
       const box = await locator.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.width).toBeGreaterThanOrEqual(44);
@@ -56,92 +60,155 @@ test.describe('signed-in mobile navigation', () => {
       expect(box!.x + box!.width).toBeLessThanOrEqual(321);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
-    await active('Desk');
+    await active('Today');
+    await expect(main.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), John$/ })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Primary', exact: true })).toHaveCount(0);
+
     await work.tap();
-    await expect(page).toHaveURL(fixture.appOrigin + '/?view=queue');
+    await expect(page).toHaveURL(fixture.appOrigin + '/work');
     await active('Work');
-    await expect(main.getByRole('heading', { level: 1, name: /^Work(?: queue)?$/ })).toBeVisible();
-    await expect(main.getByRole('heading', { name: /Today|Your team|Live agent feed/ })).toHaveCount(0);
-    await main.getByRole('link', { name: 'Studio activity' }).tap();
-    await expect(main.getByRole('heading', { level: 1, name: 'Studio activity' })).toBeVisible();
+    await expect(main.getByRole('heading', { level: 1, name: 'Work', exact: true })).toBeVisible();
+    const workTabs = main.getByRole('navigation', { name: 'Work sections' });
+    await expect(workTabs.getByRole('link', { name: 'Queue', exact: true })).toHaveAttribute('aria-current', 'page');
+    for (const [label, href] of [['Office', '/office'], ['Handoffs', '/handoffs'], ['Capacity', '/projects/capacity']] as const) {
+      await expect(workTabs.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href);
+    }
+    await main.getByRole('link', { name: 'Studio activity', exact: true }).tap();
+    await expect(page).toHaveURL(fixture.appOrigin + '/work/activity');
+    await expect(main.getByRole('heading', { level: 1, name: 'Studio activity', exact: true })).toBeVisible();
     await active('Work');
-    await main.getByRole('link', { name: /^Back to Work(?: queue)?$/ }).tap();
-    await expect(main.getByRole('heading', { level: 1, name: /^Work(?: queue)?$/ })).toBeVisible();
+    await expect(main.getByRole('link', { name: 'Back to Work', exact: true })).toHaveAttribute('href', '/work');
+    await main.getByRole('link', { name: 'Back to Work', exact: true }).tap();
+    await expect(page).toHaveURL(fixture.appOrigin + '/work');
+    await expect(main.getByRole('heading', { level: 1, name: 'Work', exact: true })).toBeVisible();
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/?filter=review#work-queue');
     await active('Work');
-    await tools.tap();
-    const sheet = page.getByRole('dialog', { name: 'Studio tools', exact: true });
-    await expect(sheet.getByRole('searchbox', { name: 'Search the Desk' })).toBeVisible();
-    await expect(sheet.getByRole('link', { name: /^Bookings(?:,|$)/ })).toBeVisible();
-    await expect(sheet.getByRole('link', { name: 'Security', exact: true })).toBeVisible();
-    await expect(sheet.getByRole('link', { name: 'Handoffs', exact: true })).toHaveCount(0);
+    await more.tap();
+    const sheet = page.getByRole('dialog', { name: 'More pages', exact: true });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole('link', { name: /^Bookings\b/ })).toHaveAttribute('href', '/bookings');
+    await expect(sheet.getByRole('link', { name: /^Handoffs\b/ })).toHaveAttribute('href', '/handoffs');
+    await expect(sheet.getByRole('link', { name: /^Security\b/ })).toHaveAttribute('href', '/security');
+    await expect(sheet.getByRole('link', { name: /^Studio activity\b/ })).toHaveAttribute('href', '/work/activity');
+    await expect(sheet.getByRole('link', { name: /^Finance\b/ })).toHaveAttribute('href', '/finance');
+    await expect(sheet.getByRole('button', { name: 'Close menu' })).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(sheet.getByRole('button', { name: 'Sign out' })).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(sheet.getByRole('button', { name: 'Close menu' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
-    await expect(tools).toBeFocused();
+    await expect(more).toBeFocused();
 
-    await phone.getByRole('link', { name: /^Projects(?:,|$)/ }).tap();
+    await projects.tap();
     await expect(page).toHaveURL(fixture.appOrigin + '/projects');
-    await expect(main.getByRole('heading', { level: 1, name: 'Projects.' })).toBeVisible();
+    await expect(main.getByRole('heading', { level: 1, name: 'Projects', exact: true })).toBeVisible();
     await active('Projects');
-    await phone.getByRole('link', { name: /^Clients(?:,|$)/ }).tap();
+    await expect(main.getByRole('navigation', { name: 'Projects sections' }).getByRole('link', { name: 'All projects', exact: true })).toHaveAttribute('aria-current', 'page');
+    await clients.tap();
     await expect(page).toHaveURL(fixture.appOrigin + '/customers');
-    await expect(main.getByRole('heading', { level: 1, name: 'Clients.' })).toBeVisible();
+    await expect(main.getByRole('heading', { level: 1, name: 'Clients', exact: true })).toBeVisible();
     await active('Clients');
 
     await page.goto(`/?task=${fixture.draftTaskId}#review`);
     await active('Work');
     await expect(main.getByRole('heading', { name: 'Review the Foundry sample email' })).toBeVisible();
-    await tools.tap();
+    await more.tap();
     await expect(sheet).toBeVisible();
     await page.setViewportSize({ width: 1366, height: 900 });
     await expect(sheet).toHaveCount(0);
     expect(await page.evaluate(() => document.body.style.overflow)).not.toBe('hidden');
-    const rail = page.getByRole('navigation', { name: 'Workspace', exact: true });
-    expect(labels(await rail.getByRole('link').allTextContents())).toEqual(primaryOrder);
-    const desktopDesk = rail.getByRole('link', { name: /^Desk(?:,|$)/ });
-    const desktopWork = rail.getByRole('link', { name: /^Work(?:,|$)/ });
+    const rail = page.getByRole('navigation', { name: 'Primary', exact: true });
+    expect(labels(await rail.getByRole('link').allTextContents())).toEqual([...primaryOrder, 'Money', 'Studio']);
+    const desktopToday = rail.getByRole('link', { name: 'Today', exact: true });
+    const desktopWork = rail.getByRole('link', { name: 'Work', exact: true });
     await expect(desktopWork).toHaveAttribute('aria-current', 'page');
     await expect(rail.locator('[aria-current="page"]')).toHaveCount(1);
-    await expect(page.getByRole('searchbox', { name: 'Search the Desk' })).toBeVisible();
-    await desktopDesk.focus();
+    await expect(page.getByRole('button', { name: 'Search or ask Robin' })).toBeVisible();
+    await desktopToday.focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(fixture.appOrigin + '/');
-    await expect(desktopDesk).toHaveAttribute('aria-current', 'page');
+    await expect(desktopToday).toHaveAttribute('aria-current', 'page');
     await expect(desktopWork).not.toHaveAttribute('aria-current', 'page');
   });
 
-  test('staff retains Today, work and authorized tools, without owner navigation or access', async ({ page }) => {
+  test('staff keeps Today, Work and permitted tools, without owner navigation or pages', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signIntoStudio(page, fixture.staffEmail);
     const main = page.getByRole('main');
-    const phone = page.getByRole('navigation', { name: 'Primary', exact: true });
-    await expect(phone.getByRole('link', { name: /^Today(?:,|$)/ })).toHaveAttribute('aria-current', 'page');
-    await expect(phone.getByRole('link', { name: /^Projects(?:,|$)/ })).toBeVisible();
-    await expect(phone.getByRole('link', { name: /^(Desk|Clients)(?:,|$)/ })).toHaveCount(0);
-    await expect(main.getByRole('region', { name: 'Work queue', exact: true })).toBeVisible();
+    const phone = page.getByRole('navigation', { name: 'Primary mobile', exact: true });
+    const labels = (raw: string[]) => raw.map(label => label.trim().replace(/\s*\d+\+?$/, ''));
+    await expect(phone.getByRole('link', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(phone.getByRole('link', { name: 'Projects', exact: true })).toBeVisible();
+    await expect(phone.getByRole('link', { name: 'Work', exact: true })).toBeVisible();
+    await expect(phone.getByRole('link', { name: 'Clients', exact: true })).toHaveAttribute('href', '/enquiries');
+    await expect(main.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible();
+    const todayPages = main.getByRole('navigation', { name: 'Today pages' });
+    await expect(todayPages.getByRole('link', { name: 'Work queue', exact: true })).toHaveAttribute('href', '/work');
+    await expect(todayPages.getByRole('link', { name: 'Bookings', exact: true })).toHaveAttribute('href', '/bookings');
+    await expect(todayPages.getByRole('link', { name: 'Weekly brief', exact: true })).toHaveCount(0);
+    await expect(todayPages.getByRole('link', { name: 'Approvals', exact: true })).toHaveCount(0);
+    const stats = main.locator('.db-week-stats');
+    await expect(stats).toContainText('Tasks done');
+    await expect(stats).toContainText('Emails sent');
+    await expect(stats).toContainText('Needs you');
+    await expect(stats).not.toContainText('Open pipeline');
+    await todayPages.getByRole('link', { name: 'Work queue', exact: true }).tap();
+    await expect(page).toHaveURL(fixture.appOrigin + '/work');
+    await expect(main.getByRole('heading', { level: 1, name: 'Work', exact: true })).toBeVisible();
+    await expect(main.getByRole('navigation', { name: 'Work sections' }).getByRole('link', { name: 'Queue', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(main.getByRole('link', { name: 'Studio activity', exact: true })).toHaveCount(0);
     await main.getByRole('link', { name: 'Handoff archive', exact: true }).tap();
     await expect(page).toHaveURL(fixture.appOrigin + '/handoffs');
-    await expect(main.getByRole('heading', { name: /^Handoffs/ })).toBeVisible();
-    await page.getByRole('button', { name: 'Studio tools', exact: true }).tap();
-    const sheet = page.getByRole('dialog', { name: 'Studio tools', exact: true });
-    await expect(sheet.getByRole('link', { name: /^Enquiries(?:,|$)/ })).toBeVisible();
-    await expect(sheet.getByRole('link', { name: /^Expenses(?:,|$)/ })).toBeVisible();
-    await expect(sheet.getByRole('link', { name: /^Procurement(?:,|$)/ })).toBeVisible();
-    await expect(sheet.getByRole('link', { name: /^(Clients|Customers|Integrations|Handoffs)(?:,|$)/ })).toHaveCount(0);
+    await expect(main.getByRole('heading', { level: 1, name: 'Handoffs', exact: true })).toBeVisible();
+    await expect(main.getByRole('navigation', { name: 'Work sections' }).getByRole('link', { name: 'Handoffs', exact: true })).toHaveAttribute('aria-current', 'page');
+
+    await phone.getByRole('button', { name: 'More', exact: true }).tap();
+    const sheet = page.getByRole('dialog', { name: 'More pages', exact: true });
+    await expect(sheet).toBeVisible();
+    for (const [label, href] of [
+      ['Enquiries', '/enquiries'], ['Bookings', '/bookings'], ['Handoffs', '/handoffs'], ['Decisions', '/projects/decisions'],
+      ['Expenses', '/finance'], ['Procurement', '/sourcing'], ['Studio overview', '/studio'], ['Knowledge', '/knowledge'],
+      ['Templates', '/templates'], ['Integrations', '/integrations'], ['Security', '/security'], ['Search records', '/search']
+    ] as const) {
+      await expect(sheet.getByRole('link', { name: new RegExp(`^${label}\\b`) })).toHaveAttribute('href', href);
+    }
+    for (const label of ['Clients', 'Customers', 'Questions', 'Follow-ups', 'Promises', 'Growth', 'own.site', 'Team', 'AI controls', 'Services & pricing', 'Ask Robin', 'Studio activity', 'Weekly brief', 'Approvals', 'Finance']) {
+      await expect(sheet.getByRole('link', { name: new RegExp(`^${label}\\b`) })).toHaveCount(0);
+    }
     await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
 
     await page.setViewportSize({ width: 1366, height: 900 });
-    const rail = page.getByRole('navigation', { name: 'Workspace', exact: true });
-    await expect(rail.getByRole('link', { name: /^Today(?:,|$)/ })).toBeVisible();
-    await expect(rail.getByRole('link', { name: /^Projects(?:,|$)/ })).toBeVisible();
-    await expect(rail.getByRole('link', { name: /^(Desk|Clients)(?:,|$)/ })).toHaveCount(0);
+    const rail = page.getByRole('navigation', { name: 'Primary', exact: true });
+    expect(labels(await rail.getByRole('link').allTextContents())).toEqual(['Today', 'Work', 'Projects', 'Clients', 'Money', 'Studio']);
+    await expect(rail.getByRole('link', { name: 'Clients', exact: true })).toHaveAttribute('href', '/enquiries');
+    await expect(rail.locator('a[href="/customers"]')).toHaveCount(0);
+    await expect(rail.getByRole('link', { name: 'Work', exact: true })).toHaveAttribute('aria-current', 'page');
+    await page.goto('/ask');
+    await expect(page).toHaveURL(fixture.appOrigin + '/');
     await page.goto('/customers');
     await expect(page).toHaveURL(/\?notice=denied$/);
-    await expect(main.getByRole('heading', { name: 'Clients.' })).toHaveCount(0);
-    await expect(main.getByRole('region', { name: 'Work queue', exact: true })).toBeVisible();
+    await expect(main.getByRole('heading', { level: 1, name: 'Work', exact: true })).toBeVisible();
+    await expect(main.getByRole('heading', { name: 'Clients', exact: true })).toHaveCount(0);
+    await expect(main.getByRole('status')).toHaveText('This action requires the studio owner and a configured integration.');
+    await page.goto('/brief');
+    await expect(page).toHaveURL(/\?notice=denied$/);
+    await expect(main.getByRole('heading', { level: 1, name: 'Work', exact: true })).toBeVisible();
+    await page.goto('/finance');
+    await expect(main.getByRole('heading', { level: 1, name: 'Expenses', exact: true })).toBeVisible();
+    await expect(main.getByRole('navigation', { name: 'Money sections' }).getByRole('link', { name: 'Expenses', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(rail.getByRole('link', { name: 'Money', exact: true })).toHaveAttribute('aria-current', 'page');
+    await page.goto('/studio');
+    const studioTabs = main.getByRole('navigation', { name: 'Studio sections' });
+    for (const label of ['Overview', 'Knowledge', 'Templates', 'Integrations', 'Security']) {
+      await expect(studioTabs.getByRole('link', { name: label, exact: true })).toBeVisible();
+    }
+    for (const label of ['own.site', 'Team', 'AI controls', 'Services & pricing']) {
+      await expect(studioTabs.getByRole('link', { name: label, exact: true })).toHaveCount(0);
+    }
   });
 });
 
@@ -175,7 +242,7 @@ for (const [role, email] of [['owner', fixture.ownerEmail], ['staff', fixture.st
       await expect(page.getByRole('combobox', { name: 'Search in' }).locator('option[value="question"]')).toHaveCount(0);
       await expect(questionLink).toHaveCount(0);
       await page.goto(ownerQuestion);
-      await expect(page.getByRole('heading', { name: 'This page is not here.' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'This page is not here', exact: true })).toBeVisible();
       await expect(page.getByText('Internal owner note')).toHaveCount(0);
     }
   });
@@ -263,7 +330,7 @@ test('client uses the email form, sees exact shared records, and loses access wi
   const receipt = page.getByRole('region', { name: 'Decision receipts' });
   await receipt.getByText('Drawing choice · Revision 2 · accepted').click();
   await expect(receipt.getByText('DETAIL-02')).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: /^Primary/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 
   const pack = (revision: number) => page.request.get(`${fixture.appOrigin}${clientProject}/handover/${revision}`, { maxRedirects: 0 });
@@ -284,11 +351,11 @@ test('client uses the email form, sees exact shared records, and loses access wi
     const response = await page.goto(path);
     expect(response?.status()).toBe(404);
     expect(response?.headers()['cache-control']).toContain('no-store');
-    await expect(page.getByRole('heading', { name: 'This project is unavailable.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'This project is unavailable', exact: true })).toBeVisible();
     await expect(page.getByText('The link may be out of date, or this account may not have access.')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Your projects' })).toHaveAttribute('href', '/client/projects');
     await expect(page.getByRole('link', { name: 'Go to Today' })).toHaveCount(0);
-    await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: /^Primary/ })).toHaveCount(0);
     await expect(page.getByText('Foundry flat', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Shared design summary.')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
@@ -314,7 +381,7 @@ test('owner browses Clients privately, filters by company, and opens the exact p
   await signIntoStudio(page, fixture.ownerEmail);
   const response = await page.goto('/customers');
   expect(response?.headers()['cache-control']).toContain('no-store');
-  await expect(page.getByRole('heading', { name: 'Clients.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Clients', exact: true })).toBeVisible();
   const results = page.getByRole('region', { name: 'Project clients' });
   const blue = results.getByRole('link', { name: /Jordan Sample.*Blue room/ });
   const red = results.getByRole('link', { name: /Jordan Sample.*Red room/ });
@@ -356,5 +423,5 @@ test('staff does not see the owner Clients directory', async ({ page }) => {
   await signIntoStudio(page, fixture.staffEmail);
   await page.goto('/customers');
   await expect(page).toHaveURL(/\?notice=denied$/);
-  await expect(page.getByRole('heading', { name: 'Clients.' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Clients', exact: true })).toHaveCount(0);
 });

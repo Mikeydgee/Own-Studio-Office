@@ -81,7 +81,7 @@ export function TodayView({ resolved, drafts, selectedId, onSelect, onDraft, onR
     <header className="db-today-head">
       <div>
         <p className="db-eyebrow">Friday 11 December · Nottingham</p>
-        <h1>Good morning, John<span className="db-period">.</span></h1>
+        <h1>Good morning, John<span className="db-period" aria-hidden="true" /></h1>
         <p className="db-lede">A clear view of what needs you, what is moving, and what comes next.</p>
       </div>
       <nav className="db-head-links" aria-label="Today pages">
@@ -144,7 +144,7 @@ export function TodayView({ resolved, drafts, selectedId, onSelect, onDraft, onR
       </figure>
       <div className="db-studio-copy">
         <div className="db-section-head">
-          <h2 id="in-studio-title">In the studio<span className="db-period">.</span></h2>
+          <h2 id="in-studio-title">In the studio<span className="db-period" aria-hidden="true" /></h2>
           <a {...linkTo({ view: 'projects', tab: 'all', item: featured.id })}>All projects <ArrowRight size={14} aria-hidden="true" /></a>
         </div>
         <p className="db-section-lede">Three jobs are moving today. Here is where each one stands.</p>
@@ -170,7 +170,7 @@ export function TodayView({ resolved, drafts, selectedId, onSelect, onDraft, onR
     <section className="db-quiet-grid" aria-label="Looking ahead">
       <div className="db-quiet-col">
         <div className="db-section-head">
-          <h2>Next<span className="db-period">.</span></h2>
+          <h2>Next<span className="db-period" aria-hidden="true" /></h2>
           <span className="db-section-aside">After today</span>
         </div>
         <ul className="db-next-list">
@@ -182,7 +182,7 @@ export function TodayView({ resolved, drafts, selectedId, onSelect, onDraft, onR
       </div>
       <div className="db-quiet-col">
         <div className="db-section-head">
-          <h2>This week<span className="db-period">.</span></h2>
+          <h2>This week<span className="db-period" aria-hidden="true" /></h2>
           <a {...linkTo({ view: 'brief', tab: '', item: null })}>Weekly brief <ArrowRight size={14} aria-hidden="true" /></a>
         </div>
         <dl className="db-week-stats">

@@ -8,52 +8,75 @@ for (const width of widths) {
   test(`sample workspace renders without overflow or serious axe findings at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto(`${preview}/preview`);
-    await expect(page.locator('main#main')).toBeVisible();
-    await expect(page.getByRole('main').getByText('Sample workspace', { exact: true })).toBeVisible();
+    await expect(page.locator('main#db-main')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), John$/ })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Needs you' })).toBeVisible();
+    await expect(page.locator('.db-footer')).toContainText('Sample workspace. Nothing here is sent or saved.');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
     const results = await new AxeBuilder({ page }).analyze();
     const serious = results.violations.filter((item) => item.impact === 'serious' || item.impact === 'critical');
-    expect(serious.map((item) => `${item.id}: ${item.help}`)).toEqual([]);
+    expect(serious.flatMap((item) => item.nodes.map((node) => `${item.id}: ${node.target.join(' ')}`))).toEqual([]);
   });
 }
 
 test('mobile More sheet opens, traps focus, closes on Escape and returns focus', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${preview}/preview`);
-  const more = page.getByRole('button', { name: 'More' });
+  const more = page.getByRole('button', { name: 'More', exact: true });
   await expect(more).toBeVisible();
+  const phone = page.getByRole('navigation', { name: 'Primary', exact: true });
+  expect(await phone.getByRole('link').allTextContents()).toEqual(['Today', 'Work', 'Projects', 'Clients']);
   await more.click();
-  const sheet = page.getByRole('dialog', { name: 'Workspace menu' });
+  const sheet = page.getByRole('dialog', { name: 'More pages' });
   await expect(sheet).toBeVisible();
   const close = sheet.getByRole('button', { name: 'Close menu' });
   await expect(close).toBeFocused();
-  await expect(sheet.getByRole('link', { name: 'Integrations' })).toHaveAttribute('href', '/preview?view=integrations');
-  await expect(sheet.getByRole('link', { name: 'Security' })).toHaveCount(0);
+  for (const label of ['Money', 'Studio', 'Weekly brief', 'Approvals']) {
+    await expect(sheet.getByRole('button', { name: new RegExp(`^${label}\\b`) })).toBeVisible();
+  }
+  await expect(sheet.getByRole('link', { name: 'Studio website' })).toHaveAttribute('href', 'https://www.own-id.co.uk/');
   await page.keyboard.press('Shift+Tab');
-  await expect(sheet.getByRole('link').last()).toBeFocused();
+  await expect(sheet.getByRole('button', { name: 'Reset sample' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(close).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();
   await expect(more).toBeFocused();
-  const hiddenSidebar = await page.locator('aside.sidebar').evaluate((node) => getComputedStyle(node).display);
+  const hiddenSidebar = await page.locator('.db-nav').evaluate((node) => getComputedStyle(node).display);
   expect(hiddenSidebar).toBe('none');
 });
 
-test('work queue retains the selected team member across tabs and task links', async ({ page }) => {
-  await page.goto(`${preview}/preview`);
-  await page.getByRole('link', { name: /Ella Vator.*Client & Briefs/ }).click();
-  const queue = page.getByRole('region', { name: 'Tasks', exact: true });
-  await expect(queue.getByLabel('Assigned to')).toHaveValue('pam');
-  await queue.getByRole('link', { name: 'Decisions' }).click();
-  await expect(queue.getByRole('link', { name: /Review the bedroom brief/ })).toBeVisible();
-  await expect(queue.getByRole('link', { name: /Review the portal release notes/ })).toHaveCount(0);
-  await queue.getByRole('link', { name: /Review the bedroom brief/ }).click();
-  await expect(page).toHaveURL(/[?&]agent=pam(?:[&#]|$)/);
-  await page.getByRole('link', { name: 'Back to filtered queue' }).click();
-  await expect(queue.getByLabel('Assigned to')).toHaveValue('pam');
-  await queue.getByLabel('Assigned to').selectOption('');
-  await queue.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(queue.getByRole('link', { name: /Review the portal release notes/ })).toBeVisible();
+test('work tabs keep the selected queue row beside its review panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${preview}/preview?view=work`);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { level: 1, name: 'Work', exact: true })).toBeVisible();
+  const tabs = main.getByRole('navigation', { name: 'Work sections' });
+  const queueTab = tabs.getByRole('button', { name: 'Queue', exact: true });
+  await expect(queueTab).toHaveAttribute('aria-current', 'page');
+  const queue = main.getByRole('region', { name: 'Work queue' });
+  await expect(queue).toBeVisible();
+  const filters = queue.getByRole('group', { name: 'Filter work' });
+  await expect(filters.getByRole('button', { name: /^Needs you/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(queue.getByRole('button', { name: /Review the bedroom brief/ })).toHaveAttribute('aria-current', 'true');
+  const review = main.getByRole('complementary', { name: 'Work review' });
+  await expect(review.getByRole('heading', { level: 3, name: 'Review the bedroom brief', exact: true })).toBeVisible();
+
+  await queue.getByRole('button', { name: /Follow up with Sam Sample/ }).click();
+  await expect(page).toHaveURL(/[?&]item=need-followup(?:&|$)/);
+  await expect(review.getByRole('heading', { level: 3, name: 'Follow up with Sam Sample', exact: true })).toBeVisible();
+
+  await filters.getByRole('button', { name: 'In progress', exact: true }).click();
+  await expect(filters.getByRole('button', { name: 'In progress', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(queue.getByRole('button', { name: /Review the bedroom brief/ })).toHaveCount(0);
+  await queue.getByRole('button', { name: /Compare lighting and joinery samples/ }).click();
+  await expect(page).toHaveURL(/[?&]item=work-sourcing(?:&|$)/);
+  await expect(review.getByRole('heading', { level: 3, name: 'Compare lighting and joinery samples', exact: true })).toBeVisible();
+
+  for (const [tab, heading] of [['Office', 'In the office'], ['Handoffs', 'Handoffs'], ['Capacity', 'Capacity']] as const) {
+    await tabs.getByRole('button', { name: tab, exact: true }).click();
+    await expect(tabs.getByRole('button', { name: tab, exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(main.getByRole('heading', { level: 2, name: heading, exact: true })).toBeVisible();
+  }
 });

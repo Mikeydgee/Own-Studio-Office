@@ -5,7 +5,6 @@ import './business-loop.css';
 import './daybook/daybook.css';
 import './daybook/app.css';
 import { NavigationLoader } from './navigation-loader';
-import { PageLoader } from './page-loader';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +30,8 @@ export const viewport: Viewport = {
 
 export default function Layout({ children }: { children: ReactNode }) {
   return <html lang="en-GB"><body>
-    <Suspense fallback={<PageLoader />}>{children}</Suspense>
+    {/* No Suspense here: a streamed shell would turn not-found pages into HTTP 200. */}
+    {children}
     <Suspense fallback={null}><NavigationLoader /></Suspense>
   </body></html>;
 }

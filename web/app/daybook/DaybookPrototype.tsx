@@ -43,6 +43,7 @@ export function DaybookPrototype({ initialRoute }: { initialRoute: DaybookRoute 
   const [moreOpen, setMoreOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; undoId?: string } | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
 
   const openNeed = (state: Record<string, Resolution> = resolved) => DAYBOOK_NEEDS.find((need) => !state[need.id]);
   const workQueueEntry = (state: Record<string, Resolution> = resolved) => openNeed(state)?.id
@@ -101,6 +102,15 @@ export function DaybookPrototype({ initialRoute }: { initialRoute: DaybookRoute 
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  // The More sheet closes when the viewport leaves the phone layout.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const phone = window.matchMedia('(max-width: 980px)');
+    const leavePhone = () => { if (!phone.matches) setMoreOpen(false); };
+    phone.addEventListener('change', leavePhone);
+    return () => phone.removeEventListener('change', leavePhone);
+  }, [moreOpen]);
+
   useEffect(() => {
     if (!moreOpen) return;
     const previousOverflow = document.body.style.overflow;
@@ -109,6 +119,7 @@ export function DaybookPrototype({ initialRoute }: { initialRoute: DaybookRoute 
       if (event.key === 'Escape') {
         event.preventDefault();
         setMoreOpen(false);
+        window.setTimeout(() => moreRef.current?.focus(), 0);
         return;
       }
       if (event.key !== 'Tab' || !sheetRef.current) return;
@@ -205,9 +216,9 @@ export function DaybookPrototype({ initialRoute }: { initialRoute: DaybookRoute 
 
     <header className="db-top">
       <div className="db-top-inner">
-        <a className="db-brand" href="/preview" aria-label="Own. Studio Desk home" onClick={handleHomeClick}>
+        <a className="db-brand" href="/preview" aria-label="Own. Studio Desk Prototype home" onClick={handleHomeClick}>
           <img src="/wordmark.png" alt="Own." width={64} height={16} />
-          <span className="db-brand-name">Studio Desk</span>
+          <span className="db-brand-name">Studio Desk</span>{' '}
           <span className="db-proto">Prototype</span>
         </a>
         <nav className="db-nav" aria-label="Primary">
@@ -219,10 +230,10 @@ export function DaybookPrototype({ initialRoute }: { initialRoute: DaybookRoute 
           >{item.label}</a>)}
         </nav>
         <div className="db-top-tools">
-          <button type="button" className="db-search-trigger" onClick={() => setSearchOpen(true)} aria-label="Search or ask Robin" aria-haspopup="dialog">
+          <button type="button" className="db-search-trigger" onClick={() => setSearchOpen(true)} aria-label="Search or ask Robin K" aria-haspopup="dialog">
             <Search size={15} aria-hidden="true" />
             <span>Search or ask Robin</span>
-            <kbd>⌘K</kbd>
+            <kbd aria-hidden="true">⌘K</kbd>
           </button>
           <button type="button" className="db-top-search-icon" onClick={() => setSearchOpen(true)} aria-label="Search or ask Robin" aria-haspopup="dialog">
             <Search size={19} aria-hidden="true" />
@@ -321,6 +332,7 @@ export function DaybookPrototype({ initialRoute }: { initialRoute: DaybookRoute 
         </a>;
       })}
       <button
+        ref={moreRef}
         type="button"
         className="db-bottom-more"
         aria-haspopup="dialog"
@@ -342,7 +354,7 @@ export function DaybookPrototype({ initialRoute }: { initialRoute: DaybookRoute 
       }}
     />}
 
-    {moreOpen && <div className="db-sheet-backdrop" onClick={() => setMoreOpen(false)} aria-hidden="true">
+    {moreOpen && <div className="db-sheet-backdrop" onClick={() => setMoreOpen(false)}>
       <div
         className="db-sheet"
         role="dialog"
@@ -353,7 +365,7 @@ export function DaybookPrototype({ initialRoute }: { initialRoute: DaybookRoute 
       >
         <header className="db-sheet-head">
           <strong>More</strong>
-          <button type="button" className="db-icon-btn" onClick={() => setMoreOpen(false)} aria-label="Close menu"><X size={18} aria-hidden="true" /></button>
+          <button type="button" className="db-icon-btn" onClick={() => { setMoreOpen(false); window.setTimeout(() => moreRef.current?.focus(), 0); }} aria-label="Close menu"><X size={18} aria-hidden="true" /></button>
         </header>
         <div className="db-sheet-body">
           {MORE_LINKS.map((link, index) => <button

@@ -55,7 +55,7 @@ export function ProjectsView({ tab, item, onTab, onSelect, onNavigate }: {
           <div className="db-project-title-row">
             <div>
               <p className="db-eyebrow">{selected.clientName} · Started {selected.start}</p>
-              <h3>{selected.title}<span className="db-period">.</span></h3>
+              <h3>{selected.title}<span className="db-period" aria-hidden="true" /></h3>
             </div>
             <span className="db-pill" data-tone="progress">{selected.stageLabel}</span>
           </div>
