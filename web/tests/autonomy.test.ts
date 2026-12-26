@@ -266,3 +266,104 @@ test('a chat task that asks for details in a handoff gets a question card and re
       'select studio_answer_and_continue_task($1,$2,$3) as ok', [closed, otherQuestion, 'Oak'])).rows[0].ok, false);
   } finally { await db.close(); }
 });
+
+test('a chat task that ends with missing facts gets a question card and resumes on the answer', async () => {
+  const db = await install();
+  try {
+    const reply = '40000000-0000-4000-8000-000000000001';
+    await db.query(`insert into studio_chat_messages(id,author,body,state,owner_user_id)
+      values ($1,'michael','Tell me what you need.','sent',$2)`, [reply, ids.owner]);
+    const task = (await db.query<{ id: string }>(
+      `insert into studio_tasks(title,detail,lane,agent,status,source_ref,draft_sections)
+       values ('Set up the project 30 Clumber Court','Create a new project','Studio','meredith','review',$1,$2) returning id`,
+      [`chat:${reply}`, JSON.stringify({
+        summary: 'John confirmed the client and address. A measured survey is still needed.',
+        nextAction: 'Ask John to commission a measured survey.', draft: '',
+        missing: [
+          'Measured survey of finished floor-to-ceiling height and ceiling obstructions — holds up dimensioned design, fitted joinery and compliance checks.',
+          'Confirmation that the party wall agreement (if any) has been checked — holds up fixing joinery to any shared wall.'
+        ]
+      })])).rows[0].id;
+
+    await assume(db, 'service_role');
+    const stage = async (taskId: string, message: string | null, body: string | null, question: string | null) =>
+      (await db.query<{ id: string | null }>(
+        'select studio_stage_chat_task_question($1,$2,$3,$4) as id', [taskId, message, body, question])).rows[0].id;
+    const message = await stage(task, null, 'John, a measured survey is still needed before the design can continue.', 'Meredith needs more details before this task can continue.');
+    assert.ok(message);
+    // A second run for the same task adds no note, question or card.
+    assert.equal(await stage(task, null, 'Duplicate note', 'Duplicate question for the task.'), null);
+    assert.deepEqual((await db.query('select author,body,state,needs_input,task_id from studio_chat_messages where id=$1', [message])).rows, [
+      { author: 'michael', body: 'John, a measured survey is still needed before the design can continue.',
+        state: 'sent', needs_input: true, task_id: null }
+    ]);
+    const card = (await db.query<{ kind: string; agent: string; title: string; fields: { key: string; label: string }[]; state: string; task_id: string; question_id: string; owner_id: string }>(
+      'select kind,agent,title,fields,state,task_id,question_id,owner_id from studio_robin_chat_requests where reply_id=$1', [message])).rows[0];
+    assert.equal(card.kind, 'question');
+    assert.equal(card.agent, 'meredith');
+    assert.equal(card.title, 'Set up the project 30 Clumber Court');
+    assert.equal(card.state, 'open');
+    assert.equal(card.task_id, task);
+    assert.equal(card.owner_id, ids.owner);
+    assert.deepEqual(card.fields.map((f) => [f.key, f.label]), [
+      ['fact_1', 'Measured survey of finished floor-to-ceiling height and ceiling obstructions'],
+      ['fact_2', 'Confirmation that the party wall agreement (if any) has been checked']
+    ]);
+    assert.deepEqual((await db.query('select task_id,asked_by,question,status from studio_task_questions where id=$1', [card.question_id])).rows, [
+      { task_id: task, asked_by: 'meredith', status: 'waiting',
+        question: 'Meredith needs more details before this task can continue.' }
+    ]);
+
+    // The owner answers: the task is queued with the question so it continues.
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const answer = async () => (await db.query<{ ok: boolean }>(
+      'select studio_answer_and_continue_task($1,$2,$3) as ok',
+      [task, card.question_id, 'Measured survey of finished floor-to-ceiling height and ceiling obstructions: 2.6 m\nConfirmation that the party wall agreement (if any) has been checked: Yes'])).rows[0].ok;
+    assert.equal(await answer(), true);
+    await assume(db, 'service_role');
+    assert.deepEqual((await db.query('select status,resume_question_id from studio_tasks where id=$1', [task])).rows,
+      [{ status: 'queued', resume_question_id: card.question_id }]);
+
+    // Michael's own chat task: the card sits on the note he delivered, and no second note is added.
+    const reply2 = '40000000-0000-4000-8000-000000000002';
+    await db.query(`insert into studio_chat_messages(id,author,body,state,owner_user_id)
+      values ($1,'michael','Tell me what you need.','sent',$2)`, [reply2, ids.owner]);
+    const michaels = (await db.query<{ id: string }>(
+      `insert into studio_tasks(title,detail,lane,agent,status,source_ref,draft_sections)
+       values ('Plan the studio open day','Answer John''s question','Studio','michael','review',$1,$2) returning id`,
+      [`chat:${reply2}`, JSON.stringify({
+        summary: 'Two choices are still open.', nextAction: 'Ask John which date works.', draft: '',
+        missing: ['Preferred date for the studio open day (holds up booking the room).']
+      })])).rows[0].id;
+    const delivered = (await db.query<{ id: string }>(
+      `insert into studio_chat_messages(author,body,state,needs_input,task_id)
+       values ('michael','Which date suits you for the studio open day?','sent',true,$1) returning id`, [michaels])).rows[0].id;
+    const messagesBefore = (await db.query('select id from studio_chat_messages')).rows.length;
+    assert.equal(await stage(michaels, delivered, null, 'Robin Banks needs more details before this task can continue.'), delivered);
+    assert.equal((await db.query('select id from studio_chat_messages')).rows.length, messagesBefore);
+    const second = (await db.query<{ agent: string; fields: { key: string; label: string }[]; question: string; question_id: string }>(
+      `select r.agent, r.fields, q.question, q.id as question_id from studio_robin_chat_requests r
+       join studio_task_questions q on q.id = r.question_id where r.reply_id=$1`, [delivered])).rows[0];
+    assert.equal(second.agent, 'michael');
+    assert.deepEqual(second.fields.map((f) => [f.key, f.label]), [['fact_1', 'Preferred date for the studio open day']]);
+    assert.equal(second.question, 'Robin Banks needs more details before this task can continue.');
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_answer_and_continue_task($1,$2,$3) as ok', [michaels, second.question_id, 'Preferred date for the studio open day: 12 March'])).rows[0].ok, true);
+
+    // A task that did not start in chat gets no card, and another task's note is not reused.
+    await assume(db, 'service_role');
+    const other = (await db.query<{ id: string }>(
+      "insert into studio_tasks(title,detail,lane,agent,status) values ('Other','Done work','Studio','pam','review') returning id")).rows[0].id;
+    await db.query('update studio_tasks set draft_sections=$2 where id=$1', [other, JSON.stringify({ missing: ['What is the finish?'] })]);
+    assert.equal(await stage(other, null, 'Note for a non-chat task.', 'Pam needs more details before this task can continue.'), null);
+    const reply3 = '40000000-0000-4000-8000-000000000003';
+    await db.query(`insert into studio_chat_messages(id,author,body,state,owner_user_id)
+      values ($1,'michael','Tell me what you need.','sent',$2)`, [reply3, ids.owner]);
+    const unrelated = (await db.query<{ id: string }>(
+      `insert into studio_tasks(title,detail,lane,agent,status,source_ref,draft_sections)
+       values ('Another chat task','More work','Studio','meredith','review',$1,$2) returning id`,
+      [`chat:${reply3}`, JSON.stringify({ missing: ['Which room is included?'] })])).rows[0].id;
+    assert.equal(await stage(unrelated, delivered, 'Should not attach to the other task.', 'Meredith needs more details before this task can continue.'), null);
+  } finally { await db.close(); }
+});

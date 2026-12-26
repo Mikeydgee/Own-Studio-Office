@@ -253,6 +253,26 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
     handoffError = error;
     handoffTask = typeof queued === 'string' ? queued : null;
   }
+  // Every chat task that ends with missing facts shows a question card in the
+  // chat: one field for each fact, and the answer resumes the task. A handoff
+  // to Michael is shown by his relay note when it reaches the chat; a chat
+  // task handled by Michael attaches the card to the note it just delivered.
+  const chatSource = typeof task.source_ref === 'string' && task.source_ref.startsWith('chat:');
+  const missingFacts = Array.isArray(sections?.missing)
+    ? sections.missing.filter((item) => typeof item === 'string' && item.trim()) : [];
+  if (chatSource && sections && missingFacts.length && !task.project_id && !handoffTask) {
+    const attach = internalMessageId && task.agent === 'michael' ? internalMessageId : null;
+    const body = attach ? null : internalChatBody({ ...sections, draft: '' });
+    const question = `${team[task.agent].name} needs more details before this task can continue.`;
+    try {
+      const { error: cardError } = await db.rpc('studio_stage_chat_task_question', {
+        p_task: task.id, p_message: attach, p_body: body, p_question: question
+      });
+      if (cardError) console.error('Studio Desk chat task question card could not be stored');
+    } catch {
+      console.error('Studio Desk chat task question card could not be stored');
+    }
+  }
   const finalStatus = workerFinalStatus({
     project: Boolean(task.project_id || reviewOnly),
     internal: Boolean(internalMessage),
