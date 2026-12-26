@@ -32,8 +32,8 @@
   box-shadow: 0 0 0 3px var(--blush);
   margin-left: auto;
 }
-.michael-close { display: none; margin-left: 2px; padding: 7px; color: var(--soft); }
-.michael-close:hover { color: var(--ink); }
+.michael-close, .michael-inline-close { display: none; margin-left: 2px; padding: 7px; color: var(--soft); }
+.michael-close:hover, .michael-inline-close:hover { color: var(--ink); }
 .michael-search-toggle {
   display: inline-grid;
   place-items: center;
@@ -163,6 +163,93 @@
 .chat-email-confirm label { display: flex; gap: 7px; align-items: center; min-height: 44px; }
 .chat-email-confirm input { flex: none; }
 .chat-email-confirm button { justify-self: start; min-height: 44px; max-width: 100%; }
+
+/* Decision card under a Robin Banks reply: draft window, decision buttons,
+   the agent's options and a red later button. */
+.chat-bubble[data-action='true'] { flex: 1 1 0; max-width: 100%; min-width: 0; }
+.chat-action {
+  display: grid;
+  gap: 9px;
+  margin-block: 9px 4px;
+  padding: 11px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .8125rem;
+  line-height: 1.45;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chat-action-head { display: grid; gap: 2px; min-width: 0; }
+.chat-action-eyebrow { color: var(--soft); font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; }
+.chat-action-title { font: 600 1rem/1.3 var(--serif); letter-spacing: -.01em; }
+.chat-action-meta { color: var(--soft); font-size: .75rem; line-height: 1.4; }
+.chat-action-window { border: 1px solid var(--rule); background: var(--card); min-width: 0; }
+.chat-action-window-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 9px; border-bottom: 1px solid var(--rule); background: var(--linen);
+  color: var(--soft); font-size: .68rem; letter-spacing: .04em;
+}
+.chat-action-text {
+  margin: 0; padding: 10px 11px; max-height: 230px; overflow: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card);
+  font: 400 .8rem/1.55 var(--sans); color: var(--ink);
+}
+.chat-action-text:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chat-action-editor {
+  display: block; width: 100%; min-height: 190px; padding: 10px 11px; border: 0;
+  background: var(--card); color: var(--ink); resize: vertical;
+  font: 400 .8rem/1.55 var(--sans);
+}
+.chat-action-editor:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chat-action-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.chat-action-buttons .button,
+.chat-action-foot .button {
+  min-height: 44px; padding: 9px 13px; font-size: .76rem; font-weight: 600;
+  letter-spacing: .02em; white-space: normal; text-align: left; line-height: 1.25;
+}
+.chat-action-options { display: grid; gap: 5px; min-width: 0; }
+.chat-action .chat-action-option { justify-content: flex-start; width: 100%; text-align: left; }
+.chat-action-else { border-style: dashed; }
+.chat-action-more { display: grid; gap: 6px; min-width: 0; }
+.chat-action-more label { color: var(--soft); font-size: .75rem; }
+.chat-action-more textarea {
+  width: 100%; min-height: 80px; padding: 9px 10px; resize: vertical;
+  border: 1px solid #978a78; border-radius: 2px; background: var(--card);
+  color: var(--ink); font: 400 .8125rem/1.45 var(--sans);
+}
+.chat-action-result {
+  display: flex; align-items: flex-start; gap: 6px; padding: 8px 9px;
+  background: var(--olive-bg, #e5eadf); color: var(--olive-fg, #2f4a2b);
+  font-weight: 600; font-size: .78rem; line-height: 1.4;
+}
+.chat-action-result svg { flex: none; margin-top: 1px; }
+.chat-action-status { color: var(--accent); font-weight: 600; font-size: .76rem; }
+.chat-action-error {
+  width: 100%; padding: 8px 9px; background: var(--state-alert-bg, #f1d6c3);
+  color: var(--state-alert-fg, #7b3d22); font-size: .76rem; line-height: 1.4;
+}
+.chat-action-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 6px 10px; min-width: 0;
+}
+.chat-action-link { display: inline-flex; align-items: center; min-height: 44px; font-size: .78rem; }
+.chat-action .chat-action-later-button {
+  margin-left: auto; background: var(--red, #a33a2a); border-color: var(--red, #a33a2a);
+  color: #fff; justify-content: center; text-align: center;
+}
+.chat-action .chat-action-later-button:hover {
+  background: var(--red-hover, #86291f); border-color: var(--red-hover, #86291f); color: #fff;
+}
+.chat-action-tucked {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px;
+  margin-block: 9px 4px; padding: 7px 9px; border: 1px solid var(--rule);
+  border-left: 2px solid var(--clay); background: var(--blush); color: var(--ink);
+  font-size: .78rem; line-height: 1.4; min-width: 0; overflow-wrap: anywhere;
+}
+.chat-action-tucked-text { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; }
+.chat-action-tucked .button { min-height: 44px; padding: 8px 12px; font-size: .76rem; white-space: normal; }
+.chat-action-tucked .chat-action-error { flex: 1 1 100%; }
 
 
 .chat-message[data-author='owner'] .chat-bubble {
@@ -444,7 +531,7 @@
 .michael-chat[data-presentation='inline'] .michael-chat-head strong{font-size:1.5rem}
 .michael-chat[data-presentation='inline'] .michael-chat-head small{font-size:.75rem}
 .michael-chat[data-presentation='inline'] .michael-chat-live{margin-left:auto}
-.michael-chat[data-presentation='inline'] :is(.michael-search-toggle,.michael-attach,.michael-send,.michael-chat-clear,.michael-chat-picked .quiet){min-width:44px;min-height:44px}
+.michael-chat[data-presentation='inline'] :is(.michael-inline-close,.michael-search-toggle,.michael-attach,.michael-send,.michael-chat-clear,.michael-chat-picked .quiet){min-width:44px;min-height:44px}
 .michael-chat[data-presentation='inline'] :is(textarea,input[type='search']){font-size:1rem}
 .michael-chat[data-presentation='inline'] :is(textarea,input[type='search'])::placeholder{color:var(--soft)}
 .michael-chat[data-presentation='inline'] .michael-chat-compose textarea{min-height:48px}

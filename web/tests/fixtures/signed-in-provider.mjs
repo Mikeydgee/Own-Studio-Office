@@ -25,6 +25,20 @@ const intake = {
     brief: 'Review the reception lighting and finishes. Keep existing joinery and check the measurements before ordering.' }
 };
 
+const action = {
+  taskId: '93000000-0000-4000-8000-000000000001',
+  docId: '93000000-0000-4000-8000-000000000002',
+  replies: {
+    draft: '94000000-0000-4000-8000-000000000001',
+    document: '94000000-0000-4000-8000-000000000002',
+    choices: '94000000-0000-4000-8000-000000000003'
+  },
+  draftText: 'Hi Sam,\n\nThank you for sending the room sizes. The oak sample is ready for Friday.',
+  documentText: 'Refunds are paid to the original card within 10 working days of approval.',
+  editedTaskText: 'Hi Sam,\n\nThank you for the room sizes. The oak sample is ready for Friday at 10am.',
+  editedDocText: 'Refunds are paid to the original card within 5 working days of approval.'
+};
+
 const directoryEntries = [
   { project_id: projectId, client_name: 'Jordan Sample', client_company: 'Airlark', project_title: 'Blue room' },
   { project_id: data.otherProjectId, client_name: 'Jordan Sample', client_company: 'Bramble Atelier', project_title: 'Red room' },
@@ -128,6 +142,31 @@ export async function startProvider() {
   let added = null;
   let composed = [];
   let stagedReply = null;
+  let actionMode = 'off';
+  const newActionCounts = () => ({ stateWrites: 0, taskEdits: 0, docEdits: 0, closes: 0, docApprovals: 0, ownerMessages: 0, memoryWrites: 0 });
+  let actionCounts = newActionCounts();
+  const initialActionStates = () => ({
+    [action.replies.draft]: { reply_id: action.replies.draft, task_id: action.taskId, document_id: null, choices: [], state: 'open', resolution: null },
+    [action.replies.document]: { reply_id: action.replies.document, task_id: null, document_id: action.docId, choices: [], state: 'open', resolution: null },
+    [action.replies.choices]: { reply_id: action.replies.choices, task_id: null, document_id: null, choices: ['Yes', 'No'], state: 'open', resolution: null }
+  });
+  let actionStates = initialActionStates();
+  let actionMessages = [];
+  let taskDraftBody = action.draftText;
+  let docBody = action.documentText;
+  let taskClosed = false;
+  let docApproved = false;
+  const inIds = (value) => value?.startsWith('in.(')
+    ? value.slice(4, -1).split(',').map(id => id.replace(/^"|"$/g, '')) : [];
+  const actionSeed = (mode) => {
+    const seed = mode === 'draft'
+      ? { id: action.replies.draft, body: 'I wrote the reply to Sam. Check the draft and tell me if it is ready.' }
+      : mode === 'document'
+        ? { id: action.replies.document, body: 'The updated refund policy is waiting for your review.' }
+        : { id: action.replies.choices, body: 'Should I send the oak sample email to Sam today?' };
+    return [{ ...seed, author: 'michael', state: 'sent', attachments: [], created_at: time, needs_input: false,
+      owner_user_id: actors[0].id, task_id: null, studio_project_id: null, context_room_id: null }];
+  };
   let holdPreview = false;
   const isComposing = () => emailMode === 'compose' || emailMode === 'blank';
   const initialEmail = () => emailMode === 'blank' ? null : change.oldEmail;
@@ -217,6 +256,22 @@ export async function startProvider() {
           intakeCounts = newIntakeCounts();
         }
         return put(intakeCounts);
+      }
+      if (path === '/__fixture/robin-action' && ['GET', 'POST'].includes(req.method)) {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        if (req.method === 'POST') {
+          const next = url.searchParams.get('state');
+          if (!['draft', 'document', 'choices', 'off'].includes(next)) return fail(400, 'Unknown action fixture state');
+          actionMode = next;
+          actionCounts = newActionCounts();
+          actionStates = initialActionStates();
+          actionMessages = next === 'off' ? [] : actionSeed(next);
+          taskDraftBody = action.draftText;
+          docBody = action.documentText;
+          taskClosed = false;
+          docApproved = false;
+        }
+        return put(actionCounts);
       }
       if (path === '/__fixture/navigation' && req.method === 'POST') {
         if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
@@ -418,6 +473,38 @@ export async function startProvider() {
           } : null);
           case 'studio_task_handoffs': return put(studio && navigationActive && input.target === navigation.taskId
             ? [fixtureHandoff] : []);
+          case 'studio_robin_save_task_draft': {
+            if (!studio || actor.studioRole !== 'owner' || actionMode !== 'draft' || input.p_reply !== action.replies.draft
+              || taskClosed || actionStates[input.p_reply]?.state === 'approved' || actionStates[input.p_reply]?.state === 'done'
+              || !input.p_body) return fail(403, 'Owner fixture access only');
+            actionCounts.taskEdits++;
+            taskDraftBody = input.p_body;
+            return put(true);
+          }
+          case 'studio_robin_save_document_draft': {
+            if (!studio || actor.studioRole !== 'owner' || actionMode !== 'document' || input.p_reply !== action.replies.document
+              || docApproved || actionStates[input.p_reply]?.state === 'approved' || actionStates[input.p_reply]?.state === 'done'
+              || !input.p_body) return fail(403, 'Owner fixture access only');
+            actionCounts.docEdits++;
+            docBody = input.p_body;
+            return put(true);
+          }
+          case 'studio_review_task': {
+            if (actionMode === 'off') return fail(404, 'RPC not in fixture');
+            if (!studio || actor.studioRole !== 'owner' || actionMode !== 'draft' || input.task !== action.taskId
+              || input.transition !== 'close' || taskClosed) return fail(403, 'Owner fixture access only');
+            actionCounts.closes++;
+            taskClosed = true;
+            return put(true);
+          }
+          case 'studio_review_document': {
+            if (actionMode === 'off') return fail(404, 'RPC not in fixture');
+            if (!studio || actor.studioRole !== 'owner' || actionMode !== 'document' || input.doc !== action.docId
+              || input.decision !== 'approve' || input.rev !== 1 || docApproved) return fail(403, 'Owner fixture access only');
+            actionCounts.docApprovals++;
+            docApproved = true;
+            return put(true);
+          }
           case 'studio_apply_robin_client_email_change': {
             if (!studio || actor.studioRole !== 'owner' || emailMode === 'off'
               || Object.keys(input).length !== 1 || !stagedReply || input.p_reply !== stagedReply)
@@ -528,6 +615,52 @@ export async function startProvider() {
           const selected = matches.slice(0, Number(url.searchParams.get('limit') ?? matches.length))
             .map(row => holdPreview && !service && row.id === stagedReply ? { ...row, state: 'thinking', body: '' } : row);
           return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (selected[0] ?? null) : selected);
+        }
+        return fail(403, 'Unexpected synthetic chat request');
+      }
+      // Decision card mode: one seeded Robin reply, its stored card and the
+      // matching draft or document. The browser actions run for real.
+      if (actionMode !== 'off' && path === '/rest/v1/studio_robin_chat_actions') {
+        if (req.method === 'PATCH' && req.headers.apikey === secretKey) {
+          const reply = url.searchParams.get('reply_id')?.replace(/^eq\./, '');
+          const row = actionStates[reply];
+          if (!row) return fail(404, 'Fixture action not found');
+          if (typeof input.state === 'string') row.state = input.state;
+          if (typeof input.resolution === 'string') row.resolution = input.resolution;
+          actionCounts.stateWrites++;
+          return put(null);
+        }
+        if (req.method === 'GET' && studio && actor.studioRole === 'owner') {
+          const filter = url.searchParams.get('reply_id') ?? '';
+          const ids = filter.startsWith('eq.') ? [filter.slice(3)]
+            : filter.startsWith('in.(') ? filter.slice(4, -1).split(',').map(value => value.replace(/^"|"$/g, '')) : [];
+          const rows = Object.values(actionStates).filter(row => ids.includes(row.reply_id))
+            .map(({ reply_id, task_id, document_id, choices, state, resolution }) => ({ reply_id, task_id, document_id, choices, state, resolution }));
+          return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (rows[0] ?? null) : rows);
+        }
+        return fail(403, 'Unexpected synthetic action request');
+      }
+      if (actionMode !== 'off' && path === '/rest/v1/studio_agent_memory' && req.method === 'POST'
+        && req.headers.apikey === secretKey) {
+        actionCounts.memoryWrites++;
+        return put(null, 201);
+      }
+      if (actionMode !== 'off' && path === '/rest/v1/studio_chat_messages') {
+        const service = req.headers.apikey === secretKey;
+        if (service && req.method === 'POST') {
+          const row = { ...input, id: randomUUID(), created_at: new Date().toISOString(), needs_input: false };
+          actionMessages.unshift(row);
+          if (input.author === 'owner') actionCounts.ownerMessages++;
+          return put(row, 201);
+        }
+        const matches = actionMessages.filter(row => [...url.searchParams].every(([key, value]) =>
+          value.startsWith('eq.') ? row[key] === value.slice(3) : value !== 'is.null' || row[key] == null));
+        if (service && req.method === 'PATCH' && matches.length >= 1) {
+          for (const row of matches) Object.assign(row, input);
+          return put(null);
+        }
+        if (req.method === 'GET' && (service || (studio && actor.studioRole === 'owner'))) {
+          return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (matches[0] ?? null) : matches);
         }
         return fail(403, 'Unexpected synthetic chat request');
       }
@@ -705,6 +838,23 @@ export async function startProvider() {
             submitted_at: time, studio_documents: { title: 'Foundry materials specification' } }];
         }
       }
+      if (studio && actionMode !== 'off' && table === 'studio_tasks'
+        && (filters.get('id') === `eq.${action.taskId}` || inIds(filters.get('id')).includes(action.taskId))) rows = [{
+        id: action.taskId, title: 'Reply to Sam', detail: 'Fixture draft task.', lane: 'Studio', agent: 'pam',
+        status: taskClosed ? 'done' : 'review', due_at: null, created_at: time, source_email: null, project_id: null,
+        approval_revision: 2, context_criteria_needs_redraft: false,
+        draft_sections: { draft: taskDraftBody, summary: 'Reply to Sam.', nextAction: 'Check the wording.', missing: [] }
+      }];
+      if (studio && actionMode !== 'off' && table === 'studio_documents'
+        && (filters.get('id') === `eq.${action.docId}` || inIds(filters.get('id')).includes(action.docId))) rows = [{
+        id: action.docId, title: 'Refund policy', kind: 'policy', status: docApproved ? 'approved' : 'needs_review',
+        version: 0, learning_project_id: null
+      }];
+      if (studio && actionMode !== 'off' && table === 'studio_document_revisions'
+        && (filters.get('document_id') === `eq.${action.docId}` || inIds(filters.get('document_id')).includes(action.docId))
+        && filters.get('status') === 'eq.needs_review' && !docApproved) rows = [{
+        document_id: action.docId, revision: 1, change_note: 'Clearer steps', body: docBody, status: 'needs_review', submitted_at: time
+      }];
       if (studio && actor.studioRole === 'owner' && table === 'studio_questions' &&
         (matches('limestone') || filters.get('id') === `eq.${questionId}`)) rows = [
         { id: questionId, question, category: 'timing', status: 'waiting', created_at: time, answer: 'Internal owner note' }

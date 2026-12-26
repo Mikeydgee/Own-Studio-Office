@@ -67,13 +67,17 @@ test('the owner waiting list reads every waiting question with its task', async 
 });
 
 test('the mail, template and documentation paths refuse while a question waits', async () => {
-  const [actions, knowledge, templates] = await Promise.all([
+  const [actions, knowledge, templates, approval] = await Promise.all([
     readFile(new URL('../app/studio-actions.ts', import.meta.url), 'utf8'),
     readFile(new URL('../app/knowledge/actions.ts', import.meta.url), 'utf8'),
-    readFile(new URL('../app/templates/actions.ts', import.meta.url), 'utf8')
+    readFile(new URL('../app/templates/actions.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/task-email-approval.ts', import.meta.url), 'utf8')
   ]);
-  for (const source of [actions, knowledge, templates]) {
+  for (const source of [approval, knowledge, templates]) {
     assert.match(source, /waitingForFact\(db,/);
     assert.doesNotMatch(source, /eq\('status', 'waiting'\)/);
   }
+  // The task page approval delegates to the same guarded mail helper.
+  assert.match(actions, /approveTaskEmail\(db, \{/);
+  assert.doesNotMatch(actions, /eq\('status', 'waiting'\)/);
 });

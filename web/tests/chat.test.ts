@@ -146,6 +146,26 @@ test('the chat search has a clear control and a no-result state', async () => {
   assert.doesNotMatch(actions, /\.ilike\(/);
 });
 
+test('on a phone the chat fills the window and opens from the bottom bar', async () => {
+  const [chrome, chat, chatCss, appCss, navCss] = await Promise.all([
+    readFile(new URL('../app/daybook/AppChrome.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/michael-chat/chat.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/michael-chat/chat.css', import.meta.url), 'utf8'),
+    readFile(new URL('../app/daybook/app.css', import.meta.url), 'utf8'),
+    readFile(new URL('../app/daybook/daybook.css', import.meta.url), 'utf8')
+  ]);
+  // The owner gets a Chat button in the phone bottom bar; other roles do not.
+  const bottomBar = chrome.slice(chrome.indexOf('className="db-bottom-nav"'));
+  assert.match(bottomBar, /\{nav\.owner && <Link\s+href="\/ask"[\s\S]*?<span>Chat<\/span>\s*<\/Link>\}/);
+  assert.match(navCss, /\.db-bottom-nav \{[^}]*grid-auto-flow: column; grid-auto-columns: minmax\(0, 1fr\)/);
+  // On a phone the chat fills the window and has an X in the top corner to close.
+  assert.match(chat, /className="quiet michael-inline-close"/);
+  assert.match(chat, /if \(window\.history\.length > 1\) router\.back\(\);\s*else router\.replace\('\/'\);/);
+  assert.match(chatCss, /\.michael-close, \.michael-inline-close \{ display: none;/);
+  assert.match(appCss, /@media \(max-width: 980px\) \{\s*\/\* Robin chat on a phone fills the window, with an X in the top corner to close\. \*\/\s*\.db-app \.db-ask-page \.michael-chat\[data-presentation='inline'\] \{\s*position: fixed; inset: 0; z-index: 75; width: 100%; max-width: none;\s*height: 100vh; height: 100dvh; border: 0; border-radius: 0; box-shadow: none;/);
+  assert.match(appCss, /\[data-presentation='inline'\] \.michael-inline-close \{ display: inline-grid;/);
+});
+
 test('the chat action saves through the one task path and starts the new id', async () => {
   const [actions, path] = await Promise.all([
     readFile(new URL('../app/michael-chat/actions.ts', import.meta.url), 'utf8'),

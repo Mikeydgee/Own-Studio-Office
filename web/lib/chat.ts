@@ -2,6 +2,8 @@ import type { RobinClientEmailChange } from './robin-client-email-change.ts';
 export type { RobinClientEmailChange } from './robin-client-email-change.ts';
 import type { RobinIntakeSnapshot } from './robin-intake.ts';
 export type { RobinIntakeSnapshot } from './robin-intake.ts';
+import type { RobinChatAction } from './robin-chat-actions.ts';
+export type { RobinChatAction } from './robin-chat-actions.ts';
 import type { Agent } from './studio.ts';
 import type { TaskDraft } from './task-create.ts';
 
@@ -30,6 +32,8 @@ export interface ChatMessage {
   needs_input?: boolean;
   intake?: RobinIntakeSnapshot;
   clientEmailChange?: RobinClientEmailChange;
+  /** A draft, document or choices waiting for the owner's decision. */
+  action?: RobinChatAction;
   projectId?: string;
   roomId?: string;
   /** The task this message came from, when an agent sent it. */

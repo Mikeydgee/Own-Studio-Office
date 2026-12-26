@@ -73,7 +73,7 @@ export interface WaitingTaskQuestion extends TaskQuestion {
 }
 
 /** The one message-level check the send actions share. A read failure is not a pause. */
-export async function waitingForFact(db: SupabaseClient, taskId: string) {
+export async function waitingForFact(db: Pick<SupabaseClient, 'from'>, taskId: string) {
   const { data, error } = await db.from('studio_task_questions')
     .select('id').eq('task_id', taskId).eq('status', 'waiting').maybeSingle();
   return { waiting: Boolean(data), error: Boolean(error) };

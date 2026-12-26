@@ -313,8 +313,19 @@
 .db-app .db-ask-page .michael-chat[data-presentation='inline'] .michael-send { background: var(--db-btn-bg); color: var(--db-btn-ink); border-color: var(--db-btn-bg); }
 .db-app .db-ask-page .michael-chat[data-presentation='inline'] .michael-send:hover { background: var(--db-btn-hover); color: var(--db-btn-hover-ink); }
 .db-app .db-ask-page .michael-chat[data-presentation='inline'] .michael-chat-compose textarea { background: var(--db-field-bg); }
-@media (max-width: 680px) {
-  .db-app .db-ask-page .michael-chat[data-presentation='inline'] { height: clamp(24rem, calc(100dvh - 22rem), 48rem); }
+@media (max-width: 980px) {
+  /* Robin chat on a phone fills the window, with an X in the top corner to close. */
+  .db-app .db-ask-page .michael-chat[data-presentation='inline'] {
+    position: fixed; inset: 0; z-index: 75; width: 100%; max-width: none;
+    height: 100vh; height: 100dvh; border: 0; border-radius: 0; box-shadow: none;
+  }
+  .db-app .db-ask-page .michael-chat[data-presentation='inline'] .michael-chat-head {
+    padding: calc(10px + env(safe-area-inset-top)) 12px 10px 14px;
+  }
+  .db-app .db-ask-page .michael-chat[data-presentation='inline'] .michael-chat-compose {
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  .db-app .db-ask-page .michael-chat[data-presentation='inline'] .michael-inline-close { display: inline-grid; place-items: center; }
 }
 
 /* ── Projects: card carousel, hero photo and photo upload ───────────── */

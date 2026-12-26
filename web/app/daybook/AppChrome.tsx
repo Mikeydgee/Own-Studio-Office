@@ -233,6 +233,14 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, children
           <span>{item.label}</span>
         </Link>;
       })}
+      {nav.owner && <Link
+        href="/ask"
+        prefetch={false}
+        aria-current={pathname === '/ask' ? 'page' : undefined}
+      >
+        <MessageSquareText size={19} strokeWidth={1.65} aria-hidden="true" />
+        <span>Chat</span>
+      </Link>}
       <button
         ref={moreButtonRef}
         type="button"

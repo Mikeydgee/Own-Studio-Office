@@ -24,7 +24,7 @@ test('the hidden memory lines are removed from Robin Banks\'s message', () => {
 
 test('a plain reply and a "none" line both work', () => {
   assert.deepEqual(parseMemoryReply('All quiet today.'), {
-    reply: 'All quiet today.', fact: null, question: null, answered: null
+    reply: 'All quiet today.', fact: null, question: null, answered: null, action: null
   });
   const parsed = parseMemoryReply('All quiet today.\nMemory: none\nquestion: NONE');
   assert.equal(parsed.reply, 'All quiet today.');
@@ -37,6 +37,17 @@ test('a hidden line with a bullet still stays out of the message', () => {
   assert.equal(parsed.reply, 'Noted.');
   assert.equal(parsed.fact, 'The fitting is on Friday');
   assert.equal(parsed.question, 'Which paint finish?');
+});
+
+test('a hidden action line is removed and kept as raw JSON', () => {
+  const parsed = parseMemoryReply([
+    'The reply to Sam is ready to check.',
+    'Action: {"choices":["Yes","No"]}'
+  ].join('\n'));
+  assert.equal(parsed.reply, 'The reply to Sam is ready to check.');
+  assert.equal(parsed.action, '{"choices":["Yes","No"]}');
+  assert.equal(parseMemoryReply('All good.\nAction: none').action, null);
+  assert.equal(parseMemoryReply('All good.\n- Action: {"document":"abc"}').action, '{"document":"abc"}');
 });
 
 test('a missing memory line never hides the reply', () => {

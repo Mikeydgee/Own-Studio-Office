@@ -3,11 +3,11 @@
 import { redirect } from 'next/navigation';
 import { requireMember } from '../lib/access';
 import { startAgentWorkNow } from '../lib/agent-wake';
-import { modelConfigured, outboundConfigured, studioFromAddress } from '../lib/config';
+import { modelConfigured, outboundConfigured } from '../lib/config';
 import { getEnquiry } from '../lib/enquiries';
-import { mailboxConfigFromEnv, mailboxesForAgent, senderIdentity } from '../lib/mailboxes';
-import { isEmail, isEnquiryId, lanes, studioDate, team, type Agent, type Lane } from '../lib/studio';
-import { parseTaskAnswer, parseTaskQuestion, waitingForFact } from '../lib/task-questions';
+import { isEnquiryId, lanes, studioDate, team, type Agent, type Lane } from '../lib/studio';
+import { approveTaskEmail } from '../lib/task-email-approval';
+import { parseTaskAnswer, parseTaskQuestion } from '../lib/task-questions';
 import { saveTask, taskDraft } from '../lib/task-create';
 
 function value(form: FormData, key: string) {
@@ -131,39 +131,16 @@ export async function approveEmail(form: FormData) {
   const id = taskId(form);
   const revision = value(form, 'revision');
   if (!isUuid(revision)) redirect(`/?task=${id}&notice=approval-stale#review`);
-  const recipient = value(form, 'recipient').toLowerCase();
-  const subject = value(form, 'subject');
-  const body = value(form, 'body');
-  if (!isEmail(recipient) || !subject || subject.length > 160 || /[\u0000-\u001f\u007f]/.test(subject) ||
-      !body || body.length > 10000 || value(form, 'confirmed') !== 'yes') {
-    redirect('/?notice=invalid');
-  }
-  const { data: task, error: taskError } = await db.from('studio_tasks')
-    .select('agent,mailbox_id').eq('id', id).maybeSingle();
-  if (taskError || !task) redirect('/?notice=invalid');
-  // A task waiting on Robin Banks cannot send mail. The database blocks the state
-  // change, so the send path must refuse before it queues an outbox row.
-  const pause = await waitingForFact(db, id);
-  if (pause.error) redirect('/?notice=failed');
-  if (pause.waiting) redirect(`/?task=${id}&notice=waiting#review`);
-  const configured = mailboxConfigFromEnv();
-  const allowed = mailboxesForAgent(configured, task.agent as Agent);
-  const requested = value(form, 'mailbox');
-  // Keep the shared Desk sender for work that did not arrive through an inbox.
-  const mailbox = requested
-    ? allowed.find((item) => item.id === requested) ?? null
-    : allowed.find((item) => item.id === task.mailbox_id) ?? null;
-  if (requested && !mailbox) redirect('/?notice=invalid');
-  // A task received at an inbox must reply from an inbox this agent may use.
-  // Falling back to the shared Desk sender would bypass the route permissions.
-  if (task.mailbox_id && !mailbox) redirect('/?notice=invalid');
-  const { data, error } = await db.rpc('studio_approve_review_email', {
-    target: id, revision, recipient, subject, body, mailbox: mailbox?.id ?? null,
-    sender: mailbox ? senderIdentity(mailbox) : studioFromAddress()
+  const confirmed = value(form, 'confirmed') === 'yes';
+  if (!confirmed) redirect('/?notice=invalid');
+  const outcome = await approveTaskEmail(db, {
+    taskId: id, revision, recipient: value(form, 'recipient'), subject: value(form, 'subject'),
+    body: value(form, 'body'), requestedMailbox: value(form, 'mailbox')
   });
+  if (outcome === 'blocked') redirect(`/?task=${id}&notice=waiting#review`);
   const notices: Record<string, string> = {
     queued: 'approved', duplicate: 'duplicate', stale: 'approval-stale',
     blocked: 'approval-blocked', invalid: 'invalid', denied: 'denied'
   };
-  redirect(`/?task=${id}&notice=${error ? 'failed' : notices[String(data)] ?? 'failed'}#review`);
+  redirect(`/?task=${id}&notice=${notices[outcome] ?? 'failed'}#review`);
 }

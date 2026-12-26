@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ArrowUp, Bell, Check, FileArchive, FileText, Image as ImageIcon, Paperclip, RotateCcw, Search, Video, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -12,6 +13,7 @@ import {
 } from './actions';
 import { RobinIntakeCard } from './intake-card';
 import { RobinClientEmailCard } from './client-email-card';
+import { RobinActionCard } from './action-card';
 import './chat.css';
 
 const accepted = 'image/*,video/*,.zip,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.json';
@@ -58,9 +60,10 @@ function FileIcon({ type }: { type: string }) {
   return <FileText size={15} aria-hidden />;
 }
 
-function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, taskError, dated = false }: {
+function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, onReply, task, taskError, dated = false }: {
   message: ChatMessage; onRetry: (id: string) => void; retrying: boolean;
   onCreateTask: (id: string, agent: Agent) => void; creatingTask: boolean;
+  onReply: (text: string) => Promise<{ ok: boolean; error?: string }>;
   task?: { id: string; agent: Agent }; taskError?: string; dated?: boolean;
 }) {
   const mine = message.author === 'owner';
@@ -68,7 +71,7 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, 
   const [agent, setAgent] = useState<Agent>('michael');
   return <li className="chat-message" data-author={mine ? 'owner' : 'michael'} data-state={message.state}>
     {!mine && <MichaelPortrait size={26} />}
-    <div className="chat-bubble">
+    <div className="chat-bubble" data-action={message.action ? 'true' : undefined}>
       {message.needs_input && message.state === 'sent' &&
         <span className="chat-needs-input"><Bell size={11} aria-hidden /> Needs your input</span>}
       {message.state === 'thinking'
@@ -85,6 +88,8 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, task, 
         <RobinIntakeCard key={message.id} replyId={message.id} intake={message.intake} />}
       {!mine && message.state === 'sent' && message.clientEmailChange && !message.intake &&
         <RobinClientEmailCard key={message.id} replyId={message.id} change={message.clientEmailChange} />}
+      {!mine && message.state === 'sent' && message.action &&
+        <RobinActionCard key={message.id} replyId={message.id} action={message.action} onReply={onReply} />}
       {message.attachments.length > 0 && <ul className="chat-files">
         {message.attachments.map((file) => <li key={file.path}>
           {file.type.startsWith('image/')
@@ -156,6 +161,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
   contextPicker?: import('../../lib/studio-work-context-server').WorkContextPicker;
 }) {
   const inline = presentation === 'inline';
+  const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>(initial);
   const [text, setText] = useState(initialDraft?.trim() ?? '');
   // A question handed over from "Search or ask Robin" seeds the inline draft once.
@@ -502,6 +508,39 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
     }
   };
 
+  // A card button sends a normal owner message through the same server action as
+  // the composer, without touching whatever the owner has typed there.
+  const quickReply = async (body: string): Promise<{ ok: boolean; error?: string }> => {
+    const clean = body.trim();
+    if (!clean) return { ok: false, error: 'Write what you would like Robin Banks to do.' };
+    if (sample) { setNotice('Sample workspace. Nothing was sent.'); return { ok: false, error: 'Sample workspace. Nothing was sent.' }; }
+    setNotice(null);
+    try {
+      const form = new FormData();
+      form.set('message', clean);
+      if (contextPicker && contextChoice) {
+        form.set('studioProjectId', contextChoice.project);
+        form.set('studioRoomId', contextChoice.room);
+      }
+      form.set('attachments', '[]');
+      const result = await sendChatMessage(form);
+      if (!result.ok) return { ok: false, error: result.error };
+      setMessages((current) => [...current, ...result.messages]);
+      const sentMessage = result.messages.find((message) => message.author === 'owner');
+      setAcceptedContext({ project: sentMessage?.projectId ?? '', room: sentMessage?.roomId ?? '' });
+      setContextChoice(undefined);
+      if (pinned || searchOpen) {
+        setPinned(null);
+        setSearchOpen(false);
+        clearSearch();
+      }
+      scrollToLatest();
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'The message did not send. Try again.' };
+    }
+  };
+
   const retry = async (id: string) => {
     setRetrying(id);
     setNotice(null);
@@ -520,6 +559,12 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
   const openChat = () => {
     setOpen(true);
     setUnread(false);
+  };
+
+  // On a phone the inline chat fills the window. Closing it returns to the page it opened from.
+  const closeInlineChat = () => {
+    if (window.history.length > 1) router.back();
+    else router.replace('/');
   };
 
   return <>
@@ -554,9 +599,13 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
           aria-controls="michael-chat-search">
           <Search size={16} aria-hidden="true" />
         </button>
-        {!inline && <button className="quiet michael-close" type="button" onClick={() => setOpen(false)} aria-label="Close the chat">
-          <X size={18} />
-        </button>}
+        {inline
+          ? <button className="quiet michael-inline-close" type="button" onClick={closeInlineChat} aria-label="Close the chat">
+            <X size={18} aria-hidden="true" />
+          </button>
+          : <button className="quiet michael-close" type="button" onClick={() => setOpen(false)} aria-label="Close the chat">
+            <X size={18} />
+          </button>}
       </header>
 
       {searchOpen && <div id="michael-chat-search" className="michael-chat-search" role="search">
@@ -606,7 +655,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
             </div>
             <ol className="michael-chat-list">
               <Bubble message={pinned} dated onRetry={retry} retrying={retrying === pinned.id}
-                onCreateTask={createTask} creatingTask={creatingTask === pinned.id}
+                onCreateTask={createTask} creatingTask={creatingTask === pinned.id} onReply={quickReply}
                 task={taskLinks[pinned.id]} taskError={taskErrors[pinned.id]} />
             </ol>
           </div>
@@ -622,7 +671,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
             {results.length > 0 && <ol className="michael-chat-list">
               {results.map((message) => <Bubble key={message.id} message={message} dated
                 onRetry={retry} retrying={retrying === message.id}
-                onCreateTask={createTask} creatingTask={creatingTask === message.id}
+                onCreateTask={createTask} creatingTask={creatingTask === message.id} onReply={quickReply}
                 task={taskLinks[message.id]} taskError={taskErrors[message.id]} />)}
             </ol>}
           </div>
@@ -641,7 +690,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
             : <ol className="michael-chat-list">
               {messages.map((message) => <Bubble key={message.id} message={message}
                 onRetry={retry} retrying={retrying === message.id}
-                onCreateTask={createTask} creatingTask={creatingTask === message.id}
+                onCreateTask={createTask} creatingTask={creatingTask === message.id} onReply={quickReply}
                 task={taskLinks[message.id]} taskError={taskErrors[message.id]} />)}
             </ol>}
       </div>

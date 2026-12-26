@@ -5,6 +5,8 @@ import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 import { requireMember } from '../../lib/access';
 import { startAgentWorkNow } from '../../lib/agent-wake';
+import { recordApproval } from '../../lib/approval-memory';
+import { sendApprovedMail } from '../../lib/approved-mail';
 import {
   chatBodyLimit, chatColumns, chatFileLimit, chatMessage, cleanChatFileName, chatExtension,
   isChatMedia, parseChatAttachments, type ChatAttachment, type ChatMessage, type ChatMessageRow
@@ -13,12 +15,16 @@ import type { StudioDraft } from '../../lib/draft';
 import { internalChatBody, isInternalTask } from '../../lib/internal-message';
 import { createChatTask } from '../../lib/chat-task';
 import { readChatMessage, readChatSearch } from '../../lib/chat-search';
+import { outboundConfigured } from '../../lib/config';
 import { fileBucket } from '../../lib/intake-files';
 import { deliverInternalMessage, replyAsMichael } from '../../lib/michael-chat';
 import { team, type Agent } from '../../lib/studio';
 import { systemClient } from '../../lib/supabase';
 import { robinIntakeApplyResult, robinIntakeFlag, type RobinIntakeAction, type RobinIntakeResult } from '../../lib/robin-intake';
+import { robinTaskApprove } from '../../lib/robin-chat-actions';
 import { readRobinActionMetadata, robinClientEmailChangeApplyResult, robinClientEmailChangeFlag, type RobinClientEmailChangeResult } from '../../lib/robin-client-email-change';
+import { approveTaskEmail } from '../../lib/task-email-approval';
+import { waitingForFact } from '../../lib/task-questions';
 import { studioProjectContextPilot } from '../../lib/studio-project-context';
 import { chooseWorkContext, parseStoredWorkContext } from '../../lib/studio-work-context';
 import { canUseWorkContext, readOwnerWorkContext } from '../../lib/studio-work-context-server';
@@ -26,6 +32,10 @@ import { canUseWorkContext, readOwnerWorkContext } from '../../lib/studio-work-c
 export type SendChatResult = { ok: true; messages: ChatMessage[] } | { ok: false; error: string };
 export type ChatSearchResult = { ok: true; messages: ChatMessage[] } | { ok: false; error: string };
 export type UploadTicket = { path: string; signedUrl: string; name: string } | { error: string };
+export type RobinChatActionResult =
+  | { ok: true; state: 'open' | 'later' | 'approved' | 'done'; resolution: string | null }
+  | { ok: false; error: string };
+export type RobinChatEditResult = { ok: true; text: string } | { ok: false; error: string };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -192,6 +202,173 @@ export async function applyRobinClientEmailChange(replyId: string): Promise<Robi
   }
 }
 
+type ChatDb = Awaited<ReturnType<typeof requireMember>>['db'];
+
+/** Approves the draft named by a card. The draft text and the checks come from the live task. */
+async function approveChatTaskDraft(db: ChatDb, ownerId: string, taskId: string): Promise<{ state: 'approved' | 'done'; resolution: string } | { error: string }> {
+  const { data: task, error } = await db.from('studio_tasks')
+    .select('id,title,status,draft_sections,source_email,inbound_message_id,approval_revision,context_criteria_needs_redraft,project_id')
+    .eq('id', taskId).maybeSingle();
+  if (error || !task) return { error: 'That task could not be found.' };
+  if (task.status !== 'review') {
+    return task.status === 'done'
+      ? { state: 'done', resolution: 'This task is already complete.' }
+      : { error: 'This task is no longer open for review. Open the task to check it.' };
+  }
+  const pause = await waitingForFact(db, String(task.id));
+  if (pause.error) return { error: 'The task could not be checked. Try again.' };
+  const info = robinTaskApprove({
+    status: String(task.status), draft_sections: task.draft_sections, source_email: task.source_email,
+    context_criteria_needs_redraft: task.context_criteria_needs_redraft === true,
+    project_id: typeof task.project_id === 'string' ? task.project_id : null
+  }, undefined, pause.waiting, outboundConfigured());
+  if (info.approve === 'none') return { error: info.note || 'Open the task to check this draft.' };
+  if (info.approve === 'email') {
+    const recipient = String(task.source_email ?? '').trim().toLowerCase();
+    const title = String(task.title ?? '').trim();
+    const subject = (task.inbound_message_id && !/^re:/i.test(title) ? `Re: ${title}` : title).slice(0, 160);
+    const outcome = await approveTaskEmail(db, {
+      taskId: String(task.id), revision: String(task.approval_revision ?? ''), recipient, subject, body: info.draft
+    });
+    if (outcome === 'queued') {
+      after(async () => {
+        try { await sendApprovedMail(); } catch (sendError) {
+          console.error('Studio Desk chat-approved email send failed', sendError);
+        }
+      });
+      return { state: 'approved', resolution: `Approved and queued to send to ${recipient}.` };
+    }
+    if (outcome === 'duplicate') return { state: 'done', resolution: 'This email was already approved.' };
+    if (outcome === 'stale') return { error: 'The draft changed since this card was made. Refresh the chat and check it again.' };
+    if (outcome === 'blocked') return { error: 'This task is waiting for an answer. Open the task to answer it first.' };
+    if (outcome === 'invalid') return { error: 'The recipient or message could not be checked. Open the task to approve it there.' };
+    if (outcome === 'denied') return { error: 'Email sending is not set up in this workspace.' };
+    return { error: 'The email could not be approved. Try again, or open the task.' };
+  }
+  // A draft with no client email and no project to hand on is simply closed.
+  const { data: closed, error: closeError } = await db.rpc('studio_review_task', { task: task.id, transition: 'close' });
+  if (closeError || closed !== true) return { error: 'The task could not be updated. Open the task to check it.' };
+  return { state: 'done', resolution: 'Marked complete.' };
+}
+
+/** Approves the pending document revision named by a card. */
+async function approveChatDocument(db: ChatDb, ownerId: string, documentId: string): Promise<{ state: 'approved' | 'done'; resolution: string } | { error: string }> {
+  const { data: doc, error } = await db.from('studio_documents')
+    .select('id,title,status,learning_project_id').eq('id', documentId).maybeSingle();
+  if (error || !doc) return { error: 'That document could not be found.' };
+  const { data: revision, error: revError } = await db.from('studio_document_revisions')
+    .select('revision').eq('document_id', doc.id).eq('status', 'needs_review')
+    .order('revision', { ascending: false }).limit(1).maybeSingle();
+  if (revError) return { error: 'The document could not be checked. Try again.' };
+  if (!revision) {
+    return doc.status === 'approved'
+      ? { state: 'done', resolution: 'This document is already approved.' }
+      : { error: 'This document is no longer waiting for review. Open Knowledge to check it.' };
+  }
+  const { data: approved, error: reviewError } = await db.rpc('studio_review_document', {
+    doc: doc.id, rev: Number(revision.revision), decision: 'approve', note: null
+  });
+  if (reviewError || approved !== true) {
+    return { error: 'The document could not be approved. Open Knowledge to check it.' };
+  }
+  // Project lessons live in reviewed Knowledge only; approval does not put
+  // project-derived text or a global approval hint in an agent's memory.
+  if (!doc.learning_project_id) {
+    const title = typeof doc.title === 'string' ? doc.title : 'A studio document';
+    try {
+      await recordApproval({
+        ownerId, agent: 'iris', area: 'document', subject: title, subjectId: String(doc.id),
+        body: `The owner approved "${title}" for general use.`
+      });
+    } catch {
+      console.error('Studio Desk document approval memory could not be saved');
+    }
+  }
+  return { state: 'approved', resolution: 'Document approved for general use.' };
+}
+
+/** Approves the draft or document on one card. The browser sends only the reply id. */
+export async function approveRobinChatAction(replyId: string): Promise<RobinChatActionResult> {
+  const { db, owner, uid } = await requireMember();
+  if (!owner) return { ok: false, error: 'Only the studio owner can approve this.' };
+  if (typeof replyId !== 'string' || !uuid.test(replyId)) return { ok: false, error: 'This action could not be found.' };
+  const { data: action, error } = await db.from('studio_robin_chat_actions')
+    .select('reply_id,task_id,document_id,state,resolution').eq('reply_id', replyId).eq('owner_id', uid).maybeSingle();
+  if (error || !action) return { ok: false, error: 'This action could not be found.' };
+  const current = action.state === 'later' || action.state === 'approved' || action.state === 'done' ? action.state : 'open';
+  const prior = typeof action.resolution === 'string' ? action.resolution : null;
+  if (current === 'approved' || current === 'done') return { ok: true, state: current, resolution: prior };
+  let next: { state: 'approved' | 'done'; resolution: string };
+  try {
+    if (action.task_id) {
+      const result = await approveChatTaskDraft(db, uid, String(action.task_id));
+      if ('error' in result) return { ok: false, error: result.error };
+      next = result;
+    } else if (action.document_id) {
+      const result = await approveChatDocument(db, uid, String(action.document_id));
+      if ('error' in result) return { ok: false, error: result.error };
+      next = result;
+    } else {
+      return { ok: false, error: 'This card has no draft or document to approve.' };
+    }
+  } catch {
+    return { ok: false, error: 'The decision could not be completed. Try again, or open the task.' };
+  }
+  const { error: updateError } = await systemClient().from('studio_robin_chat_actions')
+    .update({ state: next.state, resolution: next.resolution, updated_at: new Date().toISOString() })
+    .eq('reply_id', replyId).eq('owner_id', uid);
+  if (updateError) console.error('Studio Desk chat action card state could not be saved');
+  return { ok: true, state: next.state, resolution: next.resolution };
+}
+
+/** Saves the owner's edited words into the draft or pending document revision on one card. */
+export async function saveRobinChatActionEdit(replyId: string, text: string): Promise<RobinChatEditResult> {
+  const { db, owner, uid } = await requireMember();
+  if (!owner) return { ok: false, error: 'Only the studio owner can edit this.' };
+  if (typeof replyId !== 'string' || !uuid.test(replyId) || typeof text !== 'string') {
+    return { ok: false, error: 'The draft could not be saved.' };
+  }
+  const body = text.replace(/\r\n/g, '\n').trim();
+  if (!body) return { ok: false, error: 'Write the draft before you save it.' };
+  if (body.length > 20000) return { ok: false, error: 'Keep the text under 20,000 characters.' };
+  const { data: action, error } = await db.from('studio_robin_chat_actions')
+    .select('task_id,document_id,state').eq('reply_id', replyId).eq('owner_id', uid).maybeSingle();
+  if (error || !action) return { ok: false, error: 'This action could not be found.' };
+  if (action.state === 'approved' || action.state === 'done') return { ok: false, error: 'This decision is already closed.' };
+  if (action.task_id) {
+    if (body.length > 10000) return { ok: false, error: 'Keep the draft under 10,000 characters.' };
+    const { data } = await db.rpc('studio_robin_save_task_draft', { p_reply: replyId, p_body: body });
+    if (data !== true) return { ok: false, error: 'The draft could not be saved. Refresh the chat and try again.' };
+    return { ok: true, text: body };
+  }
+  if (action.document_id) {
+    const { data } = await db.rpc('studio_robin_save_document_draft', { p_reply: replyId, p_body: body });
+    if (data !== true) return { ok: false, error: 'The document text could not be saved. Refresh the chat and try again.' };
+    return { ok: true, text: body };
+  }
+  return { ok: false, error: 'This card has no draft to edit.' };
+}
+
+/** Puts a card aside for later, or shows it again. A finished card stays finished. */
+export async function setRobinChatActionLater(replyId: string, later: boolean): Promise<RobinChatActionResult> {
+  const { db, owner, uid } = await requireMember();
+  if (!owner) return { ok: false, error: 'Only the studio owner can change this.' };
+  if (typeof replyId !== 'string' || !uuid.test(replyId) || typeof later !== 'boolean') {
+    return { ok: false, error: 'This action could not be found.' };
+  }
+  const { data: action, error } = await db.from('studio_robin_chat_actions')
+    .select('state,resolution').eq('reply_id', replyId).eq('owner_id', uid).maybeSingle();
+  if (error || !action) return { ok: false, error: 'This action could not be found.' };
+  const current = action.state === 'later' || action.state === 'approved' || action.state === 'done' ? action.state : 'open';
+  const resolution = typeof action.resolution === 'string' ? action.resolution : null;
+  if (current === 'approved' || current === 'done') return { ok: true, state: current, resolution };
+  const state = later ? 'later' : 'open';
+  const { error: updateError } = await systemClient().from('studio_robin_chat_actions')
+    .update({ state, updated_at: new Date().toISOString() }).eq('reply_id', replyId).eq('owner_id', uid);
+  if (updateError) return { ok: false, error: 'The card could not be updated. Try again.' };
+  return { ok: true, state, resolution };
+}
+
 /** Opens one message when a task links back to it. */
 export async function loadChatMessage(id: string): Promise<{ ok: true; message: ChatMessage } | { ok: false; error: string }> {
   const { db, owner } = await requireMember();
@@ -199,7 +376,7 @@ export async function loadChatMessage(id: string): Promise<{ ok: true; message: 
   if (!uuid.test(id)) return { ok: false, error: 'That message could not be found.' };
   const found = await readChatMessage(db, id);
   if (found.error || !found.message) return { ok: false, error: 'That message could not be found.' };
-  const [message] = await readRobinActionMetadata(db, [found.message]);
+  const [message] = await readRobinActionMetadata(db, [found.message], { outbound: outboundConfigured() });
   return { ok: true, message };
 }
 
@@ -209,7 +386,7 @@ export async function searchChatMessages(query: string): Promise<ChatSearchResul
   if (!owner) return { ok: false, error: 'The chat search is for the studio owner.' };
   const found = await readChatSearch(db, typeof query === 'string' ? query.slice(0, 200) : '');
   if (found.error) return { ok: false, error: 'The chat could not be searched. Try again.' };
-  const messages = await readRobinActionMetadata(db, found.messages);
+  const messages = await readRobinActionMetadata(db, found.messages, { outbound: outboundConfigured() });
   return { ok: true, messages };
 }
 

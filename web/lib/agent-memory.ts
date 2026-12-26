@@ -32,6 +32,8 @@ export interface MemoryReply {
   fact: string | null;
   question: string | null;
   answered: string | null;
+  /** The hidden Action line for a decision card, kept as raw JSON for the caller to parse. */
+  action?: string | null;
 }
 
 export interface AgentMemoryDraft {
@@ -52,24 +54,26 @@ const idOrNull = (value: string | null | undefined) =>
   typeof value === 'string' && uuidPattern.test(value) ? value : null;
 
 /**
- * Robin Banks ends his reply with two short lines. They are removed before the
+ * Robin Banks ends his reply with short hidden lines. They are removed before the
  * owner sees the reply. A missing line is not an error.
  */
 export function parseMemoryReply(text: string): MemoryReply {
   let fact: string | null = null;
   let question: string | null = null;
   let answered: string | null = null;
+  let action: string | null = null;
   const kept: string[] = [];
   for (const line of text.replace(/\r\n/g, '\n').split('\n')) {
-    const match = /^\s*(?:[-*•]\s*)?(memory|question|answered)\s*:\s*(.*)$/i.exec(line);
+    const match = /^\s*(?:[-*•]\s*)?(memory|question|answered|action)\s*:\s*(.*)$/i.exec(line);
     if (!match) { kept.push(line); continue; }
     const value = clean(match[2]);
     const key = match[1].toLowerCase();
     if (key === 'memory') fact = empty(value) ? null : value;
     else if (key === 'question') question = empty(value) ? null : value;
+    else if (key === 'action') action = empty(value) ? null : match[2].trim().slice(0, 2000) || null;
     else answered = empty(value) ? null : value;
   }
-  return { reply: kept.join('\n').replace(/[ \t]+$/gm, '').trim(), fact, question, answered };
+  return { reply: kept.join('\n').replace(/[ \t]+$/gm, '').trim(), fact, question, answered, action };
 }
 
 const asAgent = (value: unknown): Agent =>

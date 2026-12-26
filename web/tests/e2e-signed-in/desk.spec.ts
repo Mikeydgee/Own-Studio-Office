@@ -38,6 +38,7 @@ test.describe('signed-in mobile navigation', () => {
     const projects = phone.getByRole('link', { name: 'Projects', exact: true });
     const clients = phone.getByRole('link', { name: 'Clients', exact: true });
     const more = phone.getByRole('button', { name: 'More', exact: true });
+    const chat = phone.getByRole('link', { name: 'Chat', exact: true });
     const main = page.getByRole('main');
     const primaryOrder = ['Today', 'Work', 'Projects', 'Clients'];
     const labels = (raw: string[]) => raw.map(label => label.trim().replace(/\s*\d+\+?$/, ''));
@@ -47,11 +48,13 @@ test.describe('signed-in mobile navigation', () => {
       await expect(phone.locator('[aria-current="page"]')).toHaveCount(1);
     };
 
-    expect(labels(await phone.getByRole('link').allTextContents())).toEqual(primaryOrder);
+    expect(labels(await phone.getByRole('link').allTextContents())).toEqual([...primaryOrder, 'Chat']);
     await expect(today).toHaveAttribute('href', '/');
     await expect(work).toHaveAttribute('href', '/work');
     await expect(projects).toHaveAttribute('href', '/projects');
     await expect(clients).toHaveAttribute('href', '/customers');
+    await expect(chat).toHaveAttribute('href', '/ask');
+    await expect(chat).not.toHaveAttribute('aria-current', 'page');
     for (const locator of [...await phone.getByRole('link').all(), more]) {
       const box = await locator.boundingBox();
       expect(box).not.toBeNull();
@@ -140,6 +143,7 @@ test.describe('signed-in mobile navigation', () => {
     const main = page.getByRole('main');
     const phone = page.getByRole('navigation', { name: 'Primary mobile', exact: true });
     const labels = (raw: string[]) => raw.map(label => label.trim().replace(/\s*\d+\+?$/, ''));
+    await expect(phone.getByRole('link', { name: 'Chat', exact: true })).toHaveCount(0);
     await expect(phone.getByRole('link', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(phone.getByRole('link', { name: 'Projects', exact: true })).toBeVisible();
     await expect(phone.getByRole('link', { name: 'Work', exact: true })).toBeVisible();

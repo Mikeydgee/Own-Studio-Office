@@ -7,7 +7,7 @@ import {
   type ChatAttachment, type ChatMessage, type ChatMessageRow
 } from './chat.ts';
 import { zipTexts } from './chat-zip.ts';
-import { modelConfigured } from './config.ts';
+import { modelConfigured, outboundConfigured } from './config.ts';
 import { documentExcerpt } from './document-text.ts';
 import { fileBucket } from './intake-files.ts';
 import { generateText } from './model.ts';
@@ -17,6 +17,7 @@ import { isRobinIntakeRequest, prepareRobinIntake, robinIntakeFlag, robinIntakeS
 import {
   isRobinClientEmailChangeRequest, prepareRobinClientEmailChange, readRobinActionMetadata, robinClientEmailChangeFlag, robinEmailPrepareCopy
 } from './robin-client-email-change.ts';
+import { parseChatAction, stageRobinChatAction } from './robin-chat-actions.ts';
 import { londonTime } from './studio-time.ts';
 import { readWorkEvidence } from './studio-work-evidence-server.ts';
 import {
@@ -40,7 +41,7 @@ export async function loadChatState(): Promise<{ messages: ChatMessage[]; needsI
     .limit(recentLimit);
   if (error) throw new Error('Chat unavailable');
   const recent = [...((data ?? []) as ChatMessageRow[])].reverse().map(chatMessage);
-  const messages = await readRobinActionMetadata(db, recent);
+  const messages = await readRobinActionMetadata(db, recent, { outbound: outboundConfigured() });
   return { messages, needsInput: chatNeedsInput(messages) };
 }
 
@@ -96,13 +97,13 @@ async function studioContext() {
   const db = systemClient();
   const today = londonTime().date;
   const [review, running, questions, followups, decisions, documents, templates, site, handoffs, enquiries, taskQuestions] = await Promise.all([
-    db.from('studio_tasks').select('title,agent,lane,due_at').eq('status', 'review')
+    db.from('studio_tasks').select('id,title,agent,lane,due_at').eq('status', 'review')
       .order('due_at', { ascending: true, nullsFirst: false }).limit(6),
     db.from('studio_tasks').select('title,agent,status').in('status', ['running', 'queued', 'failed']).limit(8),
     db.from('studio_questions').select('question,category').eq('status', 'waiting').limit(5),
     db.from('studio_followups').select('customer_name,detail,due_on').eq('status', 'open').lte('due_on', today).limit(5),
     db.from('studio_project_decisions').select('title,needed_by,blocks_work').eq('status', 'open').limit(5),
-    db.from('studio_documents').select('title').eq('status', 'needs_review').limit(4),
+    db.from('studio_documents').select('id,title,kind').eq('status', 'needs_review').limit(4),
     db.from('studio_email_templates').select('name').eq('status', 'needs_review').limit(4),
     db.from('studio_site_suggestions').select('code,evidence').in('state', ['new', 'held']).limit(4),
     db.from('studio_handoffs').select('from_agent,to_agent,subject').in('status', ['queued', 'accepted']).limit(5),
@@ -119,7 +120,7 @@ async function studioContext() {
     questions: questions.data ?? [],
     followups: followups.data ?? [],
     decisions: decisions.data ?? [],
-    documentsWaiting: (documents.data ?? []).map((row: { title: string }) => row.title),
+    documentsWaiting: documents.data ?? [],
     templatesWaiting: (templates.data ?? []).map((row: { name: string }) => row.name),
     siteIdeas: site.data ?? [],
     handoffs: handoffs.data ?? [],
@@ -148,12 +149,17 @@ ${robinClientEmailChangeFlag(process.env.STUDIO_ROBIN_CLIENT_EMAIL_CHANGE_ENABLE
 Name the Desk screen or task John should open when work is needed. Do not repeat the question back.
 A task question means a desk is waiting on John through you. Name the task and the exact fact he must give, and tell him to answer it on the task. Do not answer it yourself.
 
-After your message, add two lines. John never sees these lines.
+After your message, add hidden lines. John never sees these lines.
 Only add a Memory line when John gives a new fact that is not already in memory.
 Memory: <one short fact John just told you that is useful later, or none>
 Question: <one short detail you still need from John, or none>
-If John has just answered a question from open_questions, add a third line:
+If John has just answered a question from open_questions, add one line:
 Answered: <the exact question from open_questions that he answered>
+When a decision is due, add one Action line with JSON. Use only ids that appear in studio.review or studio.documentsWaiting.
+Action: {"draft":"<task id from studio.review>"} shows John that written draft in the chat with Approve, Edit draft and later buttons.
+Action: {"document":"<document id from studio.documentsWaiting>"} shows John that document waiting for review in the chat with Approve, Edit draft and later buttons.
+Action: {"choices":["first option","second option"]} shows your options as buttons, plus a Do something else box. Keep each choice short, in the words John would say. Use ["Yes","No"] for a yes or no question.
+You may add choices beside a draft or document. If John asks to check, review or approve a draft or a document, use the matching Action line with that id. Add an Action line only when a real decision is due and your message asks John to decide. Never invent an id or offer a decision the studio facts do not support. Omit the Action line when no decision is due.
 Put nothing after these lines.`; }
 
 /** Produce Robin Banks's reply for one placeholder row. Never throws out of the background run. */
@@ -336,6 +342,16 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
       body, state: 'sent', updated_at: new Date().toISOString()
     }).eq('id', replyId).eq('author', 'michael');
     if (saveError) throw new Error('reply could not be saved');
+    // A decision card is checked against the live records and stored beside the reply.
+    // A failure here never loses the reply or memory.
+    try {
+      const action = parseChatAction(parsed.action);
+      if (action && taggedOwner && !(await stageRobinChatAction(db, replyId, taggedOwner, action))) {
+        console.error('Studio Desk chat action card was not stored');
+      }
+    } catch {
+      console.error('Studio Desk chat action card could not be saved');
+    }
     // Keep a scoped conversation out of studio-wide free-text memory.
     if (projectId) return;
     try {
