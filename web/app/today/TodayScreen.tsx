@@ -11,6 +11,7 @@ import { BOOKING_KINDS, isBookingKind } from '../../lib/booking';
 import { systemClient } from '../../lib/supabase';
 import { readLatestTaskQuestions, type TaskQuestion } from '../../lib/task-questions';
 import { stages } from '../../lib/project';
+import { projectImageSrc } from '../../lib/project-image';
 import { isUuid } from '../../lib/rollout/shared';
 import { TaskReview } from '../task-review';
 import { RefreshWorkspace } from '../refresh-workspace';
@@ -28,6 +29,7 @@ interface TodayProject {
   client_name: string | null;
   status: string | null;
   renders_url: string | null;
+  cover_image_path: string | null;
 }
 
 interface NextItem {
@@ -43,12 +45,6 @@ interface NextItem {
 const dayFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'Europe/London' });
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' });
 const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/London' });
-
-/** Only http(s) and same-origin paths are allowed as project photo sources. */
-function safeImage(url: string | null | undefined) {
-  if (!url) return null;
-  return /^https?:\/\//i.test(url) || (url.startsWith('/') && !url.startsWith('//')) ? url : null;
-}
 
 function clockGreeting(now: Date) {
   const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Europe/London' }).format(now));
@@ -73,7 +69,15 @@ export async function TodayScreen({ params }: { params: Query }) {
   const [openTasksResult, waitingResult, projectsResult, movedResult, doneResult, sentResult, leadsResult, followupsResult, diary] = await Promise.all([
     db.from('studio_tasks').select('id,title,lane,agent,status,due_at').neq('status', 'done').order('created_at', { ascending: false }).limit(100),
     readWaitingCounts(db).catch(() => null),
-    db.from('studio_projects').select('id,title,project_type,location,current_stage,progress,client_name,status,renders_url').order('updated_at', { ascending: false }).limit(6),
+    (async () => {
+      const first = await db.from('studio_projects')
+        .select('id,title,project_type,location,current_stage,progress,client_name,status,renders_url,cover_image_path')
+        .order('updated_at', { ascending: false }).limit(6);
+      if (!first.error || first.error.code !== '42703') return first;
+      return db.from('studio_projects')
+        .select('id,title,project_type,location,current_stage,progress,client_name,status,renders_url')
+        .order('updated_at', { ascending: false }).limit(6);
+    })(),
     db.from('studio_tasks').select('title,closed_at').eq('status', 'done').gte('closed_at', fromIso).order('closed_at', { ascending: false }).limit(3),
     db.from('studio_tasks').select('id', { count: 'exact', head: true }).eq('status', 'done').gte('closed_at', fromIso),
     db.from('studio_outbox').select('id', { count: 'exact', head: true }).eq('status', 'sent').gte('sent_at', fromIso),
@@ -113,7 +117,7 @@ export async function TodayScreen({ params }: { params: Query }) {
 
   const projects = (projectsResult.data ?? []) as TodayProject[];
   const featured = projects[0] ?? null;
-  const featureImage = featured ? safeImage(featured.renders_url) : null;
+  const featureImage = featured ? projectImageSrc(featured) : null;
   const stageFor = (project: TodayProject) => stages[Math.min(stages.length - 1, Math.max(0, Number(project.current_stage) || 0))]?.[0] ?? 'In progress';
   const progressFor = (project: TodayProject) => typeof project.progress === 'number'
     ? Math.max(0, Math.min(100, project.progress))

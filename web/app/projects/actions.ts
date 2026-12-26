@@ -8,6 +8,7 @@ import { enquiryIntakeFingerprint } from '../../lib/studio-operations';
 import { systemClient } from '../../lib/supabase';
 import { modelConfigured } from '../../lib/config';
 import { fields, isField, projectTypes, projectValue, type Field, type Project } from '../../lib/project';
+import { hasProjectPhotoFile, removeProjectPhoto, storeProjectPhoto } from '../../lib/project-image-server';
 import { isEnquiryId, studioDate } from '../../lib/studio';
 import { londonTime } from '../../lib/studio-time';
 import { decisionCostPence, decisionKinds, decisionOutcomes } from '../../lib/project-decisions';
@@ -63,7 +64,51 @@ export async function createProject(form: FormData) {
   if (source_brief && modelConfigured() && value(form, 'ask_supervisor') === 'yes') {
     notice = await enqueue(db, id, title, project_type);
   }
+  const image = form.get('image');
+  if (hasProjectPhotoFile(image)) {
+    const uploaded = await storeProjectPhoto(id, image);
+    if (!uploaded.ok) {
+      notice = uploaded.reason === 'invalid' ? 'photo-invalid' : 'photo-failed';
+    } else {
+      const { error } = await db.from('studio_projects').update({ cover_image_path: uploaded.path }).eq('id', id);
+      if (error) {
+        await removeProjectPhoto(uploaded.path);
+        notice = 'photo-failed';
+      }
+    }
+  }
   redirect(projectUrl(id, notice));
+}
+
+/** Upload, replace or remove the single photo for a project. */
+export async function saveProjectImage(form: FormData) {
+  const { db } = await requireMember();
+  const id = projectId(form);
+  const { data: current, error } = await db.from('studio_projects')
+    .select('cover_image_path,version,signoff_status').eq('id', id).maybeSingle();
+  if (error || !current) redirect(projectUrl(id, error ? 'photo-failed' : 'invalid', '#edit-project'));
+  if (current.signoff_status === 'signed') redirect(projectUrl(id, 'photo-failed', '#edit-project'));
+  const existing = typeof current.cover_image_path === 'string' ? current.cover_image_path : null;
+
+  if (value(form, 'intent') === 'remove') {
+    const { data, error: updateError } = await db.from('studio_projects').update({ cover_image_path: null })
+      .eq('id', id).eq('version', revision(form)).select('id').maybeSingle();
+    if (updateError) redirect(projectUrl(id, 'photo-failed', '#edit-project'));
+    if (!data) redirect(projectUrl(id, 'changed', '#edit-project'));
+    await removeProjectPhoto(existing);
+    redirect(projectUrl(id, 'photo-removed', '#edit-project'));
+  }
+
+  const uploaded = await storeProjectPhoto(id, form.get('image'));
+  if (!uploaded.ok) redirect(projectUrl(id, uploaded.reason === 'invalid' ? 'photo-invalid' : 'photo-failed', '#edit-project'));
+  const { data, error: updateError } = await db.from('studio_projects').update({ cover_image_path: uploaded.path })
+    .eq('id', id).eq('version', revision(form)).select('id').maybeSingle();
+  if (updateError || !data) {
+    await removeProjectPhoto(uploaded.path);
+    redirect(projectUrl(id, updateError ? 'photo-failed' : 'changed', '#edit-project'));
+  }
+  if (existing !== uploaded.path) await removeProjectPhoto(existing);
+  redirect(projectUrl(id, 'photo-saved', '#edit-project'));
 }
 
 async function enqueue(db: Awaited<ReturnType<typeof requireMember>>['db'], id: string, title: string, type: string) {

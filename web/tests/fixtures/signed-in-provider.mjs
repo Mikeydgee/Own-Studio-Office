@@ -111,6 +111,8 @@ export async function startProvider() {
   let pendingBooking;
   let intakeMode = 'off';
   let navigationActive = false;
+  const projectPhotos = new Map();
+  const storageFiles = new Map();
   const newIntakeCounts = () => ({ clientAttempts: 0, projectAttempts: 0, clientsCreated: 0, projectsCreated: 0,
     outboxWrites: 0, inviteAttempts: 0, publishAttempts: 0 });
   let intakeCounts = newIntakeCounts();
@@ -223,6 +225,15 @@ export async function startProvider() {
         navigationActive = state === 'active';
         return put({ active: navigationActive });
       }
+      if (path === '/__fixture/project-photo' && ['GET', 'POST'].includes(req.method)) {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        if (req.method === 'POST') {
+          if (url.searchParams.get('state') !== 'clear') return fail(400, 'Unknown project photo fixture state');
+          projectPhotos.clear();
+          storageFiles.clear();
+        }
+        return put({ photos: Object.fromEntries(projectPhotos) });
+      }
       if (path === '/__fixture/robin-email-change' && ['GET', 'POST'].includes(req.method)) {
         if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
         if (req.method === 'POST') {
@@ -254,6 +265,29 @@ export async function startProvider() {
       const studio = active && actor?.studioRole && claim.aal === 'aal2';
       const client = active && actor?.email === clientEmail && shared;
       const rotatedViews = active ? rotateViewerRows(actor.email) : [];
+      const storageObjectPrefix = '/storage/v1/object/studio-files/';
+      if (req.headers.apikey === secretKey && path === '/storage/v1/object/studio-files' && req.method === 'DELETE') {
+        let raw = '';
+        for await (const chunk of req) raw += chunk;
+        const { prefixes = [] } = raw ? JSON.parse(raw) : {};
+        for (const prefix of prefixes) storageFiles.delete(prefix);
+        return put(prefixes.map((prefix) => ({ name: prefix })));
+      }
+      if (req.headers.apikey === secretKey && path.startsWith(storageObjectPrefix) && req.method === 'POST') {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const filePath = path.slice(storageObjectPrefix.length);
+        storageFiles.set(filePath, {
+          bytes: Buffer.concat(chunks), type: String(req.headers['content-type'] ?? 'application/octet-stream')
+        });
+        return put({ Key: 'studio-files/' + filePath, Id: randomUUID() }, 200);
+      }
+      if (req.headers.apikey === secretKey && path.startsWith(storageObjectPrefix) && req.method === 'GET') {
+        const stored = storageFiles.get(path.slice(storageObjectPrefix.length));
+        if (!stored) return fail(404, 'Fixture file not found');
+        res.writeHead(200, { 'content-type': stored.type, 'content-length': String(stored.bytes.length), 'cache-control': 'no-store' });
+        return res.end(stored.bytes);
+      }
       let input = {};
       if (req.method === 'POST' || req.method === 'PATCH') {
         let raw = '';
@@ -497,6 +531,17 @@ export async function startProvider() {
         }
         return fail(403, 'Unexpected synthetic chat request');
       }
+      if (path === '/rest/v1/studio_projects' && req.method === 'PATCH' && studio) {
+        const idFilter = url.searchParams.get('id');
+        const target = idFilter?.startsWith('eq.') ? idFilter.slice(3) : null;
+        if (!target || !directoryEntries.some(row => row.project_id === target)) return fail(404, 'Fixture project not found');
+        if (Object.hasOwn(input, 'cover_image_path')) {
+          if (input.cover_image_path) projectPhotos.set(target, input.cover_image_path);
+          else projectPhotos.delete(target);
+        }
+        const row = { id: target };
+        return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? row : [row]);
+      }
       if (!path.startsWith('/rest/v1/') || !['GET', 'HEAD'].includes(req.method)) return fail(404, 'Endpoint not in fixture');
       const filters = url.searchParams;
       const table = path.split('/').at(-1);
@@ -604,20 +649,23 @@ export async function startProvider() {
       if (studio && actor.studioRole === 'owner' && table === 'studio_clients' && added
         && filters.get('id') === `eq.${added.id}`) rows = [added];
       if (studio && table === 'studio_projects') {
+        const select = filters.get('select') ?? '';
         const entry = directoryEntries.find(row => filters.get('id') === `eq.${row.project_id}`);
-        if (navigationActive && filters.get('select') === 'id,title,project_type,location,current_stage,status'
-          && !filters.has('id')) rows = directoryEntries.slice(0,2).map(({project_id, project_title}) => ({
+        if (navigationActive && select.startsWith('id,title,project_type,location,current_stage,status')
+          && !select.includes('progress') && !filters.has('id')) rows = directoryEntries.slice(0,2).map(({project_id, project_title}) => ({
           id: project_id, title: project_title, project_type: 'Residential', location: 'Fixture address area',
           current_stage: 1, status: 'active'
         }));
-        if (navigationActive && filters.get('select') === 'id,title,project_type,location,current_stage,progress,client_name,status,renders_url'
-          && !filters.has('id')) rows = directoryEntries.slice(0,3).map(({ project_id, project_title, client_name }, index) => ({
+        if (navigationActive && select.includes('renders_url') && select.includes('cover_image_path') && !filters.has('id'))
+          rows = directoryEntries.slice(0,3).map(({ project_id, project_title, client_name }, index) => ({
           id: project_id, title: project_title, client_name, project_type: index === 2 ? 'Commercial' : 'Residential',
-          location: 'Nottingham', current_stage: [3, 1, 5][index], progress: [52, 24, 78][index], status: 'active', renders_url: null, updated_at: time
+          location: 'Nottingham', current_stage: [3, 1, 5][index], progress: [52, 24, 78][index], status: 'active',
+          renders_url: null, cover_image_path: projectPhotos.get(project_id) ?? null, updated_at: time
         }));
         if (entry) rows = [{ id: entry.project_id, title: entry.project_title, client_name: entry.client_name,
           client_company: entry.client_company, project_type: 'Residential', status: 'active', current_stage: 0,
-          rooms: [], team: [], progress: 0, version: 1, updated_at: time, created_at: time }];
+          rooms: [], team: [], progress: 0, version: 1, updated_at: time, created_at: time,
+          renders_url: null, cover_image_path: projectPhotos.get(entry.project_id) ?? null, signoff_status: null }];
         if (actor.studioRole === 'owner' && intakeMode !== 'off' && intakeCounts.projectsCreated
           && (filters.get('id') === `eq.${intake.projectId}` || filters.get('intake_client_id') === `eq.${intake.clientId}`)) rows = [{
           id: intake.projectId, title: intake.draft.projectTitle, project_type: intake.draft.projectType,

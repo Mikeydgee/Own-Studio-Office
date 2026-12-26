@@ -2,19 +2,25 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { SectionTabs } from '../daybook/SectionTabs';
 import { enquiryIntakeFingerprint } from '../../lib/studio-operations';
-import { ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardList, Compass, DraftingCompass, Hammer, Image as ImageIcon, KeyRound, MessageSquare, Pencil, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Check, CircleAlert, ClipboardList, Compass, DraftingCompass, Hammer, Image as ImageIcon, KeyRound, MessageSquare, Pencil, Plus } from 'lucide-react';
 import {
   fields, isDateField, isListField, projectQuestions, projectStatus, projectTypeFromEnquiry, projectTypes, showProjectDate, stages,
   type Field, type Project, type ProjectActivity, type ProjectReview
 } from '../../lib/project';
 import type { Enquiry } from '../../lib/studio';
+import { projectImageSrc } from '../../lib/project-image';
 import { recordedStageMarker } from './project-context-data';
-import { answerProjectQuestion, createProject, projectSignoff, queueProjectReview, reviewProjectDraft, saveProject } from './actions';
+import { ProjectCarousel, type ProjectCardItem } from './project-carousel';
+import { answerProjectQuestion, createProject, projectSignoff, queueProjectReview, reviewProjectDraft, saveProject, saveProjectImage } from './actions';
 
 const icons = [Compass, Pencil, DraftingCompass, ImageIcon, Check, Hammer, KeyRound];
 const notices: Record<string, string> = {
   created: 'Project created.',
   saved: 'Project updated.',
+  'photo-saved': 'Project photo updated.',
+  'photo-removed': 'Project photo removed.',
+  'photo-invalid': 'Choose a JPG, PNG or WebP image up to 8 MB.',
+  'photo-failed': 'The project photo could not be saved. Try again.',
   answered: 'Your answer was saved to the project.',
   applied: 'Reviewed details were added to the project.',
   dismissed: 'Brief review closed.',
@@ -40,11 +46,28 @@ export function ProjectNotice({ notice }: { notice?: string }) {
   return notice && Object.hasOwn(notices, notice) ? <p role="status" className="notice">{notices[notice]}</p> : null;
 }
 
-type Summary = Pick<Project, 'id' | 'title' | 'project_type' | 'location' | 'current_stage' | 'status'>;
+type Summary = Pick<Project, 'id' | 'title' | 'project_type' | 'location' | 'current_stage' | 'status'
+  | 'progress' | 'client_name' | 'renders_url' | 'cover_image_path'>;
+
+const emptyProjects = <section className="panel project-carousel-panel" aria-labelledby="project-list">
+  <div className="panel-heading"><h2 id="project-list">Studio projects</h2></div>
+  <p className="empty">There are no projects in Studio Desk yet.</p>
+</section>;
 
 export function ProjectIndex({ rows, preview, unavailable, notice, owner = true }: {
   rows: Summary[]; preview?: boolean; unavailable?: boolean; notice?: string; owner?: boolean;
 }) {
+  const cards: ProjectCardItem[] = rows.map((project) => ({
+    id: project.id,
+    title: project.title,
+    projectType: project.project_type,
+    location: project.location,
+    stage: stages[project.current_stage]?.[0] ?? 'In progress',
+    status: project.status,
+    progress: project.progress ?? 0,
+    clientName: project.client_name,
+    imageUrl: projectImageSrc(project)
+  }));
   return <>
     <header className="page-heading">
       <div><p className="eyebrow">Studio work</p><h1>Projects<span className="period" aria-hidden="true" /></h1><p>Design stages, project details and decisions.</p></div>
@@ -55,20 +78,13 @@ export function ProjectIndex({ rows, preview, unavailable, notice, owner = true 
     </header>
     {!preview && <SectionTabs section="projects" active="all" owner={owner} />}
     <ProjectNotice notice={notice} />
-    <section className="panel" aria-labelledby="project-list">
-      <div className="panel-heading"><h2 id="project-list">Studio projects</h2></div>
-      {unavailable ? <p className="empty" role="alert">Projects are unavailable. Check the Studio Desk database setup.</p>
-      : rows.length ? <ul className="enquiry-list">{rows.map((project) =>
-        <li key={project.id}>
-          <Link className="enquiry-row" prefetch={false}
-            href={preview ? `/preview?view=projects&project=${project.id}` : `/projects/${project.id}`}>
-            <div><small>{project.project_type}</small><strong>{project.title}</strong></div>
-            <div><small>Location</small><strong>{project.location || 'To confirm'}</strong></div>
-            <div><small>{project.status === 'paused' ? 'Paused' : project.status === 'completed' ? 'Completed' : 'Current stage'}</small><strong>{stages[project.current_stage]?.[0]}</strong></div>
-            <span className="text-link">View project <ArrowRight size={15} aria-hidden /></span>
-          </Link>
-        </li>)}</ul> : <p className="empty">There are no projects in Studio Desk yet.</p>}
-    </section>
+    {unavailable
+      ? <section className="panel project-carousel-panel" aria-labelledby="project-list">
+        <div className="panel-heading"><h2 id="project-list">Studio projects</h2></div>
+        <p className="empty" role="alert">Projects are unavailable. Check the Studio Desk database setup.</p>
+      </section>
+      : cards.length ? <ProjectCarousel items={cards} preview={preview} />
+      : emptyProjects}
   </>;
 }
 
@@ -104,6 +120,8 @@ export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry |
           <label>Client company<input name="client_company" maxLength={160} defaultValue={enquiry?.company ?? ''} /></label>
         </div>
         <label>Brief<textarea name="source_brief" maxLength={8000} rows={7} defaultValue={enquiry?.brief?.slice(0, 8000) ?? ''} /></label>
+        <label>Project photo (optional)<input name="image" type="file" accept="image/jpeg,image/png,image/webp" /></label>
+        <p className="muted">JPG, PNG or WebP, up to 8 MB. You can also add or change this photo later.</p>
         {model && <label className="checkbox"><input type="checkbox" name="ask_supervisor" value="yes" defaultChecked /> Ask Holly Daze to review this brief</label>}
         <button className="button">Create project</button>
       </form>
@@ -185,8 +203,29 @@ function FactInput({ field, name, initial, required }: { field: Field; name: str
 }
 
 function EditProject({ project, open }: { project: Project; open: boolean }) {
+  const currentPhoto = projectImageSrc(project);
   return <details className="panel project-edit" id="edit-project" open={open || undefined}>
     <summary>Edit project details</summary>
+    <div className="project-photo-edit">
+      <div>
+        <h3>Project photo</h3>
+        <p className="muted">Shown on Today, in the project picker and at the top of this page. JPG, PNG or WebP, up to 8 MB.</p>
+      </div>
+      {currentPhoto && <figure className="project-photo-preview"><img src={currentPhoto} alt={`${project.title} current photo`} /></figure>}
+      <div className="project-photo-actions">
+        <form action={saveProjectImage} className="project-photo-upload">
+          <HiddenProject project={project} />
+          <input type="hidden" name="intent" value="upload" />
+          <label>Choose a photo<input name="image" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
+          <button className="button">{currentPhoto ? 'Replace photo' : 'Upload photo'}</button>
+        </form>
+        {project.cover_image_path && <form action={saveProjectImage}>
+          <HiddenProject project={project} />
+          <input type="hidden" name="intent" value="remove" />
+          <button className="button secondary">Remove photo</button>
+        </form>}
+      </div>
+    </div>
     <form action={saveProject} className="stack">
       <HiddenProject project={project} />
       <div className="form-grid">
@@ -262,6 +301,7 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
   notice?: string; owner: boolean; model: boolean; preview?: boolean; statusPanel?: ReactNode;
 }) {
   const signed = project.signoff_status === 'signed';
+  const photo = projectImageSrc(project);
   const facts = [
     ['Location', project.location || 'To confirm'],
     ['Budget', project.budget ? [project.budget, project.budget_label].filter(Boolean).join(' — ') : 'To confirm'],
@@ -275,6 +315,10 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
       <h1>{project.title}<span className="period" aria-hidden="true" /></h1><p>{[project.location, stages[project.current_stage]?.[0]].filter(Boolean).join(' · ')}</p>
     </div>{!preview && <Link className="button secondary" href={`/projects/${project.id}/operations`}>Survey and operations</Link>}</header>
     <ProjectNotice notice={notice} />
+    {photo && <figure className="project-photo">
+      <img src={photo} alt={`${project.title} project photo`} />
+      <figcaption><a href={photo} target="_blank" rel="noreferrer">View full size <ArrowUpRight size={14} aria-hidden="true" /></a></figcaption>
+    </figure>}
     {statusPanel}
     <div className="project-overview">
       <div className="project-column">
@@ -305,6 +349,7 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
         </Panel>
       </div>
     </div>
-    {!preview && !signed && <EditProject project={project} open={notice === 'invalid'} />}
+    {!preview && !signed && <EditProject project={project}
+      open={notice === 'invalid' || notice === 'changed' || Boolean(notice?.startsWith('photo-'))} />}
   </>;
 }

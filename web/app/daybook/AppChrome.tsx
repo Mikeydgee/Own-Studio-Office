@@ -4,7 +4,10 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  ArrowUpRight, BriefcaseBusiness, CalendarDays, ListTodo, LogOut, Menu, Search, Users, X, type LucideIcon
+  Activity, ArrowLeftRight, ArrowUpRight, BadgeCheck, BellRing, BookOpen, Briefcase, BriefcaseBusiness,
+  CalendarDays, FileText, Gauge, Globe, Handshake, Inbox, LayoutGrid, ListTodo, LogOut, Mail, Menu,
+  MessageSquareText, Package, Plug, Scale, Search, ShieldCheck, Sparkles, TrendingUp, Users, UsersRound,
+  Wallet, X, type LucideIcon
 } from 'lucide-react';
 import { signOut } from '../auth-actions';
 import type { DaybookNav, DaybookPrimaryKey } from './app-nav';
@@ -15,6 +18,45 @@ const MOBILE_ICONS: Partial<Record<DaybookPrimaryKey, LucideIcon>> = {
   work: ListTodo,
   projects: BriefcaseBusiness,
   clients: Users
+};
+
+const MORE_ICONS: Record<string, LucideIcon> = {
+  '/brief': FileText,
+  '/approvals': BadgeCheck,
+  '/work': ListTodo,
+  '/office': UsersRound,
+  '/handoffs': ArrowLeftRight,
+  '/projects/capacity': Gauge,
+  '/customers': Users,
+  '/enquiries': Inbox,
+  '/questions': MessageSquareText,
+  '/follow-ups': BellRing,
+  '/bookings': CalendarDays,
+  '/projects/decisions': Scale,
+  '/follow-ups/promises': Handshake,
+  '/finance': Wallet,
+  '/sourcing': Package,
+  '/growth': TrendingUp,
+  '/studio': LayoutGrid,
+  '/own.site': Globe,
+  '/knowledge': BookOpen,
+  '/templates': Mail,
+  '/team': UsersRound,
+  '/integrations': Plug,
+  '/studio/ai': Sparkles,
+  '/studio/services': Briefcase,
+  '/security': ShieldCheck,
+  '/ask': Sparkles,
+  '/search': Search,
+  '/work/activity': Activity
+};
+
+const MORE_GROUP_ICONS: Record<string, LucideIcon> = {
+  'Work & planning': ListTodo,
+  'Clients & projects': Users,
+  'Money & orders': Wallet,
+  Studio: LayoutGrid,
+  Records: Search
 };
 
 function emailName(email?: string) {
@@ -209,35 +251,54 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, children
 
     {moreOpen && <div className="db-sheet-backdrop" onClick={() => closeMore()}>
       <div
-        className="db-sheet"
+        className="db-sheet db-more-sheet"
         role="dialog"
         aria-modal="true"
         aria-label="More pages"
         ref={sheetRef}
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="db-sheet-head">
-          <strong>More</strong>
+        <header className="db-more-head">
+          <div>
+            <p className="db-eyebrow">Studio Desk</p>
+            <h2 className="db-more-title">All pages<span className="db-period" aria-hidden="true" /></h2>
+          </div>
           <button type="button" className="db-icon-btn" onClick={() => closeMore()} aria-label="Close menu"><X size={18} aria-hidden="true" /></button>
         </header>
-        <div className="db-sheet-body">
-          {nav.more.map((group) => <section key={group.label} className="db-sheet-group" aria-label={group.label}>
-            <p className="db-sheet-group-title">{group.label}</p>
-            {group.items.map((item) => <Link
-              key={`${group.label}-${item.href}-${item.label}`}
-              href={item.href}
-              className="db-sheet-link"
-              onClick={() => closeMore(false)}
-            >
-              <span>
-                <strong>{item.label}</strong>
-                <small>{item.hint}</small>
-              </span>
-              <ArrowUpRight size={15} aria-hidden="true" />
-            </Link>)}
-          </section>)}
+        <div className="db-more-body">
+          <button
+            type="button"
+            className="db-more-search"
+            onClick={() => { setMoreOpen(false); setSearchOpen(true); }}
+          >
+            <Search size={16} aria-hidden="true" />
+            <span>Search or ask Robin</span>
+            <kbd aria-hidden="true">⌘K</kbd>
+          </button>
+          {nav.more.map((group, index) => {
+            const GroupIcon = MORE_GROUP_ICONS[group.label] ?? LayoutGrid;
+            return <section key={group.label} className="db-more-group" aria-labelledby={`more-group-${index}`}>
+              <header className="db-more-group-head">
+                <span className="db-more-group-num" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                <GroupIcon size={15} strokeWidth={1.7} aria-hidden="true" />
+                <h3 id={`more-group-${index}`}>{group.label}</h3>
+                <span className="db-more-group-count">{group.items.length} pages</span>
+              </header>
+              <ul className="db-more-links">
+                {group.items.map((item) => {
+                  const Icon = MORE_ICONS[item.href] ?? ArrowUpRight;
+                  return <li key={`${group.label}-${item.href}-${item.label}`}>
+                    <Link href={item.href} className="db-more-link" onClick={() => closeMore(false)}>
+                      <span className="db-more-link-icon" aria-hidden="true"><Icon size={15} strokeWidth={1.7} /></span>
+                      <span className="db-more-link-label">{item.label}</span>
+                    </Link>
+                  </li>;
+                })}
+              </ul>
+            </section>;
+          })}
         </div>
-        <footer className="db-sheet-foot">
+        <footer className="db-more-foot">
           {accountEmail && <p className="db-sheet-account">{emailName(accountEmail)}<span>{accountEmail}</span></p>}
           <form action={signOut}>
             <button type="submit" className="db-link db-sheet-signout"><LogOut size={14} aria-hidden="true" /> Sign out</button>

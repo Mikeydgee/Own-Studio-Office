@@ -181,34 +181,34 @@ export function buildAppNav(input: DaybookNavInput): DaybookNav {
     addJump({ label: 'Studio activity', href: '/work/activity', hint: 'Live activity across the studio', group: 'Go to' });
   }
 
-  // Mobile More sheet. Everything a member may open, grouped for scanning.
-  const primaryHrefs = new Set(['/', '/work', '/projects', clientsHref]);
+  // Mobile More sheet. Every page a member may open, grouped by the area of
+  // work so each heading has one clear set of destinations and no duplicates.
   const find = (section: DaybookPrimaryKey, id: string) => SECTION_TABS[section].find((entry) => entry.id === id);
   const moreItem = (section: DaybookPrimaryKey, id: string): DaybookLink | null => {
     const entry = find(section, id);
     if (!entry || !tabVisible(entry, allow, owner, section)) return null;
-    if (primaryHrefs.has(entry.href) && id !== 'queue' && id !== 'all' && id !== 'enquiries' && id !== 'clients') return null;
     return { label: ownerLabel(section, entry), href: entry.href, hint: entry.hint, group: groupFor[section] };
   };
   const moreGroup = (label: string, links: (DaybookLink | null)[]) => {
     const items: DaybookLink[] = [];
     const used = new Set<string>();
     for (const link of links) {
-      if (!link || primaryHrefs.has(link.href) && label !== 'Studio work') continue;
-      if (used.has(link.href)) continue;
+      if (!link || used.has(link.href)) continue;
       used.add(link.href);
-      items.push(link);
+      items.push({ ...link, group: label });
     }
     return items.length ? { label, items } : null;
   };
   const more = [
-    moreGroup('Studio work', [
+    moreGroup('Work & planning', [
       owner ? moreItem('today', 'brief') : null,
       owner ? moreItem('today', 'approvals') : null,
       moreItem('work', 'queue'),
       moreItem('work', 'office'),
       moreItem('work', 'handoffs'),
-      moreItem('work', 'capacity'),
+      moreItem('work', 'capacity')
+    ]),
+    moreGroup('Clients & projects', [
       moreItem('clients', 'clients'),
       moreItem('clients', 'enquiries'),
       moreItem('clients', 'questions'),
@@ -217,7 +217,7 @@ export function buildAppNav(input: DaybookNavInput): DaybookNav {
       moreItem('projects', 'decisions'),
       moreItem('projects', 'promises')
     ]),
-    moreGroup('Money and orders', [
+    moreGroup('Money & orders', [
       moreItem('money', 'finance'),
       moreItem('money', 'procurement'),
       moreItem('money', 'growth')

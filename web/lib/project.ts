@@ -44,6 +44,7 @@ export interface Project {
   status: 'active' | 'paused' | 'completed';
   open_snags: number | null;
   renders_url: string | null;
+  cover_image_path?: string | null;
   signoff_status: 'pending' | 'signed' | null;
   signoff_note: string | null;
   completed_on?: string | null;
