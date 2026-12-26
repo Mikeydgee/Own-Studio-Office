@@ -98,3 +98,40 @@ export async function readLatestTaskQuestions(db: SupabaseClient, taskIds: strin
     error: Boolean(error)
   };
 }
+
+export interface OwnerAnswer {
+  id: string;
+  question: string;
+  answer: string;
+  answered_at: string | null;
+}
+
+const ownerAnswerQuestionMax = 1_000;
+const ownerAnswerTextMax = 2_000;
+const ownerAnswerHistoryMax = 20;
+
+/**
+ * Every answer John has already given for this task, oldest first, so a
+ * continued task never asks the same fact again. The answer named by
+ * resume_question_id is returned on its own as well.
+ */
+export function ownerAnswers(
+  rows: readonly Pick<TaskQuestion, 'id' | 'question' | 'status' | 'answer' | 'answered_at'>[],
+  resumeId?: string | null
+) {
+  const answered: OwnerAnswer[] = rows
+    .filter((row) => row.status === 'answered' && typeof row.answer === 'string' && row.answer.trim().length > 0)
+    .map((row) => ({
+      id: row.id,
+      question: row.question.trim().slice(0, ownerAnswerQuestionMax),
+      answer: (row.answer as string).trim().slice(0, ownerAnswerTextMax),
+      answered_at: row.answered_at
+    }))
+    .sort((a, b) => (a.answered_at ?? '').localeCompare(b.answered_at ?? ''))
+    .slice(-ownerAnswerHistoryMax);
+  const resumedAnswer = resumeId ? answered.find((row) => row.id === resumeId) ?? null : null;
+  return {
+    answeredQuestions: answered.map(({ question, answer, answered_at }) => ({ question, answer, answered_at })),
+    resumedAnswer
+  };
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseDraft, workerFinalStatus } from '../lib/draft.ts';
+import { parseDraft, withoutAnsweredFacts, workerFinalStatus } from '../lib/draft.ts';
 
 test('a worker step closes by itself only when nothing is left for the owner', () => {
   const solved = { summary: 'Done', nextAction: 'Close', missing: [], draft: '' };
@@ -63,4 +63,35 @@ test('a numeric design claim pending a measured survey stays on hold', () => {
   }));
   assert.equal(sections?.draft, '');
   assert.equal(sections?.heldForVerification, true);
+});
+
+test('missing facts already answered are dropped, but unanswered and not-measured facts stay open', () => {
+  const answered = [
+    { question: 'Confirm the client, address and listed status',
+      answer: "Client's full name and contact details: Test Client — test.client@example.com\nFull project address including postcode: 30 Clumber Court, The Park Estate, Nottingham NG1 5AA\nListed building or conservation area status: Not listed and not in a conservation area\nFinished floor-to-ceiling height and any ceiling obstructions: Not measured yet — arrange a measured survey" },
+    { question: 'More details are needed before this task can continue.',
+      answer: 'Measured survey of finished floor-to-ceiling height and ceiling obstructions: Measured at 2.6 m, no obstructions.\nConfirmation that the party wall agreement (if any) has been checked: Checked with the adjoining owner.' }
+  ];
+  assert.deepEqual(withoutAnsweredFacts([
+    "Confirmation that 'Test client' is the correct client name for this project, or the actual client details.",
+    'Confirmation of property ownership or tenure and any listed status or conservation area designation.',
+    'Confirmation of budget range and funding arrangements for the redesign work.',
+    'Measured survey of finished floor-to-ceiling height and ceiling obstructions.',
+    'Confirmation of target completion date or key milestones.'
+  ], answered), [
+    'Confirmation of property ownership or tenure and any listed status or conservation area designation.',
+    'Confirmation of budget range and funding arrangements for the redesign work.',
+    'Confirmation of target completion date or key milestones.'
+  ]);
+  // An answer that says a fact is not measured yet leaves it open.
+  assert.deepEqual(withoutAnsweredFacts(['Ceiling height and ceiling obstructions for the survey'], [{
+    question: 'Confirm the ceiling',
+    answer: 'Finished floor-to-ceiling height and any ceiling obstructions: Not measured yet'
+  }]), ['Ceiling height and ceiling obstructions for the survey']);
+  // parseDraft applies the same rule to the model's list.
+  const parsed = parseDraft(JSON.stringify({
+    summary: 'Checked earlier answers.', nextAction: 'Set up the project record.',
+    missing: ["Confirmation that 'Test client' is the correct client name", 'Confirmation of budget range'], draft: ''
+  }), { answered });
+  assert.deepEqual(parsed?.missing, ['Confirmation of budget range']);
 });
