@@ -425,7 +425,7 @@ test('the chat prompt, reply save, actions and card render the request workflow'
   assert.match(chatLib, /michael for anything else/);
   assert.match(chatLib, /"fields":\[\] and the Desk starts the task at once/);
   assert.match(chatLib, /Action line instead: \{"question":"<question id from studio\.taskQuestions>"/);
-  assert.match(chatLib, /select\('id,task_id,asked_by,question,asked_at,studio_tasks\(title,status\)'\)/);
+  assert.match(chatLib, /select\('id,task_id,asked_by,question,asked_at,studio_tasks!studio_task_questions_task_id_fkey\(title,status\)'\)/);
   assert.match(chatLib, /parseRobinRequestAction\(parsed\.action\)/);
   assert.match(chatLib, /stageRobinChatRequest\(db, replyId, taggedOwner, request\)/);
   assert.match(chatLib, /stageRobinIntakeRequest\(db, replyId, taggedOwner\)/);

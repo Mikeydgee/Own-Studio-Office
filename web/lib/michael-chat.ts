@@ -110,7 +110,8 @@ async function studioContext() {
     db.from('studio_handoffs').select('from_agent,to_agent,subject').in('status', ['queued', 'accepted']).limit(5),
     db.from('studio_enquiry_feed').select('contact_name,reference,enquiry_type,status')
       .ilike('status', 'new').order('received_at', { ascending: false }).limit(5),
-    db.from('studio_task_questions').select('id,task_id,asked_by,question,asked_at,studio_tasks(title,status)')
+    // Two links join these tables, so name the task link to embed the task.
+    db.from('studio_task_questions').select('id,task_id,asked_by,question,asked_at,studio_tasks!studio_task_questions_task_id_fkey(title,status)')
       .eq('status', 'waiting').order('asked_at', { ascending: true }).limit(5)
   ]);
 
