@@ -180,3 +180,89 @@ test('changing work acceptance or evidence rotates the approval revision without
     }
   } finally { await db.close(); }
 });
+
+test('a chat task that asks for details in a handoff gets a question card and resumes on the answer', async () => {
+  const db = await install();
+  try {
+    const reply = '30000000-0000-4000-8000-000000000001';
+    const source = (await db.query<{ id: string }>(
+      `insert into studio_tasks(title,detail,lane,agent,status,source_ref,draft_sections)
+       values ('Set up the project 30 Clumber Court','Create a new project','Studio','meredith','done',$1,$2) returning id`,
+      [`chat:${reply}`, JSON.stringify({
+        summary: 'New project setup is held for missing facts.', nextAction: 'Ask John for the missing facts.', draft: '',
+        missing: [
+          "Client's full name and contact details (holds up project record creation).",
+          'Full project address including postcode (holds up site verification and planning checks).',
+          "Client's full name and contact details (holds up project record creation).",
+          'Full project address including postcode — holds planning checks.'
+        ]
+      })])).rows[0].id;
+    // The owner who sent the chat message is the card owner.
+    await db.query(`insert into studio_chat_messages(id,author,body,state,owner_user_id)
+      values ($1,'michael','Tell me what you need.','sent',$2)`, [reply, ids.owner]);
+    const relay = (await db.query<{ id: string }>(
+      `insert into studio_tasks(title,detail,lane,agent,status,source_ref)
+       values ('New project setup: 30 Clumber Court','Handoff from Meredith to Michael.','Studio','michael','review','handoff') returning id`
+    )).rows[0].id;
+    await db.query(`insert into studio_handoffs(chain_id,source_task_id,task_id,hop,from_agent,to_agent,subject,message,payload,status)
+      values (gen_random_uuid(),$1,$2,1,'meredith','michael','New project setup: 30 Clumber Court',
+        'Please confirm the client''s full name, full address with postcode, and whether the property is listed or in a conservation area.','{}'::jsonb,'accepted')`,
+      [source, relay]);
+    const message = (await db.query<{ id: string }>(
+      `insert into studio_chat_messages(author,body,state,needs_input,task_id)
+       values ('michael','Meredith''s handoff asks for the client name and address.','sent',true,$1) returning id`, [relay]
+    )).rows[0].id;
+
+    await assume(db, 'service_role');
+    const stage = async (task: string, msg: string) => (await db.query<{ ok: boolean }>(
+      'select studio_stage_handoff_question($1,$2) as ok', [task, msg])).rows[0].ok;
+    assert.equal(await stage(relay, message), true);
+    // A second run for the same note changes nothing.
+    assert.equal(await stage(relay, message), false);
+    const card = (await db.query<{ kind: string; agent: string; title: string; fields: unknown; state: string; task_id: string; question_id: string }>(
+      'select kind,agent,title,fields,state,task_id,question_id from studio_robin_chat_requests where reply_id=$1', [message])).rows[0];
+    assert.equal(card.kind, 'question');
+    assert.equal(card.agent, 'meredith');
+    assert.equal(card.title, 'Set up the project 30 Clumber Court');
+    assert.equal(card.state, 'open');
+    assert.equal(card.task_id, source);
+    assert.deepEqual((card.fields as { key: string; label: string; required: boolean; multiline: boolean }[]).map((f) => [f.key, f.label, f.required, f.multiline]), [
+      ['fact_1', "Client's full name and contact details", true, false],
+      ['fact_2', 'Full project address including postcode', true, false]
+    ]);
+    const question = (await db.query<{ task_id: string; asked_by: string; question: string; status: string }>(
+      'select task_id,asked_by,question,status from studio_task_questions where id=$1', [card.question_id])).rows[0];
+    assert.deepEqual(question, {
+      task_id: source, asked_by: 'meredith', status: 'waiting',
+      question: "Please confirm the client's full name, full address with postcode, and whether the property is listed or in a conservation area."
+    });
+
+    // The owner answers: the task is queued with the question, the relay closes
+    // and the handoff chain is free for the continued task.
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const answer = async () => (await db.query<{ ok: boolean }>(
+      'select studio_answer_and_continue_task($1,$2,$3) as ok',
+      [source, card.question_id, "Client's full name and contact details: Test Client\nFull project address including postcode: 30 Clumber Court"])).rows[0].ok;
+    assert.equal(await answer(), true);
+    assert.equal(await answer(), false);
+    await assume(db, 'service_role');
+    assert.deepEqual((await db.query('select status,result,draft_sections,resume_question_id from studio_tasks where id=$1', [source])).rows, [
+      { status: 'queued', result: null, draft_sections: null, resume_question_id: card.question_id }
+    ]);
+    assert.deepEqual((await db.query(
+      'select q.status as status, r.status as relay_status from studio_task_questions q, studio_tasks r where q.id=$1 and r.id=$2',
+      [card.question_id, relay])).rows, [{ status: 'answered', relay_status: 'done' }]);
+    assert.equal((await db.query<{ completed: boolean }>(
+      "select bool_and(status='completed' and completed_at is not null) as completed from studio_handoffs where source_task_id=$1", [source])).rows[0].completed, true);
+    assert.equal((await db.query<{ id: string }>('select id from studio_claim_task($1)', [source])).rows.length, 1);
+
+    // A closed task that did not start in chat still needs a manual reopen.
+    const closed = (await db.query<{ id: string }>(
+      "insert into studio_tasks(title,detail,lane,agent,status,result) values ('Other','Done work','Studio','pam','done','Closed step') returning id")).rows[0].id;
+    const otherQuestion = (await db.query<{ id: string }>(
+      "insert into studio_task_questions(task_id,asked_by,question) values ($1,'pam','What is the finish?') returning id", [closed])).rows[0].id;
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_answer_and_continue_task($1,$2,$3) as ok', [closed, otherQuestion, 'Oak'])).rows[0].ok, false);
+  } finally { await db.close(); }
+});

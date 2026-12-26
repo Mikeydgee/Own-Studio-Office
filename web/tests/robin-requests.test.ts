@@ -405,15 +405,25 @@ test('the intake form asks for the client details and checks typed answers befor
 });
 
 test('the chat prompt, reply save, actions and card render the request workflow', async () => {
-  const [chatLib, chatActions, card, css, migration, chat, metadata] = await Promise.all([
+  const [chatLib, chatActions, card, css, migration, chat, metadata, worker, handoffQuestion] = await Promise.all([
     readFile(new URL('../lib/michael-chat.ts', import.meta.url), 'utf8'),
     readFile(new URL('../app/michael-chat/actions.ts', import.meta.url), 'utf8'),
     readFile(new URL('../app/michael-chat/request-card.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../app/michael-chat/chat.css', import.meta.url), 'utf8'),
     readFile(new URL('../supabase/migrations/20261226150000_robin_chat_requests.sql', import.meta.url), 'utf8'),
     readFile(new URL('../app/michael-chat/chat.tsx', import.meta.url), 'utf8'),
-    readFile(new URL('../lib/robin-client-email-change.ts', import.meta.url), 'utf8')
+    readFile(new URL('../lib/robin-client-email-change.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/worker.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../supabase/migrations/20261226190000_robin_handoff_question.sql', import.meta.url), 'utf8')
   ]);
+  // A handoff note that lists missing facts becomes a chat question card.
+  assert.match(worker, /studio_stage_handoff_question/);
+  assert.match(worker, /task\.agent === 'michael' && task\.source_ref === 'handoff'/);
+  assert.match(handoffQuestion, /studio_private\.stage_handoff_question/);
+  assert.match(handoffQuestion, /jsonb_build_object\(\s*'key', 'fact_' \|\| field_count/);
+  assert.match(handoffQuestion, /coalesce\(target\.source_ref, ''\) like 'chat:%'/);
+  assert.match(handoffQuestion, /relay\.source_ref = 'handoff'/);
+  assert.match(handoffQuestion, /grant execute on function public\.studio_stage_handoff_question\(uuid, uuid\) to service_role/);
   // The model is told how to route requests and answer waiting questions.
   assert.match(chatLib, /Action: \{"request":\{"agent":"angela"/);
   assert.match(chatLib, /angela for marketing, social posts and campaigns/);

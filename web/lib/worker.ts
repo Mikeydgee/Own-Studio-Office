@@ -214,12 +214,14 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
     .eq('id', task.id).eq('claim_token', task.claim_token).select('id').maybeSingle();
   if (saveError || !saved) throw new Error('Task result could not be recorded');
   let internalDelivered = false;
+  let internalMessageId: string | null = null;
   if (internalMessage) {
     const sent = await deliverInternalMessage(internalMessage.taskId, internalMessage.body)
       .catch(() => ({ id: null, error: true }));
     if (sent.error) console.error('Studio Desk internal message could not reach the chat');
     else {
       internalDelivered = true;
+      internalMessageId = sent.id;
       if (sections) {
         // The words are in the chat now. Keeping the draft on the task would offer
         // an email for a message that is internal, so it is cleared after delivery.
@@ -227,6 +229,18 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
           .update({ draft_sections: { ...sections, draft: '' } }).eq('id', task.id);
         if (clearDraftError) console.error('Studio Desk internal message draft could not be cleared');
       }
+    }
+  }
+  // A handoff note that lists what the asking agent still needs becomes a
+  // question card in the chat. The answer resumes that chat task.
+  if (internalMessageId && task.agent === 'michael' && task.source_ref === 'handoff') {
+    try {
+      const { error: cardError } = await db.rpc('studio_stage_handoff_question', {
+        p_task: task.id, p_message: internalMessageId
+      });
+      if (cardError) console.error('Studio Desk handoff question card could not be stored');
+    } catch {
+      console.error('Studio Desk handoff question card could not be stored');
     }
   }
   let handoffError: unknown = null;
