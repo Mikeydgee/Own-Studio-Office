@@ -3,10 +3,19 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ArrowUpRight, LogOut, Menu, Search, X } from 'lucide-react';
+import {
+  ArrowUpRight, BriefcaseBusiness, CalendarDays, ListTodo, LogOut, Menu, Search, Users, X, type LucideIcon
+} from 'lucide-react';
 import { signOut } from '../auth-actions';
 import type { DaybookNav, DaybookPrimaryKey } from './app-nav';
 import { AppSearch } from './AppSearch';
+
+const MOBILE_ICONS: Partial<Record<DaybookPrimaryKey, LucideIcon>> = {
+  today: CalendarDays,
+  work: ListTodo,
+  projects: BriefcaseBusiness,
+  clients: Users
+};
 
 function emailName(email?: string) {
   if (!email) return null;
@@ -171,13 +180,17 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, children
     {quickAdd}
 
     <nav className="db-bottom-nav" aria-label="Primary mobile">
-      {nav.mobile.map((item) => <Link
-        key={item.key}
-        href={item.href}
-        aria-current={bottomActive(item.key) ? 'page' : undefined}
-      >
-        <span>{item.label}</span>
-      </Link>)}
+      {nav.mobile.map((item) => {
+        const Icon = MOBILE_ICONS[item.key];
+        return <Link
+          key={item.key}
+          href={item.href}
+          aria-current={bottomActive(item.key) ? 'page' : undefined}
+        >
+          {Icon && <Icon size={19} strokeWidth={1.65} aria-hidden="true" />}
+          <span>{item.label}</span>
+        </Link>;
+      })}
       <button
         ref={moreButtonRef}
         type="button"
@@ -187,7 +200,7 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, children
         aria-current={bottomActive('money') || bottomActive('studio') ? 'page' : undefined}
         onClick={() => setMoreOpen(true)}
       >
-        <Menu size={18} strokeWidth={1.65} aria-hidden="true" />
+        <Menu size={19} strokeWidth={1.65} aria-hidden="true" />
         <span>More</span>
       </button>
     </nav>
