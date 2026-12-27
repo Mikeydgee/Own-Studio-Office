@@ -11,7 +11,7 @@ import type { StudioEvent } from '../task-history';
 import type { TaskAuditPage } from '../task-decision-history';
 
 /** The complete task row the review panel needs. */
-export const TASK_FULL_SELECT = 'id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,mailbox_id,reopen_reason,created_at,project_id,context_project_id,approval_revision,context_criteria_needs_redraft';
+export const TASK_FULL_SELECT = 'id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,mailbox_id,reopen_reason,created_at,project_id,context_project_id,approval_revision,context_criteria_needs_redraft,confirmed_facts';
 
 export interface TaskReviewData {
   mail?: Mail;

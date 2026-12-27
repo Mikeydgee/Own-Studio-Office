@@ -8,6 +8,7 @@ import {
   type Field, type Project, type ProjectActivity, type ProjectReview
 } from '../../lib/project';
 import type { Enquiry } from '../../lib/studio';
+import type { TaskProjectPrefill } from '../../lib/task-project-facts';
 import { projectImageSrc } from '../../lib/project-image';
 import { recordedStageMarker } from './project-context-data';
 import { ProjectCarousel, type ProjectCardItem } from './project-carousel';
@@ -34,7 +35,8 @@ const notices: Record<string, string> = {
   changed: 'The project changed while you were working. Review the latest details and try again.',
   invalid: 'Check the fields, dates and lengths before continuing.',
   failed: 'The project could not be saved.',
-  source: 'The source enquiry could not be opened.',
+  'source': 'The source enquiry could not be opened.',
+  'task-missing': 'The task could not be opened, so the form is not filled from its facts.',
   'source-changed': 'Review and confirm the current enquiry details before creating the project. The source may have changed.',
   'intake-held': 'The verified intake could not be saved. Check for an existing project before retrying.',
   'intake-existing': 'A project already exists for this enquiry. The existing project was opened without creating a duplicate.',
@@ -88,25 +90,43 @@ export function ProjectIndex({ rows, preview, unavailable, notice, owner = true 
   </>;
 }
 
-export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry | null; model: boolean; notice?: string }) {
-  const initialType = projectTypeFromEnquiry(enquiry?.enquiry_type);
-  const typeNeedsSelection = Boolean(enquiry && !initialType);
+export function NewProjectForm({ enquiry, model, notice, task }: {
+  enquiry?: Enquiry | null; model: boolean; notice?: string;
+  task?: { id: string; title: string; prefill: TaskProjectPrefill } | null;
+}) {
+  const fromTask = task ?? null;
+  const initialType = fromTask?.prefill.project_type || projectTypeFromEnquiry(enquiry?.enquiry_type);
+  const typeNeedsSelection = Boolean(enquiry && !fromTask && !initialType);
   return <>
     <header className="page-heading"><div>
       <Link className="text-link project-return" href="/projects"><ArrowLeft size={15} aria-hidden /> Projects</Link>
       <h1>New project<span className="period" aria-hidden="true" /></h1>
-      <p>{enquiry ? `From enquiry ${enquiry.reference}. Review the brief before creating the project.` : 'Start with a project title, type and the brief you want Holly Daze to review.'}</p>
+      <p>{fromTask ? `From the task “${fromTask.title}” and the answers John confirmed. Check the details before you create the project.`
+        : enquiry ? `From enquiry ${enquiry.reference}. Review the brief before creating the project.`
+          : 'Start with a project title, type and the brief you want Holly Daze to review.'}</p>
     </div></header>
     <ProjectNotice notice={notice} />
     <section className="panel work-form">
       <div className="panel-heading"><h2>Project brief</h2></div>
       <form className="stack" action={createProject}>
-        {enquiry && <>
+        {fromTask && <input type="hidden" name="task" value={fromTask.id} />}
+        {fromTask && <section className="stack" aria-label="Confirmed facts from the task">
+          <div className="review-message-head">
+            <p className="eyebrow">Confirmed facts from John</p>
+            <Link className="text-link" href={`/work?task=${fromTask.id}#review`}>Open the task</Link>
+          </div>
+          {fromTask.prefill.facts.length
+            ? <dl className="proposal-list">{fromTask.prefill.facts.map((fact, index) => <div key={index}>
+              <dt>{fact.label}</dt><dd>{fact.value}</dd>
+            </div>)}</dl>
+            : <p className="muted">This task has no confirmed answers yet.</p>}
+        </section>}
+        {enquiry && !fromTask && <>
           <input type="hidden" name="enquiry" value={enquiry.id} />
           <input type="hidden" name="source_fingerprint" value={enquiryIntakeFingerprint(enquiry)} />
           <label className="checkbox"><input name="confirm_source" type="checkbox" required value="yes" /> I checked the source enquiry reference and brief.</label>
         </>}
-        <label>Project title<input name="title" required maxLength={160} /></label>
+        <label>Project title<input name="title" required maxLength={160} defaultValue={fromTask?.prefill.title ?? ''} /></label>
         <div className="form-grid">
           <div>
             <label>Project type<select name="project_type" required defaultValue={initialType}
@@ -116,14 +136,16 @@ export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry |
             </select></label>
             {typeNeedsSelection && <p className="muted" id="project-type-source-hint">The enquiry does not specify one project type. Choose the correct type before saving.</p>}
           </div>
-          <label>Client<input name="client_name" maxLength={160} defaultValue={enquiry?.contact_name ?? ''} /></label>
-          <label>Client company<input name="client_company" maxLength={160} defaultValue={enquiry?.company ?? ''} /></label>
+          <label>Client<input name="client_name" maxLength={160} defaultValue={fromTask ? fromTask.prefill.client_name : enquiry?.contact_name ?? ''} /></label>
+          <label>Client company<input name="client_company" maxLength={160} defaultValue={fromTask ? fromTask.prefill.client_company : enquiry?.company ?? ''} /></label>
+          <label>Location<input name="location" maxLength={200} defaultValue={fromTask?.prefill.location ?? ''} placeholder="Town, postcode or full address" /></label>
         </div>
-        <label>Brief<textarea name="source_brief" maxLength={8000} rows={7} defaultValue={enquiry?.brief?.slice(0, 8000) ?? ''} /></label>
+        <label>About the project<textarea name="description" maxLength={2000} rows={3} defaultValue={fromTask?.prefill.description ?? ''} /></label>
+        <label>Brief<textarea name="source_brief" maxLength={8000} rows={7} defaultValue={fromTask ? fromTask.prefill.source_brief : enquiry?.brief?.slice(0, 8000) ?? ''} /></label>
         <label>Project photo (optional)<input name="image" type="file" accept="image/jpeg,image/png,image/webp" /></label>
         <p className="muted">JPG, PNG or WebP, up to 8 MB. You can also add or change this photo later.</p>
         {model && <label className="checkbox"><input type="checkbox" name="ask_supervisor" value="yes" defaultChecked /> Ask Holly Daze to review this brief</label>}
-        <button className="button">Create project</button>
+        <button className="button">{fromTask ? 'Create project record' : 'Create project'}</button>
       </form>
     </section>
   </>;

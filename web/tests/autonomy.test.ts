@@ -438,3 +438,145 @@ test('a continued chat task that needs nothing more posts its outcome in the cha
     assert.equal(await post(task, null), null);
   } finally { await db.close(); }
 });
+
+test('a question card answer saves one confirmed fact for each field on the task', async () => {
+  const db = await install();
+  try {
+    const reply = '60000000-0000-4000-8000-000000000001';
+    await db.query(`insert into studio_chat_messages(id,author,body,state,owner_user_id)
+      values ($1,'michael','Tell me what you need.','sent',$2)`, [reply, ids.owner]);
+    const task = (await db.query<{ id: string }>(
+      `insert into studio_tasks(title,detail,lane,agent,status,source_ref,draft_sections)
+       values ('Set up the project 30 Clumber Court','Create a new project','Studio','meredith','review',$1,$2) returning id`,
+      [`chat:${reply}`, JSON.stringify({ summary: 'Needs details.', nextAction: 'Ask John.', draft: '', missing: [
+        'Full project address including postcode — holds up the project record.',
+        "Client's full name and contact details — holds up the project record."
+      ] })])).rows[0].id;
+    await assume(db, 'service_role');
+    const stage = async () => (await db.query<{ id: string | null }>(
+      'select studio_stage_chat_task_question($1,$2,$3,$4) as id',
+      [task, null, 'John, I need two details.', 'Meredith needs more details before this task can continue.'])).rows[0].id;
+    const message = await stage();
+    assert.ok(message);
+    const questionOf = async (replyId: string) => (await db.query<{ question_id: string }>(
+      'select question_id from studio_robin_chat_requests where reply_id=$1', [replyId])).rows[0].question_id;
+    const firstQuestion = await questionOf(message!);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    const answer = async (question: string, text: string) => (await db.query<{ ok: boolean }>(
+      'select studio_answer_and_continue_task($1,$2,$3) as ok', [task, question, text])).rows[0].ok;
+    assert.equal(await answer(firstQuestion,
+      "Full project address including postcode: 30 Clumber Court, The Park Estate, Nottingham NG1 5AA\nClient's full name and contact details: Test Client — test.client@example.com"), true);
+    await assume(db, 'service_role');
+    type Fact = { label: string; value: string; question_id: string; confirmed_at: string };
+    const factsOf = async (taskId: string) => (await db.query<{ confirmed_facts: Fact[] }>(
+      'select confirmed_facts from studio_tasks where id=$1', [taskId])).rows[0].confirmed_facts;
+    const firstFacts = await factsOf(task!);
+    assert.deepEqual(firstFacts.map(({ label, value, question_id }) => ({ label, value, question_id })), [
+      { label: 'Full project address including postcode', value: '30 Clumber Court, The Park Estate, Nottingham NG1 5AA', question_id: firstQuestion },
+      { label: "Client's full name and contact details", value: 'Test Client — test.client@example.com', question_id: firstQuestion }
+    ]);
+    assert.ok(firstFacts.every((fact) => typeof fact.confirmed_at === 'string' && fact.confirmed_at.length > 0));
+
+    // The answer queued the task and cleared its draft, not its facts.
+    assert.deepEqual((await db.query('select status,resume_question_id,draft_sections from studio_tasks where id=$1', [task])).rows,
+      [{ status: 'queued', resume_question_id: firstQuestion, draft_sections: null }]);
+
+    // A second card replaces the address value and keeps the list without a duplicate label.
+    await db.query('update studio_tasks set status=$2, draft_sections=$3 where id=$1', [task, 'review', JSON.stringify({
+      summary: 'Needs one correction.', nextAction: 'Ask John.', draft: '', missing: ['Full project address including postcode']
+    })]);
+    const next = await stage();
+    assert.ok(next);
+    const nextQuestion = await questionOf(next!);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal(await answer(nextQuestion, 'Full project address including postcode: 30 Clumber Court, The Park Estate, Nottingham NG1 5AA, United Kingdom'), true);
+    await assume(db, 'service_role');
+    assert.deepEqual((await factsOf(task!)).map(({ label, value, question_id }) => ({ label, value, question_id })), [
+      { label: "Client's full name and contact details", value: 'Test Client — test.client@example.com', question_id: firstQuestion },
+      { label: 'Full project address including postcode', value: '30 Clumber Court, The Park Estate, Nottingham NG1 5AA, United Kingdom', question_id: nextQuestion }
+    ]);
+  } finally { await db.close(); }
+});
+
+test('a plain answer box adds no fact, and a saved answer without continuing still keeps card facts', async () => {
+  const db = await install();
+  try {
+    await assume(db, 'service_role');
+    const task = (await db.query<{ id: string }>(
+      "insert into studio_tasks(title,detail,lane,agent,status) values ('Kitchen measurements','Check the kitchen','Home','pam','review') returning id")).rows[0].id;
+    const reply = '60000000-0000-4000-8000-000000000002';
+    await db.query(`insert into studio_chat_messages(id,author,body,state,owner_user_id)
+      values ($1,'michael','Which finish?','sent',$2)`, [reply, ids.owner]);
+    const plainQuestion = (await db.query<{ id: string }>(
+      "insert into studio_task_questions(task_id,asked_by,question) values ($1,'pam','What is the finish?') returning id", [task])).rows[0].id;
+    await db.query(`insert into studio_robin_chat_requests
+      (reply_id,owner_id,kind,agent,title,fields,state,task_id,question_id)
+      values ($1,$2,'question','pam','Kitchen measurements',$3,'open',$4,$5)`,
+      [reply, ids.owner, JSON.stringify([{ key: 'answer', label: 'Your answer', required: true, multiline: true }]), task, plainQuestion]);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>('select studio_answer_task_question($1,$2) as ok', [plainQuestion, '2.6 m'])).rows[0].ok, true);
+    await assume(db, 'service_role');
+    assert.deepEqual((await db.query('select confirmed_facts from studio_tasks where id=$1', [task])).rows, [{ confirmed_facts: [] }]);
+
+    // A card with fact fields on a task with a project saves its facts with the answer.
+    const project = (await db.query<{ id: string }>(
+      "insert into studio_projects(title,project_type) values ('Kitchen','Residential') returning id")).rows[0].id;
+    await db.query('update studio_tasks set project_id=$2 where id=$1', [task, project]);
+    const cardQuestion = (await db.query<{ id: string }>(
+      "insert into studio_task_questions(task_id,asked_by,question) values ($1,'pam','Tell me the scope.') returning id", [task])).rows[0].id;
+    const reply2 = '60000000-0000-4000-8000-000000000003';
+    await db.query(`insert into studio_chat_messages(id,author,body,state,owner_user_id)
+      values ($1,'michael','Tell me the scope.','sent',$2)`, [reply2, ids.owner]);
+    await db.query(`insert into studio_robin_chat_requests
+      (reply_id,owner_id,kind,agent,title,fields,state,task_id,question_id)
+      values ($1,$2,'question','pam','Kitchen measurements',$3,'open',$4,$5)`,
+      [reply2, ids.owner, JSON.stringify([
+        { key: 'fact_1', label: 'Scope of the work', required: true, multiline: false },
+        { key: 'fact_2', label: 'Rooms in scope', required: true, multiline: false }
+      ]), task, cardQuestion]);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>('select studio_answer_task_question($1,$2) as ok',
+      [cardQuestion, 'Scope of the work: Full kitchen redesign\nRooms in scope: Kitchen\nDining room'])).rows[0].ok, true);
+    await assume(db, 'service_role');
+    assert.deepEqual((await db.query<{ confirmed_facts: { label: string; value: string }[] }>(
+      'select confirmed_facts from studio_tasks where id=$1', [task])).rows[0].confirmed_facts.map(({ label, value }) => ({ label, value })), [
+      { label: 'Scope of the work', value: 'Full kitchen redesign' },
+      { label: 'Rooms in scope', value: 'Kitchen\nDining room' }
+    ]);
+  } finally { await db.close(); }
+});
+
+test('answered cards saved before the facts column fill the task facts once', async () => {
+  const db = await install('20261227090000_task_confirmed_facts.sql');
+  try {
+    const reply = '60000000-0000-4000-8000-000000000004';
+    await db.query(`insert into studio_chat_messages(id,author,body,state,owner_user_id)
+      values ($1,'michael','A question card was answered here.','sent',$2)`, [reply, ids.owner]);
+    const task = (await db.query<{ id: string }>(
+      "insert into studio_tasks(title,detail,lane,agent,status,source_ref) values ('Set up the project','Create a new project','Studio','meredith','review',$1) returning id",
+      [`chat:${reply}`])).rows[0].id;
+    const question = (await db.query<{ id: string }>(
+      `insert into studio_task_questions(task_id,asked_by,question,status,answer,answered_at)
+       values ($1,'meredith','More details are needed.','answered',$2,'2026-12-26T18:30:00Z') returning id`,
+      [task, 'Full project address including postcode: 30 Clumber Court\nClient\'s full name and contact details: Test Client — test.client@example.com'])).rows[0].id;
+    await db.query(`insert into studio_robin_chat_requests
+      (reply_id,owner_id,kind,agent,title,fields,state,task_id,question_id)
+      values ($1,$2,'question','meredith','Set up the project',$3,'submitted',$4,$5)`,
+      [reply, ids.owner, JSON.stringify([
+        { key: 'fact_1', label: 'Full project address including postcode', required: true, multiline: false },
+        { key: 'fact_2', label: "Client's full name and contact details", required: true, multiline: false }
+      ]), task, question]);
+    await db.exec(await readFile(new URL('../supabase/migrations/20261227090000_task_confirmed_facts.sql', import.meta.url), 'utf8'));
+    const saved = (await db.query<{ confirmed_facts: { label: string; value: string; question_id: string; confirmed_at: string }[] }>(
+      'select confirmed_facts from studio_tasks where id=$1', [task])).rows[0].confirmed_facts;
+    assert.deepEqual(saved.map(({ label, value, question_id }) => ({ label, value, question_id })), [
+      { label: 'Full project address including postcode', value: '30 Clumber Court', question_id: question },
+      { label: "Client's full name and contact details", value: 'Test Client — test.client@example.com', question_id: question }
+    ]);
+    assert.ok(saved.every((fact) => fact.confirmed_at.startsWith('2026-12-26')));
+    // A member can read the facts with the task, but cannot write them directly.
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ confirmed_facts: unknown[] }>('select confirmed_facts from studio_tasks where id=$1', [task])).rows[0].confirmed_facts.length, 2);
+    await assert.rejects(db.query("update studio_tasks set confirmed_facts='[]'::jsonb where id=$1", [task]), /permission denied/);
+  } finally { await db.close(); }
+});

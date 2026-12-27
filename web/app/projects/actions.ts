@@ -29,11 +29,18 @@ export async function createProject(form: FormData) {
   const project_type = value(form, 'project_type') as Project['project_type'];
   const source_brief = value(form, 'source_brief') || null;
   const enquiryId = value(form, 'enquiry');
+  const taskId = value(form, 'task');
+  const fromTask = taskId && isEnquiryId(taskId) ? taskId : null;
   const client_name = value(form, 'client_name') || null;
   const client_company = value(form, 'client_company') || null;
-  if (!title || title.length > 160 || !projectTypes.includes(project_type) || (source_brief?.length ?? 0) > 8000
-      || (client_name?.length ?? 0) > 160 || (client_company?.length ?? 0) > 160 || (enquiryId && !isEnquiryId(enquiryId))) {
-    redirect(isEnquiryId(enquiryId) ? `/projects/new?enquiry=${enquiryId}&notice=invalid` : '/projects/new?notice=invalid');
+  const location = value(form, 'location') || null;
+  const description = value(form, 'description') || null;
+  const formUrl = (notice: string) => fromTask ? `/projects/new?task=${fromTask}&notice=${notice}`
+    : isEnquiryId(enquiryId) ? `/projects/new?enquiry=${enquiryId}&notice=${notice}` : `/projects/new?notice=${notice}`;
+  if ((taskId && !fromTask) || !title || title.length > 160 || !projectTypes.includes(project_type) || (source_brief?.length ?? 0) > 8000
+      || (client_name?.length ?? 0) > 160 || (client_company?.length ?? 0) > 160
+      || (location?.length ?? 0) > 200 || (description?.length ?? 0) > 2000 || (enquiryId && !isEnquiryId(enquiryId))) {
+    redirect(formUrl('invalid'));
   }
 
   let id: string;
@@ -54,9 +61,9 @@ export async function createProject(form: FormData) {
     id = result.data.project_id;
   } else {
     const { data, error } = await db.from('studio_projects').insert({
-      title, project_type, source_brief, client_name, client_company
+      title, project_type, source_brief, client_name, client_company, location, description
     }).select('id').single();
-    if (error || !data) redirect('/projects/new?notice=failed');
+    if (error || !data) redirect(formUrl('failed'));
     id = data.id;
   }
 

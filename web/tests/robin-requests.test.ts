@@ -504,3 +504,38 @@ test('the chat prompt, reply save, actions and card render the request workflow'
   assert.match(migration, /grant select \(reply_id, kind, agent, title, detail, lane, fields, state, resolution,/);
   assert.doesNotMatch(migration, /grant (?:insert|update|delete)[^;]*on public\.studio_robin_chat_requests to authenticated/);
 });
+
+test('confirmed card facts stay on the task and fill the new-project form', async () => {
+  const [factsMigration, projectActions, projectViews, projectNew, taskReview, factsLib, reviewData] = await Promise.all([
+    readFile(new URL('../supabase/migrations/20261227090000_task_confirmed_facts.sql', import.meta.url), 'utf8'),
+    readFile(new URL('../app/projects/actions.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../app/projects/views.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/projects/new/page.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/task-review.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/task-project-facts.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../app/work/review-data.ts', import.meta.url), 'utf8')
+  ]);
+  // The answer stores one fact per card field on the task, with the card labels.
+  assert.match(factsMigration, /add column confirmed_facts jsonb not null default '\[\]'::jsonb/);
+  assert.match(factsMigration, /create function studio_private\.answer_card_facts\(p_fields jsonb, p_answer text\)/);
+  assert.match(factsMigration, /coalesce\(p_fields -> 0 ->> 'key', ''\) = 'answer'/);
+  assert.match(factsMigration, /create function studio_private\.merge_confirmed_facts\(/);
+  assert.match(factsMigration, /create or replace function studio_private\.answer_task_question\(target uuid, answer text\)/);
+  assert.match(factsMigration, /set confirmed_facts = studio_private\.merge_confirmed_facts\(confirmed_facts, target, answered_time, new_facts\)/);
+  assert.match(factsMigration, /where r\.question_id = target and r\.kind = 'question'/);
+  assert.match(factsMigration, /grant insert \(location, description\) on public\.studio_projects to authenticated/);
+  // The task page shows the facts and links to the pre-filled project form.
+  assert.match(reviewData, /context_criteria_needs_redraft,confirmed_facts'/);
+  assert.match(taskReview, /parseTaskFacts\(task\.confirmed_facts\)/);
+  assert.match(taskReview, /href=\{\`\/projects\/new\?task=\$\{task\.id\}\`\}/);
+  // The new-project form starts from the facts and saves the address, client and scope.
+  assert.match(projectNew, /parseTaskFacts\(data\.confirmed_facts\)/);
+  assert.match(projectNew, /taskProjectPrefill\(/);
+  assert.match(projectViews, /name="task" value=\{fromTask\.id\}/);
+  assert.match(projectViews, /name="location"/);
+  assert.match(projectViews, /name="description"/);
+  assert.match(projectViews, /Confirmed facts from John/);
+  assert.match(projectActions, /const location = value\(form, 'location'\) \|\| null/);
+  assert.match(projectActions, /title, project_type, source_brief, client_name, client_company, location, description/);
+  assert.match(factsLib, /export function taskProjectPrefill\(/);
+});

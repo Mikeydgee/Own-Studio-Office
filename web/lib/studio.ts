@@ -17,6 +17,14 @@ export const taskStatusLabel: Record<Status, string> = {
   queued: 'In queue', running: 'In progress', review: 'Needs review', done: 'Complete', failed: 'Check needed'
 };
 
+/** One fact John confirmed in a question card answer, kept on the task. */
+export interface TaskFact {
+  label: string;
+  value: string;
+  question_id?: string | null;
+  confirmed_at?: string | null;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -29,6 +37,7 @@ export interface Task {
   draft_sections?: StudioDraft | null;
   source_ref: string | null;
   source_email: string | null;
+  confirmed_facts?: TaskFact[] | null;
   inbound_message_id?: string | null;
   mailbox_id?: string | null;
   reopen_reason?: string | null;

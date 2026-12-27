@@ -9,6 +9,7 @@ import { projectForTaskHistory, taskHandoffPresentation } from '../lib/task-deci
 import { HandoffPanel } from './handoffs/panel';
 import { isAgent, type Handoff, type HandoffMapTasks } from '../lib/handoffs';
 import { taskQuestionBlocked, type TaskQuestion } from '../lib/task-questions';
+import { parseTaskFacts } from '../lib/task-project-facts';
 import { TaskQuestionPanel } from './task-question-panel';
 import { TaskPlanningActions } from './task-planning-actions';
 import { TaskStateActions } from './task-state-actions';
@@ -31,6 +32,7 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
   const waiting = taskQuestionBlocked(taskQuestion);
   const internal = isInternalTask(task);
   const draft = task.draft_sections?.draft?.trim() ?? '';
+  const confirmedFacts = parseTaskFacts(task.confirmed_facts);
   const visibleMail = owner ? mail : undefined;
   const decision = taskReviewDecision(task, visibleMail, waiting, internal);
   const liveHandoffs = handoffs.filter((row) => taskHandoffPresentation(row).live);
@@ -103,6 +105,10 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
             {assumption.statement}. Check: {assumption.verify}. Revisit: {assumption.affects}.
           </li>)}</ul></dd>
         </div>}
+        {confirmedFacts.length > 0 && <div>
+          <dt>Confirmed facts from John</dt>
+          <dd><ul>{confirmedFacts.map((fact, index) => <li key={index}>{fact.label}: {fact.value}</li>)}</ul></dd>
+        </div>}
         <div><dt>Summary</dt><dd className="prose">{task.draft_sections.summary}</dd></div>
         <div><dt>Recommended next action</dt><dd className="prose">{task.draft_sections.nextAction}</dd></div>
       </dl> : task.result ? <p className="prose">{task.result}</p> :
@@ -122,6 +128,9 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
         </details>}
         {task.project_id && <Link className="text-link" href={`/projects/${task.project_id}#supervisor`}>Open project review</Link>}
         {task.reopen_reason && <p className="prose">Reopened · {task.reopen_reason}</p>}
+        {confirmedFacts.length > 0 && !task.project_id && <p>
+          <Link className="text-link" href={`/projects/new?task=${task.id}`}>Create project record from these facts</Link>
+        </p>}
         <TaskQuestionPanel task={task} question={taskQuestion} owner={owner} />
         <HandoffPanel task={task} handoffs={liveHandoffs} tasks={liveHandoffTasks} questions={taskQuestion ? [taskQuestion] : []} owner={owner} />
         <TaskWorkContext taskId={task.id} model={model} hasMail={Boolean(mail)} activeMail={mail?.status === 'queued' || mail?.status === 'sending'} waiting={waiting} />
