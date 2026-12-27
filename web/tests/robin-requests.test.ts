@@ -501,6 +501,12 @@ test('the chat prompt, reply save, actions and card render the request workflow'
   assert.match(chatLib, /When John says "try again" or points back, use the request from the earlier message he means/);
   assert.match(chatLib, /Action line instead: \{"question":"<question id from studio\.taskQuestions>"/);
   assert.match(chatLib, /select\('id,task_id,asked_by,question,asked_at,studio_tasks!studio_task_questions_task_id_fkey\(title,status\)'\)/);
+  // Robin sees the real task state and never claims a task needs input without a waiting question.
+  assert.match(chatLib, /select\('id,title,agent,lane,due_at,draft_sections,project_id,confirmed_facts'\)/);
+  assert.match(chatLib, /waitingQuestion: waitingTaskIds\.has\(row\.id\), missing, confirmedFacts: facts,/);
+  assert.match(chatLib, /A task needs input from John only when studio\.taskQuestions has a waiting question for that task/);
+  assert.match(chatLib, /Never ask again for a fact already in that task's confirmedFacts/);
+  assert.match(chatLib, /Never add a choice that offers to answer questions for a task unless studio\.taskQuestions has a waiting question for that task/);
   assert.match(chatLib, /parseRobinRequestAction\(parsed\.action\)/);
   assert.match(chatLib, /stageRobinChatRequest\(db, replyId, taggedOwner, request\)/);
   assert.match(chatLib, /stageRobinIntakeRequest\(db, replyId, taggedOwner\)/);

@@ -98,7 +98,7 @@ async function studioContext() {
   const db = systemClient();
   const today = londonTime().date;
   const [review, running, questions, followups, decisions, documents, templates, site, handoffs, enquiries, taskQuestions] = await Promise.all([
-    db.from('studio_tasks').select('id,title,agent,lane,due_at').eq('status', 'review')
+    db.from('studio_tasks').select('id,title,agent,lane,due_at,draft_sections,project_id,confirmed_facts').eq('status', 'review')
       .order('due_at', { ascending: true, nullsFirst: false }).limit(6),
     db.from('studio_tasks').select('title,agent,status').in('status', ['running', 'queued', 'failed']).limit(8),
     db.from('studio_questions').select('question,category').eq('status', 'waiting').limit(5),
@@ -115,9 +115,39 @@ async function studioContext() {
       .eq('status', 'waiting').order('asked_at', { ascending: true }).limit(5)
   ]);
 
+  // A review task shows John's real next step: a waiting task question, the
+  // blocking facts still missing, the facts already confirmed, or a ready
+  // project record. This stops Robin from asking again for a fact John gave.
+  const waitingTaskIds = new Set((taskQuestions.data ?? [])
+    .map((row: { task_id?: unknown }) => typeof row.task_id === 'string' ? row.task_id : ''));
+  const reviewTasks = ((review.data ?? []) as {
+    id: string; title: string; agent: string; lane: string; due_at: string | null;
+    draft_sections: { missing?: unknown } | null; project_id: string | null; confirmed_facts: unknown;
+  }[]).map((row) => {
+    const missing = Array.isArray(row.draft_sections?.missing)
+      ? row.draft_sections.missing
+        .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        .map((item) => item.trim().slice(0, 200)).slice(0, 8)
+      : [];
+    const facts = Array.isArray(row.confirmed_facts)
+      ? row.confirmed_facts.flatMap((item) => {
+        if (!item || typeof item !== 'object') return [];
+        const fact = item as { label?: unknown; value?: unknown };
+        const label = typeof fact.label === 'string' ? fact.label.trim() : '';
+        const value = typeof fact.value === 'string' ? fact.value.trim() : '';
+        return label && value ? [`${label.slice(0, 120)}: ${value.slice(0, 200)}`] : [];
+      }).slice(-12)
+      : [];
+    return {
+      id: row.id, title: row.title, agent: row.agent, lane: row.lane, dueAt: row.due_at,
+      waitingQuestion: waitingTaskIds.has(row.id), missing, confirmedFacts: facts,
+      hasProjectRecord: Boolean(row.project_id)
+    };
+  });
+
   return {
     today,
-    review: review.data ?? [],
+    review: reviewTasks,
     running: running.data ?? [],
     questions: questions.data ?? [],
     followups: followups.data ?? [],
@@ -149,7 +179,7 @@ ${robinClientEmailChangeFlag(process.env.STUDIO_ROBIN_CLIENT_EMAIL_CHANGE_ENABLE
   ? 'For a client contact email change, Robin chat can prepare a preview in General workspace. Ask for one message like “Change the email for Alex Smith to new@example.com” with the exact name and new address. Only the owner can apply it using Confirm email change on the review card. Never infer details from memory or claim a preview, change or invitation from chat text.'
   : 'Do not offer client email changes in chat.'}
 Name the Desk screen or task only when John must open it himself. Do not repeat the question back.
-A task question means a desk is waiting on John through you. Never answer it yourself. When studio.taskQuestions has a question, say who is waiting and show the question Action line below so John can answer in the chat.
+A task question means a desk is waiting on John through you. Never answer it yourself. When studio.taskQuestions has a question, say who is waiting and show the question Action line below so John can answer in the chat. A task needs input from John only when studio.taskQuestions has a waiting question for that task (review[].waitingQuestion is true). Never say a project or task is waiting for John, and never tell him to answer below, unless such a waiting question exists. Never ask again for a fact already in that task's confirmedFacts. When a review task has no waiting question and no missing facts, say plainly that nothing is blocking it. When it has confirmed facts and no project record, say the project record can be created from those facts on the task.
 
 After your message, add hidden lines. John never sees these lines.
 Only add a Memory line when John gives a new fact that is not already in memory.
@@ -166,7 +196,7 @@ When a desk is waiting on a task question in studio.taskQuestions, add one Actio
 When a decision is due, add one Action line with JSON. Use only ids that appear in studio.review or studio.documentsWaiting.
 Action: {"draft":"<task id from studio.review>"} shows John that written draft in the chat with Approve, Edit draft and later buttons.
 Action: {"document":"<document id from studio.documentsWaiting>"} shows John that document waiting for review in the chat with Approve, Edit draft and later buttons.
-Action: {"choices":["first option","second option"]} shows your options as buttons, plus a Do something else box. Keep each choice short, in the words John would say. Use ["Yes","No"] for a yes or no question.
+Action: {"choices":["first option","second option"]} shows your options as buttons, plus a Do something else box. Keep each choice short, in the words John would say. Use ["Yes","No"] for a yes or no question. Never add a choice that offers to answer questions for a task unless studio.taskQuestions has a waiting question for that task.
 You may add choices beside a draft or document. If John asks to check, review or approve a draft or a document, use the matching Action line with that id. Add an Action line only when a real decision is due and your message asks John to decide. Never invent an id or offer a decision the studio facts do not support. Omit the Action line when no decision is due.
 Put nothing after these lines.`; }
 
