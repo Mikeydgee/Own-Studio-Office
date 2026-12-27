@@ -635,6 +635,78 @@ test('chat task follow-ups close answered cards, count rounds, add the next step
   } finally { await db.close(); }
 });
 
+test('a held chat task asks for checks, a ready draft gets a decision card, and a campaign gets no project next step', async () => {
+  const db = await install();
+  try {
+    const heldReply = '80000000-0000-4000-8000-000000000001';
+    const draftReply = '80000000-0000-4000-8000-000000000002';
+    const campaignReply = '80000000-0000-4000-8000-000000000003';
+    await db.query(`insert into studio_chat_messages(id,author,body,state,owner_user_id)
+      values ($1,'owner','Plan a campaign','sent',$4),($2,'owner','Draft a reply','sent',$4),($3,'owner','Plan a campaign','sent',$4)`,
+      [heldReply, draftReply, campaignReply, ids.owner]);
+
+    // A held task with no missing list falls back to its assumptions' checks.
+    const held = (await db.query<{ id: string }>(
+      `insert into studio_tasks(title,detail,lane,agent,status,source_ref,draft_sections)
+       values ('Plan a social media campaign for our new kitchen offer','Plan a campaign.','Studio','angela','review',$1,$2) returning id`,
+      [`chat:${heldReply}`, JSON.stringify({
+        summary: 'The campaign is held for checks.', nextAction: 'Confirm the offer details.', draft: '', missing: [],
+        heldForVerification: true,
+        assumptions: [
+          { statement: 'Organic only', verify: 'Confirm organic-only and that email is dropped', affects: 'Channel' },
+          { statement: 'Fee not set', verify: 'Get the fixed fee and inclusions from John', affects: 'Posts' }
+        ]
+      })])).rows[0].id;
+    await assume(db, 'service_role');
+    const heldNote = (await db.query<{ id: string | null }>(
+      'select studio_stage_chat_task_question($1,null,null,null) as id', [held])).rows[0].id;
+    assert.ok(heldNote);
+    assert.deepEqual((await db.query('select author,needs_input from studio_chat_messages where id=$1', [heldNote])).rows,
+      [{ author: 'michael', needs_input: true }]);
+    const heldCard = (await db.query<{ kind: string; agent: string; fields: { key: string; label: string }[]; question_id: string; state: string }>(
+      'select kind,agent,fields,question_id,state from studio_robin_chat_requests where reply_id=$1', [heldNote])).rows[0];
+    assert.equal(heldCard.kind, 'question');
+    assert.equal(heldCard.agent, 'angela');
+    assert.equal(heldCard.state, 'open');
+    assert.deepEqual(heldCard.fields.map((field) => [field.key, field.label]), [
+      ['fact_1', 'Confirm organic-only and that email is dropped'],
+      ['fact_2', 'Get the fixed fee and inclusions from John']
+    ]);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>('select studio_answer_and_continue_task($1,$2,$3) as ok',
+      [held, heldCard.question_id, 'Confirm organic-only and that email is dropped: Yes\nGet the fixed fee and inclusions from John: £2,500 fixed fee'])).rows[0].ok, true);
+
+    // A ready draft gets a chat decision card, once for its round.
+    await assume(db, 'service_role');
+    const draftTask = (await db.query<{ id: string }>(
+      `insert into studio_tasks(title,detail,lane,agent,status,source_ref,draft_sections)
+       values ('Reply to Sam','Reply to the client.','Studio','pam','review',$1,$2) returning id`,
+      [`chat:${draftReply}`, JSON.stringify({
+        summary: 'The reply to Sam is ready.', nextAction: 'Check the words, then send.', draft: 'Hi Sam, thanks for your note.', missing: []
+      })])).rows[0].id;
+    const stageDraft = async () => (await db.query<{ id: string | null }>(
+      'select studio_stage_chat_task_draft($1,null) as id', [draftTask])).rows[0].id;
+    const draftNote = await stageDraft();
+    assert.ok(draftNote);
+    assert.equal(await stageDraft(), null);
+    assert.deepEqual((await db.query('select author,needs_input from studio_chat_messages where id=$1', [draftNote])).rows,
+      [{ author: 'michael', needs_input: true }]);
+    assert.deepEqual((await db.query('select task_id,choices,state from studio_robin_chat_actions where reply_id=$1', [draftNote])).rows,
+      [{ task_id: draftTask, choices: [], state: 'open' }]);
+
+    // A campaign outcome note never offers a project-record next step.
+    const campaign = (await db.query<{ id: string }>(
+      `insert into studio_tasks(title,detail,lane,agent,status,source_ref,draft_sections,confirmed_facts)
+       values ('Plan a social media campaign for our new kitchen offer','Plan a campaign.','Studio','angela','review',$1,$2,$3) returning id`,
+      [`chat:${campaignReply}`, JSON.stringify({ summary: 'Campaign plan is ready.', nextAction: 'Review the plan.', draft: '', missing: [] }),
+        JSON.stringify([{ label: 'Budget', value: '£0' }])])).rows[0].id;
+    const campaignNote = (await db.query<{ id: string | null }>(
+      'select studio_stage_chat_task_outcome($1,null) as id', [campaign])).rows[0].id;
+    assert.ok(campaignNote);
+    assert.equal((await db.query('select reply_id from studio_robin_chat_requests where reply_id=$1', [campaignNote])).rows.length, 0);
+  } finally { await db.close(); }
+});
+
 test('answered cards saved before the facts column fill the task facts once', async () => {
   const db = await install('20261227090000_task_confirmed_facts.sql');
   try {

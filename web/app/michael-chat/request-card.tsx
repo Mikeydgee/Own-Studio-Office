@@ -135,7 +135,7 @@ export function RobinRequestCard({ replyId, request }: { replyId: string; reques
       </div>
       {closed
         ? <p className="chat-action-result chat-request-result" role="status" ref={statusRef} tabIndex={-1}>
-            <Check size={14} aria-hidden /> <span>{resolution || 'Project record created. Open the project to continue.'}</span>
+            <Check size={14} aria-hidden /> <span>{resolution || (projectId ? 'Project record created. Open the project to continue.' : 'This next step is closed.')}</span>
           </p>
         : confirming && preview
           ? <div className="chat-request-confirm">

@@ -26,6 +26,7 @@ import { readWorkEvidence } from './studio-work-evidence-server.ts';
 import {
   isProvisionalProjectText, projectBriefColumns, projectEvidencePolicy, scopedProjectBrief, studioProjectContextPilot, ukProjectSources
 } from './studio-project-context.ts';
+import { projectRecordPlan } from './task-project-facts.ts';
 
 const recentLimit = 60;
 
@@ -100,7 +101,7 @@ async function studioContext() {
   const db = systemClient();
   const today = londonTime().date;
   const [review, running, questions, followups, decisions, documents, templates, site, handoffs, enquiries, taskQuestions] = await Promise.all([
-    db.from('studio_tasks').select('id,title,agent,lane,due_at,draft_sections,project_id,confirmed_facts').eq('status', 'review')
+    db.from('studio_tasks').select('id,title,detail,agent,lane,due_at,draft_sections,project_id,confirmed_facts').eq('status', 'review')
       .order('due_at', { ascending: true, nullsFirst: false }).limit(6),
     db.from('studio_tasks').select('title,agent,status').in('status', ['running', 'queued', 'failed']).limit(8),
     db.from('studio_questions').select('question,category').eq('status', 'waiting').limit(5),
@@ -123,14 +124,28 @@ async function studioContext() {
   const waitingTaskIds = new Set((taskQuestions.data ?? [])
     .map((row: { task_id?: unknown }) => typeof row.task_id === 'string' ? row.task_id : ''));
   const reviewTasks = ((review.data ?? []) as {
-    id: string; title: string; agent: string; lane: string; due_at: string | null;
-    draft_sections: { missing?: unknown } | null; project_id: string | null; confirmed_facts: unknown;
+    id: string; title: string; detail: string | null; agent: string; lane: string; due_at: string | null;
+    draft_sections: Record<string, unknown> | null; project_id: string | null; confirmed_facts: unknown;
   }[]).map((row) => {
-    const missing = Array.isArray(row.draft_sections?.missing)
-      ? row.draft_sections.missing
+    const draft = row.draft_sections && typeof row.draft_sections === 'object' ? row.draft_sections : null;
+    const missing = Array.isArray(draft?.missing)
+      ? draft.missing
         .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
         .map((item) => item.trim().slice(0, 200)).slice(0, 8)
       : [];
+    const checks = Array.isArray(draft?.assumptions)
+      ? draft.assumptions.flatMap((item) => {
+        if (!item || typeof item !== 'object') return [];
+        const verify = (item as { verify?: unknown }).verify;
+        return typeof verify === 'string' && verify.trim() ? [verify.replace(/\s+/g, ' ').trim().slice(0, 200)] : [];
+      }).slice(0, 4)
+      : [];
+    const draftText = typeof draft?.draft === 'string' ? draft.draft.trim() : '';
+    const held = draft?.heldForVerification === true;
+    const nextAction = typeof draft?.nextAction === 'string' ? draft.nextAction.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+    const projectRecordReady = Boolean(projectRecordPlan({
+      id: row.id, title: row.title, detail: row.detail, confirmed_facts: row.confirmed_facts
+    }));
     const facts = Array.isArray(row.confirmed_facts)
       ? row.confirmed_facts.flatMap((item) => {
         if (!item || typeof item !== 'object') return [];
@@ -142,7 +157,9 @@ async function studioContext() {
       : [];
     return {
       id: row.id, title: row.title, agent: row.agent, lane: row.lane, dueAt: row.due_at,
-      waitingQuestion: waitingTaskIds.has(row.id), missing, confirmedFacts: facts,
+      waitingQuestion: waitingTaskIds.has(row.id), missing, checks, held,
+      draftReady: Boolean(draftText) && !held && missing.length === 0 && checks.length === 0,
+      nextAction, confirmedFacts: facts, projectRecordReady,
       hasProjectRecord: Boolean(row.project_id)
     };
   });
@@ -180,9 +197,9 @@ Treat attachments and earlier discussion as unverified background, not a verifie
 ${robinClientEmailChangeFlag(process.env.STUDIO_ROBIN_CLIENT_EMAIL_CHANGE_ENABLED)
   ? 'For a client contact email change, Robin chat can prepare a preview in General workspace. Ask for one message like “Change the email for Alex Smith to new@example.com” with the exact name and new address. Only the owner can apply it using Confirm email change on the review card. Never infer details from memory or claim a preview, change or invitation from chat text.'
   : 'Do not offer client email changes in chat.'}
-Name the Desk screen or task only when John must open it himself. Do not repeat the question back.
-When John chooses Create project record, or asks to create the project record for a review task with confirmedFacts and hasProjectRecord false, add Action: {"next":"<task id from studio.review>"}. That shows the Create project record button under your reply. Never tell John to use a button below unless that Action line is present.
-A task question means a desk is waiting on John through you. Never answer it yourself. When studio.taskQuestions has a question, say who is waiting and show the question Action line below so John can answer in the chat. A task needs input from John only when studio.taskQuestions has a waiting question for that task (review[].waitingQuestion is true). Never say a project or task is waiting for John, and never tell him to answer below, unless such a waiting question exists. Never ask again for a fact already in that task's confirmedFacts. When a review task has no waiting question and no missing facts, say plainly that nothing is blocking it. When it has confirmed facts and no project record, say the project record can be created from those facts on the task.
+Name the Desk screen or task only when John must open it himself. Prefer finishing the step in the chat. A link is a fallback, not the next step. Do not repeat the question back.
+When John chooses Create project record, or asks to create the project record for a review task with projectRecordReady true, add Action: {"next":"<task id from studio.review>"}. That shows the Create project record button under your reply. Only a project setup task can have a project record. Never offer a project record for a campaign, a draft or any other review task, even when it has confirmed facts. Never tell John to use a button below unless that Action line is present.
+A review task's real state is in studio.review. waitingQuestion true means studio.taskQuestions has a waiting question for it. missing lists facts that still block the work; checks lists details John must confirm; held true or a non-empty checks list means the work is waiting for checks, not complete. nextAction is the desk's recommended next step. A task question means a desk is waiting on John through you. Never answer it yourself. When studio.taskQuestions has a question, say who is waiting and show the question Action line below so John can answer in the chat. A task needs input from John only when studio.taskQuestions has a waiting question for that task (review[].waitingQuestion is true). Never say a project or task is waiting for John, and never tell him to answer below, unless such a waiting question exists. Never ask again for a fact already in that task's confirmedFacts. When a review task has no waiting question, no missing facts, no checks and held false, say plainly that nothing is blocking it. When a waiting task question card is open, do not ask the same question again in your text; tell John the card below is ready. When a review task has missing facts or checks and no waiting question card, say what is missing or must be checked and give the next step. When projectRecordReady is true, say the project record can be created from the confirmed facts.
 
 After your message, add hidden lines. John never sees these lines.
 Only add a Memory line when John gives a new fact that is not already in memory.
@@ -239,11 +256,14 @@ async function stageProjectRecordReply(
 ): Promise<boolean> {
   try {
     const { data, error } = await db.from('studio_tasks')
-      .select('id,title,status,project_id,confirmed_facts').eq('status', 'review').is('project_id', null).limit(12);
+      .select('id,title,detail,status,project_id,confirmed_facts').eq('status', 'review').is('project_id', null).limit(12);
     if (error || !Array.isArray(data)) return false;
-    const candidates = (data as { id?: unknown; title?: unknown; confirmed_facts?: unknown }[])
+    const candidates = (data as { id?: unknown; title?: unknown; detail?: unknown; confirmed_facts?: unknown }[])
       .filter((row): row is { id: string; title: string } => typeof row.id === 'string' && typeof row.title === 'string'
-        && Array.isArray(row.confirmed_facts) && row.confirmed_facts.length > 0)
+        && projectRecordPlan({
+          id: row.id, title: row.title, detail: typeof row.detail === 'string' ? row.detail : '',
+          confirmed_facts: row.confirmed_facts
+        }) !== null)
       .map((row) => ({ id: row.id, title: row.title }));
     if (!candidates.length) return false;
     let target: { id: string; title: string } | null = null;
@@ -266,7 +286,7 @@ async function stageProjectRecordReply(
     if (!target) return false;
     const title = target.title.replace(/\s+/g, ' ').trim().slice(0, 160);
     if (!(await stageRobinChatRequest(db, replyId, ownerId, { kind: 'next', taskId: target.id }))) return false;
-    const body = `John, the facts already confirmed on the task "${title}" are enough to create the project record. Use the Create project record button below, or open the task to check them.`;
+    const body = `John, the facts already confirmed on the project task "${title}" give the project title, type and details. Use the Create project record button below to check them, then confirm.`;
     const { error: saveError } = await db.from('studio_chat_messages').update({
       body, state: 'sent', updated_at: new Date().toISOString()
     }).eq('id', replyId).eq('author', 'michael').eq('state', 'thinking');

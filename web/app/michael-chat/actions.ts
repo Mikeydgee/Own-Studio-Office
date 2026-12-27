@@ -26,8 +26,7 @@ import {
   collectRequestValues, composeQuestionAnswer, composeRequestDetail, createProjectRecordFromTask, createRobinRequestTask,
   parseRequestFields, robinRequestDetailLimit
 } from '../../lib/robin-requests';
-import { projectTypes } from '../../lib/project';
-import { parseTaskFacts, taskProjectPrefill } from '../../lib/task-project-facts';
+import { isProjectRecordTask, projectRecordPlan } from '../../lib/task-project-facts';
 import { readRobinActionMetadata, robinClientEmailChangeApplyResult, robinClientEmailChangeFlag, type RobinClientEmailChangeResult } from '../../lib/robin-client-email-change';
 import { approveTaskEmail } from '../../lib/task-email-approval';
 import { parseTaskAnswer, taskAnswerMax, waitingForFact } from '../../lib/task-questions';
@@ -417,14 +416,18 @@ export async function previewRobinProjectRequest(replyId: string): Promise<Robin
     return { ok: false, error: 'This task already has a project record. Open the task to see it.' };
   }
   if (task.status !== 'review') return { ok: false, error: 'This task is no longer open. Open the task to check it.' };
-  const facts = parseTaskFacts(task.confirmed_facts);
-  const prefill = taskProjectPrefill({ id: taskId, title: String(task.title ?? ''), detail: String(task.detail ?? '') }, facts);
-  if (!prefill.title || prefill.title.length > 160 || !(projectTypes as readonly string[]).includes(prefill.project_type)) {
+  if (!isProjectRecordTask({ title: String(task.title ?? ''), detail: String(task.detail ?? '') })) {
+    return { ok: false, error: 'This task is not a project setup task, so no project record can be created.' };
+  }
+  const prefill = projectRecordPlan({
+    id: taskId, title: String(task.title ?? ''), detail: String(task.detail ?? ''), confirmed_facts: task.confirmed_facts
+  });
+  if (!prefill) {
     return { ok: false, error: 'The confirmed facts do not give a project title and type yet. Use Edit details first.' };
   }
   return { ok: true, preview: {
     title: prefill.title, projectType: prefill.project_type, clientName: prefill.client_name,
-    clientCompany: prefill.client_company, location: prefill.location, description: prefill.description, factCount: facts.length
+    clientCompany: prefill.client_company, location: prefill.location, description: prefill.description, factCount: prefill.facts.length
   } };
 }
 

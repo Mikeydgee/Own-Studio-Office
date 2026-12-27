@@ -1,5 +1,5 @@
 import type { TaskFact } from './studio.ts';
-import type { Project } from './project.ts';
+import { projectTypes, type Project } from './project.ts';
 
 export const taskFactLimit = 40;
 export const taskFactLabelLimit = 120;
@@ -154,4 +154,28 @@ export function taskProjectPrefill(
     title, project_type: projectType, client_name, client_company,
     location, description, source_brief, facts: [...facts]
   };
+}
+
+/** True only for a task whose job is to set up a project record. */
+export function isProjectRecordTask(task: { title: string; detail?: string | null }) {
+  const title = task.title.replace(/\s+/g, ' ').trim();
+  const detail = (task.detail ?? '').replace(/\r\n?/g, '\n').trim();
+  const firstLine = detail.split('\n', 1)[0] ?? '';
+  return /^set up(?: the)? project\b/i.test(title)
+    || /\b(?:create|set up) (?:a )?(?:new )?project record\b/i.test(title)
+    || /\b(?:create|set up) (?:a )?(?:new )?project\b/i.test(firstLine);
+}
+
+/** The ready project record values for a project setup task, or null when it is not one or not ready. */
+export function projectRecordPlan(task: {
+  id: string; title: string; detail?: string | null; confirmed_facts?: unknown;
+}): TaskProjectPrefill | null {
+  if (!isProjectRecordTask(task)) return null;
+  const facts = parseTaskFacts(task.confirmed_facts);
+  if (!facts.length) return null;
+  const prefill = taskProjectPrefill({ id: task.id, title: task.title, detail: task.detail ?? '' }, facts);
+  if (!prefill.title || prefill.title.length > 160 || !(projectTypes as readonly string[]).includes(prefill.project_type)) {
+    return null;
+  }
+  return prefill;
 }

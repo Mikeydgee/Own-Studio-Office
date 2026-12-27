@@ -9,7 +9,7 @@ import { projectForTaskHistory, taskHandoffPresentation } from '../lib/task-deci
 import { HandoffPanel } from './handoffs/panel';
 import { isAgent, type Handoff, type HandoffMapTasks } from '../lib/handoffs';
 import { taskQuestionBlocked, type TaskQuestion } from '../lib/task-questions';
-import { parseTaskFacts } from '../lib/task-project-facts';
+import { parseTaskFacts, projectRecordPlan } from '../lib/task-project-facts';
 import { TaskQuestionPanel } from './task-question-panel';
 import { TaskPlanningActions } from './task-planning-actions';
 import { TaskStateActions } from './task-state-actions';
@@ -33,6 +33,7 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
   const internal = isInternalTask(task);
   const draft = task.draft_sections?.draft?.trim() ?? '';
   const confirmedFacts = parseTaskFacts(task.confirmed_facts);
+  const projectRecordReady = Boolean(projectRecordPlan(task));
   const answeredRounds = Math.max(0, Number(task.answered_rounds ?? 0) || 0);
   const visibleMail = owner ? mail : undefined;
   const decision = taskReviewDecision(task, visibleMail, waiting, internal);
@@ -133,7 +134,7 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
         </details>}
         {task.project_id && <Link className="text-link" href={`/projects/${task.project_id}#supervisor`}>Open project review</Link>}
         {task.reopen_reason && <p className="prose">Reopened · {task.reopen_reason}</p>}
-        {confirmedFacts.length > 0 && !task.project_id && <p>
+        {projectRecordReady && !task.project_id && <p>
           <Link className="text-link" href={`/projects/new?task=${task.id}`}>Create project record from these facts</Link>
         </p>}
         <TaskQuestionPanel task={task} question={taskQuestion} owner={owner} />

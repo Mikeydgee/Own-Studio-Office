@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseTaskFacts, taskProjectPrefill, type TaskProjectPrefill } from '../lib/task-project-facts.ts';
+import { isProjectRecordTask, parseTaskFacts, projectRecordPlan, taskProjectPrefill, type TaskProjectPrefill } from '../lib/task-project-facts.ts';
 
 const task = {
   id: 'a48de305-f0f2-4838-b7b7-bfd369f326cc',
@@ -58,6 +58,21 @@ test('a blank or non-answer never fills the project form, and a later answer rep
   assert.equal(plain.title, 'Plan the kitchen');
   assert.equal(plain.project_type, '');
   assert.equal(plain.source_brief, 'Create a new project for 12 Oak Street');
+});
+
+test('only a project setup task gets a project record plan, and only when facts give its title and type', () => {
+  assert.equal(isProjectRecordTask(task), true);
+  assert.equal(isProjectRecordTask({ title: 'Plan a social media campaign for our new kitchen offer',
+    detail: 'Plan a Facebook campaign.' }), false);
+  assert.equal(isProjectRecordTask({ title: 'Draft a reply', detail: 'Reply to Sam about the project.' }), false);
+  const ready = projectRecordPlan({ ...task, confirmed_facts: facts });
+  assert.equal(ready?.project_type, 'Residential');
+  assert.equal(ready?.client_name, 'Test Client');
+  assert.equal(projectRecordPlan({ id: task.id, title: task.title, detail: task.detail, confirmed_facts: [] }), null);
+  assert.equal(projectRecordPlan({ id: 'campaign', title: 'Plan a campaign', detail: 'Plan a campaign.',
+    confirmed_facts: facts }), null);
+  assert.equal(projectRecordPlan({ id: 'plain', title: 'Set up the project Oakfield',
+    detail: 'Create a new project for Oakfield', confirmed_facts: [{ label: 'Client', value: 'Sam' }] }), null);
 });
 
 test('stored facts are checked, trimmed and capped', () => {

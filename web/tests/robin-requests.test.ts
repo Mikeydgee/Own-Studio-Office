@@ -14,6 +14,7 @@ const {
   robinIntakeRequestFields, isProjectRecordRequest, pickProjectRecordTask
 } = await import('../lib/robin-requests.ts');
 const { parseRobinIntakeAnswers } = await import('../lib/robin-intake.ts');
+const { isProjectRecordTask, projectRecordPlan } = await import('../lib/task-project-facts.ts');
 const { parseMemoryReply } = await import('../lib/agent-memory.ts');
 hooks.deregister();
 
@@ -476,8 +477,10 @@ test('the chat prompt, reply save, actions and card render the request workflow'
   assert.match(worker, /const freshNoteDelivered = internalDelivered && !task\.resume_question_id/);
   assert.match(worker, /alertOutcomeFailure\(db, task\.id\)/);
   assert.match(worker, /settled,\n    sections/);
-  assert.match(worker, /const openWork = Boolean\(sections\.heldForVerification \|\| sections\.assumptions\?\.length \|\| sections\.missing\.length\)/);
-  assert.match(worker, /const hasDraftForReview = !isInternalTask\(task\) && Boolean\(sections\.draft\.trim\(\)\)/);
+  assert.match(worker, /const openWork = Boolean\(sections\?\.heldForVerification \|\| sections\?\.assumptions\?\.length \|\| sections\?\.missing\?\.length\)/);
+  assert.match(worker, /studio_stage_chat_task_draft/);
+  assert.match(worker, /needsQuestion = missingFacts\.length > 0 \|\| checkFacts\.length > 0/);
+  assert.match(worker, /const hasDraftForReview = Boolean\(sections && !isInternalTask\(task\) && sections\.draft\.trim\(\)\)/);
   assert.match(worker, /draft: isInternalTask\(task\) \? sections\.draft : ''/);
   assert.match(chatOutcome, /create table public\.studio_chat_task_outcomes/);
   assert.match(chatOutcome, /alter table public\.studio_chat_task_outcomes enable row level security/);
@@ -504,8 +507,10 @@ test('the chat prompt, reply save, actions and card render the request workflow'
   assert.match(chatLib, /Action line instead: \{"question":"<question id from studio\.taskQuestions>"/);
   assert.match(chatLib, /select\('id,task_id,asked_by,question,asked_at,studio_tasks!studio_task_questions_task_id_fkey\(title,status\)'\)/);
   // Robin sees the real task state and never claims a task needs input without a waiting question.
-  assert.match(chatLib, /select\('id,title,agent,lane,due_at,draft_sections,project_id,confirmed_facts'\)/);
-  assert.match(chatLib, /waitingQuestion: waitingTaskIds\.has\(row\.id\), missing, confirmedFacts: facts,/);
+  assert.match(chatLib, /select\('id,title,detail,agent,lane,due_at,draft_sections,project_id,confirmed_facts'\)/);
+  assert.match(chatLib, /waitingQuestion: waitingTaskIds\.has\(row\.id\), missing, checks, held,/);
+  assert.match(chatLib, /draftReady: Boolean\(draftText\) && !held && missing\.length === 0 && checks\.length === 0,/);
+  assert.match(chatLib, /nextAction, confirmedFacts: facts, projectRecordReady,/);
   assert.match(chatLib, /A task needs input from John only when studio\.taskQuestions has a waiting question for that task/);
   assert.match(chatLib, /Never ask again for a fact already in that task's confirmedFacts/);
   assert.match(chatLib, /Never add a choice that offers to answer questions for a task unless studio\.taskQuestions has a waiting question for that task/);
@@ -596,13 +601,23 @@ test('a Create project record choice always gets the next-step card with the rea
   assert.deepEqual(pickProjectRecordTask([clumber, campaign],
     'Nothing is blocking the 30 Clumber Court task now.\nWhat is needed to continue for 30 Clumber Court?\nCreate project record'), clumber);
   assert.deepEqual(pickProjectRecordTask([clumber], 'Create project record'), clumber);
-  assert.equal(pickProjectRecordTask([clumber, campaign], 'Create project record'), null);
+  // A campaign is never a project-record candidate, even when only it has a title match.
+  assert.deepEqual(pickProjectRecordTask([clumber, campaign], 'Create project record'), clumber);
+  assert.equal(pickProjectRecordTask([clumber, { id: otherReplyId, title: 'Set up the project Oakfield' }],
+    'Create project record'), null);
+  assert.equal(pickProjectRecordTask([campaign], 'Plan a social media campaign for our new kitchen offer'), null);
   assert.equal(pickProjectRecordTask([], 'Create project record'), null);
+  assert.equal(isProjectRecordTask({ title: campaign.title, detail: 'Plan a social media campaign.' }), false);
+  assert.equal(isProjectRecordTask({ title: clumber.title }), true);
+  assert.equal(isProjectRecordTask({ title: 'Plan the kitchen', detail: 'Create a new project for 12 Oak Street' }), true);
+  assert.equal(projectRecordPlan({ id: taskId, title: campaign.title,
+    detail: 'Plan a campaign.', confirmed_facts: [{ label: 'Budget', value: '£0' }] }), null);
 
   // The next-step card is checked against the live task before it is stored.
+  const projectDetail = 'Create a new project for “30 Clumber court, the park estate”\n\nWhat type of project is it?: Residential';
   const ready = tableDb({
-    studio_tasks: [{ id: taskId, title: 'Set up the project 30 Clumber Court, The Park Estate', status: 'review',
-      project_id: null, confirmed_facts: [{ label: 'Client', value: 'Test Client' }] }],
+    studio_tasks: [{ id: taskId, title: 'Set up the project 30 Clumber Court, The Park Estate', detail: projectDetail,
+      status: 'review', project_id: null, confirmed_facts: [{ label: 'Client', value: 'Test Client' }] }],
     studio_task_questions: []
   });
   assert.equal(await stageRobinChatRequest(ready.db, replyId, ownerId, { kind: 'next', taskId }), true);
@@ -626,12 +641,18 @@ test('a Create project record choice always gets the next-step card with the rea
     project_id: null, confirmed_facts: [] }] });
   assert.equal(await stageRobinChatRequest(noFacts.db, replyId, ownerId, { kind: 'next', taskId }), false);
   const waiting = tableDb({
-    studio_tasks: [{ id: taskId, title: 'Set up the project', status: 'review',
+    studio_tasks: [{ id: taskId, title: 'Set up the project', detail: projectDetail, status: 'review',
       project_id: null, confirmed_facts: [{ label: 'Client', value: 'Test Client' }] }],
     studio_task_questions: [{ id: questionId, task_id: taskId, status: 'waiting' }]
   });
   assert.equal(await stageRobinChatRequest(waiting.db, replyId, ownerId, { kind: 'next', taskId }), false);
-  assert.equal(hasProject.upserts.length + noFacts.upserts.length + waiting.upserts.length, 0);
+  const campaignTask = tableDb({
+    studio_tasks: [{ id: taskId, title: 'Plan a social media campaign for our new kitchen offer',
+      detail: 'Plan a Facebook campaign.', status: 'review', project_id: null,
+      confirmed_facts: [{ label: 'Budget', value: '£0' }, { label: 'Channels', value: 'Facebook' }] }]
+  });
+  assert.equal(await stageRobinChatRequest(campaignTask.db, replyId, ownerId, { kind: 'next', taskId }), false);
+  assert.equal(hasProject.upserts.length + noFacts.upserts.length + waiting.upserts.length + campaignTask.upserts.length, 0);
 
   // The click is answered on the server, so a model miss cannot leave a bare "button below".
   assert.match(chatLib, /isProjectRecordRequest\(latestOwner\)/);
@@ -640,6 +661,8 @@ test('a Create project record choice always gets the next-step card with the rea
   assert.match(chatLib, /closeChosenChoice\(db, history, ownerText\)/);
   assert.match(chatLib, /Action: \{"next":"<task id from studio\.review>"\}/);
   assert.match(chatLib, /Never tell John to use a button below unless that Action line is present/);
+  assert.match(chatLib, /Only a project setup task can have a project record\. Never offer a project record for a campaign/);
+  assert.match(chatLib, /projectRecordReady/);
   assert.match(chatLib, /parseRobinRequestAction\(parsed\.action\)/);
 });
 
@@ -674,6 +697,7 @@ test('the next-step card creates the project record from confirmed task facts on
   const project = db.inserts.find((row) => row.table === 'studio_projects');
   assert.ok(project);
   assert.equal(project.payload.title, '30 Clumber court, the park estate');
+  assert.equal(project.payload.source_ref, `task:${taskId}`);
   assert.equal(project.payload.project_type, 'Residential');
   assert.equal(project.payload.client_name, 'Test Client');
   assert.equal(project.payload.client_company, null);
@@ -714,7 +738,13 @@ test('the next-step card creates the project record from confirmed task facts on
   assert.match(!typeResult.ok ? typeResult.error : '', /title and type/);
   const missing = tableDb({ studio_tasks: [] });
   assert.equal((await createProjectRecordFromTask(missing.db, { taskId, ownerId, replyId })).ok, false);
-  assert.equal(noFacts.inserts.length + closed.inserts.length + noType.inserts.length + missing.inserts.length, 0);
+  const campaign = tableDb({ studio_tasks: [{ ...task,
+    title: 'Plan a social media campaign for our new kitchen offer',
+    detail: 'Plan a Facebook campaign.' }] });
+  const campaignResult = await createProjectRecordFromTask(campaign.db, { taskId, ownerId, replyId });
+  assert.equal(campaignResult.ok, false);
+  assert.match(!campaignResult.ok ? campaignResult.error : '', /not a project setup task/);
+  assert.equal(noFacts.inserts.length + closed.inserts.length + noType.inserts.length + missing.inserts.length + campaign.inserts.length, 0);
 
   // The card shows the facts and details first, then saves only after Confirm.
   assert.match(chatActions, /export async function previewRobinProjectRequest/);

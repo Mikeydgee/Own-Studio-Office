@@ -280,10 +280,16 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
   const chatSource = typeof task.source_ref === 'string' && task.source_ref.startsWith('chat:');
   const missingFacts = Array.isArray(sections?.missing)
     ? sections.missing.filter((item) => typeof item === 'string' && item.trim()) : [];
-  if (chatSource && sections && missingFacts.length && !task.project_id && !handoffTask) {
+  // A held task with no missing facts still needs John to confirm its checks.
+  const checkFacts = Array.isArray(sections?.assumptions)
+    ? sections.assumptions.filter((item) => item && typeof item.verify === 'string' && item.verify.trim()) : [];
+  const needsQuestion = missingFacts.length > 0 || checkFacts.length > 0;
+  if (chatSource && sections && needsQuestion && !task.project_id && !handoffTask) {
     const attach = internalMessageId && task.agent === 'michael' ? internalMessageId : null;
     const body = attach ? null : internalChatBody({ ...sections, draft: '' });
-    const question = `${team[task.agent].name} needs more details before this task can continue.`;
+    const question = missingFacts.length
+      ? `${team[task.agent].name} needs more details before this task can continue.`
+      : `${team[task.agent].name} needs you to check a few details before this task can continue.`;
     try {
       const { error: cardError } = await db.rpc('studio_stage_chat_task_question', {
         p_task: task.id, p_message: attach, p_body: body, p_question: question
@@ -294,14 +300,15 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
     }
   }
   // A chat task that now needs nothing more from John posts its outcome in the
-  // chat too, not only on the task. The staging function keeps one outcome for
-  // each answered round and skips open cards or drafts. A fresh note that
-  // Michael already delivered to the chat is its own outcome.
+  // chat too, not only on the task. A finished draft gets a decision card in
+  // the chat so John can edit, approve or send it without leaving. The staging
+  // functions keep one note for each answered round. A fresh note that Michael
+  // already delivered to the chat is its own outcome.
   let settled = false;
   const freshNoteDelivered = internalDelivered && !task.resume_question_id;
+  const openWork = Boolean(sections?.heldForVerification || sections?.assumptions?.length || sections?.missing?.length);
+  const hasDraftForReview = Boolean(sections && !isInternalTask(task) && sections.draft.trim());
   if (chatSource && sections && !handoffTask && !freshNoteDelivered) {
-    const openWork = Boolean(sections.heldForVerification || sections.assumptions?.length || sections.missing.length);
-    const hasDraftForReview = !isInternalTask(task) && Boolean(sections.draft.trim());
     if (!openWork && !hasDraftForReview && !task.project_id) {
       const body = internalChatBody({ ...sections, draft: isInternalTask(task) ? sections.draft : '' });
       try {
@@ -317,6 +324,16 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
       } catch {
         console.error('Studio Desk chat task outcome could not be stored');
         await alertOutcomeFailure(db, task.id);
+      }
+    } else if (!openWork && hasDraftForReview && !task.project_id) {
+      const body = internalChatBody({ ...sections, draft: '' });
+      try {
+        const { error: draftError } = await db.rpc('studio_stage_chat_task_draft', {
+          p_task: task.id, p_body: body
+        });
+        if (draftError) console.error('Studio Desk chat task draft card could not be stored');
+      } catch {
+        console.error('Studio Desk chat task draft card could not be stored');
       }
     }
   }

@@ -1,8 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { projectTypes } from './project.ts';
 import { lanes, team, type Agent, type Lane } from './studio.ts';
 import { taskDraft } from './task-create.ts';
-import { parseTaskFacts, taskProjectPrefill } from './task-project-facts.ts';
+import { isProjectRecordTask, parseTaskFacts, projectRecordPlan } from './task-project-facts.ts';
 
 export const robinRequestFieldLimit = 8;
 export const robinRequestFieldLabelLimit = 120;
@@ -250,10 +249,12 @@ export async function stageRobinChatRequest(
   }
   if (request.kind === 'next') {
     const { data: task, error } = await db.from('studio_tasks')
-      .select('id,title,status,project_id,confirmed_facts').eq('id', request.taskId).maybeSingle();
+      .select('id,title,detail,status,project_id,confirmed_facts').eq('id', request.taskId).maybeSingle();
     if (error || !task || task.status !== 'review' || task.project_id) return false;
-    const facts = Array.isArray(task.confirmed_facts) ? task.confirmed_facts : [];
-    if (!facts.length) return false;
+    const plan = projectRecordPlan({
+      id: request.taskId, title: text(task.title), detail: text(task.detail), confirmed_facts: task.confirmed_facts
+    });
+    if (!plan) return false;
     const { data: waiting, error: waitError } = await db.from('studio_task_questions')
       .select('id').eq('task_id', request.taskId).eq('status', 'waiting').limit(1);
     if (waitError || (Array.isArray(waiting) && waiting.length > 0)) return false;
@@ -310,35 +311,52 @@ export async function createProjectRecordFromTask(
     const resolution = 'Project record already created. Open the project to continue.';
     await db.from('studio_robin_chat_requests')
       .update({ project_id: task.project_id, state: 'done', resolution, updated_at: now })
-      .eq('reply_id', input.replyId).eq('owner_id', input.ownerId);
+      .eq('task_id', input.taskId).eq('kind', 'next').in('state', ['open', 'later']);
     return { ok: true, projectId: task.project_id, title, created: false, resolution };
   }
   if (task.status !== 'review') return { ok: false, error: 'This task is no longer open. Open the task to check it.' };
+  if (!isProjectRecordTask({ title, detail: text(task.detail) })) {
+    return { ok: false, error: 'This task is not a project setup task, so no project record was created.' };
+  }
   const facts = parseTaskFacts(task.confirmed_facts);
   if (!facts.length) return { ok: false, error: 'This task has no confirmed facts yet. Open the task to add them.' };
-  const prefill = taskProjectPrefill({ id: input.taskId, title, detail: text(task.detail) }, facts);
-  if (!prefill.title || prefill.title.length > 160 || !(projectTypes as readonly string[]).includes(prefill.project_type)) {
+  const prefill = projectRecordPlan({
+    id: input.taskId, title, detail: text(task.detail), confirmed_facts: task.confirmed_facts
+  });
+  if (!prefill) {
     return { ok: false, error: 'The confirmed facts do not give a project title and type yet. Use Edit details first.' };
   }
+  const sourceRef = `task:${input.taskId}`;
+  const finish = async (projectId: string, created: boolean): Promise<RobinProjectCreateResult> => {
+    const { error: linkError } = await db.from('studio_tasks')
+      .update({ project_id: projectId, status: 'done', closed_by: input.ownerId, closed_at: now })
+      .eq('id', input.taskId).is('project_id', null);
+    if (linkError) {
+      console.error('Studio Desk project record did not link back to its task');
+      return { ok: false, error: 'The project record was created, but it could not be linked to the task. Try again.' };
+    }
+    const resolution = created ? 'Project record created. Open the project to continue.'
+      : 'Project record already created. Open the project to continue.';
+    const { error: cardError } = await db.from('studio_robin_chat_requests')
+      .update({ project_id: projectId, state: 'done', resolution, updated_at: now })
+      .eq('task_id', input.taskId).eq('kind', 'next').in('state', ['open', 'later']);
+    if (cardError) console.error('Studio Desk project record cards could not be closed');
+    return { ok: true, projectId, title: created ? prefill.title : title, created, resolution };
+  };
   const { data: project, error: projectError } = await db.from('studio_projects').insert({
-    title: prefill.title, project_type: prefill.project_type,
+    title: prefill.title, project_type: prefill.project_type, source_ref: sourceRef,
     source_brief: prefill.source_brief || null, client_name: prefill.client_name || null,
     client_company: prefill.client_company || null, location: prefill.location || null,
     description: prefill.description || null
   }).select('id').single();
+  if (projectError?.code === '23505') {
+    const { data: existing } = await db.from('studio_projects').select('id').eq('source_ref', sourceRef).maybeSingle();
+    if (existing && uuidPattern.test(text(existing.id))) return finish(text(existing.id), false);
+  }
   if (projectError || !project || typeof project.id !== 'string' || !uuidPattern.test(project.id)) {
     return { ok: false, error: 'The project record could not be created. Try again, or use Edit details first.' };
   }
-  const { error: linkError } = await db.from('studio_tasks')
-    .update({ project_id: project.id, status: 'done', closed_by: input.ownerId, closed_at: now })
-    .eq('id', input.taskId).is('project_id', null);
-  if (linkError) console.error('Studio Desk project record did not link back to its task');
-  const resolution = 'Project record created. Open the project to continue.';
-  const { error: cardError } = await db.from('studio_robin_chat_requests')
-    .update({ project_id: project.id, state: 'done', resolution, updated_at: now })
-    .eq('task_id', input.taskId).eq('kind', 'next').in('state', ['open', 'later']);
-  if (cardError) console.error('Studio Desk project record cards could not be closed');
-  return { ok: true, projectId: project.id, title: prefill.title, created: true, resolution };
+  return finish(project.id, true);
 }
 
 /** True when the owner is asking for the project record of a review task. */
@@ -352,17 +370,18 @@ export function isProjectRecordRequest(value: string) {
  * not decide the match.
  */
 export function pickProjectRecordTask(
-  tasks: { id: string; title: string }[], recentText: string
+  tasks: { id: string; title: string; detail?: string | null }[], recentText: string
 ): { id: string; title: string } | null {
-  if (tasks.length === 0) return null;
-  if (tasks.length === 1) return tasks[0];
+  const eligible = tasks.filter((task) => isProjectRecordTask(task));
+  if (eligible.length === 0) return null;
+  if (eligible.length === 1) return eligible[0];
   const skip = new Set(['set', 'up', 'the', 'project', 'for', 'and', 'a', 'an', 'of', 'to', 'new',
     'create', 'record', 'plan', 'task', 'make', 'build', 'write', 'draft', 'with', 'on', 'in', 'at']);
   const words = new Set(recentText.toLowerCase().match(/[a-z0-9]+/g) ?? []);
   let best: { id: string; title: string } | null = null;
   let bestScore = 0;
   let tied = false;
-  for (const task of tasks) {
+  for (const task of eligible) {
     const tokens = [...new Set((task.title.toLowerCase().match(/[a-z0-9]+/g) ?? [])
       .filter((word) => word.length > 1 && !skip.has(word)))];
     const score = tokens.reduce((total, word) => total + (words.has(word) ? 1 : 0), 0);
@@ -417,6 +436,18 @@ export async function readRobinChatRequests<T extends RequestMessage>(
       .map((row) => text(row.task_id)))];
     const factRows = factTaskIds.length
       ? await db.from('studio_tasks').select('id,confirmed_facts').in('id', factTaskIds) : emptyResult;
+    // A closed next-step card still shows the project link once the task has one.
+    const nextTaskIds = [...new Set(cards
+      .filter((row) => row.kind === 'next' && uuidPattern.test(text(row.task_id)))
+      .map((row) => text(row.task_id)))];
+    const nextRows = nextTaskIds.length
+      ? await db.from('studio_tasks').select('id,project_id').in('id', nextTaskIds) : emptyResult;
+    const linkedProjects = new Map<string, string>();
+    for (const row of (nextRows.data ?? []) as Row[]) {
+      const id = text(row.id);
+      const linked = idOrNull(row.project_id);
+      if (id && linked) linkedProjects.set(id, linked);
+    }
     const knownByTask = new Map<string, { label: string; value: string }[]>();
     for (const row of (factRows.data ?? []) as Row[]) {
       const id = text(row.id);
@@ -460,7 +491,15 @@ export async function readRobinChatRequests<T extends RequestMessage>(
       }
       if (kind === 'next') {
         if (!taskId) continue;
-        byReply.set(replyId, card({ detail: '', taskId, projectId }));
+        const linked = projectId ?? linkedProjects.get(taskId) ?? null;
+        if (linked && (state === 'open' || state === 'later')) {
+          byReply.set(replyId, card({
+            detail: '', taskId, projectId: linked, state: 'done',
+            resolution: 'Project record already created. Open the project to continue.'
+          }));
+          continue;
+        }
+        byReply.set(replyId, card({ detail: '', taskId, projectId: linked }));
         continue;
       }
       const agent = isAgent(row.agent) ? row.agent : null;
