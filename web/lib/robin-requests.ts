@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { projectTypes } from './project.ts';
 import { lanes, team, type Agent, type Lane } from './studio.ts';
 import { taskDraft } from './task-create.ts';
+import { parseTaskFacts, taskProjectPrefill } from './task-project-facts.ts';
 
 export const robinRequestFieldLimit = 8;
 export const robinRequestFieldLabelLimit = 120;
@@ -283,6 +285,62 @@ export async function stageRobinChatRequest(
   return !error;
 }
 
+export type RobinProjectCreateResult =
+  | { ok: true; projectId: string; title: string; created: boolean; resolution: string }
+  | { ok: false; error: string };
+
+/**
+ * Creates the project record for a next-step card from the task's confirmed
+ * facts only. The browser sends no project values. The task is linked and
+ * closed, and every open next-step card for the task is marked done.
+ */
+export async function createProjectRecordFromTask(
+  db: Pick<SupabaseClient, 'from'>,
+  input: { taskId: string; ownerId: string; replyId: string }
+): Promise<RobinProjectCreateResult> {
+  if (!uuidPattern.test(input.taskId) || !uuidPattern.test(input.ownerId) || !uuidPattern.test(input.replyId)) {
+    return { ok: false, error: 'This task could not be found. Open the task to check it.' };
+  }
+  const { data: task, error } = await db.from('studio_tasks')
+    .select('id,title,detail,status,project_id,confirmed_facts').eq('id', input.taskId).maybeSingle();
+  if (error || !task) return { ok: false, error: 'This task could not be found. Open the task to check it.' };
+  const title = text(task.title).replace(/\s+/g, ' ').trim();
+  const now = new Date().toISOString();
+  if (typeof task.project_id === 'string' && uuidPattern.test(task.project_id)) {
+    const resolution = 'Project record already created. Open the project to continue.';
+    await db.from('studio_robin_chat_requests')
+      .update({ project_id: task.project_id, state: 'done', resolution, updated_at: now })
+      .eq('reply_id', input.replyId).eq('owner_id', input.ownerId);
+    return { ok: true, projectId: task.project_id, title, created: false, resolution };
+  }
+  if (task.status !== 'review') return { ok: false, error: 'This task is no longer open. Open the task to check it.' };
+  const facts = parseTaskFacts(task.confirmed_facts);
+  if (!facts.length) return { ok: false, error: 'This task has no confirmed facts yet. Open the task to add them.' };
+  const prefill = taskProjectPrefill({ id: input.taskId, title, detail: text(task.detail) }, facts);
+  if (!prefill.title || prefill.title.length > 160 || !(projectTypes as readonly string[]).includes(prefill.project_type)) {
+    return { ok: false, error: 'The confirmed facts do not give a project title and type yet. Use Edit details first.' };
+  }
+  const { data: project, error: projectError } = await db.from('studio_projects').insert({
+    title: prefill.title, project_type: prefill.project_type,
+    source_brief: prefill.source_brief || null, client_name: prefill.client_name || null,
+    client_company: prefill.client_company || null, location: prefill.location || null,
+    description: prefill.description || null
+  }).select('id').single();
+  if (projectError || !project || typeof project.id !== 'string' || !uuidPattern.test(project.id)) {
+    return { ok: false, error: 'The project record could not be created. Try again, or use Edit details first.' };
+  }
+  const { error: linkError } = await db.from('studio_tasks')
+    .update({ project_id: project.id, status: 'done', closed_by: input.ownerId, closed_at: now })
+    .eq('id', input.taskId).is('project_id', null);
+  if (linkError) console.error('Studio Desk project record did not link back to its task');
+  const resolution = 'Project record created. Open the project to continue.';
+  const { error: cardError } = await db.from('studio_robin_chat_requests')
+    .update({ project_id: project.id, state: 'done', resolution, updated_at: now })
+    .eq('task_id', input.taskId).eq('kind', 'next').in('state', ['open', 'later']);
+  if (cardError) console.error('Studio Desk project record cards could not be closed');
+  return { ok: true, projectId: project.id, title: prefill.title, created: true, resolution };
+}
+
 /** True when the owner is asking for the project record of a review task. */
 export function isProjectRecordRequest(value: string) {
   return /^\s*create\s+(?:the\s+)?project\s+record[.!]?\s*$/i.test(value);
@@ -402,7 +460,7 @@ export async function readRobinChatRequests<T extends RequestMessage>(
       }
       if (kind === 'next') {
         if (!taskId) continue;
-        byReply.set(replyId, card({ detail: '', taskId }));
+        byReply.set(replyId, card({ detail: '', taskId, projectId }));
         continue;
       }
       const agent = isAgent(row.agent) ? row.agent : null;

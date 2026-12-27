@@ -9,9 +9,9 @@ const hooks = registerHooks({
   }
 });
 const {
-  collectRequestValues, composeQuestionAnswer, composeRequestDetail, createRobinRequestTask, parseRequestFields,
-  parseRobinRequestAction, readRobinChatRequests, stageRobinChatRequest, stageRobinIntakeRequest, robinIntakeRequestFields,
-  isProjectRecordRequest, pickProjectRecordTask
+  collectRequestValues, composeQuestionAnswer, composeRequestDetail, createProjectRecordFromTask, createRobinRequestTask,
+  parseRequestFields, parseRobinRequestAction, readRobinChatRequests, stageRobinChatRequest, stageRobinIntakeRequest,
+  robinIntakeRequestFields, isProjectRecordRequest, pickProjectRecordTask
 } = await import('../lib/robin-requests.ts');
 const { parseRobinIntakeAnswers } = await import('../lib/robin-intake.ts');
 const { parseMemoryReply } = await import('../lib/agent-memory.ts');
@@ -56,6 +56,7 @@ function tableDb(
     const builder: Record<string, unknown> = {
       select: () => builder,
       eq: (col: string, value: unknown) => { filters.push([col, value]); return builder; },
+      is: (col: string, value: unknown) => { filters.push([col, value]); return builder; },
       in: (col: string, values: unknown[]) => { filters.push([col, values]); return builder; },
       limit: () => builder,
       order: () => builder,
@@ -640,6 +641,104 @@ test('a Create project record choice always gets the next-step card with the rea
   assert.match(chatLib, /Action: \{"next":"<task id from studio\.review>"\}/);
   assert.match(chatLib, /Never tell John to use a button below unless that Action line is present/);
   assert.match(chatLib, /parseRobinRequestAction\(parsed\.action\)/);
+});
+
+test('the next-step card creates the project record from confirmed task facts only after confirm', async () => {
+  const projectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const [chatActions, card, css, migration] = await Promise.all([
+    readFile(new URL('../app/michael-chat/actions.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../app/michael-chat/request-card.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/michael-chat/chat.css', import.meta.url), 'utf8'),
+    readFile(new URL('../supabase/migrations/20261227140000_chat_project_record_create.sql', import.meta.url), 'utf8')
+  ]);
+  const task = {
+    id: taskId,
+    title: 'Set up the project 30 Clumber Court, The Park Estate',
+    detail: 'Create a new project for “30 Clumber court, the park estate”\n\nWho is the client for this project?: Test client\nWhat type of project is it?: Residential\nWhat is the scope of the work?: Kitchen and dining room redesign.',
+    status: 'review', project_id: null,
+    confirmed_facts: [
+      { label: "Client's full name and contact details", value: 'Test Client — test.client@example.com' },
+      { label: 'Full project address including postcode', value: '30 Clumber Court, The Park Estate, Nottingham NG1 5AA' },
+      { label: 'Confirmation of budget range', value: 'Not confirmed yet.' }
+    ]
+  };
+  const db = tableDb({
+    studio_tasks: [{ ...task }],
+    studio_robin_chat_requests: [{ reply_id: replyId, owner_id: ownerId, kind: 'next', task_id: taskId, state: 'open' }]
+  }, { insertId: projectId });
+  const result = await createProjectRecordFromTask(db.db, { taskId, ownerId, replyId });
+  assert.equal(result.ok, true);
+  assert.equal(result.ok && result.projectId, projectId);
+  assert.equal(result.ok && result.created, true);
+  assert.equal(result.ok && result.resolution, 'Project record created. Open the project to continue.');
+  const project = db.inserts.find((row) => row.table === 'studio_projects');
+  assert.ok(project);
+  assert.equal(project.payload.title, '30 Clumber court, the park estate');
+  assert.equal(project.payload.project_type, 'Residential');
+  assert.equal(project.payload.client_name, 'Test Client');
+  assert.equal(project.payload.client_company, null);
+  assert.equal(project.payload.location, '30 Clumber Court, The Park Estate, Nottingham NG1 5AA');
+  assert.equal(project.payload.description, 'Kitchen and dining room redesign.');
+  assert.match(String(project.payload.source_brief), /Confirmed facts from John/);
+  const taskUpdate = db.updates.find((row) => row.table === 'studio_tasks');
+  assert.ok(taskUpdate);
+  assert.deepEqual({ ...taskUpdate.patch, closed_at: 'now' },
+    { project_id: projectId, status: 'done', closed_by: ownerId, closed_at: 'now' });
+  const cardUpdate = db.updates.find((row) => row.table === 'studio_robin_chat_requests');
+  assert.ok(cardUpdate);
+  assert.equal(cardUpdate.patch.project_id, projectId);
+  assert.equal(cardUpdate.patch.state, 'done');
+  assert.equal(cardUpdate.patch.resolution, 'Project record created. Open the project to continue.');
+
+  // A task already linked to a project returns that project and creates nothing.
+  const linked = tableDb({ studio_tasks: [{ ...task, project_id: projectId }], studio_robin_chat_requests: [] });
+  const again = await createProjectRecordFromTask(linked.db, { taskId, ownerId, replyId });
+  assert.deepEqual(again, { ok: true, projectId, title: task.title, created: false,
+    resolution: 'Project record already created. Open the project to continue.' });
+  assert.equal(linked.inserts.length, 0);
+
+  // A task with no facts, a closed task or facts without a type are refused before any insert.
+  const noFacts = tableDb({ studio_tasks: [{ ...task, confirmed_facts: [] }] });
+  const empty = await createProjectRecordFromTask(noFacts.db, { taskId, ownerId, replyId });
+  assert.equal(empty.ok, false);
+  assert.match(!empty.ok ? empty.error : '', /no confirmed facts/);
+  const closed = tableDb({ studio_tasks: [{ ...task, status: 'done' }] });
+  const closedResult = await createProjectRecordFromTask(closed.db, { taskId, ownerId, replyId });
+  assert.equal(closedResult.ok, false);
+  assert.match(!closedResult.ok ? closedResult.error : '', /no longer open/);
+  const noType = tableDb({ studio_tasks: [{ ...task,
+    detail: 'Create a new project for “30 Clumber court, the park estate”',
+    confirmed_facts: [{ label: 'Client name', value: 'Test Client' }] }] });
+  const typeResult = await createProjectRecordFromTask(noType.db, { taskId, ownerId, replyId });
+  assert.equal(typeResult.ok, false);
+  assert.match(!typeResult.ok ? typeResult.error : '', /title and type/);
+  const missing = tableDb({ studio_tasks: [] });
+  assert.equal((await createProjectRecordFromTask(missing.db, { taskId, ownerId, replyId })).ok, false);
+  assert.equal(noFacts.inserts.length + closed.inserts.length + noType.inserts.length + missing.inserts.length, 0);
+
+  // The card shows the facts and details first, then saves only after Confirm.
+  assert.match(chatActions, /export async function previewRobinProjectRequest/);
+  assert.match(chatActions, /createProjectRecordFromTask\(systemClient\(\), \{ taskId, ownerId: uid, replyId \}\)/);
+  assert.match(chatActions, /saveRobinRequestSubmitted\(replyId, uid, \{ task_id: taskId, project_id: created\.projectId, resolution \}\)/);
+  assert.match(card, /previewRobinProjectRequest\(replyId\)/);
+  assert.match(card, /Confirm and create project/);
+  assert.match(card, /chat-request-summary/);
+  assert.match(card, /Open project/);
+  assert.match(card, /Edit details first/);
+  assert.match(css, /\.chat-request-summary/);
+  // A created next-step card keeps its project id; the database allows it on kind next.
+  assert.match(migration, /or \(kind = 'next' and agent is null and lane is null and task_id is not null and question_id is null/);
+  assert.doesNotMatch(migration, /or \(kind = 'next'[^)]*project_id is null/);
+  const withProject = tableDb({ studio_robin_chat_requests: [{
+    reply_id: otherReplyId, kind: 'next', agent: null, title: task.title, detail: null, lane: null, fields: [],
+    state: 'submitted', resolution: 'Project record created. Open the project to continue.',
+    task_id: taskId, question_id: null, client_id: null, project_id: projectId
+  }] });
+  const read = await readRobinChatRequests(withProject.db, [
+    { id: otherReplyId, author: 'michael', state: 'sent', body: 'Done.' }
+  ]);
+  assert.equal(read[0].request?.projectId, projectId);
+  assert.equal(read[0].request?.state, 'submitted');
 });
 
 test('chat task follow-ups cover outcome notes, next steps, card locks, rounds and alerts', async () => {

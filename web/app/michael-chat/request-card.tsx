@@ -6,10 +6,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ChatMessage } from '../../lib/chat';
 import { robinRequestLongValueLimit, robinRequestValueLimit } from '../../lib/robin-requests';
 import { team } from '../../lib/studio';
-import { setRobinChatRequestLater, submitRobinChatRequest } from './actions';
+import { previewRobinProjectRequest, setRobinChatRequestLater, submitRobinChatRequest } from './actions';
 
 type Request = NonNullable<ChatMessage['request']>;
-type Pending = 'submit' | 'later' | 'reopen' | null;
+type Pending = 'submit' | 'later' | 'reopen' | 'preview' | null;
+type ProjectPreview = { title: string; projectType: string; clientName: string; clientCompany: string;
+  location: string; description: string; factCount: number };
 
 /** A box starts with the value John already confirmed for the same fact. */
 function initialValues(request: Request): Record<string, string> {
@@ -40,6 +42,8 @@ export function RobinRequestCard({ replyId, request }: { replyId: string; reques
   const [values, setValues] = useState<Record<string, string>>(() => initialValues(request));
   const [pending, setPending] = useState<Pending>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [preview, setPreview] = useState<ProjectPreview | null>(null);
 
   useEffect(() => {
     setState(request.state);
@@ -47,6 +51,7 @@ export function RobinRequestCard({ replyId, request }: { replyId: string; reques
     setTaskId(request.taskId);
     setClientId(request.clientId);
     setProjectId(request.projectId);
+    if (request.state === 'submitted' || request.state === 'done') setConfirming(false);
   }, [request.state, request.resolution, request.taskId, request.clientId, request.projectId]);
 
   const closed = state === 'submitted' || state === 'done';
@@ -75,8 +80,29 @@ export function RobinRequestCard({ replyId, request }: { replyId: string; reques
       setTaskId(result.taskId);
       setClientId(result.clientId);
       setProjectId(result.projectId);
+      setConfirming(false);
     } catch {
       setError('The request did not send. Try again.');
+    } finally {
+      busy.current = false;
+      setPending(null);
+    }
+  };
+
+  // The next-step card shows the facts and details first. Nothing is saved
+  // until the owner presses Confirm and create project.
+  const startConfirm = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setPending('preview');
+    setError(null);
+    try {
+      const result = await previewRobinProjectRequest(replyId);
+      if (!result.ok) { setError(result.error); return; }
+      setPreview(result.preview);
+      setConfirming(true);
+    } catch {
+      setError('The project details could not be checked. Try again.');
     } finally {
       busy.current = false;
       setPending(null);
@@ -102,16 +128,51 @@ export function RobinRequestCard({ replyId, request }: { replyId: string; reques
   };
 
   if (request.kind === 'next') {
-    return <section className="chat-action chat-request" aria-labelledby={heading}>
+    return <section className="chat-action chat-request" aria-labelledby={heading} aria-busy={pending !== null}>
       <div className="chat-action-head">
         <span className="chat-action-eyebrow">Next step</span>
         <h3 id={heading} className="chat-action-title">{request.title}</h3>
       </div>
-      <div className="chat-action-buttons">
-        {taskId && <Link className="button" href={`/projects/new?task=${taskId}`} prefetch={false}>Create project record</Link>}
-      </div>
+      {closed
+        ? <p className="chat-action-result chat-request-result" role="status" ref={statusRef} tabIndex={-1}>
+            <Check size={14} aria-hidden /> <span>{resolution || 'Project record created. Open the project to continue.'}</span>
+          </p>
+        : confirming && preview
+          ? <div className="chat-request-confirm">
+              <p className="chat-action-meta">Check these details. They come from the facts John confirmed on the task. Nothing is saved until you confirm.</p>
+              <dl className="chat-request-summary" aria-label="Project details to create">
+                <div><dt>Project</dt><dd>{preview.title}</dd></div>
+                <div><dt>Project type</dt><dd>{preview.projectType}</dd></div>
+                {preview.clientName && <div><dt>Client</dt><dd>{preview.clientName}</dd></div>}
+                {preview.clientCompany && <div><dt>Client company</dt><dd>{preview.clientCompany}</dd></div>}
+                {preview.location && <div><dt>Location</dt><dd>{preview.location}</dd></div>}
+                {preview.description && <div><dt>About the project</dt><dd>{preview.description}</dd></div>}
+              </dl>
+              <p className="chat-action-meta">
+                {preview.factCount === 1 ? 'From 1 confirmed fact on the task.' : `From ${preview.factCount} confirmed facts on the task.`}
+              </p>
+              <div className="chat-action-buttons">
+                <button type="button" className="button" onClick={() => void submit()} aria-disabled={pending !== null}>
+                  <Check size={14} aria-hidden /> {pending === 'submit' ? 'Creating…' : 'Confirm and create project'}
+                </button>
+                <button type="button" className="button secondary" onClick={() => { setConfirming(false); setError(null); }} disabled={pending !== null}>
+                  Cancel
+                </button>
+              </div>
+              {taskId && <Link className="text-link chat-action-link" href={`/projects/new?task=${taskId}`} prefetch={false}>Edit details first</Link>}
+            </div>
+          : <div className="chat-action-buttons">
+              <button type="button" className="button" onClick={() => void startConfirm()} aria-disabled={pending !== null}>
+                {pending === 'preview' ? 'Checking…' : 'Create project record'}
+              </button>
+            </div>}
+      {error && <div className="chat-action-buttons">
+        <p className="chat-action-error" role="alert">{error}</p>
+      </div>}
       <div className="chat-action-foot">
+        {projectId && <Link className="text-link chat-action-link" href={`/projects/${projectId}`} prefetch={false}>Open project</Link>}
         {taskId && <Link className="text-link chat-action-link" href={`/?task=${taskId}#review`} prefetch={false}>Open task</Link>}
+        {!closed && !confirming && taskId && <Link className="text-link chat-action-link" href={`/projects/new?task=${taskId}`} prefetch={false}>Edit details first</Link>}
       </div>
     </section>;
   }

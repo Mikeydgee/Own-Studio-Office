@@ -282,6 +282,11 @@
 .chat-request-row :is(input, textarea):disabled { opacity: .65; }
 .chat-request-result:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chat-request .chat-action-foot { justify-content: flex-start; }
+.chat-request-confirm { display: grid; gap: 8px; min-width: 0; }
+.chat-request-summary { margin: 0; display: grid; gap: 5px; font-size: .78rem; min-width: 0; }
+.chat-request-summary > div { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 8px; align-items: start; }
+.chat-request-summary dt { font-weight: 600; color: var(--soft); overflow-wrap: anywhere; }
+.chat-request-summary dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .chat-request-known { border: 1px solid var(--rule); background: var(--card); padding: 8px 10px; font-size: .76rem; color: var(--soft); }
 .chat-request-known summary { cursor: pointer; font-weight: 600; color: var(--accent); min-height: 32px; display: flex; align-items: center; }
 .chat-request-known ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }

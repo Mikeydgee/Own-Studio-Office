@@ -23,9 +23,11 @@ import { systemClient } from '../../lib/supabase';
 import { robinIntakeApplyResult, robinIntakeFlag, parseRobinIntakeAnswers, type RobinIntakeAction, type RobinIntakeResult } from '../../lib/robin-intake';
 import { robinTaskApprove } from '../../lib/robin-chat-actions';
 import {
-  collectRequestValues, composeQuestionAnswer, composeRequestDetail, createRobinRequestTask,
+  collectRequestValues, composeQuestionAnswer, composeRequestDetail, createProjectRecordFromTask, createRobinRequestTask,
   parseRequestFields, robinRequestDetailLimit
 } from '../../lib/robin-requests';
+import { projectTypes } from '../../lib/project';
+import { parseTaskFacts, taskProjectPrefill } from '../../lib/task-project-facts';
 import { readRobinActionMetadata, robinClientEmailChangeApplyResult, robinClientEmailChangeFlag, type RobinClientEmailChangeResult } from '../../lib/robin-client-email-change';
 import { approveTaskEmail } from '../../lib/task-email-approval';
 import { parseTaskAnswer, taskAnswerMax, waitingForFact } from '../../lib/task-questions';
@@ -43,6 +45,10 @@ export type RobinChatEditResult = { ok: true; text: string } | { ok: false; erro
 export type RobinChatRequestResult =
   | { ok: true; state: 'open' | 'later' | 'submitted' | 'done'; resolution: string | null;
     taskId: string | null; clientId: string | null; projectId: string | null }
+  | { ok: false; error: string };
+export type RobinProjectPreviewResult =
+  | { ok: true; preview: { title: string; projectType: string; clientName: string; clientCompany: string;
+    location: string; description: string; factCount: number } }
   | { ok: false; error: string };
 
 const robinRequestColumns = 'reply_id,kind,agent,title,detail,lane,fields,state,resolution,task_id,question_id,client_id,project_id';
@@ -389,6 +395,40 @@ export async function setRobinChatActionLater(replyId: string, later: boolean): 
 }
 
 /**
+ * Shows the project details that will be saved from a task's confirmed facts.
+ * Nothing is written until the owner presses Confirm and create project.
+ */
+export async function previewRobinProjectRequest(replyId: string): Promise<RobinProjectPreviewResult> {
+  const { db, owner } = await requireMember();
+  if (!owner) return { ok: false, error: 'Only the studio owner can create this project record.' };
+  if (typeof replyId !== 'string' || !uuid.test(replyId)) return { ok: false, error: 'This next step could not be found.' };
+  const { data, error } = await db.from('studio_robin_chat_requests')
+    .select(robinRequestColumns).eq('reply_id', replyId).maybeSingle();
+  if (error || !data) return { ok: false, error: 'This next step could not be found.' };
+  const row = data as Record<string, unknown>;
+  if (row.kind !== 'next') return { ok: false, error: 'This next step could not be found.' };
+  if (row.state === 'submitted' || row.state === 'done') return { ok: false, error: 'This project record is already created.' };
+  const taskId = requestId(row.task_id);
+  if (!taskId) return { ok: false, error: 'This task could not be found. Open the task to check it.' };
+  const { data: task, error: taskError } = await db.from('studio_tasks')
+    .select('id,title,detail,status,project_id,confirmed_facts').eq('id', taskId).maybeSingle();
+  if (taskError || !task) return { ok: false, error: 'This task could not be found. Open the task to check it.' };
+  if (typeof task.project_id === 'string' && task.project_id) {
+    return { ok: false, error: 'This task already has a project record. Open the task to see it.' };
+  }
+  if (task.status !== 'review') return { ok: false, error: 'This task is no longer open. Open the task to check it.' };
+  const facts = parseTaskFacts(task.confirmed_facts);
+  const prefill = taskProjectPrefill({ id: taskId, title: String(task.title ?? ''), detail: String(task.detail ?? '') }, facts);
+  if (!prefill.title || prefill.title.length > 160 || !(projectTypes as readonly string[]).includes(prefill.project_type)) {
+    return { ok: false, error: 'The confirmed facts do not give a project title and type yet. Use Edit details first.' };
+  }
+  return { ok: true, preview: {
+    title: prefill.title, projectType: prefill.project_type, clientName: prefill.client_name,
+    clientCompany: prefill.client_company, location: prefill.location, description: prefill.description, factCount: facts.length
+  } };
+}
+
+/**
  * Sends the owner's typed answers for one request card. The card, its fields
  * and its target come from the live row. Only the typed values come from the
  * browser. A routed task starts at once; a task question answer continues the
@@ -438,6 +478,15 @@ export async function submitRobinChatRequest(replyId: string, values: Record<str
       const resolution = `Sent to ${team[agent].name}. Open the task to follow the work.`;
       await saveRobinRequestSubmitted(replyId, uid, { task_id: created.taskId, resolution });
       return { ok: true, state: 'submitted', resolution, taskId: created.taskId, clientId: null, projectId: null };
+    }
+    if (row.kind === 'next') {
+      const taskId = requestId(row.task_id);
+      if (!taskId) return { ok: false, error: 'This task could not be found. Open the task to check it.' };
+      const created = await createProjectRecordFromTask(systemClient(), { taskId, ownerId: uid, replyId });
+      if (!created.ok) return { ok: false, error: created.error };
+      const resolution = created.resolution;
+      await saveRobinRequestSubmitted(replyId, uid, { task_id: taskId, project_id: created.projectId, resolution });
+      return { ok: true, state: 'submitted', resolution, taskId, clientId: null, projectId: created.projectId };
     }
     if (row.kind === 'question') {
       if (!agent) return { ok: false, error: 'This request could not be read. Ask Robin Banks for a new one.' };
