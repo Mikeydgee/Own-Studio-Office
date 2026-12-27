@@ -24,7 +24,7 @@ import { robinIntakeApplyResult, robinIntakeFlag, parseRobinIntakeAnswers, type 
 import { robinTaskApprove } from '../../lib/robin-chat-actions';
 import {
   collectRequestValues, composeQuestionAnswer, composeRequestDetail, createProjectRecordFromTask, createRobinRequestTask,
-  parseRequestFields, robinRequestDetailLimit
+  parseRequestFields, robinRequestDetailLimit, taskSourceEmail
 } from '../../lib/robin-requests';
 import { isProjectRecordTask, projectRecordPlan } from '../../lib/task-project-facts';
 import { readRobinActionMetadata, robinClientEmailChangeApplyResult, robinClientEmailChangeFlag, type RobinClientEmailChangeResult } from '../../lib/robin-client-email-change';
@@ -475,7 +475,9 @@ export async function submitRobinChatRequest(replyId: string, values: Record<str
       if (detail.length > robinRequestDetailLimit) {
         return { ok: false, error: 'The answers are too long to save. Shorten them and try again.' };
       }
-      const created = await createRobinRequestTask(db, { replyId, title, detail, lane, agent });
+      const email = taskSourceEmail(title, detail, fields, collected.values);
+      if (!email.ok) return { ok: false, error: email.error };
+      const created = await createRobinRequestTask(db, { replyId, title, detail, lane, agent, sourceEmail: email.email });
       if (!created.ok) return { ok: false, error: 'The task could not be created. Try again.' };
       if (created.created) startAgentWorkNow(created.taskId);
       const resolution = `Sent to ${team[agent].name}. Open the task to follow the work.`;

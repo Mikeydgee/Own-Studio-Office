@@ -100,7 +100,7 @@ async function attachmentTexts(files: ChatAttachment[]) {
 async function studioContext() {
   const db = systemClient();
   const today = londonTime().date;
-  const [review, running, questions, followups, decisions, documents, templates, site, handoffs, enquiries, taskQuestions] = await Promise.all([
+  const [review, running, questions, followups, decisions, documents, templates, site, handoffs, enquiries, taskQuestions, projects, clients] = await Promise.all([
     db.from('studio_tasks').select('id,title,detail,agent,lane,due_at,draft_sections,project_id,confirmed_facts').eq('status', 'review')
       .order('due_at', { ascending: true, nullsFirst: false }).limit(6),
     db.from('studio_tasks').select('title,agent,status').in('status', ['running', 'queued', 'failed']).limit(8),
@@ -115,7 +115,12 @@ async function studioContext() {
       .ilike('status', 'new').order('received_at', { ascending: false }).limit(5),
     // Two links join these tables, so name the task link to embed the task.
     db.from('studio_task_questions').select('id,task_id,asked_by,question,asked_at,studio_tasks!studio_task_questions_task_id_fkey(title,status)')
-      .eq('status', 'waiting').order('asked_at', { ascending: true }).limit(5)
+      .eq('status', 'waiting').order('asked_at', { ascending: true }).limit(5),
+    // Robin can answer questions about saved projects and clients without a Desk visit.
+    db.from('studio_projects').select('id,title,client_name,project_type,status,location,description', { count: 'exact' })
+      .order('updated_at', { ascending: false }).limit(12),
+    db.from('studio_clients').select('id,display_name,email,company', { count: 'exact' })
+      .order('created_at', { ascending: false }).limit(12)
   ]);
 
   // A review task shows John's real next step: a waiting task question, the
@@ -164,6 +169,20 @@ async function studioContext() {
     };
   });
 
+  const projectRows = ((projects.data ?? []) as {
+    id: string; title: string; client_name: string | null; project_type: string; status: string;
+    location: string | null; description: string | null;
+  }[]).map((row) => ({
+    id: row.id, title: row.title, clientName: row.client_name, projectType: row.project_type, status: row.status,
+    location: row.location,
+    description: typeof row.description === 'string' ? row.description.replace(/\s+/g, ' ').trim().slice(0, 240) : null
+  }));
+  const clientRows = ((clients.data ?? []) as {
+    id: string; display_name: string; email: string | null; company: string | null;
+  }[]).map((row) => ({
+    id: row.id, name: row.display_name, email: row.email, company: row.company
+  }));
+
   return {
     today,
     review: reviewTasks,
@@ -177,6 +196,10 @@ async function studioContext() {
     handoffs: handoffs.data ?? [],
     newEnquiries: enquiries.data ?? [],
     taskQuestions: taskQuestions.data ?? [],
+    projects: projectRows,
+    projectsTotal: projects.count ?? projectRows.length,
+    clients: clientRows,
+    clientsTotal: clients.count ?? clientRows.length,
     team: Object.entries(team).map(([key, member]) => ({ key, name: member.name, role: member.role }))
   };
 }
@@ -199,7 +222,7 @@ ${robinClientEmailChangeFlag(process.env.STUDIO_ROBIN_CLIENT_EMAIL_CHANGE_ENABLE
   : 'Do not offer client email changes in chat.'}
 Name the Desk screen or task only when John must open it himself. Prefer finishing the step in the chat. A link is a fallback, not the next step. Do not repeat the question back.
 When John chooses Create project record, or asks to create the project record for a review task with projectRecordReady true, add Action: {"next":"<task id from studio.review>"}. That shows the Create project record button under your reply. Only a project setup task can have a project record. Never offer a project record for a campaign, a draft or any other review task, even when it has confirmed facts. Never tell John to use a button below unless that Action line is present.
-A review task's real state is in studio.review. waitingQuestion true means studio.taskQuestions has a waiting question for it. missing lists facts that still block the work; checks lists details John must confirm; held true or a non-empty checks list means the work is waiting for checks, not complete. nextAction is the desk's recommended next step. A task question means a desk is waiting on John through you. Never answer it yourself. When studio.taskQuestions has a question, say who is waiting and show the question Action line below so John can answer in the chat. A task needs input from John only when studio.taskQuestions has a waiting question for that task (review[].waitingQuestion is true). Never say a project or task is waiting for John, and never tell him to answer below, unless such a waiting question exists. Never ask again for a fact already in that task's confirmedFacts. When a review task has no waiting question, no missing facts, no checks and held false, say plainly that nothing is blocking it. When a waiting task question card is open, do not ask the same question again in your text; tell John the card below is ready. When a review task has missing facts or checks and no waiting question card, say what is missing or must be checked and give the next step. When projectRecordReady is true, say the project record can be created from the confirmed facts.
+studio.projects lists up to 12 projects with title, clientName, projectType, status, location and description; studio.projectsTotal is the total number of projects. studio.clients lists up to 12 saved clients with name, email and company; studio.clientsTotal is the total. When John asks about a project, a client, a task, a question, a follow-up, a decision, a document or an enquiry, answer from the matching studio lists with the facts shown and give the next step. Never say you cannot see a project or client that is in those lists. If a list is shorter than its total, say you are showing the most recent ones and John can ask for more or open the Desk.\nFor an email or reply task, use pam. Make the title a clear subject line, and put who to write to and what to say in detail. Always add one field with key "recipient" and label "Who should the email go to?" unless John already gave the email address; never guess or invent an address. Use "fields":[] only when every detail, including the address, is already in detail. The draft card will show To, Subject, Edit draft and Approve and send, so John can check and send without leaving the chat. Never say an email was sent; only he can press Approve and send.\nA review task's real state is in studio.review. waitingQuestion true means studio.taskQuestions has a waiting question for it. missing lists facts that still block the work; checks lists details John must confirm; held true or a non-empty checks list means the work is waiting for checks, not complete. nextAction is the desk's recommended next step. A task question means a desk is waiting on John through you. Never answer it yourself. When studio.taskQuestions has a question, say who is waiting and show the question Action line below so John can answer in the chat. A task needs input from John only when studio.taskQuestions has a waiting question for that task (review[].waitingQuestion is true). Never say a project or task is waiting for John, and never tell him to answer below, unless such a waiting question exists. Never ask again for a fact already in that task's confirmedFacts. When a review task has no waiting question, no missing facts, no checks and held false, say plainly that nothing is blocking it. When a waiting task question card is open, do not ask the same question again in your text; tell John the card below is ready. When a review task has missing facts or checks and no waiting question card, say what is missing or must be checked and give the next step. When projectRecordReady is true, say the project record can be created from the confirmed facts.
 
 After your message, add hidden lines. John never sees these lines.
 Only add a Memory line when John gives a new fact that is not already in memory.

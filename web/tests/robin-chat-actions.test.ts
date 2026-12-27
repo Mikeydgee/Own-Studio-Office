@@ -85,7 +85,7 @@ function taskRow(extra: Record<string, unknown> = {}) {
   return {
     id: taskId, title: 'Reply to Sam', agent: 'pam', status: 'review',
     draft_sections: { draft: 'Hi Sam,\n\nHere is the plan.', summary: 'Reply', nextAction: 'Send it', missing: [] },
-    source_email: null, context_criteria_needs_redraft: false, project_id: null, ...extra
+    source_email: null, inbound_message_id: null, context_criteria_needs_redraft: false, project_id: null, ...extra
   };
 }
 
@@ -195,10 +195,32 @@ test('a card reads the task draft, the waiting document revision and the agent o
   assert.equal(action.task?.draft, 'Hi Sam,\n\nHere is the plan.');
   assert.equal(action.task?.approve, 'close');
   assert.equal(action.task?.canEdit, true);
+  assert.equal(action.task?.to, null);
   assert.equal(action.document, null);
   // A thinking reply and an owner message never carry a card.
   assert.equal('action' in read[1], false);
   assert.equal('action' in read[2], false);
+
+  // An email draft shows the exact recipient and subject before approval.
+  const mail = tableDb({
+    studio_robin_chat_actions: [{ reply_id: replyId, task_id: taskId, document_id: null, choices: [], state: 'open', resolution: null }],
+    studio_tasks: [taskRow({ source_email: 'Sam@Example.org' })],
+    studio_task_questions: [], studio_documents: [], studio_document_revisions: [], studio_outbox: []
+  });
+  const [withMail] = await readRobinChatActions(mail.db, [messages[0]], { outbound: true });
+  assert.equal(withMail.action?.task?.approve, 'email');
+  assert.equal(withMail.action?.task?.to, 'sam@example.org');
+  assert.equal(withMail.action?.task?.subject, 'Reply to Sam');
+
+  // A task closed elsewhere makes its old card complete on the next read.
+  const closed = tableDb({
+    studio_robin_chat_actions: [{ reply_id: replyId, task_id: taskId, document_id: null, choices: [], state: 'open', resolution: null }],
+    studio_tasks: [taskRow({ status: 'done' })],
+    studio_task_questions: [], studio_documents: [], studio_document_revisions: [], studio_outbox: []
+  });
+  const [closedCard] = await readRobinChatActions(closed.db, [messages[0]]);
+  assert.equal(closedCard.action?.state, 'done');
+  assert.equal(closedCard.action?.resolution, 'This task is already complete.');
 
   const docs = tableDb({
     studio_robin_chat_actions: [
@@ -333,8 +355,9 @@ test('approveTaskEmail refuses bad input and a paused task before any queue call
 });
 
 test('the chat prompt, reply save, actions and card render the decision workflow', async () => {
-  const [chatLib, chatActions, card, css, migration, chat] = await Promise.all([
+  const [chatLib, actionsLib, chatActions, card, css, migration, chat] = await Promise.all([
     readFile(new URL('../lib/michael-chat.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/robin-chat-actions.ts', import.meta.url), 'utf8'),
     readFile(new URL('../app/michael-chat/actions.ts', import.meta.url), 'utf8'),
     readFile(new URL('../app/michael-chat/action-card.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../app/michael-chat/chat.css', import.meta.url), 'utf8'),
@@ -369,6 +392,11 @@ test('the chat prompt, reply save, actions and card render the decision workflow
     assert.ok(card.includes(label), `card is missing ${label}`);
   }
   assert.match(card, /className="chat-action-editor"/);
+  assert.match(card, /className="chat-action-meta chat-action-email"/);
+  assert.match(card, /<strong>To:<\/strong> \{action\.task\.to\}/);
+  assert.match(card, /<strong>Subject:<\/strong> \{action\.task\.subject\}/);
+  assert.match(actionsLib, /source_email,inbound_message_id,context_criteria_needs_redraft,project_id/);
+  assert.match(actionsLib, /to: recipient,\n          subject,/);
   assert.match(card, /approveRobinChatAction\(replyId\)/);
   assert.match(card, /saveRobinChatActionEdit\(replyId, editText\)/);
   assert.match(card, /setRobinChatActionLater\(replyId, next\)/);

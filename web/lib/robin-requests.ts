@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { lanes, team, type Agent, type Lane } from './studio.ts';
+import { isEmail, lanes, team, type Agent, type Lane } from './studio.ts';
 import { taskDraft } from './task-create.ts';
 import { isProjectRecordTask, parseTaskFacts, projectRecordPlan } from './task-project-facts.ts';
 
@@ -185,6 +185,36 @@ export function composeQuestionAnswer(fields: RobinRequestField[], values: Recor
   return fields.flatMap((field) => values[field.key] ? [`${field.label}: ${values[field.key]}`] : []).join('\n');
 }
 
+/** True for a job that is clearly an email or a reply, not any job with the word write. */
+export function emailTaskNeedsRecipient(title: string, detail: string): boolean {
+  return /\b(e-?mail|reply|replies|respond)\b|\bsend\b[^\n]{0,80}\bto\b|\bwrite\s+to\b/i.test(`${title}\n${detail}`);
+}
+
+/**
+ * The recipient for an email task comes from the recipient field or, when the
+ * owner already gave an address for a clear email job, from the one address in
+ * the request. Two different addresses are never guessed between.
+ */
+export function taskSourceEmail(
+  title: string, detail: string, fields: RobinRequestField[], values: Record<string, string>
+): { ok: true; email: string | null } | { ok: false; error: string } {
+  const recipientField = fields.find((field) => field.key.toLowerCase() === 'recipient');
+  if (recipientField) {
+    const typed = (values[recipientField.key] ?? '').trim();
+    if (typed) {
+      const email = typed.toLowerCase();
+      if (!isEmail(email)) return { ok: false, error: `Enter a valid email address for ${recipientField.label}.` };
+      return { ok: true, email };
+    }
+  }
+  if (!emailTaskNeedsRecipient(title, detail)) {
+    return { ok: true, email: null };
+  }
+  const found = [...new Set(`${detail}\n${title}`.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [])]
+    .map((item) => item.toLowerCase()).filter((item) => isEmail(item));
+  return { ok: true, email: found.length === 1 ? found[0] : null };
+}
+
 export type RobinTaskCreateResult =
   | { ok: true; taskId: string; created: boolean }
   | { ok: false; error: string };
@@ -192,7 +222,7 @@ export type RobinTaskCreateResult =
 /** One task per reply. The chat source ref makes a second press find the first task. */
 export async function createRobinRequestTask(
   db: Pick<SupabaseClient, 'from'>,
-  input: { replyId: string; title: string; detail: string; lane: string; agent: string }
+  input: { replyId: string; title: string; detail: string; lane: string; agent: string; sourceEmail?: string | null }
 ): Promise<RobinTaskCreateResult> {
   if (!uuidPattern.test(input.replyId) || !isAgent(input.agent) || !isLane(input.lane)) {
     return { ok: false, error: 'The request could not be checked.' };
@@ -201,11 +231,13 @@ export async function createRobinRequestTask(
     title: input.title, detail: input.detail, lane: input.lane, agent: input.agent, source_ref: `chat:${input.replyId}`
   });
   if (!draft) return { ok: false, error: 'The request needs a title and a short description.' };
+  const sourceEmail = input.sourceEmail ? input.sourceEmail.trim().toLowerCase() : '';
+  const row = sourceEmail && isEmail(sourceEmail) ? { ...draft, source_email: sourceEmail } : draft;
   const { data: existing, error: existingError } = await db.from('studio_tasks')
     .select('id').eq('source_ref', draft.source_ref).limit(1).maybeSingle();
   if (existingError) return { ok: false, error: 'The task list could not be checked. Try again.' };
   if (existing && typeof existing.id === 'string') return { ok: true, taskId: existing.id, created: false };
-  const { data, error } = await db.from('studio_tasks').insert(draft).select('id').single();
+  const { data, error } = await db.from('studio_tasks').insert(row).select('id').single();
   if (error || !data || typeof data.id !== 'string') {
     if (error?.code === '23505') {
       const { data: raced } = await db.from('studio_tasks').select('id').eq('source_ref', draft.source_ref).maybeSingle();
@@ -267,13 +299,25 @@ export async function stageRobinChatRequest(
     return !saveError;
   }
   if (!request.title.trim() || request.title.length > 160 || request.detail.length > robinRequestDetailLimit) return false;
+  // A clear email job without a recipient always asks who to write to, even if
+  // the model left the field out; the address is never guessed.
+  const storedFields = [...request.fields];
+  const email = taskSourceEmail(request.title, request.detail, request.fields, {});
+  if (email.ok && !email.email && emailTaskNeedsRecipient(request.title, request.detail)
+      && !storedFields.some((field) => field.key.toLowerCase() === 'recipient')
+      && storedFields.length < robinRequestFieldLimit) {
+    storedFields.push({ key: 'recipient', label: 'Who should the email go to?', required: true, multiline: false, placeholder: 'name@example.com' });
+  }
   const base = {
     reply_id: replyId, owner_id: ownerId, kind: 'task', agent: request.agent, title: request.title,
-    detail: request.detail, lane: request.lane, fields: request.fields, state: 'open', resolution: null,
+    detail: request.detail, lane: request.lane, fields: storedFields, state: 'open', resolution: null,
     task_id: null, question_id: null, client_id: null, project_id: null, updated_at: now
   };
-  if (!request.fields.length) {
-    const created = await createRobinRequestTask(db, { replyId, ...request });
+  if (!storedFields.length) {
+    const created = await createRobinRequestTask(db, {
+      replyId, title: request.title, detail: request.detail, lane: request.lane, agent: request.agent,
+      sourceEmail: email.ok ? email.email : null
+    });
     if (created.ok) {
       const { error } = await db.from('studio_robin_chat_requests').upsert({
         ...base, state: 'submitted', task_id: created.taskId, resolution: `Sent to ${team[request.agent].name}.`

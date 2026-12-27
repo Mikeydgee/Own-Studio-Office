@@ -254,6 +254,8 @@
 /* Request card: a task routed to an agent, a task question or an intake form.
    Each field is a list row with its label on the left and a text box on the right. */
 .chat-request-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-action-email { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.chat-action-email strong { font-weight: 600; color: inherit; }
 .chat-request-question {
   padding: 8px 9px; border-left: 2px solid var(--clay); background: var(--blush);
   color: #794528; font-size: .8rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;

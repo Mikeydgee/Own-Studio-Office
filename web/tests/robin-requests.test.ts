@@ -11,7 +11,7 @@ const hooks = registerHooks({
 const {
   collectRequestValues, composeQuestionAnswer, composeRequestDetail, createProjectRecordFromTask, createRobinRequestTask,
   parseRequestFields, parseRobinRequestAction, readRobinChatRequests, stageRobinChatRequest, stageRobinIntakeRequest,
-  robinIntakeRequestFields, isProjectRecordRequest, pickProjectRecordTask
+  robinIntakeRequestFields, isProjectRecordRequest, pickProjectRecordTask, taskSourceEmail, emailTaskNeedsRecipient
 } = await import('../lib/robin-requests.ts');
 const { parseRobinIntakeAnswers } = await import('../lib/robin-intake.ts');
 const { isProjectRecordTask, projectRecordPlan } = await import('../lib/task-project-facts.ts');
@@ -110,6 +110,25 @@ const fieldExample = [
   { key: 'goal', label: 'What should the campaign do?', required: true, multiline: true },
   { key: 'start', label: 'Start date', required: false, multiline: false, placeholder: 'For example, 2 March' }
 ];
+
+test('an email task keeps the one recipient the owner gave and never guesses', () => {
+  const recipientField = [{ key: 'recipient', label: 'Who should the email go to?', required: true, multiline: false, placeholder: null }];
+  assert.deepEqual(taskSourceEmail('Kitchen quote follow-up', 'Email Sam about the quote.', recipientField,
+    { recipient: ' Sam@Example.org ' }), { ok: true, email: 'sam@example.org' });
+  assert.deepEqual(taskSourceEmail('Kitchen quote follow-up', 'Email Sam about the quote.', recipientField,
+    { recipient: 'not-an-email' }), { ok: false, error: 'Enter a valid email address for Who should the email go to?.' });
+  // Already in John's words: one address is used, two are not guessed between.
+  assert.deepEqual(taskSourceEmail('Kitchen quote follow-up', 'Send the quote to sam@example.org.', [], {}),
+    { ok: true, email: 'sam@example.org' });
+  assert.deepEqual(taskSourceEmail('Kitchen quote follow-up', 'Send the quote to sam@example.org and pat@example.org.', [], {}),
+    { ok: true, email: null });
+  // A project task with an email in the scope does not become an email job, and "write" alone is not email work.
+  assert.deepEqual(taskSourceEmail('Set up the project Oakfield', 'Client contact is sam@example.org.', [], {}),
+    { ok: true, email: null });
+  assert.equal(emailTaskNeedsRecipient('Write a refund policy', 'Write a refund policy for the studio.'), false);
+  assert.equal(emailTaskNeedsRecipient('Reply to Sam', 'Thank Sam for the photos.'), true);
+  assert.equal(emailTaskNeedsRecipient('Kitchen quote', 'Send the quote to Sam.'), true);
+});
 
 test('a hidden Action line parses a routed task request or a task question', () => {
   assert.deepEqual(parseRobinRequestAction(JSON.stringify({
@@ -322,6 +341,25 @@ test('staging a task request starts it at once when nothing is missing, and stor
   assert.equal(ready.upserts[0].payload.task_id, createdTaskId);
   assert.equal(ready.upserts[0].payload.resolution, 'Sent to Pat Mabaq.');
 
+  // An email task with the owner's address starts at once and keeps that recipient for sending.
+  const mailReady = tableDb({}, { insertId: createdTaskId });
+  assert.equal(await stageRobinChatRequest(mailReady.db, replyId, ownerId, {
+    kind: 'task', agent: 'pam', title: 'Kitchen quote follow-up',
+    detail: 'Send the quote to Sam@Example.org and ask for a reply.', lane: 'Studio', fields: []
+  }), true);
+  assert.equal(mailReady.inserts[0].payload.source_email, 'sam@example.org');
+
+  // A clear email job with no address asks who to write to before any task starts.
+  const noAddress = tableDb({}, { insertId: createdTaskId });
+  assert.equal(await stageRobinChatRequest(noAddress.db, replyId, ownerId, {
+    kind: 'task', agent: 'pam', title: 'Reply to Sam', detail: 'Thank Sam for the photos and send the quote.', lane: 'Studio', fields: []
+  }), true);
+  assert.equal(noAddress.inserts.length, 0);
+  assert.equal(noAddress.upserts[0].payload.state, 'open');
+  assert.deepEqual(noAddress.upserts[0].payload.fields, [{
+    key: 'recipient', label: 'Who should the email go to?', required: true, multiline: false, placeholder: 'name@example.com'
+  }]);
+
   // A second press with the same reply finds the first task and does not create a second one.
   const again = tableDb({ studio_tasks: [{ id: existingTaskId, source_ref: `chat:${replyId}` }] });
   assert.deepEqual(await createRobinRequestTask(again.db, { replyId, title: 'Write a refund policy', detail: 'Write it.', lane: 'Studio', agent: 'iris' }),
@@ -502,6 +540,17 @@ test('the chat prompt, reply save, actions and card render the request workflow'
   assert.match(chatLib, /Never reply that you cannot do a job from chat/);
   assert.match(chatLib, /If an earlier reply said a job could not be done from chat, treat that as a mistake/);
   assert.match(chatLib, /For a new project, use meredith and add fields for the client and the project type/);
+  assert.match(chatLib, /For an email or reply task, use pam\. Make the title a clear subject line/);
+  assert.match(chatLib, /Always add one field with key "recipient" and label "Who should the email go to\?"/);
+  assert.match(chatLib, /The draft card will show To, Subject, Edit draft and Approve and send/);
+  assert.match(chatLib, /studio\.projects lists up to 12 projects/);
+  assert.match(chatLib, /studio\.clients lists up to 12 saved clients/);
+  assert.match(chatLib, /Never say you cannot see a project or client that is in those lists/);
+  assert.match(chatLib, /\.from\('studio_projects'\)\.select\('id,title,client_name,project_type,status,location,description', \{ count: 'exact' \}\)/);
+  assert.match(chatLib, /\.from\('studio_clients'\)\.select\('id,display_name,email,company', \{ count: 'exact' \}\)/);
+  assert.match(chatLib, /projectsTotal: projects\.count \?\? projectRows\.length/);
+  assert.match(chatActions, /taskSourceEmail\(title, detail, fields, collected\.values\)/);
+  assert.match(chatActions, /createRobinRequestTask\(db, \{ replyId, title, detail, lane, agent, sourceEmail: email\.email \}\)/);
   assert.match(chatLib, /"agent":"meredith","title":"Set up the project Maple House"/);
   assert.match(chatLib, /When John says "try again" or points back, use the request from the earlier message he means/);
   assert.match(chatLib, /Action line instead: \{"question":"<question id from studio\.taskQuestions>"/);
@@ -520,7 +569,7 @@ test('the chat prompt, reply save, actions and card render the request workflow'
   // Every submit is owner-only, server-side and uses the normal task, answer and intake paths.
   assert.match(chatActions, /export async function submitRobinChatRequest/);
   assert.match(chatActions, /export async function setRobinChatRequestLater/);
-  assert.match(chatActions, /createRobinRequestTask\(db, \{ replyId, title, detail, lane, agent \}\)/);
+  assert.match(chatActions, /createRobinRequestTask\(db, \{ replyId, title, detail, lane, agent, sourceEmail: email\.email \}\)/);
   assert.match(chatActions, /studio_answer_and_continue_task/);
   assert.match(chatActions, /studio_answer_task_question/);
   assert.match(chatActions, /studio_apply_robin_intake/);

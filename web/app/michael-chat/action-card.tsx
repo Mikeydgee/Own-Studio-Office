@@ -150,6 +150,10 @@ export function RobinActionCard({ replyId, action, onReply }: {
       <span className="chat-action-eyebrow">{eyebrow}</span>
       <h3 id={heading} className="chat-action-title">{title}</h3>
     </div>
+    {action.task?.to && <p className="chat-action-meta chat-action-email">
+      <span><strong>To:</strong> {action.task.to}</span>
+      {action.task.subject && <span><strong>Subject:</strong> {action.task.subject}</span>}
+    </p>}
     {record && <div className="chat-action-window">
       <div className="chat-action-window-bar">
         <span>{isDocument ? 'Document text' : 'Draft for review'}</span>

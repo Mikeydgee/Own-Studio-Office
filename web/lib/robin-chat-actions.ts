@@ -27,6 +27,9 @@ export interface RobinTaskActionCard {
   draft: string;
   approve: 'email' | 'close' | 'none';
   canEdit: boolean;
+  /** The recipient and subject shown on an email draft card. */
+  to: string | null;
+  subject: string | null;
   /** Why approval is not possible here, or null when a button is offered. */
   note: string | null;
 }
@@ -195,7 +198,7 @@ export async function readRobinChatActions<T extends ActionMessage>(
       .filter((id): id is string => typeof id === 'string' && uuidPattern.test(id)))];
     const [tasks, waiting, documents, revisions, mails] = await Promise.all([
       taskIds.length ? db.from('studio_tasks')
-        .select('id,title,agent,status,draft_sections,source_email,context_criteria_needs_redraft,project_id')
+        .select('id,title,agent,status,draft_sections,source_email,inbound_message_id,context_criteria_needs_redraft,project_id')
         .in('id', taskIds) : emptyResult,
       taskIds.length ? db.from('studio_task_questions').select('task_id').in('task_id', taskIds).eq('status', 'waiting') : emptyResult,
       documentIds.length ? db.from('studio_documents').select('id,title,kind').in('id', documentIds) : emptyResult,
@@ -226,7 +229,8 @@ export async function readRobinChatActions<T extends ActionMessage>(
     const byReply = new Map<string, RobinChatAction>();
     for (const row of cards) {
       const replyId = row.reply_id as string;
-      const state = readState(row.state);
+      let state = readState(row.state);
+      let resolution = typeof row.resolution === 'string' ? row.resolution : null;
       const choices = Array.isArray(row.choices)
         ? (row.choices as unknown[]).filter((item): item is string =>
           typeof item === 'string' && Boolean(item.trim()) && item.length <= robinActionChoiceLength && !controlPattern.test(item))
@@ -236,6 +240,11 @@ export async function readRobinChatActions<T extends ActionMessage>(
       let document: RobinDocumentActionCard | null = null;
       const taskRow = typeof row.task_id === 'string' ? taskRows.get(row.task_id) : undefined;
       if (taskRow) {
+        // A task closed elsewhere makes its old card complete on the next read.
+        if (text(taskRow.status) === 'done' && (state === 'open' || state === 'later')) {
+          state = 'done';
+          resolution = 'This task is already complete.';
+        }
         const info = robinTaskApprove({
           status: text(taskRow.status),
           draft_sections: taskRow.draft_sections,
@@ -243,13 +252,21 @@ export async function readRobinChatActions<T extends ActionMessage>(
           context_criteria_needs_redraft: taskRow.context_criteria_needs_redraft === true,
           project_id: typeof taskRow.project_id === 'string' ? taskRow.project_id : null
         }, mailRows.get(taskRow.id as string), waitingTasks.has(taskRow.id as string), options.outbound === true);
+        const title = text(taskRow.title).replace(/\s+/g, ' ').trim() || 'Untitled task';
+        const recipient = typeof taskRow.source_email === 'string' && isEmail(taskRow.source_email.trim().toLowerCase())
+          ? taskRow.source_email.trim().toLowerCase() : null;
+        const subject = recipient
+          ? (taskRow.inbound_message_id && !/^re:/i.test(title) ? `Re: ${title}` : title).slice(0, 160)
+          : null;
         task = {
           id: taskRow.id as string,
-          title: text(taskRow.title) || 'Untitled task',
+          title,
           agent: team[taskRow.agent as Agent]?.name ?? 'Studio',
           draft: info.draft,
           approve: info.approve,
           canEdit: info.canEdit,
+          to: recipient,
+          subject,
           note: info.note
         };
       }
@@ -269,10 +286,7 @@ export async function readRobinChatActions<T extends ActionMessage>(
         };
       }
       if (!task && !document && !choices.length) continue;
-      byReply.set(replyId, {
-        replyId, state, resolution: typeof row.resolution === 'string' ? row.resolution : null,
-        task, document, choices
-      });
+      byReply.set(replyId, { replyId, state, resolution, task, document, choices });
     }
     return messages.map((message) => {
       const action = byReply.get(message.id);
