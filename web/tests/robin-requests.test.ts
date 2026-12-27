@@ -10,7 +10,8 @@ const hooks = registerHooks({
 });
 const {
   collectRequestValues, composeQuestionAnswer, composeRequestDetail, createRobinRequestTask, parseRequestFields,
-  parseRobinRequestAction, readRobinChatRequests, stageRobinChatRequest, stageRobinIntakeRequest, robinIntakeRequestFields
+  parseRobinRequestAction, readRobinChatRequests, stageRobinChatRequest, stageRobinIntakeRequest, robinIntakeRequestFields,
+  isProjectRecordRequest, pickProjectRecordTask
 } = await import('../lib/robin-requests.ts');
 const { parseRobinIntakeAnswers } = await import('../lib/robin-intake.ts');
 const { parseMemoryReply } = await import('../lib/agent-memory.ts');
@@ -578,6 +579,67 @@ test('confirmed card facts stay on the task and fill the new-project form', asyn
   assert.match(projectActions, /const location = value\(form, 'location'\) \|\| null/);
   assert.match(projectActions, /title, project_type, source_brief, client_name, client_company, location, description/);
   assert.match(factsLib, /export function taskProjectPrefill\(/);
+});
+
+test('a Create project record choice always gets the next-step card with the real button', async () => {
+  const chatLib = await readFile(new URL('../lib/michael-chat.ts', import.meta.url), 'utf8');
+  assert.deepEqual(parseRobinRequestAction(JSON.stringify({ next: taskId })), { kind: 'next', taskId });
+  assert.equal(parseRobinRequestAction(JSON.stringify({ next: 'not-a-uuid' })), null);
+  assert.equal(parseRobinRequestAction(JSON.stringify({ next: taskId, choices: ['Yes'] }))?.kind, 'next');
+  assert.equal(isProjectRecordRequest('Create project record'), true);
+  assert.equal(isProjectRecordRequest('create the project record.'), true);
+  assert.equal(isProjectRecordRequest('Check the facts first'), false);
+
+  const clumber = { id: taskId, title: 'Set up the project 30 Clumber Court, The Park Estate' };
+  const campaign = { id: otherReplyId, title: 'Plan a social media campaign for our new kitchen offer' };
+  assert.deepEqual(pickProjectRecordTask([clumber, campaign],
+    'Nothing is blocking the 30 Clumber Court task now.\nWhat is needed to continue for 30 Clumber Court?\nCreate project record'), clumber);
+  assert.deepEqual(pickProjectRecordTask([clumber], 'Create project record'), clumber);
+  assert.equal(pickProjectRecordTask([clumber, campaign], 'Create project record'), null);
+  assert.equal(pickProjectRecordTask([], 'Create project record'), null);
+
+  // The next-step card is checked against the live task before it is stored.
+  const ready = tableDb({
+    studio_tasks: [{ id: taskId, title: 'Set up the project 30 Clumber Court, The Park Estate', status: 'review',
+      project_id: null, confirmed_facts: [{ label: 'Client', value: 'Test Client' }] }],
+    studio_task_questions: []
+  });
+  assert.equal(await stageRobinChatRequest(ready.db, replyId, ownerId, { kind: 'next', taskId }), true);
+  const payload = ready.upserts[0].payload;
+  assert.equal(payload.kind, 'next');
+  assert.equal(payload.agent, null);
+  assert.equal(payload.detail, null);
+  assert.equal(payload.lane, null);
+  assert.deepEqual(payload.fields, []);
+  assert.equal(payload.state, 'open');
+  assert.equal(payload.task_id, taskId);
+  assert.equal(payload.question_id, null);
+  assert.equal(payload.client_id, null);
+  assert.equal(payload.project_id, null);
+  assert.equal(payload.title, 'Set up the project 30 Clumber Court, The Park Estate');
+
+  const hasProject = tableDb({ studio_tasks: [{ id: taskId, title: 'Set up the project', status: 'review',
+    project_id: otherReplyId, confirmed_facts: [{ label: 'Client', value: 'Test Client' }] }] });
+  assert.equal(await stageRobinChatRequest(hasProject.db, replyId, ownerId, { kind: 'next', taskId }), false);
+  const noFacts = tableDb({ studio_tasks: [{ id: taskId, title: 'Set up the project', status: 'review',
+    project_id: null, confirmed_facts: [] }] });
+  assert.equal(await stageRobinChatRequest(noFacts.db, replyId, ownerId, { kind: 'next', taskId }), false);
+  const waiting = tableDb({
+    studio_tasks: [{ id: taskId, title: 'Set up the project', status: 'review',
+      project_id: null, confirmed_facts: [{ label: 'Client', value: 'Test Client' }] }],
+    studio_task_questions: [{ id: questionId, task_id: taskId, status: 'waiting' }]
+  });
+  assert.equal(await stageRobinChatRequest(waiting.db, replyId, ownerId, { kind: 'next', taskId }), false);
+  assert.equal(hasProject.upserts.length + noFacts.upserts.length + waiting.upserts.length, 0);
+
+  // The click is answered on the server, so a model miss cannot leave a bare "button below".
+  assert.match(chatLib, /isProjectRecordRequest\(latestOwner\)/);
+  assert.match(chatLib, /stageProjectRecordReply\(db, replyId, taggedOwner, history as ChatHistoryRow\[\], latestOwner\)/);
+  assert.match(chatLib, /stageRobinChatRequest\(db, replyId, ownerId, \{ kind: 'next', taskId: target\.id \}\)/);
+  assert.match(chatLib, /closeChosenChoice\(db, history, ownerText\)/);
+  assert.match(chatLib, /Action: \{"next":"<task id from studio\.review>"\}/);
+  assert.match(chatLib, /Never tell John to use a button below unless that Action line is present/);
+  assert.match(chatLib, /parseRobinRequestAction\(parsed\.action\)/);
 });
 
 test('chat task follow-ups cover outcome notes, next steps, card locks, rounds and alerts', async () => {

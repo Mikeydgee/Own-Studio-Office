@@ -28,7 +28,8 @@ export interface RobinRequestField {
 
 export type ParsedRobinRequest =
   | { kind: 'task'; agent: Agent; title: string; detail: string; lane: Lane; fields: RobinRequestField[] }
-  | { kind: 'question'; questionId: string; fields: RobinRequestField[] };
+  | { kind: 'question'; questionId: string; fields: RobinRequestField[] }
+  | { kind: 'next'; taskId: string };
 
 /** The card the chat renders under one Robin Banks reply. */
 export interface RobinChatRequest {
@@ -118,6 +119,10 @@ export function parseRobinRequestAction(raw: string | null | undefined): ParsedR
     const fields = parseRequestFields(row.fields);
     if (!questionId || fields === null) return null;
     return { kind: 'question', questionId, fields };
+  }
+  if (row.next !== undefined) {
+    const taskId = typeof row.next === 'string' && uuidPattern.test(row.next.trim()) ? row.next.trim() : null;
+    return taskId ? { kind: 'next', taskId } : null;
   }
   if (row.request === undefined) return null;
   const input = row.request;
@@ -241,6 +246,23 @@ export async function stageRobinChatRequest(
     }, { onConflict: 'reply_id' });
     return !saveError;
   }
+  if (request.kind === 'next') {
+    const { data: task, error } = await db.from('studio_tasks')
+      .select('id,title,status,project_id,confirmed_facts').eq('id', request.taskId).maybeSingle();
+    if (error || !task || task.status !== 'review' || task.project_id) return false;
+    const facts = Array.isArray(task.confirmed_facts) ? task.confirmed_facts : [];
+    if (!facts.length) return false;
+    const { data: waiting, error: waitError } = await db.from('studio_task_questions')
+      .select('id').eq('task_id', request.taskId).eq('status', 'waiting').limit(1);
+    if (waitError || (Array.isArray(waiting) && waiting.length > 0)) return false;
+    const title = text(task.title).replace(/\s+/g, ' ').trim().slice(0, 160) || 'Set up the project record';
+    const { error: saveError } = await db.from('studio_robin_chat_requests').upsert({
+      reply_id: replyId, owner_id: ownerId, kind: 'next', agent: null, title,
+      detail: null, lane: null, fields: [], state: 'open', resolution: null,
+      task_id: request.taskId, question_id: null, client_id: null, project_id: null, updated_at: now
+    }, { onConflict: 'reply_id' });
+    return !saveError;
+  }
   if (!request.title.trim() || request.title.length > 160 || request.detail.length > robinRequestDetailLimit) return false;
   const base = {
     reply_id: replyId, owner_id: ownerId, kind: 'task', agent: request.agent, title: request.title,
@@ -259,6 +281,37 @@ export async function stageRobinChatRequest(
   // A failed start leaves the card open with Save and submit so John can retry.
   const { error } = await db.from('studio_robin_chat_requests').upsert(base, { onConflict: 'reply_id' });
   return !error;
+}
+
+/** True when the owner is asking for the project record of a review task. */
+export function isProjectRecordRequest(value: string) {
+  return /^\s*create\s+(?:the\s+)?project\s+record[.!]?\s*$/i.test(value);
+}
+
+/**
+ * Picks the review task that a project-record request refers to from the
+ * recent chat text. Two tasks can both be ready, so shared words alone do
+ * not decide the match.
+ */
+export function pickProjectRecordTask(
+  tasks: { id: string; title: string }[], recentText: string
+): { id: string; title: string } | null {
+  if (tasks.length === 0) return null;
+  if (tasks.length === 1) return tasks[0];
+  const skip = new Set(['set', 'up', 'the', 'project', 'for', 'and', 'a', 'an', 'of', 'to', 'new',
+    'create', 'record', 'plan', 'task', 'make', 'build', 'write', 'draft', 'with', 'on', 'in', 'at']);
+  const words = new Set(recentText.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+  let best: { id: string; title: string } | null = null;
+  let bestScore = 0;
+  let tied = false;
+  for (const task of tasks) {
+    const tokens = [...new Set((task.title.toLowerCase().match(/[a-z0-9]+/g) ?? [])
+      .filter((word) => word.length > 1 && !skip.has(word)))];
+    const score = tokens.reduce((total, word) => total + (words.has(word) ? 1 : 0), 0);
+    if (score > bestScore) { best = task; bestScore = score; tied = false; }
+    else if (score > 0 && score === bestScore) tied = true;
+  }
+  return bestScore > 0 && !tied ? best : null;
 }
 
 /** The short intake form for a create-client or create-project command with missing details. */

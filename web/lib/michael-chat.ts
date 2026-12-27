@@ -18,7 +18,9 @@ import {
   isRobinClientEmailChangeRequest, prepareRobinClientEmailChange, readRobinActionMetadata, robinClientEmailChangeFlag, robinEmailPrepareCopy
 } from './robin-client-email-change.ts';
 import { parseChatAction, stageRobinChatAction } from './robin-chat-actions.ts';
-import { parseRobinRequestAction, stageRobinChatRequest, stageRobinIntakeRequest } from './robin-requests.ts';
+import {
+  isProjectRecordRequest, parseRobinRequestAction, pickProjectRecordTask, stageRobinChatRequest, stageRobinIntakeRequest
+} from './robin-requests.ts';
 import { londonTime } from './studio-time.ts';
 import { readWorkEvidence } from './studio-work-evidence-server.ts';
 import {
@@ -179,6 +181,7 @@ ${robinClientEmailChangeFlag(process.env.STUDIO_ROBIN_CLIENT_EMAIL_CHANGE_ENABLE
   ? 'For a client contact email change, Robin chat can prepare a preview in General workspace. Ask for one message like “Change the email for Alex Smith to new@example.com” with the exact name and new address. Only the owner can apply it using Confirm email change on the review card. Never infer details from memory or claim a preview, change or invitation from chat text.'
   : 'Do not offer client email changes in chat.'}
 Name the Desk screen or task only when John must open it himself. Do not repeat the question back.
+When John chooses Create project record, or asks to create the project record for a review task with confirmedFacts and hasProjectRecord false, add Action: {"next":"<task id from studio.review>"}. That shows the Create project record button under your reply. Never tell John to use a button below unless that Action line is present.
 A task question means a desk is waiting on John through you. Never answer it yourself. When studio.taskQuestions has a question, say who is waiting and show the question Action line below so John can answer in the chat. A task needs input from John only when studio.taskQuestions has a waiting question for that task (review[].waitingQuestion is true). Never say a project or task is waiting for John, and never tell him to answer below, unless such a waiting question exists. Never ask again for a fact already in that task's confirmedFacts. When a review task has no waiting question and no missing facts, say plainly that nothing is blocking it. When it has confirmed facts and no project record, say the project record can be created from those facts on the task.
 
 After your message, add hidden lines. John never sees these lines.
@@ -199,6 +202,84 @@ Action: {"document":"<document id from studio.documentsWaiting>"} shows John tha
 Action: {"choices":["first option","second option"]} shows your options as buttons, plus a Do something else box. Keep each choice short, in the words John would say. Use ["Yes","No"] for a yes or no question. Never add a choice that offers to answer questions for a task unless studio.taskQuestions has a waiting question for that task.
 You may add choices beside a draft or document. If John asks to check, review or approve a draft or a document, use the matching Action line with that id. Add an Action line only when a real decision is due and your message asks John to decide. Never invent an id or offer a decision the studio facts do not support. Omit the Action line when no decision is due.
 Put nothing after these lines.`; }
+
+type ChatHistoryRow = { id?: unknown; author?: unknown; body?: unknown };
+
+/** Closes a choices-only card after the owner picks one of its options. */
+async function closeChosenChoice(db: ReturnType<typeof systemClient>, history: ChatHistoryRow[], label: string) {
+  const wanted = label.trim().toLowerCase();
+  const replies = history
+    .filter((row) => row.author === 'michael' && typeof row.id === 'string')
+    .slice(-4).map((row) => row.id as string);
+  if (!wanted || !replies.length) return;
+  try {
+    const { data, error } = await db.from('studio_robin_chat_actions')
+      .select('reply_id,choices,state,task_id,document_id').in('reply_id', replies);
+    if (error || !Array.isArray(data)) return;
+    for (const row of data as { reply_id?: unknown; choices?: unknown; state?: unknown; task_id?: unknown; document_id?: unknown }[]) {
+      if (typeof row.reply_id !== 'string' || row.state !== 'open' || row.task_id || row.document_id) continue;
+      const choices = Array.isArray(row.choices) ? row.choices.filter((item): item is string => typeof item === 'string') : [];
+      if (!choices.some((choice) => choice.trim().toLowerCase() === wanted)) continue;
+      const { error: updateError } = await db.from('studio_robin_chat_actions')
+        .update({ state: 'done', resolution: 'Choice sent.', updated_at: new Date().toISOString() })
+        .eq('reply_id', row.reply_id).eq('state', 'open');
+      if (updateError) console.error('Studio Desk chosen chat option could not be closed');
+    }
+  } catch {
+    // The reply still stands when the old card cannot be closed.
+  }
+}
+
+/**
+ * Answers a click on "Create project record" without the model: the reply always
+ * carries the next-step card with the real button for the matching task.
+ */
+async function stageProjectRecordReply(
+  db: ReturnType<typeof systemClient>, replyId: string, ownerId: string, history: ChatHistoryRow[], ownerText: string
+): Promise<boolean> {
+  try {
+    const { data, error } = await db.from('studio_tasks')
+      .select('id,title,status,project_id,confirmed_facts').eq('status', 'review').is('project_id', null).limit(12);
+    if (error || !Array.isArray(data)) return false;
+    const candidates = (data as { id?: unknown; title?: unknown; confirmed_facts?: unknown }[])
+      .filter((row): row is { id: string; title: string } => typeof row.id === 'string' && typeof row.title === 'string'
+        && Array.isArray(row.confirmed_facts) && row.confirmed_facts.length > 0)
+      .map((row) => ({ id: row.id, title: row.title }));
+    if (!candidates.length) return false;
+    let target: { id: string; title: string } | null = null;
+    const recentReplies = history.filter((row) => row.author === 'michael' && typeof row.id === 'string')
+      .slice(-4).map((row) => row.id as string);
+    if (recentReplies.length) {
+      const { data: cards } = await db.from('studio_robin_chat_actions')
+        .select('reply_id,task_id,choices,state').in('reply_id', recentReplies);
+      const offered = (Array.isArray(cards) ? cards : []).find((row) => {
+        const card = row as { task_id?: unknown; choices?: unknown };
+        return typeof card.task_id === 'string' && Array.isArray(card.choices)
+          && card.choices.some((choice) => typeof choice === 'string' && isProjectRecordRequest(choice));
+      }) as { task_id?: string } | undefined;
+      if (offered?.task_id) target = candidates.find((task) => task.id === offered.task_id) ?? null;
+    }
+    if (!target) {
+      const recentText = history.slice(-8).map((row) => typeof row.body === 'string' ? row.body : '').join('\n');
+      target = pickProjectRecordTask(candidates, recentText);
+    }
+    if (!target) return false;
+    const title = target.title.replace(/\s+/g, ' ').trim().slice(0, 160);
+    if (!(await stageRobinChatRequest(db, replyId, ownerId, { kind: 'next', taskId: target.id }))) return false;
+    const body = `John, the facts already confirmed on the task "${title}" are enough to create the project record. Use the Create project record button below, or open the task to check them.`;
+    const { error: saveError } = await db.from('studio_chat_messages').update({
+      body, state: 'sent', updated_at: new Date().toISOString()
+    }).eq('id', replyId).eq('author', 'michael').eq('state', 'thinking');
+    if (saveError) {
+      console.error('Studio Desk project record reply could not be saved');
+      return false;
+    }
+    await closeChosenChoice(db, history, ownerText);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Produce Robin Banks's reply for one placeholder row. Never throws out of the background run. */
 export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') {
@@ -325,6 +406,11 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
     const settings = projectId ? null : mem0Settings(process.env);
     const latestOwner = [...history].reverse()
       .find((row: { author: string; body: string }) => row.author === 'owner')?.body.trim() ?? '';
+    // A click on Create project record is handled here, not by the model, so the
+    // next-step card with the real button is always stored under the reply.
+    if (taggedOwner && !projectId && !roomId && isProjectRecordRequest(latestOwner)) {
+      if (await stageProjectRecordReply(db, replyId, taggedOwner, history as ChatHistoryRow[], latestOwner)) return;
+    }
     const query = (latestOwner || files.map((file) => file.name).join(' ')).slice(0, 300);
     const [context, fileText, local, pending, recalled] = await Promise.all([
       projectId ? Promise.resolve(null) : studioContext(),
@@ -403,6 +489,7 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
     } catch {
       console.error('Studio Desk chat card could not be saved');
     }
+    if (taggedOwner && !projectId) await closeChosenChoice(db, history as ChatHistoryRow[], latestOwner);
     // Keep a scoped conversation out of studio-wide free-text memory.
     if (projectId) return;
     try {

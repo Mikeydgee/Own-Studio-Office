@@ -342,7 +342,7 @@ test('the chat prompt, reply save, actions and card render the decision workflow
     readFile(new URL('../app/michael-chat/chat.tsx', import.meta.url), 'utf8')
   ]);
   // The ids the model may name come from the live review lists.
-  assert.match(chatLib, /studio_tasks'\)\.select\('id,title,agent,lane,due_at'\)\.eq\('status', 'review'\)/);
+  assert.match(chatLib, /studio_tasks'\)\.select\('id,title,agent,lane,due_at,draft_sections,project_id,confirmed_facts'\)\.eq\('status', 'review'\)/);
   assert.match(chatLib, /studio_documents'\)\.select\('id,title,kind'\)\.eq\('status', 'needs_review'\)/);
   assert.match(chatLib, /Action: \{"draft":"<task id from studio\.review>"\}/);
   assert.match(chatLib, /Action: \{"document":"<document id from studio\.documentsWaiting>"\}/);
