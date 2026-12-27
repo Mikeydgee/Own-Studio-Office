@@ -38,6 +38,8 @@ export interface Task {
   source_ref: string | null;
   source_email: string | null;
   confirmed_facts?: TaskFact[] | null;
+  /** How many task questions John has answered for this task. */
+  answered_rounds?: number | null;
   inbound_message_id?: string | null;
   mailbox_id?: string | null;
   reopen_reason?: string | null;

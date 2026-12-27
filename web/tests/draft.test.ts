@@ -10,6 +10,7 @@ test('a worker step closes by itself only when nothing is left for the owner', (
   assert.equal(workerFinalStatus({ ...base, sections: { ...solved, missing: ['Ceiling height'] } }), 'review');
   assert.equal(workerFinalStatus({ ...base, sections: null }), 'review');
   assert.equal(workerFinalStatus({ ...base, project: true }), 'review');
+  assert.equal(workerFinalStatus({ ...base, project: true, settled: true }), 'done');
   assert.equal(workerFinalStatus({ ...base, handoffRequested: true, handoffQueued: true }), 'done');
   assert.equal(workerFinalStatus({ ...base, handoffRequested: true }), 'review');
   assert.equal(workerFinalStatus({ ...base, handoffRequested: true, handoffFailed: true }), 'review');

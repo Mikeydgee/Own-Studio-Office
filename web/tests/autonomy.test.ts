@@ -420,7 +420,7 @@ test('a continued chat task that needs nothing more posts its outcome in the cha
     assert.equal(await open({ heldForVerification: true }), null);
     assert.equal(await open({ draft: 'Dear client, here is your estimate.' }), null);
 
-    // A chat task that was not continued gets no outcome note.
+    // A fresh chat task that needs nothing more posts its own outcome once.
     await open({});
     const reply2 = '50000000-0000-4000-8000-000000000002';
     await db.query(`insert into studio_chat_messages(id,author,body,state,owner_user_id)
@@ -429,7 +429,19 @@ test('a continued chat task that needs nothing more posts its outcome in the cha
       `insert into studio_tasks(title,detail,lane,agent,status,source_ref,draft_sections)
        values ('Another chat task','More work','Studio','meredith','review',$1,$2) returning id`,
       [`chat:${reply2}`, JSON.stringify({ summary: 'Done.', nextAction: 'Close.', draft: '', missing: [] })])).rows[0].id;
-    assert.equal(await post(fresh, 'Done.'), null);
+    assert.ok(await post(fresh, 'Done.'));
+    assert.equal(await post(fresh, 'Done again.'), null);
+    // A fresh chat task that already delivered its own note to the chat adds no second note.
+    const replyFresh = '50000000-0000-4000-8000-000000000003';
+    await db.query(`insert into studio_chat_messages(id,author,body,state,owner_user_id)
+      values ($1,'michael','Tell me what you need.','sent',$2)`, [replyFresh, ids.owner]);
+    const noted = (await db.query<{ id: string }>(
+      `insert into studio_tasks(title,detail,lane,agent,status,source_ref,draft_sections)
+       values ('Noted chat task','More work','Studio','meredith','review',$1,$2) returning id`,
+      [`chat:${replyFresh}`, JSON.stringify({ summary: 'Done.', nextAction: 'Close.', draft: '', missing: [] })])).rows[0].id;
+    await db.query(`insert into studio_chat_messages(author,body,state,needs_input,task_id)
+      values ('michael','Here is the update.','sent',true,$1)`, [noted]);
+    assert.equal(await post(noted, 'Done.'), null);
 
     // A waiting question on the task blocks the outcome note.
     const third = await answered('When is the survey?', '8 January');
@@ -543,6 +555,83 @@ test('a plain answer box adds no fact, and a saved answer without continuing sti
       { label: 'Scope of the work', value: 'Full kitchen redesign' },
       { label: 'Rooms in scope', value: 'Kitchen\nDining room' }
     ]);
+  } finally { await db.close(); }
+});
+
+test('chat task follow-ups close answered cards, count rounds, add the next step and alert on a failed outcome', async () => {
+  const db = await install();
+  try {
+    const reply = '70000000-0000-4000-8000-000000000001';
+    await db.query(`insert into studio_chat_messages(id,author,body,state,owner_user_id)
+      values ($1,'michael','Tell me what you need.','sent',$2)`, [reply, ids.owner]);
+    const task = (await db.query<{ id: string }>(
+      `insert into studio_tasks(title,detail,lane,agent,status,source_ref,draft_sections)
+       values ('Set up the project 30 Clumber Court','Create a new project','Studio','meredith','review',$1,$2) returning id`,
+      [`chat:${reply}`, JSON.stringify({ summary: 'Needs one fact.', nextAction: 'Ask John.', draft: '', missing: [
+        'Client name; Full project address with postcode — holds up the record.'
+      ] })])).rows[0].id;
+    await assume(db, 'service_role');
+    const stage = async (message: string | null, body: string | null) => (await db.query<{ id: string | null }>(
+      'select studio_stage_chat_task_question($1,$2,$3,$4) as id',
+      [task, message, body, 'Meredith needs more details before this task can continue.'])).rows[0].id;
+    const firstMessage = await stage(null, 'John, I need two details.');
+    assert.ok(firstMessage);
+    const firstCard = (await db.query<{ fields: { key: string; label: string }[]; question_id: string; state: string }>(
+      'select fields,question_id,state from studio_robin_chat_requests where reply_id=$1', [firstMessage])).rows[0];
+    // One paragraph with two facts becomes two short fields.
+    assert.deepEqual(firstCard.fields.map((f) => [f.key, f.label]), [
+      ['fact_1', 'Client name'], ['fact_2', 'Full project address with postcode']
+    ]);
+    // Answering the card question closes the open card and counts the round.
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>(
+      'select studio_answer_and_continue_task($1,$2,$3) as ok',
+      [task, firstCard.question_id, 'Client name: Test Client\nFull project address with postcode: NG1 5AA'])).rows[0].ok, true);
+    await assume(db, 'service_role');
+    assert.deepEqual((await db.query('select state,resolution from studio_robin_chat_requests where reply_id=$1', [firstMessage])).rows,
+      [{ state: 'done', resolution: 'Question answered.' }]);
+    assert.equal((await db.query<{ answered_rounds: number }>('select answered_rounds from studio_tasks where id=$1', [task])).rows[0].answered_rounds, 1);
+
+    // A newer question card replaces an open one; the earlier card stays closed.
+    await db.query("update studio_tasks set status='review', resume_question_id=null where id=$1", [task]);
+    await db.query("update studio_robin_chat_requests set state='open', resolution=null where reply_id=$1", [firstMessage]);
+    const secondQuestion = (await db.query<{ id: string }>(
+      "insert into studio_task_questions(task_id,asked_by,question) values ($1,'meredith','Which room is included?') returning id", [task])).rows[0].id;
+    const nextReply = '70000000-0000-4000-8000-000000000002';
+    await db.query(`insert into studio_chat_messages(id,author,body,state,owner_user_id)
+      values ($1,'michael','One more detail.','sent',$2)`, [nextReply, ids.owner]);
+    await db.query(`insert into studio_robin_chat_requests
+      (reply_id,owner_id,kind,agent,title,fields,state,task_id,question_id)
+      values ($1,$2,'question','meredith','Set up the project 30 Clumber Court',$3,'open',$4,$5)`,
+      [nextReply, ids.owner, JSON.stringify([{ key: 'fact_1', label: 'Rooms in scope', required: true, multiline: false }]), task, secondQuestion]);
+    assert.deepEqual((await db.query('select state,resolution from studio_robin_chat_requests where reply_id=$1', [firstMessage])).rows,
+      [{ state: 'done', resolution: 'Replaced by a newer question.' }]);
+    assert.equal((await db.query<{ state: string }>('select state from studio_robin_chat_requests where reply_id=$1', [nextReply])).rows[0].state, 'open');
+
+    // The outcome note with confirmed facts offers the next step and posts once.
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.equal((await db.query<{ ok: boolean }>('select studio_answer_task_question($1,$2) as ok',
+      [secondQuestion, 'Rooms in scope: Kitchen and dining room'])).rows[0].ok, true);
+    await assume(db, 'service_role');
+    assert.deepEqual((await db.query('select state,resolution from studio_robin_chat_requests where reply_id=$1', [nextReply])).rows,
+      [{ state: 'done', resolution: 'Question answered.' }]);
+    assert.equal((await db.query<{ answered_rounds: number }>('select answered_rounds from studio_tasks where id=$1', [task])).rows[0].answered_rounds, 2);
+    await db.query('update studio_tasks set status=$2, draft_sections=$3 where id=$1',
+      [task, 'review', JSON.stringify({ summary: 'The project record can be created.', nextAction: 'Create the project record.', draft: '', missing: [] })]);
+    const outcome = (await db.query<{ id: string | null }>('select studio_stage_chat_task_outcome($1,null) as id', [task])).rows[0].id;
+    assert.ok(outcome);
+    assert.equal((await db.query<{ id: string | null }>('select studio_stage_chat_task_outcome($1,null) as id', [task])).rows[0].id, null);
+    const nextCard = (await db.query<{ kind: string; agent: string | null; task_id: string; state: string; title: string; fields: unknown[] }>(
+      'select kind,agent,task_id,state,title,fields from studio_robin_chat_requests where reply_id=$1', [outcome])).rows[0];
+    assert.deepEqual({ ...nextCard, fields: nextCard.fields.length }, {
+      kind: 'next', agent: null, task_id: task, state: 'done', title: 'Set up the project 30 Clumber Court', fields: 0
+    });
+    // A failed outcome note raises an in-app owner alert.
+    await db.query("insert into studio_notifications(event_key,kind,payload) values ('chat-outcome:' || $1,'outcome_failed',jsonb_build_object('task_id',$1))", [task]);
+    assert.deepEqual((await db.query("select kind,status from studio_notifications where kind='outcome_failed'")).rows,
+      [{ kind: 'outcome_failed', status: 'in_app' }]);
+    await assume(db, 'authenticated', ids.owner, 'aal2');
+    assert.deepEqual((await db.query<{ kind: string }>('select kind from studio_owner_alerts()')).rows, [{ kind: 'outcome_failed' }]);
   } finally { await db.close(); }
 });
 

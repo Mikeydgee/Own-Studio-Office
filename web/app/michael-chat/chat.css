@@ -261,7 +261,7 @@
 .chat-request-form { display: grid; gap: 8px; min-width: 0; }
 .chat-request-fields { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; min-width: 0; }
 .chat-request-row {
-  display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+  display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
   gap: 8px; align-items: start; min-width: 0;
 }
 .chat-request-field-label {
@@ -282,6 +282,11 @@
 .chat-request-row :is(input, textarea):disabled { opacity: .65; }
 .chat-request-result:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chat-request .chat-action-foot { justify-content: flex-start; }
+.chat-request-known { border: 1px solid var(--rule); background: var(--card); padding: 8px 10px; font-size: .76rem; color: var(--soft); }
+.chat-request-known summary { cursor: pointer; font-weight: 600; color: var(--accent); min-height: 32px; display: flex; align-items: center; }
+.chat-request-known ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.chat-request-known li { display: grid; gap: 1px; }
+.chat-request-known strong { font-weight: 600; color: inherit; overflow-wrap: anywhere; }
 
 .chat-message[data-author='owner'] .chat-bubble {
   background: var(--walnut);

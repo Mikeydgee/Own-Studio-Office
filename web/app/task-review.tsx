@@ -33,6 +33,7 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
   const internal = isInternalTask(task);
   const draft = task.draft_sections?.draft?.trim() ?? '';
   const confirmedFacts = parseTaskFacts(task.confirmed_facts);
+  const answeredRounds = Math.max(0, Number(task.answered_rounds ?? 0) || 0);
   const visibleMail = owner ? mail : undefined;
   const decision = taskReviewDecision(task, visibleMail, waiting, internal);
   const liveHandoffs = handoffs.filter((row) => taskHandoffPresentation(row).live);
@@ -104,6 +105,10 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
           <dd><ul>{task.draft_sections.assumptions?.map((assumption, index) => <li key={index}>
             {assumption.statement}. Check: {assumption.verify}. Revisit: {assumption.affects}.
           </li>)}</ul></dd>
+        </div>}
+        {answeredRounds > 0 && <div>
+          <dt>Rounds answered</dt>
+          <dd>{answeredRounds}</dd>
         </div>}
         {confirmedFacts.length > 0 && <div>
           <dt>Confirmed facts from John</dt>

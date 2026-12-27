@@ -11,6 +11,16 @@ import { setRobinChatRequestLater, submitRobinChatRequest } from './actions';
 type Request = NonNullable<ChatMessage['request']>;
 type Pending = 'submit' | 'later' | 'reopen' | null;
 
+/** A box starts with the value John already confirmed for the same fact. */
+function initialValues(request: Request): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const field of request.fields) {
+    const known = request.known.find((fact) => fact.label.toLowerCase() === field.label.toLowerCase());
+    if (known) values[field.key] = known.value;
+  }
+  return values;
+}
+
 /**
  * One request card under a Robin Banks reply: a task routed to an agent, a
  * task question, or a short intake form. Each missing detail is a row with
@@ -27,7 +37,7 @@ export function RobinRequestCard({ replyId, request }: { replyId: string; reques
   const [taskId, setTaskId] = useState(request.taskId);
   const [clientId, setClientId] = useState(request.clientId);
   const [projectId, setProjectId] = useState(request.projectId);
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>(() => initialValues(request));
   const [pending, setPending] = useState<Pending>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,6 +101,21 @@ export function RobinRequestCard({ replyId, request }: { replyId: string; reques
     }
   };
 
+  if (request.kind === 'next') {
+    return <section className="chat-action chat-request" aria-labelledby={heading}>
+      <div className="chat-action-head">
+        <span className="chat-action-eyebrow">Next step</span>
+        <h3 id={heading} className="chat-action-title">{request.title}</h3>
+      </div>
+      <div className="chat-action-buttons">
+        {taskId && <Link className="button" href={`/projects/new?task=${taskId}`} prefetch={false}>Create project record</Link>}
+      </div>
+      <div className="chat-action-foot">
+        {taskId && <Link className="text-link chat-action-link" href={`/?task=${taskId}#review`} prefetch={false}>Open task</Link>}
+      </div>
+    </section>;
+  }
+
   if (later) {
     return <section className="chat-action chat-action-tucked" aria-label={`Saved for later: ${request.title}`}>
       <p className="chat-action-tucked-text"><Clock size={13} aria-hidden /> <span>Saved for later: {request.title}</span></p>
@@ -143,6 +168,16 @@ export function RobinRequestCard({ replyId, request }: { replyId: string; reques
               </li>;
             })}
           </ul>}
+          {request.kind === 'question' && request.known.length > 0 && <details className="chat-request-known">
+            <summary>Already known</summary>
+            <ul aria-label="Facts already confirmed">
+              {request.known.map((fact, index) => <li key={index}>
+                <span>{fact.label}</span>
+                <strong>{fact.value}</strong>
+              </li>)}
+            </ul>
+            <p className="chat-action-meta">Change a box above to correct a fact.</p>
+          </details>}
           <div className="chat-action-buttons">
             <button type="submit" className="button" aria-disabled={pending !== null}>
               <Send size={13} aria-hidden /> {pending === 'submit' ? 'Saving…' : 'Save and submit'}

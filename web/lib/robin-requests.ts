@@ -15,7 +15,7 @@ const singleLineControl = /[\u0000-\u001f\u007f]/;
 const multiLineControl = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const placeholderLimit = 120;
 
-export type RobinRequestKind = 'task' | 'question' | 'intake';
+export type RobinRequestKind = 'task' | 'question' | 'intake' | 'next';
 export type RobinRequestState = 'open' | 'later' | 'submitted' | 'done';
 
 export interface RobinRequestField {
@@ -47,6 +47,8 @@ export interface RobinChatRequest {
   questionId: string | null;
   /** The waiting task question, for a question card. */
   question: string | null;
+  /** Facts John already confirmed on the task, shown on a question card. */
+  known: { label: string; value: string }[];
   clientId: string | null;
   projectId: string | null;
 }
@@ -298,10 +300,32 @@ export async function readRobinChatRequests<T extends RequestMessage>(
     const questions = questionIds.length
       ? await db.from('studio_task_questions').select('id,question,status').in('id', questionIds) : emptyResult;
     const questionRows = new Map(((questions.data ?? []) as Row[]).map((row) => [text(row.id), row]));
+    // The confirmed facts of each task fill a question card's known list.
+    const factTaskIds = [...new Set(cards
+      .filter((row) => row.kind === 'question' && uuidPattern.test(text(row.task_id)))
+      .map((row) => text(row.task_id)))];
+    const factRows = factTaskIds.length
+      ? await db.from('studio_tasks').select('id,confirmed_facts').in('id', factTaskIds) : emptyResult;
+    const knownByTask = new Map<string, { label: string; value: string }[]>();
+    for (const row of (factRows.data ?? []) as Row[]) {
+      const id = text(row.id);
+      const list: { label: string; value: string }[] = [];
+      if (Array.isArray(row.confirmed_facts)) {
+        for (const item of row.confirmed_facts.slice(-40)) {
+          if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+          const entry = item as Row;
+          const label = text(entry.label).replace(/\s+/g, ' ').trim().slice(0, 120);
+          const value = text(entry.value).replace(/\r\n?/g, '\n').trim().slice(0, 2000);
+          if (label && value) list.push({ label, value });
+        }
+      }
+      if (id) knownByTask.set(id, list);
+    }
     const byReply = new Map<string, RobinChatRequest>();
     for (const row of cards) {
       const replyId = row.reply_id as string;
-      const kind: RobinRequestKind | null = row.kind === 'task' || row.kind === 'question' || row.kind === 'intake' ? row.kind : null;
+      const kind: RobinRequestKind | null = row.kind === 'task' || row.kind === 'question' || row.kind === 'intake' || row.kind === 'next'
+        ? row.kind : null;
       const title = text(row.title).replace(/\s+/g, ' ').trim();
       const fields = parseRequestFields(row.fields);
       if (!kind || !title || title.length > 160 || fields === null) continue;
@@ -316,11 +340,16 @@ export async function readRobinChatRequests<T extends RequestMessage>(
       const lane = isLane(row.lane) ? row.lane : null;
       const card = (extra: Partial<RobinChatRequest>): RobinChatRequest => ({
         replyId, kind, state, resolution, agent: null, agentName: null, title, detail, lane: null,
-        fields, taskId: null, questionId: null, question: null, clientId: null, projectId: null, ...extra
+        fields, taskId: null, questionId: null, question: null, known: [], clientId: null, projectId: null, ...extra
       });
       if (kind === 'intake') {
         if (row.agent !== null && row.agent !== undefined) continue;
         byReply.set(replyId, card({ detail: '', clientId, projectId }));
+        continue;
+      }
+      if (kind === 'next') {
+        if (!taskId) continue;
+        byReply.set(replyId, card({ detail: '', taskId }));
         continue;
       }
       const agent = isAgent(row.agent) ? row.agent : null;
@@ -333,9 +362,14 @@ export async function readRobinChatRequests<T extends RequestMessage>(
       const questionRow = questionId ? questionRows.get(questionId) : undefined;
       const question = text(questionRow?.question).trim();
       if (!questionId || !taskId || !questionRow || !question) continue;
-      // A question answered on the task closes an open chat card.
-      if (questionRow.status !== 'waiting' && (state === 'open' || state === 'later')) continue;
-      byReply.set(replyId, card({ agent, agentName, taskId, questionId, question, detail: '' }));
+      const known = knownByTask.get(taskId) ?? [];
+      // A question answered on the task closes the open chat card.
+      if (questionRow.status !== 'waiting' && (state === 'open' || state === 'later')) {
+        byReply.set(replyId, card({ agent, agentName, taskId, questionId, question, known, detail: '',
+          state: 'done', resolution: 'Question answered.' }));
+        continue;
+      }
+      byReply.set(replyId, card({ agent, agentName, taskId, questionId, question, known, detail: '' }));
     }
     if (!byReply.size) return messages;
     return messages.map((message) => {

@@ -17,7 +17,8 @@ const notes = {
   site_preview: ['An own.site preview is ready', 'Open own.site in Studio Desk to view and test the website change before approving it.'],
   new_enquiry: ['New website enquiry', 'A new enquiry has arrived. Reply today to keep the lead warm.'],
   weekly_brief: ['Your studio brief for this week', 'Open the brief for the week ahead.'],
-  security_alert: ['Studio Desk security alert', 'Several session or passkey checks failed. Open Integrations to review access.']
+  security_alert: ['Studio Desk security alert', 'Several session or passkey checks failed. Open Integrations to review access.'],
+  outcome_failed: ['A chat task note could not be posted', 'The outcome of a chat task could not be added to the chat. Open the task to check it.']
 } as const;
 
 export interface OwnerNoticePayload {

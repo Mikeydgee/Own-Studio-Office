@@ -64,6 +64,8 @@ export interface WorkerFinalInput {
   handoffRequested: boolean;
   handoffQueued: boolean;
   handoffFailed: boolean;
+  /** The chat outcome note is posted and nothing is left for the owner. */
+  settled?: boolean;
   sections: StudioDraft | null;
 }
 
@@ -73,6 +75,7 @@ export interface WorkerFinalInput {
  * Anything that needs the owner's words or a missing fact stays in review.
  */
 export function workerFinalStatus(input: WorkerFinalInput): 'done' | 'review' {
+  if (input.settled) return 'done';
   if (input.project) return 'review';
   if (input.handoffFailed || input.handoffRequested) return input.handoffQueued && !input.handoffFailed ? 'done' : 'review';
   if (input.sections?.heldForVerification || input.sections?.assumptions?.length || input.sections?.missing.length) return 'review';

@@ -174,6 +174,36 @@ test('a long request Action line survives the reply parser and stays hidden', ()
   assert.equal(request?.kind === 'task' && request.agent, 'angela');
 });
 
+test('question cards list known facts and an outcome card links to the new-project form', async () => {
+  const nextReply = '99999999-9999-4999-8999-999999999999';
+  const db = tableDb({
+    studio_robin_chat_requests: [
+      { reply_id: otherReplyId, kind: 'question', agent: 'pam', title: 'Reply to Sam', detail: null, lane: null,
+        fields: [
+          { key: 'fact_1', label: 'Client name', required: true, multiline: false, placeholder: null },
+          { key: 'fact_2', label: 'Start date', required: true, multiline: false, placeholder: null }
+        ],
+        state: 'open', resolution: null, task_id: taskId, question_id: questionId, client_id: null, project_id: null },
+      { reply_id: nextReply, kind: 'next', agent: null, title: 'Set up the project', detail: null, lane: null,
+        fields: [], state: 'done', resolution: null, task_id: taskId, question_id: null, client_id: null, project_id: null }
+    ],
+    studio_task_questions: [{ id: questionId, question: 'What is the client and date?', status: 'waiting' }],
+    studio_tasks: [{ id: taskId, confirmed_facts: [
+      { label: 'Client name', value: 'Test Client', question_id: questionId, confirmed_at: '2026-12-27T09:00:00Z' },
+      { label: 'Bad', value: '' }
+    ] }]
+  });
+  const read = await readRobinChatRequests(db.db, [
+    { id: otherReplyId, author: 'michael', state: 'sent', body: 'More details.' },
+    { id: nextReply, author: 'michael', state: 'sent', body: 'Done.' }
+  ]);
+  assert.deepEqual(read[0].request?.known, [{ label: 'Client name', value: 'Test Client' }]);
+  assert.equal(read[0].request?.state, 'open');
+  assert.equal(read[1].request?.kind, 'next');
+  assert.equal(read[1].request?.taskId, taskId);
+  assert.equal(read[1].request?.state, 'done');
+});
+
 test('the form lists each missing required field and keeps optional answers blank', () => {
   const fields = parseRequestFields(fieldExample);
   assert.ok(fields);
@@ -239,17 +269,18 @@ test('a card reads the routed request, the waiting question and the intake form'
   assert.equal(read[1].request?.taskId, taskId);
   assert.equal('request' in read[2], false);
 
-  // Once the question is answered elsewhere, the open chat card is gone.
+  // Once the question is answered elsewhere, the open chat card stays closed.
   const answered = tableDb({
-    studio_robin_chat_requests: [db.upserts[0]?.payload ? {
+    studio_robin_chat_requests: [{
       reply_id: otherReplyId, kind: 'question', agent: 'pam', title: 'Reply to Sam', detail: null, lane: null,
       fields: [{ key: 'answer', label: 'Your answer', required: true, multiline: true, placeholder: null }],
       state: 'open', resolution: null, task_id: taskId, question_id: questionId, client_id: null, project_id: null
-    } : {}],
+    }],
     studio_task_questions: [{ id: questionId, question: 'What colour is the oak sample?', status: 'answered' }]
   });
-  const hidden = await readRobinChatRequests(answered.db, [messages[1]]);
-  assert.equal('request' in hidden[0], false);
+  const closed = await readRobinChatRequests(answered.db, [messages[1]]);
+  assert.equal(closed[0].request?.state, 'done');
+  assert.equal(closed[0].request?.resolution, 'Question answered.');
 
   // A missing table or a failed read never breaks the chat.
   const missing = tableDb({}, { fail: ['studio_robin_chat_requests'] });
@@ -439,7 +470,10 @@ test('the chat prompt, reply save, actions and card render the request workflow'
   assert.match(chatQuestion, /perform studio_private\.stage_chat_task_question\(candidate\.id, delivered, null, null\)/);
   // A continued chat task that needs nothing more posts its outcome in the chat once per answered round.
   assert.match(worker, /studio_stage_chat_task_outcome/);
-  assert.match(worker, /chatSource && reviewOnly && task\.resume_question_id && sections && !handoffTask/);
+  assert.match(worker, /chatSource && sections && !handoffTask && !freshNoteDelivered/);
+  assert.match(worker, /const freshNoteDelivered = internalDelivered && !task\.resume_question_id/);
+  assert.match(worker, /alertOutcomeFailure\(db, task\.id\)/);
+  assert.match(worker, /settled,\n    sections/);
   assert.match(worker, /const openWork = Boolean\(sections\.heldForVerification \|\| sections\.assumptions\?\.length \|\| sections\.missing\.length\)/);
   assert.match(worker, /const hasDraftForReview = !isInternalTask\(task\) && Boolean\(sections\.draft\.trim\(\)\)/);
   assert.match(worker, /draft: isInternalTask\(task\) \? sections\.draft : ''/);
@@ -492,7 +526,7 @@ test('the chat prompt, reply save, actions and card render the request workflow'
   assert.match(card, /submitRobinChatRequest\(replyId, typed\)/);
   assert.match(card, /setRobinChatRequestLater\(replyId, next\)/);
   assert.match(card, /field\.required \? 'Required' : 'Optional'/);
-  assert.match(css, /\.chat-request-row \{[^}]*grid-template-columns: minmax\(0, \.95fr\) minmax\(0, 1\.05fr\)/);
+  assert.match(css, /\.chat-request-row \{[^}]*grid-template-columns: minmax\(0, \.8fr\) minmax\(0, 1\.2fr\)/);
   assert.match(chat, /<RobinRequestCard key=\{message\.id\} replyId=\{message\.id\} request=\{message\.request\} \/>/);
   assert.match(chat, /data-action=\{message\.action \|\| message\.request \? 'true' : undefined\}/);
   // The table is owner-read only through RLS; no browser role can write it.
@@ -525,7 +559,7 @@ test('confirmed card facts stay on the task and fill the new-project form', asyn
   assert.match(factsMigration, /where r\.question_id = target and r\.kind = 'question'/);
   assert.match(factsMigration, /grant insert \(location, description\) on public\.studio_projects to authenticated/);
   // The task page shows the facts and links to the pre-filled project form.
-  assert.match(reviewData, /context_criteria_needs_redraft,confirmed_facts'/);
+  assert.match(reviewData, /context_criteria_needs_redraft,confirmed_facts,answered_rounds'/);
   assert.match(taskReview, /parseTaskFacts\(task\.confirmed_facts\)/);
   assert.match(taskReview, /href=\{\`\/projects\/new\?task=\$\{task\.id\}\`\}/);
   // The new-project form starts from the facts and saves the address, client and scope.
@@ -538,4 +572,45 @@ test('confirmed card facts stay on the task and fill the new-project form', asyn
   assert.match(projectActions, /const location = value\(form, 'location'\) \|\| null/);
   assert.match(projectActions, /title, project_type, source_brief, client_name, client_company, location, description/);
   assert.match(factsLib, /export function taskProjectPrefill\(/);
+});
+
+test('chat task follow-ups cover outcome notes, next steps, card locks, rounds and alerts', async () => {
+  const [followups, worker, draft, card, taskReview, ownerNotices] = await Promise.all([
+    readFile(new URL('../supabase/migrations/20261227100000_chat_task_followups.sql', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/worker.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/draft.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../app/michael-chat/request-card.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/task-review.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/owner-notifications.ts', import.meta.url), 'utf8')
+  ]);
+  // One outcome per task and round, also for tasks with no answered round.
+  assert.match(followups, /alter column question_id drop not null/);
+  assert.match(followups, /oc\.question_id is not distinct from round_question/);
+  assert.match(followups, /if exists \(select 1 from public\.studio_chat_messages m where m\.task_id = source\.id\) then return null; end if/);
+  // The next step is a closed request card with the task id.
+  assert.match(followups, /kind = 'next' and agent is null and lane is null and task_id is not null/);
+  assert.match(followups, /values\s*\(message_id, owner, 'next', null, left\(btrim\(source\.title\), 160\)/);
+  assert.match(card, /Create project record/);
+  assert.match(card, /href=\{\`\/projects\/new\?task=\$\{taskId\}\`\}/);
+  assert.match(card, /request\.known/);
+  assert.match(card, /Already known/);
+  assert.match(card, /function initialValues\(request: Request\)/);
+  // Answered and replaced cards close; rounds are counted.
+  assert.match(followups, /create trigger studio_task_question_answer_closes_card/);
+  assert.match(followups, /create trigger studio_robin_chat_request_replaces_card/);
+  assert.match(followups, /set state = 'done', resolution = 'Question answered\.'/);
+  assert.match(followups, /set state = 'done', resolution = 'Replaced by a newer question\.'/);
+  assert.match(followups, /add column answered_rounds integer not null default 0/);
+  assert.match(taskReview, /answered_rounds/);
+  assert.match(taskReview, /Rounds answered/);
+  // A failed outcome note raises an owner alert, and missing items become short fields.
+  assert.match(followups, /'outcome_failed'/);
+  assert.match(worker, /kind: 'outcome_failed', payload: \{ task_id: taskId \}/);
+  assert.match(worker, /at most 8 words for one fact, not a paragraph/);
+  assert.match(followups, /regexp_split_to_table\(raw_label, ';'\)/);
+  assert.match(followups, /exit when field_count >= 5/);
+  assert.match(ownerNotices, /outcome_failed: \['A chat task note could not be posted'/);
+  // A posted outcome settles the task, even when the round only continued it.
+  assert.match(draft, /if \(input\.settled\) return 'done';/);
+  assert.match(worker, /settled,\n    sections/);
 });

@@ -31,6 +31,17 @@ async function ownerUserId(): Promise<string | null> {
   return data && typeof data.user_id === 'string' ? data.user_id : null;
 }
 
+async function alertOutcomeFailure(db: ReturnType<typeof systemClient>, taskId: string) {
+  try {
+    const { error } = await db.from('studio_notifications').insert({
+      event_key: `chat-outcome:${taskId}`, kind: 'outcome_failed', payload: { task_id: taskId }
+    });
+    if (error && error.code !== '23505') console.error('Studio Desk chat task outcome alert could not be stored');
+  } catch {
+    console.error('Studio Desk chat task outcome alert could not be stored');
+  }
+}
+
 async function incomingHandoff(taskId: string) {
   const { data, error } = await systemClient().from('studio_handoffs')
     .select('from_agent,to_agent,subject,message,payload,exception_reason,hop,chain_id')
@@ -77,14 +88,14 @@ async function generateReview(
     task.id,
     `You are ${team[task.agent].name}, ${team[task.agent].role} at Own. Interior Design, Nottingham. ${team[task.agent].instruction}
     Write concise UK English for John Neal. Return a JSON object containing summary (short summary), nextAction (one recommended next action),
-    missing (array of missing information), draft (plain-text draft or an empty string).
-    Use missing only for facts or decisions that really block the requested work or the next step you would take. Name the step each item holds up. Do not ask for budget, dates, approvals, optional documents, preferences or extra detail that the work does not need to move forward. If a sensible provisional assumption lets internal work continue, record it in assumptions and leave missing empty. For a task that sets up a project record, missing holds only the facts needed to create the record; budget, target dates, drawings and approvals do not block it.
+    missing (array of short fact labels), draft (plain-text draft or an empty string).
+    Use missing only for facts or decisions that really block the requested work or the next step you would take. Write each item as a short label of at most 8 words for one fact, not a paragraph. Name the step each item holds up. Do not ask for budget, dates, approvals, optional documents, preferences or extra detail that the work does not need to move forward. If a sensible provisional assumption lets internal work continue, record it in assumptions and leave missing empty. For a task that sets up a project record, missing holds only the facts needed to create the record; budget, target dates, drawings and approvals do not block it.
     Include assumptions as an array with statement, verify and affects; return [] when none.
     ${projectPolicy ? projectEvidencePolicy : ''}
     ${isInternalTask(task) ? 'This is an internal message for John, not an email to a customer. Write the draft as a short direct message to John; it goes to the chat, never by email.' : ''}
     ${reviewOnly ? 'This pass is for review only. Do not hand off, send a message or suggest saving a memory.'
       : 'Hand work on automatically with the optional handoff object whenever another agent owns the next step or can resolve it from shared facts and approved reference. Include applicable provisional assumptions and their affected drafts, never as verified facts. Do not ask John for a fact another agent can supply.'}
-    The handoff object has to, subject, message, data and reason. Keep the JSON small: summary at most 80 words, nextAction at most 40 words, at most 6 missing items, and draft at most 220 words.
+    The handoff object has to, subject, message, data and reason. Keep the JSON small: summary at most 80 words, nextAction at most 40 words, at most 4 missing items, and draft at most 220 words.
     Use one of these agent keys for to: michael, pam, meredith, oscar, nick, iris, angela. By default send the handoff to michael.
     Send directly to another agent only when a specific exception applies, and put that exception in reason. Do not hand off to yourself.
     Do not send an automatic handoff to oscar; send finance questions to michael so the owner can route them.
@@ -282,21 +293,30 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
       console.error('Studio Desk chat task question card could not be stored');
     }
   }
-  // A continued chat task that now needs nothing more from John posts its
-  // outcome in the chat too, not only on the task. The staging function keeps
-  // one outcome for each answered round and skips open cards or drafts.
-  if (chatSource && reviewOnly && task.resume_question_id && sections && !handoffTask) {
+  // A chat task that now needs nothing more from John posts its outcome in the
+  // chat too, not only on the task. The staging function keeps one outcome for
+  // each answered round and skips open cards or drafts. A fresh note that
+  // Michael already delivered to the chat is its own outcome.
+  let settled = false;
+  const freshNoteDelivered = internalDelivered && !task.resume_question_id;
+  if (chatSource && sections && !handoffTask && !freshNoteDelivered) {
     const openWork = Boolean(sections.heldForVerification || sections.assumptions?.length || sections.missing.length);
     const hasDraftForReview = !isInternalTask(task) && Boolean(sections.draft.trim());
     if (!openWork && !hasDraftForReview && !task.project_id) {
       const body = internalChatBody({ ...sections, draft: isInternalTask(task) ? sections.draft : '' });
       try {
-        const { error: outcomeError } = await db.rpc('studio_stage_chat_task_outcome', {
+        const { data: outcomeMessage, error: outcomeError } = await db.rpc('studio_stage_chat_task_outcome', {
           p_task: task.id, p_body: body
         });
-        if (outcomeError) console.error('Studio Desk chat task outcome could not be stored');
+        if (outcomeError) {
+          console.error('Studio Desk chat task outcome could not be stored');
+          await alertOutcomeFailure(db, task.id);
+        } else {
+          settled = Boolean(outcomeMessage);
+        }
       } catch {
         console.error('Studio Desk chat task outcome could not be stored');
+        await alertOutcomeFailure(db, task.id);
       }
     }
   }
@@ -307,6 +327,7 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
     handoffRequested: Boolean(handoff),
     handoffQueued: Boolean(handoffTask),
     handoffFailed: Boolean(handoffError),
+    settled,
     sections
   });
   // A closed step leaves the review queue and clears its notification. The
