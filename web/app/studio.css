@@ -110,6 +110,8 @@ h3{font-size:1.55rem}
 .muted{color:var(--soft)}
 .review-actions{display:grid;gap:15px;border-top:1px solid var(--rule);padding:18px 22px}
 .review-actions>form{display:flex;gap:8px;flex-wrap:wrap}
+.review-actions>.task-state-actions{display:contents}
+.review-actions>.task-state-actions>form{display:flex;gap:8px;flex-wrap:wrap}
 .mail summary{cursor:pointer;font-weight:600}
 .mail[open]>summary{margin-bottom:14px}
 .stack{display:grid;gap:14px}

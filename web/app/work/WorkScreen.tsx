@@ -118,7 +118,7 @@ export async function WorkScreen({ params }: { params: Query }) {
 
     {exactTask ? (
       reviewData
-        ? <div className="db-work-single"><TaskReview
+        ? <div className="db-work-single sheet-review"><TaskReview
           task={selectedTask!} mail={reviewData.mail} model={modelConfigured()} outbound={owner && outboundConfigured()}
           owner={owner} history={reviewData.history} viewer={uid} files={reviewData.files} templates={reviewData.templates}
           handoffs={reviewData.handoffs} handoffTasks={reviewData.handoffTasks} mailboxes={reviewData.mailboxes}
@@ -198,7 +198,7 @@ export async function WorkScreen({ params }: { params: Query }) {
         </div>
       </section>
 
-      <aside className="db-work-review" id={selectedTask && reviewData ? undefined : 'review'} aria-label="Task review">
+      <aside className="db-work-review sheet-review" id={selectedTask && reviewData ? undefined : 'review'} aria-label="Task review">
         {selectedTask && reviewData
           ? <TaskReview
             task={selectedTask} mail={reviewData.mail} model={modelConfigured()} outbound={owner && outboundConfigured()}
