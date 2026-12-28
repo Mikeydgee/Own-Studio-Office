@@ -114,12 +114,15 @@ export function projectValue(field: Field, raw: string): string | string[] | nul
   return text.length <= fields[field].max ? text : undefined;
 }
 
+const spaced = (value: string) => value.replace(/\s+/g, ' ').trim();
+
 function supportsDate(value: string, evidence: string) {
   if (!studioDate(value)) return false;
   const date = new Date(`${value}T12:00:00Z`);
   const [year, month, day] = value.split('-');
+  const shortYear = year.slice(-2);
   const formats = [value, shortDate.format(date), longDate.format(date), `${day}/${month}/${year}`,
-    `${Number(day)}/${Number(month)}/${year}`];
+    `${Number(day)}/${Number(month)}/${year}`, `${day}/${month}/${shortYear}`, `${Number(day)}/${Number(month)}/${shortYear}`];
   return formats.some((format) => evidence.toLowerCase().includes(format.toLowerCase()));
 }
 
@@ -131,13 +134,15 @@ export function verifiedProposal(raw: unknown, project: Pick<Project, Field | 's
     const { value, evidence } = candidate as { value?: unknown; evidence?: unknown };
     if (typeof evidence !== 'string' || evidence.length < 2 || evidence.length > 2400
       || !isEstablishedProjectQuote(project.source_brief, evidence)) continue;
+    // A quote may wrap across lines, so compare values and lists with single spaces.
+    const quote = spaced(evidence);
     if (isListField(key) && Array.isArray(value) && value.length > 0 &&
       value.length <= 24 && value.every((item) => typeof item === 'string' && item.trim() === item &&
-        item.length > 0 && item.length <= fields[key].max && !isProvisionalProjectText(item) && evidence.includes(item))) {
+        item.length > 0 && item.length <= fields[key].max && !isProvisionalProjectText(item) && quote.includes(spaced(item)))) {
       const list = [...new Set(value as string[])];
       if (new TextEncoder().encode(list.join('\n')).length <= 3000) proposal[key] = { value: list, evidence };
     } else if (!isListField(key) && typeof value === 'string' && value.trim() === value && value.length > 0 &&
-      value.length <= fields[key].max && !isProvisionalProjectText(value) && (isDateField(key) ? supportsDate(value, evidence) : evidence.includes(value))) {
+      value.length <= fields[key].max && !isProvisionalProjectText(value) && (isDateField(key) ? supportsDate(value, quote) : quote.includes(spaced(value)))) {
       proposal[key] = { value, evidence };
     }
   }
