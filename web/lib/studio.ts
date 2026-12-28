@@ -1,3 +1,5 @@
+import type { Proposal } from './project.ts';
+
 export const lanes = ['eDesign', 'Home', 'Commercial', 'Studio'] as const;
 export const team = {
   michael: { name: 'Robin Banks', role: 'Studio Coordinator', instruction: 'Summarise priorities and surface decisions for John.' },
@@ -44,6 +46,10 @@ export interface Task {
   mailbox_id?: string | null;
   reopen_reason?: string | null;
   project_id?: string | null;
+  /** Verified details a project brief review found, with the evidence for each. */
+  project_proposal?: Proposal | null;
+  /** The project version the brief review read. */
+  project_version?: number | null;
   context_project_id?: string | null;
   context_room_id?: string | null;
   resume_question_id?: string | null;

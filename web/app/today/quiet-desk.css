@@ -555,6 +555,69 @@
 :is(.dsk, .sheet-review) .review-message-text { color: var(--dsk-text); }
 :is(.dsk, .sheet-review) .review-message form { justify-self: start; }
 
+/* A project brief review says what is needed, then how to remedy it */
+:is(.dsk, .sheet-review) .review-message.project-brief { gap: 9px; margin-bottom: 14px; }
+:is(.dsk, .sheet-review) .brief-facts {
+  display: grid;
+  margin: 1px 0 0;
+  border-top: 1px solid var(--dsk-line-soft);
+}
+:is(.dsk, .sheet-review) .brief-facts > div {
+  display: grid;
+  grid-template-columns: minmax(92px, .34fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--dsk-line-soft);
+}
+:is(.dsk, .sheet-review) .brief-facts dt {
+  padding-top: 1px;
+  color: var(--dsk-mute);
+  font-family: var(--dsk-sans);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .11em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+:is(.dsk, .sheet-review) .brief-facts dd {
+  margin: 0;
+  color: var(--dsk-text);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+:is(.dsk, .sheet-review) .brief-missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--dsk-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+:is(.dsk, .sheet-review) .brief-missing span {
+  color: var(--dsk-accent-text);
+  font-family: var(--dsk-sans);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+:is(.dsk, .sheet-review) .review-actions > .brief-remedies {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 14px var(--dsk-pad);
+}
+:is(.dsk, .sheet-review) .review-actions > .brief-remedies form { display: flex; }
+:is(.dsk, .sheet-review) .review-actions > .brief-remedies .button { text-decoration: none; }
+:is(.dsk, .sheet-review) .review-actions > details.mail.brief-email[open] { padding-bottom: 17px; }
+:is(.dsk, .sheet-review) .dsk-sheet .brief-source .prose,
+:is(.dsk, .sheet-review) .review-actions .brief-source .prose { margin: 0; }
+
 /* The prepared reply always sits on a sheet of cream paper, in both modes */
 :is(.dsk, .sheet-review) .suggested-reply {
   margin: 14px clamp(14px, 2.2vw, 24px) 16px;
@@ -1492,6 +1555,8 @@
   :is(.dsk, .sheet-review) .review-actions .button { padding-inline: 16px; }
   :is(.dsk, .sheet-review) .review-actions .handoff-meta time { margin-left: 0; width: 100%; }
   :is(.dsk, .sheet-review) .review-message { margin-inline: 12px; }
+  :is(.dsk, .sheet-review) .review-message.project-brief { margin-bottom: 12px; }
+  :is(.dsk, .sheet-review) .brief-facts > div { grid-template-columns: minmax(84px, .34fr) minmax(0, 1fr); gap: 8px; }
   :is(.dsk, .sheet-review) .suggested-reply { margin-inline: 12px; padding: 14px 14px 12px; }
   .dsk-titleblock > div { padding: 8px 10px 9px; }
   .dsk-proj { flex-direction: column; }

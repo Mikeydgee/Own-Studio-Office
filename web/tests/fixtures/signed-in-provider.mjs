@@ -61,6 +61,38 @@ const fixtureQueue = [
   { ...navigationTask, id: navigation.otherTaskId, title: 'Different handoff task', agent: 'meredith', created_at: time },
   navigationTask
 ];
+const reviewBrief = {
+  taskId: '92000000-0000-4000-8000-000000000001',
+  projectId: '92000000-0000-4000-8000-000000000002',
+  clientId: '92000000-0000-4000-8000-000000000003',
+  revision: '92000000-0000-4000-8000-000000000010',
+  projectTitle: '30 Clumber court, the park estate',
+  clientName: 'Jordan Sample',
+  clientEmail: 'jordan@example.test',
+  brief: 'Hi John, we live at 30 Clumber Court, The Park Estate and would like to rework the kitchen and snug. We have set a budget of £45,000 and hope to start as soon as possible.',
+  proposal: {
+    location: { value: '30 Clumber Court, The Park Estate', evidence: 'we live at 30 Clumber Court, The Park Estate' },
+    rooms: { value: ['Kitchen', 'Snug'], evidence: 'we would like to rework the kitchen and snug' },
+    budget: { value: '£45,000', evidence: 'We have set a budget of £45,000' }
+  }
+};
+const reviewBriefTaskRow = (done) => ({
+  id: reviewBrief.taskId, title: `Review brief: ${reviewBrief.projectTitle}`, lane: 'Home', agent: 'meredith',
+  status: done ? 'done' : 'review', due_at: null, created_at: time, approval_revision: reviewBrief.revision,
+  context_criteria_needs_redraft: false, source_email: null, project_id: reviewBrief.projectId,
+  project_proposal: reviewBrief.proposal, project_version: 1, draft_sections: null,
+  detail: 'Review the supplied project brief and propose evidence-backed facts.',
+  result: 'Holly Daze found details in the brief. Open the project to review them.'
+});
+const reviewBriefProjectRow = () => ({
+  id: reviewBrief.projectId, title: reviewBrief.projectTitle, project_type: 'Residential',
+  location: null, budget: null, budget_label: null, start_date: null, target_date: null, description: null,
+  rooms: [], team: [], client_name: reviewBrief.clientName, client_company: 'Fixture Workshop',
+  status: 'active', current_stage: 1, progress: 20, version: 1, signoff_status: null,
+  source_brief: reviewBrief.brief, source_ref: null, source_enquiry_id: null,
+  intake_client_id: reviewBrief.clientId, renders_url: null, cover_image_path: null,
+  updated_at: time, created_at: time
+});
 const decisionMetadata = {
   kind: 'design', detail: 'Existing design change fixture.', needed_by: null, blocks_work: false,
   cost_impact_pence: null, programme_days: null, version: 2, drawing: null,
@@ -125,6 +157,9 @@ export async function startProvider() {
   let pendingBooking;
   let intakeMode = 'off';
   let navigationActive = false;
+  let reviewBriefActive = false;
+  let reviewBriefDone = false;
+  let reviewBriefSends = 0;
   const projectPhotos = new Map();
   const storageFiles = new Map();
   const newIntakeCounts = () => ({ clientAttempts: 0, projectAttempts: 0, clientsCreated: 0, projectsCreated: 0,
@@ -335,6 +370,17 @@ export async function startProvider() {
         navigationActive = state === 'active';
         return put({ active: navigationActive });
       }
+      if (path === '/__fixture/review-brief' && ['GET', 'POST'].includes(req.method)) {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        if (req.method === 'POST') {
+          const state = url.searchParams.get('state');
+          if (!['on', 'off'].includes(state)) return fail(400, 'Unknown review brief fixture state');
+          reviewBriefActive = state === 'on';
+          reviewBriefDone = false;
+          reviewBriefSends = 0;
+        }
+        return put({ active: reviewBriefActive, done: reviewBriefDone, sends: reviewBriefSends });
+      }
       if (path === '/__fixture/project-photo' && ['GET', 'POST'].includes(req.method)) {
         if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
         if (req.method === 'POST') {
@@ -544,7 +590,27 @@ export async function startProvider() {
             docBody = input.p_body;
             return put(true);
           }
+          case 'studio_apply_project_review': {
+            if (!studio || actor.studioRole !== 'owner' || !reviewBriefActive || input.review !== reviewBrief.taskId
+              || reviewBriefDone) return fail(403, 'Owner fixture access only');
+            reviewBriefDone = true;
+            return put(true);
+          }
+          case 'studio_approve_review_email': {
+            if (!studio || actor.studioRole !== 'owner' || !reviewBriefActive || input.target !== reviewBrief.taskId
+              || input.revision !== reviewBrief.revision || input.recipient !== reviewBrief.clientEmail
+              || !String(input.subject ?? '').trim() || !String(input.body ?? '').includes('Hi Jordan,'))
+              return fail(403, 'Owner fixture access only');
+            reviewBriefSends++;
+            return put('queued');
+          }
           case 'studio_review_task': {
+            if (reviewBriefActive && input.task === reviewBrief.taskId) {
+              if (!studio || actor.studioRole !== 'owner' || input.transition !== 'close' || reviewBriefDone)
+                return fail(403, 'Owner fixture access only');
+              reviewBriefDone = true;
+              return put(true);
+            }
             if (actionMode === 'off') return fail(404, 'RPC not in fixture');
             if (!studio || actor.studioRole !== 'owner' || actionMode !== 'draft' || input.task !== action.taskId
               || input.transition !== 'close' || taskClosed) return fail(403, 'Owner fixture access only');
@@ -842,6 +908,9 @@ export async function startProvider() {
         source_email: null, project_id: projectId, reopen_reason: 'Review again after fixture sample renewed',
         draft_sections: { draft: '', summary: 'Fixture oak finish review.', nextAction: 'Check the sample card.', missing: [] }
       }];
+      if (studio && reviewBriefActive && table === 'studio_tasks' && filters.get('id') === `eq.${reviewBrief.taskId}`) {
+        rows = [reviewBriefTaskRow(reviewBriefDone)];
+      }
       if (studio && navigationActive && table === 'studio_tasks' && !rows.length && filters.get('id')?.startsWith('eq.')) {
         const queued = fixtureQueue.find(row => row.id === filters.get('id').slice(3));
         if (queued) rows = [{ ...queued, detail: 'Fixture queue task for Daybook checks.', source_email: 'client@example.test',
@@ -851,10 +920,14 @@ export async function startProvider() {
         const ids = new Set(filters.get('id').slice(4, -1).split(','));
         rows = fixtureQueue.filter(row => ids.has(row.id));
       }
-      if (studio && navigationActive && table === 'studio_tasks'
+      if (studio && (navigationActive || reviewBriefActive) && table === 'studio_tasks'
         && !filters.has('id') && !filters.has('project_id')
         && (filters.get('select') === 'id,title,lane,agent,status,due_at' || filters.get('select') === 'id')) {
-        rows = pageRows(fixtureQueue.filter(row => {
+        const taskPool = [
+          ...(navigationActive ? fixtureQueue : []),
+          ...(reviewBriefActive ? [reviewBriefTaskRow(reviewBriefDone)] : [])
+        ];
+        rows = pageRows(taskPool.filter(row => {
           const status = filters.get('status');
           const agent = filters.get('agent');
           const due = filters.get('due_at');
@@ -897,9 +970,17 @@ export async function startProvider() {
         && filters.get('id') === `eq.${change.clientId}`) rows = [{ ...contact, email: currentEmail() }];
       if (studio && actor.studioRole === 'owner' && table === 'studio_clients' && added
         && filters.get('id') === `eq.${added.id}`) rows = [added];
+      if (studio && actor.studioRole === 'owner' && table === 'studio_clients' && reviewBriefActive
+        && filters.get('id') === `eq.${reviewBrief.clientId}`) rows = [{
+        id: reviewBrief.clientId, display_name: reviewBrief.clientName, email: reviewBrief.clientEmail,
+        company: 'Fixture Workshop', created_at: time
+      }];
       if (studio && table === 'studio_projects') {
         const select = filters.get('select') ?? '';
         const entry = directoryEntries.find(row => filters.get('id') === `eq.${row.project_id}`);
+        if (reviewBriefActive && filters.get('id') === `eq.${reviewBrief.projectId}`) rows = [reviewBriefProjectRow()];
+        if (reviewBriefActive && !filters.has('id') && select.includes('renders_url') && select.includes('cover_image_path'))
+          rows = [reviewBriefProjectRow()];
         if (navigationActive && select.startsWith('id,title,project_type,location,current_stage,status')
           && !select.includes('progress') && !filters.has('id')) rows = directoryEntries.slice(0,2).map(({project_id, project_title}) => ({
           id: project_id, title: project_title, project_type: 'Residential', location: 'Fixture address area',
