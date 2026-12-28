@@ -614,9 +614,9 @@
 }
 :is(.dsk, .sheet-review) .review-actions > .brief-remedies form { display: flex; }
 :is(.dsk, .sheet-review) .review-actions > .brief-remedies .button { text-decoration: none; }
-:is(.dsk, .sheet-review) .review-actions > details.mail.brief-email[open] { padding-bottom: 17px; }
-:is(.dsk, .sheet-review) .dsk-sheet .brief-source .prose,
-:is(.dsk, .sheet-review) .review-actions .brief-source .prose { margin: 0; }
+:is(.dsk, .sheet-review) .review-actions > details.mail:is(.brief-email, .brief-reply)[open] { padding-bottom: 17px; }
+:is(.dsk, .sheet-review) .dsk-sheet :is(.brief-source, .brief-reply) .prose,
+:is(.dsk, .sheet-review) .review-actions :is(.brief-source, .brief-reply) .prose { margin: 0; }
 
 /* The prepared reply always sits on a sheet of cream paper, in both modes */
 :is(.dsk, .sheet-review) .suggested-reply {

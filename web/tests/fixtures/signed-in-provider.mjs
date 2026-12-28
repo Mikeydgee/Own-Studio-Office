@@ -76,14 +76,32 @@ const reviewBrief = {
     budget: { value: '£45,000', evidence: 'We have set a budget of £45,000' }
   }
 };
-const reviewBriefTaskRow = (done) => ({
+const reviewReply = {
+  detail: 'Hi John, the budget is £35,000 and the budget covers everything, from planning to furnishing. The project start date is 01/01/27 and the target completion date is 07/01/27. The studio team should comprise John, project supervisor.',
+  proposal: {
+    budget: { value: '£35,000', evidence: 'the budget is £35,000' },
+    budget_label: { value: 'Everything from planning to furnishing', evidence: 'covers everything, from planning to furnishing' },
+    start_date: { value: '2027-01-01', evidence: 'The project start date is 01/01/27' },
+    target_date: { value: '2027-01-07', evidence: 'the target completion date is 07/01/27' },
+    team: { value: ['John'], evidence: 'The studio team should comprise John' }
+  }
+};
+const reviewBriefTaskRow = (done, reply = false) => reply ? {
+  id: reviewBrief.taskId, title: `Review reply: ${reviewBrief.projectTitle}`, lane: 'Home', agent: 'meredith',
+  status: done ? 'done' : 'review', due_at: null, created_at: time, approval_revision: reviewBrief.revision,
+  context_criteria_needs_redraft: false, source_email: reviewBrief.clientEmail, source_ref: 'Client reply',
+  project_id: reviewBrief.projectId, inbound_message_id: '<reply-fixture@example.test>', mailbox_id: 'team',
+  project_proposal: reviewReply.proposal, project_version: 1, draft_sections: null,
+  detail: reviewReply.detail,
+  result: 'Holly Daze updated the review from the reply. Open the project to review the details.'
+} : {
   id: reviewBrief.taskId, title: `Review brief: ${reviewBrief.projectTitle}`, lane: 'Home', agent: 'meredith',
   status: done ? 'done' : 'review', due_at: null, created_at: time, approval_revision: reviewBrief.revision,
   context_criteria_needs_redraft: false, source_email: null, project_id: reviewBrief.projectId,
   project_proposal: reviewBrief.proposal, project_version: 1, draft_sections: null,
   detail: 'Review the supplied project brief and propose evidence-backed facts.',
   result: 'Holly Daze found details in the brief. Open the project to review them.'
-});
+};
 const reviewBriefProjectRow = () => ({
   id: reviewBrief.projectId, title: reviewBrief.projectTitle, project_type: 'Residential',
   location: null, budget: null, budget_label: null, start_date: null, target_date: null, description: null,
@@ -158,6 +176,7 @@ export async function startProvider() {
   let intakeMode = 'off';
   let navigationActive = false;
   let reviewBriefActive = false;
+  let reviewBriefReply = false;
   let reviewBriefDone = false;
   let reviewBriefSends = 0;
   const projectPhotos = new Map();
@@ -374,12 +393,13 @@ export async function startProvider() {
         if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
         if (req.method === 'POST') {
           const state = url.searchParams.get('state');
-          if (!['on', 'off'].includes(state)) return fail(400, 'Unknown review brief fixture state');
-          reviewBriefActive = state === 'on';
+          if (!['on', 'reply', 'off'].includes(state)) return fail(400, 'Unknown review brief fixture state');
+          reviewBriefActive = state !== 'off';
+          reviewBriefReply = state === 'reply';
           reviewBriefDone = false;
           reviewBriefSends = 0;
         }
-        return put({ active: reviewBriefActive, done: reviewBriefDone, sends: reviewBriefSends });
+        return put({ active: reviewBriefActive, done: reviewBriefDone, sends: reviewBriefSends, reply: reviewBriefReply });
       }
       if (path === '/__fixture/project-photo' && ['GET', 'POST'].includes(req.method)) {
         if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
@@ -909,7 +929,7 @@ export async function startProvider() {
         draft_sections: { draft: '', summary: 'Fixture oak finish review.', nextAction: 'Check the sample card.', missing: [] }
       }];
       if (studio && reviewBriefActive && table === 'studio_tasks' && filters.get('id') === `eq.${reviewBrief.taskId}`) {
-        rows = [reviewBriefTaskRow(reviewBriefDone)];
+        rows = [reviewBriefTaskRow(reviewBriefDone, reviewBriefReply)];
       }
       if (studio && navigationActive && table === 'studio_tasks' && !rows.length && filters.get('id')?.startsWith('eq.')) {
         const queued = fixtureQueue.find(row => row.id === filters.get('id').slice(3));
@@ -925,7 +945,7 @@ export async function startProvider() {
         && (filters.get('select') === 'id,title,lane,agent,status,due_at' || filters.get('select') === 'id')) {
         const taskPool = [
           ...(navigationActive ? fixtureQueue : []),
-          ...(reviewBriefActive ? [reviewBriefTaskRow(reviewBriefDone)] : [])
+          ...(reviewBriefActive ? [reviewBriefTaskRow(reviewBriefDone, reviewBriefReply)] : [])
         ];
         rows = pageRows(taskPool.filter(row => {
           const status = filters.get('status');

@@ -36,6 +36,7 @@ export interface ProjectBriefState {
   found: BriefFact[];
   missing: BriefQuestion[];
   sourceBrief: string | null;
+  replyText: string | null;
   clientName: string | null;
   canApply: boolean;
   canDismiss: boolean;
@@ -77,8 +78,11 @@ export function projectBriefReview(
   project: ProjectBriefProject,
   proposal: Proposal | null | undefined,
   taskVersion: number | null,
-  activeMail = false
+  activeMail = false,
+  replyText: string | null = null
 ): ProjectBriefState {
+  const reply = replyText?.trim() || null;
+  const noun = reply ? 'reply' : 'brief';
   const clean = projectBriefProposal(proposal);
   const found: BriefFact[] = (Object.keys(fields) as Field[])
     .filter((field) => clean[field])
@@ -98,11 +102,11 @@ export function projectBriefReview(
     heading = 'The project changed after this review';
     lead = 'Close this draft and run a new review on the project page.';
   } else if (count > 0) {
-    heading = `Apply ${count} ${count === 1 ? 'detail' : 'details'} from the brief`;
+    heading = `Apply ${count} ${count === 1 ? 'detail' : 'details'} from the ${noun}`;
   } else if (absent > 0) {
-    heading = `The brief does not give ${absent} ${absent === 1 ? 'detail' : 'details'}`;
+    heading = `The ${noun} does not give ${absent} ${absent === 1 ? 'detail' : 'details'}`;
   } else {
-    heading = 'The brief covers every project detail';
+    heading = `The ${noun} covers every project detail`;
     lead = 'Close this review.';
   }
   return {
@@ -111,6 +115,7 @@ export function projectBriefReview(
     found,
     missing,
     sourceBrief: project.source_brief?.trim() || null,
+    replyText: reply,
     clientName: project.client_name?.trim() || null,
     canApply: !signed && !stale && taskVersion != null && count > 0,
     canDismiss: !activeMail,
@@ -120,19 +125,21 @@ export function projectBriefReview(
   };
 }
 
-/** A short, ready-to-edit client email that asks for each detail the brief did not give. */
+/** A short, ready-to-edit client email that asks for each detail the brief or reply did not give. */
 export function projectBriefEmail(
   project: Pick<ProjectBriefProject, 'title' | 'client_name'>,
-  missing: BriefQuestion[]
+  missing: BriefQuestion[],
+  source: 'brief' | 'reply' = 'brief'
 ): { subject: string; body: string } | null {
   if (!missing.length) return null;
   const title = project.title.trim();
   const firstName = project.client_name?.trim().split(/\s+/)[0] || '';
   const subject = `A few details for ${title}`.slice(0, 160);
+  const opening = source === 'reply' ? `Thank you for your reply about ${title}.` : `Thank you for the brief for ${title}.`;
   const body = [
     `Hi ${firstName || 'there'},`,
     '',
-    `Thank you for the brief for ${title}. Before I finish reviewing it, could you confirm:`,
+    `${opening} Before I finish reviewing it, could you confirm:`,
     '',
     ...missing.map((item) => `- ${item.prompt}`),
     '',

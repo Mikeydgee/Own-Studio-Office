@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { requireMember } from '../lib/access';
 import { getEnquiries } from '../lib/enquiries';
 import { projectBriefEmail, projectBriefReview, type ProjectBriefState } from '../lib/project-brief-review';
+import { clientReplyRef } from '../lib/brief-reply';
 import type { Mailbox } from '../lib/mailboxes';
 import type { Mail, Task } from '../lib/studio';
 import { reviewProjectDraft } from './projects/actions';
@@ -64,8 +65,9 @@ export async function loadProjectBriefReview(task: Task, owner: boolean, activeM
     client_company: text(row.client_company),
     team: list(row.team)
   };
-  const state = projectBriefReview(project, task.project_proposal, task.project_version ?? null, activeMail);
-  const email = projectBriefEmail(project, state.missing);
+  const replyText = task.source_ref === clientReplyRef ? task.detail.trim() || null : null;
+  const state = projectBriefReview(project, task.project_proposal, task.project_version ?? null, activeMail, replyText);
+  const email = projectBriefEmail(project, state.missing, state.replyText ? 'reply' : 'brief');
   const clientEmail = owner ? await readClientEmail(db, row) : null;
   return { ...state, projectId: task.project_id, clientEmail, email };
 }
@@ -126,6 +128,10 @@ export function ProjectBriefRemedies({ task, brief, owner, outbound, mailboxes, 
         <label className="checkbox"><input name="confirmed" type="checkbox" value="yes" required /> I approve this exact message and recipient.</label>
         <button className="button">Approve and queue send</button>
       </form>
+    </details>}
+    {brief.replyText && <details className="mail brief-reply">
+      <summary>Read the client’s reply</summary>
+      <p className="prose">{brief.replyText}</p>
     </details>}
     {brief.sourceBrief && <details className="mail brief-source">
       <summary>Read the original brief</summary>

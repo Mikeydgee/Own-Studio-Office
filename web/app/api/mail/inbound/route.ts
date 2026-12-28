@@ -1,8 +1,11 @@
 import { Webhook } from 'svix';
 import { inboundConfigured, resendReceivingKey } from '../../../../lib/config';
-import { mailboxConfigFromEnv, matchMailbox } from '../../../../lib/mailboxes';
+import { bareAddress, baseMailboxAddress, mailboxConfigFromEnv, matchMailbox } from '../../../../lib/mailboxes';
 import { messageId, threadReferences } from '../../../../lib/mail-thread';
-import { receivedIntake, saveIntake } from '../../../../lib/intake-files';
+import { htmlToText } from '../../../../lib/mail-html';
+import { briefReplyPatch, findBriefReply, recordBriefReply } from '../../../../lib/brief-reply';
+import { startAgentWorkNow } from '../../../../lib/agent-wake';
+import { linkIntakeFiles, receivedIntake, saveIntake } from '../../../../lib/intake-files';
 import { resendAttachments } from '../../../../lib/resend-attachments';
 import { isMailboxTestMessage } from '../../../../lib/mailbox-test';
 import { isEmail } from '../../../../lib/studio';
@@ -26,10 +29,6 @@ async function noteUnmatchedRecipient(emailId: string, recipients: string[], sub
   } catch {
     console.error('Studio Desk unmatched inbound notice failed');
   }
-}
-
-function bareAddress(value: string) {
-  return (value.match(/<([^<>]+)>\s*$/)?.[1] ?? value).trim().toLowerCase();
 }
 
 export async function POST(request: Request) {
@@ -65,7 +64,7 @@ export async function POST(request: Request) {
     .map(bareAddress);
   const mailbox = matchMailbox(mailboxConfigFromEnv(), recipients);
   const legacy = process.env.STUDIO_INBOUND_ADDRESS?.trim().toLowerCase();
-  if (!mailbox && !(legacy && recipients.includes(bareAddress(legacy)))) {
+  if (!mailbox && !(legacy && recipients.some((address) => baseMailboxAddress(address) === baseMailboxAddress(legacy)))) {
     await noteUnmatchedRecipient(payload.email_id, recipients, payload.subject);
     return new Response(null, { status: 204 });
   }
@@ -80,20 +79,50 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(7000)
     });
     if (!response.ok) return new Response(null, { status: 503 });
-    const email = await response.json() as { text?: string; from?: string; subject?: string; message_id?: string;
-      headers?: Record<string, unknown>; attachments?: unknown[] };
+    const email = await response.json() as { text?: string | null; html?: string | null; from?: string; subject?: string;
+      message_id?: string; headers?: Record<string, unknown>; attachments?: unknown[] };
     const sender = bareAddress(email.from ?? payload.from ?? '');
     const headers = Object.fromEntries(Object.entries(email.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
     // The mailbox test only proves delivery. Never let it fill the Desk.
     if (isMailboxTestMessage(email.subject ?? payload.subject, headers)) return new Response(null, { status: 204 });
     const parent = messageId(email.message_id) ?? messageId(headers['message-id']);
     const { files, skipped } = email.attachments?.length ? await resendAttachments(payload.email_id) : { files: [], skipped: false };
-    const detail = email.text?.trim() || (files.length ? 'The sender supplied files with this email.' :
+    // Some replies arrive with HTML only. Read that HTML so the words are not lost.
+    const plain = email.text?.trim() || htmlToText(email.html);
+    const detail = plain || (files.length ? 'The sender supplied files with this email.' :
       'This message has no plain-text part. Review the original in Resend.');
+    const subject = (email.subject ?? payload.subject ?? '').trim();
+    const references = parent ? threadReferences(headers.references ?? headers['in-reply-to'], parent) : null;
+    const savedDetail = skipped
+      ? `${detail.slice(0, 7900)}\n\nSome attachments were outside the supported types or size limits.`
+      : detail.slice(0, 8000);
+    // A direct reply to a project brief review email reopens that review for
+    // Holly Daze with the reply text. Any other email stays a normal intake.
+    const db = systemClient();
+    const match = await findBriefReply(db, { recipients, sender, subject });
+    if (match) {
+      const patch = briefReplyPatch(match, { detail: savedDetail, sender, parent, references,
+        mailboxId: mailbox?.id ?? null });
+      if (await recordBriefReply(db, match, patch)) {
+        const receipt = await db.from('studio_intake_receipts').insert({ source_event: sourceEvent });
+        if (receipt.error && receipt.error.code !== '23505') {
+          console.error('Studio Desk brief reply receipt failed', receipt.error.message);
+        }
+        if (files.length) {
+          try {
+            await linkIntakeFiles(sourceEvent, files, match.taskId);
+          } catch (error) {
+            console.error('Studio Desk brief reply files failed', error instanceof Error ? error.message : 'unknown');
+          }
+        }
+        startAgentWorkNow(match.taskId);
+        return new Response(null, { status: 204 });
+      }
+    }
     const enquiry = mailbox?.purpose === 'enquiry';
     await saveIntake({
-      title: (email.subject ?? payload.subject ?? '').trim().slice(0, 160) || 'New studio email',
-      detail: skipped ? `${detail.slice(0, 7900)}\n\nSome attachments were outside the supported types or size limits.` : detail.slice(0, 8000),
+      title: subject.slice(0, 160) || 'New studio email',
+      detail: savedDetail,
       lane: enquiry ? 'eDesign' : 'Studio',
       ...(mailbox ? {
         agent: mailbox.receive_agent,
@@ -102,7 +131,7 @@ export async function POST(request: Request) {
       } : {}),
       source_email: isEmail(sender) ? sender : null,
       inbound_message_id: parent,
-      inbound_references: parent ? threadReferences(headers.references ?? headers['in-reply-to'], parent) : null,
+      inbound_references: references,
       source_event: sourceEvent
     }, files);
     return new Response(null, { status: 204 });

@@ -112,6 +112,36 @@ test('a queued email pauses the close and email actions', () => {
   assert.equal(state.canEmail, false);
 });
 
+test('a reply review offers to apply the reply details and asks for the rest from the reply', () => {
+  const replyProposal: Proposal = {
+    budget: { value: '£35,000', evidence: 'the budget is £35,000' },
+    start_date: { value: '2027-01-01', evidence: 'the project start date is 01/01/27' }
+  };
+  const state = projectBriefReview(project, replyProposal, 1, false, '  Hi John, the budget is £35,000.  ');
+  assert.equal(state.heading, 'Apply 2 details from the reply');
+  assert.equal(state.replyText, 'Hi John, the budget is £35,000.');
+  assert.equal(state.sourceBrief, 'Brief text.');
+  assert.equal(state.canApply, true);
+  const email = projectBriefEmail(project, state.missing, 'reply');
+  assert.ok(email);
+  assert.equal(email.subject, 'A few details for 30 Clumber court, the park estate');
+  assert.ok(email.body.includes('Thank you for your reply about 30 Clumber court, the park estate. Before I finish reviewing it, could you confirm:'));
+  assert.ok(!email.body.includes('Thank you for the brief'));
+
+  const blank = projectBriefReview(project, replyProposal, 1, false, '   ');
+  assert.equal(blank.heading, 'Apply 2 details from the brief');
+  assert.equal(blank.replyText, null);
+
+  const empty = projectBriefReview(project, null, 1, false, 'Thanks.');
+  assert.equal(empty.heading, 'The reply does not give 8 details');
+  assert.equal(empty.replyText, 'Thanks.');
+  assert.equal(empty.canApply, false);
+
+  const finished = projectBriefReview(complete, null, 1, false, 'Thanks.');
+  assert.equal(finished.heading, 'The reply covers every project detail');
+  assert.equal(finished.lead, 'Close this review.');
+});
+
 test('the client email asks for each missing detail and is signed by John', () => {
   const state = projectBriefReview(project, proposal, 1);
   const email = projectBriefEmail(project, state.missing);

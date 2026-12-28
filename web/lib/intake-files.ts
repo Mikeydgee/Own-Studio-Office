@@ -13,20 +13,37 @@ export async function receivedIntake(sourceEvent: string) {
   return Boolean(data);
 }
 
-export async function saveIntake(entry: { source_event: string; title: string; detail: string; lane: string; [key: string]: unknown }, files: IntakeFile[]) {
+async function stageIntakeFiles(sourceEvent: string, files: IntakeFile[]) {
   const db = systemClient();
   const paths: string[] = [];
   for (const [index, file] of files.entries()) {
-    const path = `own/${hash(entry.source_event)}/${hash(`${index}:${file.name}:${file.mediaType}:${hash(file.content)}`)}`;
-    const { error: stageError } = await db.from('studio_files').upsert({ path, intake_key: entry.source_event, name: file.name,
+    const path = `own/${hash(sourceEvent)}/${hash(`${index}:${file.name}:${file.mediaType}:${hash(file.content)}`)}`;
+    const { error: stageError } = await db.from('studio_files').upsert({ path, intake_key: sourceEvent, name: file.name,
       media_type: file.mediaType, bytes: file.content.length }, { onConflict: 'path', ignoreDuplicates: true });
     if (stageError) throw new Error('File staging failed');
     const { error } = await db.storage.from(fileBucket).upload(path, file.content, { contentType: file.mediaType, upsert: false, cacheControl: '0' });
     if (error && !('statusCode' in error && Number(error.statusCode) === 409)) throw new Error('File storage failed');
     paths.push(path);
   }
-  const { error } = await db.rpc('studio_finish_intake', { entry, paths });
+  return paths;
+}
+
+export async function saveIntake(entry: { source_event: string; title: string; detail: string; lane: string; [key: string]: unknown }, files: IntakeFile[]) {
+  const paths = await stageIntakeFiles(entry.source_event, files);
+  const { error } = await systemClient().rpc('studio_finish_intake', { entry, paths });
   if (error) throw new Error('Intake could not be saved');
+}
+
+/** Attach the files of a matched reply to the review task it reopens. */
+export async function linkIntakeFiles(sourceEvent: string, files: IntakeFile[], taskId: string) {
+  if (!files.length) return;
+  const paths = await stageIntakeFiles(sourceEvent, files);
+  if (!paths.length) return;
+  const now = new Date();
+  const { error } = await systemClient().from('studio_files')
+    .update({ task_id: taskId, expires_at: new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000).toISOString() })
+    .eq('intake_key', sourceEvent).in('path', paths).gt('expires_at', now.toISOString()).is('task_id', null);
+  if (error) throw new Error('Intake files could not be linked');
 }
 
 export async function removeExpiredFiles() {

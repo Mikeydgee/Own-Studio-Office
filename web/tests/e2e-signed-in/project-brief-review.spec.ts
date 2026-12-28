@@ -11,7 +11,7 @@ const service = new URL('/__fixture/review-brief', fixture.providerOrigin).href;
 const headers = { 'x-fixture-key': 'synthetic-loopback-publishable-key' };
 const projectPath = `/projects/${brief.projectId}`;
 
-async function setReviewBrief(page: Page, state: 'on' | 'off') {
+async function setReviewBrief(page: Page, state: 'on' | 'reply' | 'off') {
   const response = await page.request.post(`${service}?state=${state}`, { headers });
   expect(response.ok()).toBe(true);
 }
@@ -86,6 +86,39 @@ test.describe('project brief review on the Quiet Desk', () => {
     await source.locator('summary').click();
     await expect(source).toContainText('we live at 30 Clumber Court, The Park Estate');
     expect(await overflow(page)).toBeLessThanOrEqual(1);
+  });
+
+  test('a direct reply reopens the review and offers to apply the reply details', async ({ page }) => {
+    await setReviewBrief(page, 'reply');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIntoStudio(page, fixture.ownerEmail);
+    const card = sheet(page);
+    await expect(card.getByRole('heading', { level: 2, name: `Review reply: ${brief.projectTitle}` })).toBeVisible();
+
+    const needs = card.locator('section.project-brief');
+    await expect(needs.getByRole('heading', { level: 3 })).toHaveText('Apply 5 details from the reply');
+    await expect(needs.locator('.brief-facts dt')).toHaveText(
+      ['Budget', 'Budget scope', 'Started', 'Target completion', 'Studio team']);
+    await expect(needs.locator('.brief-facts dd')).toHaveText(
+      ['£35,000', 'Everything from planning to furnishing', '2027-01-01', '2027-01-07', 'John']);
+    await expect(needs.locator('.brief-missing')).toContainText('About the project · Rooms · Location');
+    await expect(card.getByRole('button', { name: 'Apply 5 details' })).toBeVisible();
+
+    const reply = card.locator('details.brief-reply');
+    await expect(reply.locator('summary')).toHaveText('Read the client’s reply');
+    await reply.locator('summary').click();
+    await expect(reply).toContainText('covers everything, from planning to furnishing');
+    await expect(card.locator('details.brief-source')).toBeVisible();
+
+    const email = card.locator('details.brief-email');
+    await email.locator('summary').click();
+    const body = await email.getByRole('textbox', { name: 'Message', exact: true }).inputValue();
+    expect(body).toContain(`Thank you for your reply about ${brief.projectTitle}. Before I finish reviewing it, could you confirm:`);
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+
+    await card.getByRole('button', { name: 'Apply 5 details' }).click();
+    await expect(page).toHaveURL(new RegExp(`${projectPath}\\?notice=applied#supervisor$`));
+    await expect(page.getByText('Reviewed details were added to the project.')).toBeVisible();
   });
 
   test('phone width keeps the brief review sheet readable', async ({ page }) => {
