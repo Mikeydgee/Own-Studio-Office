@@ -6,8 +6,9 @@ import type { DeskTheme } from './daybook/desk-theme';
 export function Wordmark({ theme = 'evening' }: { theme?: DeskTheme }) {
   return <div className="brand">
     <Image src={theme === 'day' ? '/own-light.png' : '/own-dark.png'} alt="Own. Interior Design"
-      width={1200} height={406} sizes="(max-width: 640px) 110px, 176px" priority />
-    <span>Studio Desk</span>
+      width={1200} height={406} sizes="(max-width: 900px) 160px, 440px" priority />
+    <span className="auth-lockup-rule" aria-hidden="true" />
+    <span className="auth-lockup-title">Studio Desk</span>
   </div>;
 }
 
@@ -24,10 +25,6 @@ export function AuthFrame({ theme, layout = 'sheet', children }: {
     <main className="auth-shell">
       <aside className="auth-brand">
         <Wordmark theme={theme} />
-        <div className="auth-brand-copy">
-          <p>Own. Interior Design<span className="period" aria-hidden="true" /></p>
-          <span>Nottingham · Studio Desk</span>
-        </div>
       </aside>
       <div className="auth-content">
         {layout === 'sheet' ? <div className="auth-sheet">{children}</div> : children}
