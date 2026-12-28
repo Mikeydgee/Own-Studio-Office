@@ -50,7 +50,7 @@ export default async function ClientProject({ params, searchParams }: {
   const invoices = (invoiceResult.data ?? []) as ClientInvoice[];
   const promises = (promiseResult.data ?? []) as SharedPromise[];
 
-  return <AuthShell>
+  return <AuthShell layout="page">
     <Link className="text-link" href="/client/projects">Your projects</Link>
     <p className="eyebrow">Own. Interior Design</p>
     <h1>{viewer.title}</h1>

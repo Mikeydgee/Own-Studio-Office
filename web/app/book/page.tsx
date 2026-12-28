@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function BookPage() {
   if (!workerConfigured()) {
-    return <AuthShell>
+    return <AuthShell layout="page">
       <p className="eyebrow">Own. Interior Design</p>
       <h1>Book a visit<span className="period" aria-hidden="true" /></h1>
       <p className="prose">The booking diary is not available right now. Please email <a className="text-link" href="mailto:desk@ownsupport.co.uk">desk@ownsupport.co.uk</a>.</p>
@@ -19,7 +19,7 @@ export default async function BookPage() {
   const diaryUnavailable = availability.diary === 'unavailable';
   const calendarWarning = availability.calendar === 'unavailable';
 
-  return <AuthShell>
+  return <AuthShell layout="page">
     <p className="eyebrow">Own. Interior Design · Nottingham</p>
     <h1>Book a visit<span className="period" aria-hidden="true" /></h1>
     <p className="prose">Choose a consultation or site visit to request a time. Wait for the studio to confirm it.</p>

@@ -40,7 +40,7 @@ export default async function SourcingShare({ params, searchParams }: {
   const items = data.items ?? [];
   const rooms = [...new Set(items.map((item) => item.room))];
 
-  return <AuthShell>
+  return <AuthShell layout="page">
     <div className={styles.publicHead}>
       <p className="eyebrow">Sourcing board</p>
       <h1>{data.project_title}</h1>
