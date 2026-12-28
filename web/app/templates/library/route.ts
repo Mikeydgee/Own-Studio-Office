@@ -32,6 +32,6 @@ export async function GET(request: Request) {
   headers.set('Content-Type', 'text/html; charset=utf-8');
   headers.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'");
   const label = sample ? 'Sample · Links disabled' : 'Email template · ' + escapeMail(entry.subject);
-  const banner = `<p style="text-align:center;font:14px Arial;color:#625D56">${label}</p>`;
+  const banner = `<p class="dr-banner" style="margin:0;padding:18px 14px 0;text-align:center;font:13px/19px Arial,Helvetica,sans-serif;color:#6f6255">${label}</p>`;
   return new Response(previewEmail(html, sample).replace(/<body[^>]*>/, '$&' + banner), { headers });
 }

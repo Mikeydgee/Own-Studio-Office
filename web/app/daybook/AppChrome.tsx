@@ -186,7 +186,7 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
     <header className="db-top">
       <div className="db-top-inner">
         <Link className="db-brand" href="/" aria-label="Own. Studio Desk home">
-          <img src="/wordmark.png" alt="Own." width={64} height={16} />
+          <img src={theme === 'day' ? '/own-light.png' : '/own-dark.png'} alt="Own. Interior Design" width={1200} height={406} />
           <span className="db-brand-name">Studio Desk</span>
         </Link>
         <nav className="db-nav" aria-label="Primary">

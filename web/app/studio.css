@@ -538,7 +538,7 @@ h3{font-size:1.55rem}
 .answers-page{min-height:100vh;background:var(--paper)}
 .answers-top{max-width:1160px;margin:0 auto;padding:20px clamp(20px,5vw,48px);display:flex;justify-content:space-between;align-items:center;gap:16px}
 .answers-brand{display:flex;align-items:center;gap:12px}
-.answers-brand img{object-fit:contain}
+.answers-brand img{display:block;width:auto;height:36px;object-fit:contain}
 .answers-brand span{border-left:1px solid var(--stone);padding-left:12px;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--soft)}
 .answers-top-links{display:flex;align-items:center;gap:18px;font-size:11px;color:var(--soft)}
 .answers-top-links a{display:inline-flex;align-items:center;gap:4px;text-decoration:underline;text-underline-offset:4px;min-height:36px}
@@ -606,6 +606,7 @@ h3{font-size:1.55rem}
   .questions-empty{padding:22px 16px}
   .answers-top{align-items:flex-start;padding-top:16px;padding-bottom:16px}
   .answers-brand span{display:none}
+  .answers-brand img{height:30px}
   .answers-top-links>span{display:none}
   .answers-top-links{gap:10px}
   .answers-hero h1{font-size:clamp(2.9rem,14vw,4.6rem)}
@@ -1233,7 +1234,7 @@ a.feed-blocker:hover{background:var(--blush)}
   .mobile-header[data-open='true']{z-index:100}
   .mobile-bar{display:flex;align-items:center;gap:6px;min-height:56px;padding:6px 10px}
   .mobile-brand{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-right:auto;font-size:13px;font-weight:500;white-space:nowrap}
-  .mobile-brand img{object-fit:contain}
+  .mobile-brand img{width:auto;height:30px;object-fit:contain}
   .mobile-brand span{display:none}
   .mobile-quick{display:flex;gap:2px}
   .mobile-quick a{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 9px;color:#ded4c6;font-size:13px;white-space:nowrap}

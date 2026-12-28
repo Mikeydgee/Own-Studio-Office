@@ -1,7 +1,7 @@
 import { brandedMail } from './brand-mail.ts';
 import 'server-only';
 import { outboundConfigured, studioFromAddress } from './config';
-import { noticePath } from './notice-target';
+import { noticeLabel, noticeUrl, type NoticePayload } from './notice-target.ts';
 import { claimOwnerNotification, recordOwnerNotification, type OwnerNoticeKind } from './owner-notification-dispatch';
 import { resendSendingToken } from './resend-sending';
 import { isEmail } from './studio';
@@ -17,11 +17,11 @@ const notes = {
   site_preview: ['An own.site preview is ready', 'Open own.site in Studio Desk to view and test the website change before approving it.'],
   new_enquiry: ['New website enquiry', 'A new enquiry has arrived. Reply today to keep the lead warm.'],
   weekly_brief: ['Your studio brief for this week', 'Open the brief for the week ahead.'],
-  security_alert: ['Studio Desk security alert', 'Several session or passkey checks failed. Open Integrations to review access.'],
+  security_alert: ['Studio Desk security alert', 'Several session or passkey checks failed. Open Security to review access.'],
   outcome_failed: ['A chat task note could not be posted', 'The outcome of a chat task could not be added to the chat. Open the task to check it.']
 } as const;
 
-export interface OwnerNoticePayload {
+export interface OwnerNoticePayload extends NoticePayload {
   source?: string;
   action?: string;
   error?: string;
@@ -73,21 +73,14 @@ export function isOwnerAlertKind(kind: string): kind is OwnerAlertKind {
 export function ownerAlertCopy(kind: string, payload: OwnerNoticePayload) {
   if (kind === 'security_alert') {
     const action = typeof payload.action === 'string' ? payload.action.replace(/[^a-z_]/gi, '').slice(0, 40) : 'security';
-    return ['Studio Desk security alert', `Repeated ${action} failures were recorded. Open Integrations to review access. No tokens or addresses are stored in this alert.`] as const;
+    return ['Studio Desk security alert', `Repeated ${action} failures were recorded. Open Security to review access. No tokens or addresses are stored in this alert.`] as const;
   }
   return ownerNoticeCopy(kind, payload) ?? ['Studio Desk alert', 'Open Studio Desk to review this alert.'] as const;
 }
 
-function studioLink(kind: string) {
-  try {
-    const url = new URL(process.env.STUDIO_DESK_URL ?? '');
-    // Keep any configured base path for notices that have no own screen.
-    const path = noticePath(kind);
-    if (path !== '/') url.pathname = path;
-    return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash ? `\n\nOpen Studio Desk: ${url.href}` : '';
-  } catch {
-    return '';
-  }
+function studioLink(kind: string, payload: NoticePayload, eventKey?: string | null) {
+  const url = noticeUrl(process.env.STUDIO_DESK_URL ?? '', kind, payload, eventKey);
+  return url ? `\n\n${noticeLabel(kind)}: ${url}` : '';
 }
 
 export async function sendOwnerNudge(onlyKind?: OwnerNoticeKind) {
@@ -98,6 +91,7 @@ export async function sendOwnerNudge(onlyKind?: OwnerNoticeKind) {
   if (!notice) return false;
 
   const [subject, text] = ownerNoticeCopy(notice.kind, notice.payload);
+  const message = `Hello John,\n\n${text}${studioLink(notice.kind, notice.payload, notice.event_key)}`;
   let response: Response;
   try {
     const bearer = await resendSendingToken();
@@ -110,7 +104,7 @@ export async function sendOwnerNudge(onlyKind?: OwnerNoticeKind) {
         'idempotency-key': `studio-notice/${notice.id}`
       },
       signal: AbortSignal.timeout(15_000),
-      body: JSON.stringify({ from: studioFromAddress(), to: [destination], ...brandedMail(subject, text + studioLink(notice.kind)) })
+      body: JSON.stringify({ from: studioFromAddress(), to: [destination], ...brandedMail(subject, message) })
     });
   } catch {
     throw new Error('Owner notification delivery failed');

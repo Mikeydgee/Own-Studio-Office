@@ -114,14 +114,14 @@
   --db-tag-ink: #794528;
   --db-tag-line: #dfc3ae;
   --db-step-check: #faf8f3;
-  --db-top: #1c1a16;
-  --db-top-ink: #faf8f3;
-  --db-top-soft: #d6c9ba;
-  --db-top-line: #3a3129;
-  --db-top-line-strong: #5f5143;
-  --db-top-hover: #2a241e;
-  --db-top-field: #25201b;
-  --db-top-accent: #e3b793;
+  --db-top: #f4f1ea;
+  --db-top-ink: #27241f;
+  --db-top-soft: #5b5245;
+  --db-top-line: #d3c8b8;
+  --db-top-line-strong: #a89984;
+  --db-top-hover: #ebe3d4;
+  --db-top-field: #fbf8f2;
+  --db-top-accent: #7f4427;
   --db-night: #1c1a16;
   --db-night-ink: #faf8f3;
   --db-night-soft: #d9cec1;
@@ -1757,6 +1757,10 @@ html:has(.daybook[data-desk-theme="day"]) { background-color: #ece6db; }
   font-size: 12.5px;
   letter-spacing: .03em;
 }
+.daybook[data-desk-theme].desk-auth .auth-brand .brand img {
+  width: auto;
+  height: clamp(44px, 4.2vw, 60px);
+}
 .daybook[data-desk-theme].desk-auth .auth-brand .brand span {
   color: var(--db-night-soft);
   font-size: 10px;
@@ -2304,7 +2308,7 @@ html:has(.daybook[data-desk-theme="day"]) { background-color: #ece6db; }
 }
 @media (max-width: 640px) {
   .daybook[data-desk-theme].desk-auth .auth-brand { min-height: 58px; padding: 12px 16px; }
-  .daybook[data-desk-theme].desk-auth .auth-brand .brand img { width: 60px; height: auto; }
+  .daybook[data-desk-theme].desk-auth .auth-brand .brand img { width: auto; height: 34px; }
   .daybook[data-desk-theme].desk-auth .auth-brand .brand span { font-size: 9px; }
   .daybook[data-desk-theme].desk-auth .auth-brand-copy p { font-size: 10px; max-width: 150px; }
   .daybook[data-desk-theme].desk-auth .auth-content,
@@ -2320,4 +2324,24 @@ html:has(.daybook[data-desk-theme="day"]) { background-color: #ece6db; }
   .daybook[data-desk-theme].desk-auth .portal-page .enquiry-row > div:first-child { grid-column: 1 / -1; }
   .daybook[data-desk-theme].desk-auth .portal-page .enquiry-row .text-link { grid-column: 1 / -1; justify-self: start; }
   .daybook[data-desk-theme].desk-auth .form-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Day light: the brand sheet becomes warm paper with the light own. lockup. */
+.daybook[data-desk-theme="day"].desk-auth .auth-brand {
+  background-color: #f4f1ea;
+  background-image:
+    radial-gradient(560px 380px at 88% 6%, rgba(156, 94, 48, .10) 0%, transparent 70%),
+    linear-gradient(rgba(39, 36, 31, .045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(39, 36, 31, .045) 1px, transparent 1px);
+  border-right-color: var(--db-line);
+  color: var(--db-ink);
+}
+.daybook[data-desk-theme="day"].desk-auth .auth-brand .brand { color: var(--db-ink); }
+.daybook[data-desk-theme="day"].desk-auth .auth-brand .brand span { color: var(--db-soft); }
+.daybook[data-desk-theme="day"].desk-auth .auth-brand-copy p { color: var(--db-ink); }
+.daybook[data-desk-theme="day"].desk-auth .auth-brand-copy p .period { background: var(--db-clay-bright); }
+.daybook[data-desk-theme="day"].desk-auth .auth-brand-copy > span { border-top-color: var(--db-line); color: var(--db-faint); }
+@media (max-width: 900px) {
+  .daybook[data-desk-theme="day"].desk-auth .auth-brand { border-bottom-color: var(--db-line); }
+  .daybook[data-desk-theme="day"].desk-auth .auth-brand-copy p { color: var(--db-soft); }
 }

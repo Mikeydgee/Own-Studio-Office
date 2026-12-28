@@ -8,6 +8,7 @@ interface OwnerNoticeClaim {
   claim_token: string;
   kind: string;
   payload: OwnerNoticePayload;
+  event_key?: string | null;
 }
 
 export async function claimOwnerNotification(db: Pick<SupabaseClient, 'rpc'>, destination: string, onlyKind?: OwnerNoticeKind) {

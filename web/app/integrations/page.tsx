@@ -155,7 +155,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
     events={(inboundEvents.data ?? []) as InboundEventRow[]}
     unavailable={Boolean(apiTokens.error || apiActivity.error || inboundEvents.error || idempotencyReady.error || reconcileReady.error)}
     apiBaseUrl={process.env.STUDIO_DESK_URL?.replace(/\/+$/, '') || null} />
-  <section className="panel integration"><h2>Recent email delivery</h2>
+  <section className="panel integration" id="email-delivery"><h2>Recent email delivery</h2>
     <p>Resend reports later delivery events against each sent queue row. A bounce or complaint also suppresses the address.</p>
     {recent.error ? <p role="alert">Delivery events are unavailable. Apply the mail delivery migration.</p>
       : (recent.data ?? []).length ? <ul className="quote-document-list">
@@ -183,7 +183,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
             <button className="button secondary">Remove</button></form>
         </li>)}</ul> : <p className="muted">No address is suppressed.</p>}
   </section>
-  <section className="panel integration"><h2>Model usage this month</h2>
+  <section className="panel integration" id="usage"><h2>Model usage this month</h2>
     {usage.data ? <dl className="project-facts">
       <div><dt>Input tokens</dt><dd>{usage.data.input_tokens.toLocaleString('en-GB')}</dd></div>
       <div><dt>Output tokens</dt><dd>{usage.data.output_tokens.toLocaleString('en-GB')}</dd></div>

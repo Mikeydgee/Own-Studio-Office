@@ -2,9 +2,11 @@ import Image from 'next/image';
 import type { ReactNode } from 'react';
 import type { DeskTheme } from './daybook/desk-theme';
 
-export function Wordmark() {
+/** The own. Interior Design lockup: ink on Day light, paper on Evening. */
+export function Wordmark({ theme = 'evening' }: { theme?: DeskTheme }) {
   return <div className="brand">
-    <Image src="/wordmark.png" alt="Own." width={76} height={19} priority />
+    <Image src={theme === 'day' ? '/own-light.png' : '/own-dark.png'} alt="Own. Interior Design"
+      width={1200} height={406} sizes="(max-width: 640px) 110px, 176px" priority />
     <span>Studio Desk</span>
   </div>;
 }
@@ -21,7 +23,7 @@ export function AuthFrame({ theme, layout = 'sheet', children }: {
   return <div className={`daybook desk-auth auth-layout-${layout}`} data-desk-theme={theme}>
     <main className="auth-shell">
       <aside className="auth-brand">
-        <Wordmark />
+        <Wordmark theme={theme} />
         <div className="auth-brand-copy">
           <p>Own. Interior Design<span className="period" aria-hidden="true" /></p>
           <span>Nottingham · Studio Desk</span>

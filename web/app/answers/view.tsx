@@ -36,7 +36,7 @@ export function PublicAnswers({ answers, all, term, category, unavailable }: {
   return <div className="answers-page">
     <header className="answers-top">
       <Link href="/answers" className="answers-brand" aria-label="Own. questions and answers">
-        <Image src="/wordmark.png" alt="Own." width={76} height={19} priority />
+        <Image src="/own-light.png" alt="Own. Interior Design" width={1200} height={406} sizes="(max-width: 680px) 100px, 128px" priority />
         <span>Studio help</span>
       </Link>
       <div className="answers-top-links">

@@ -11,7 +11,7 @@ Use the PDF or open the standalone gallery in a browser. Search by number or pur
 
 ## For implementation
 
-Each catalogue.json record gives the subject, preview, required string fields, action label where relevant and PDF filename where applicable. The matching files in templates use double braces. Use HTML escaping for fields in HTML, including attributes, and literal substitutions for text. Inline the supplied logo as a related MIME image with the matching content ID. The optional Python 3.10+ standard-library renderer handles these steps. Georgia and Arial are intentional email fallbacks. The design works without remote fonts or tracking pixels.
+Each catalogue.json record gives the subject, preview, required string fields, action label where relevant and PDF filename where applicable. The matching files in templates use double braces. Use HTML escaping for fields in HTML, including attributes, and literal substitutions for text. The templates use the Drafting Room design of the live Desk email: a warm paper sheet on a parchment canvas, clay accents, and a dark-mode style block that stops the light logo and shows the dark logo instead. Inline both supplied lockups as related MIME images with the matching content IDs (`own-light-logo` and `own-dark-logo`). The optional Python 3.10+ standard-library renderer handles these steps. Georgia and Arial are intentional email fallbacks. The design works without remote fonts or tracking pixels.
 
 Run this local example from the extracted folder to inspect a draft. It has no delivery function.
 

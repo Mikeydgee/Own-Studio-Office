@@ -31,10 +31,10 @@ test('the sender test uses the verified default sender unless an override is sav
   assert.equal(outboundProblem(), null);
   assert.equal(outboundConfigured(), true);
 
-  const requests: { from: string; to: string[]; subject: string; logo: string }[] = [];
+  const requests: { from: string; to: string[]; subject: string; logos: string[] }[] = [];
   t.mock.method(globalThis, 'fetch', async (input: URL | string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-    requests.push({ from: body.from as string, to: body.to as string[], subject: body.subject as string, logo: (body.attachments as { content_id: string }[])[0].content_id });
+    requests.push({ from: body.from as string, to: body.to as string[], subject: body.subject as string, logos: (body.attachments as { content_id: string }[]).map((item) => item.content_id) });
     return Response.json({ id: 'email_fixture' });
   });
 
@@ -46,8 +46,8 @@ test('the sender test uses the verified default sender unless an override is sav
   await sendTestEmail('desk@ownsupport.co.uk');
 
   assert.deepEqual(requests, [
-    { from: 'Own. Studio Desk <desk@ownsupport.co.uk>', to: ['desk@ownsupport.co.uk'], subject: testEmailSubject, logo: 'own-logo' },
-    { from: 'Own. Quotes <quotes@example.com>', to: ['desk@ownsupport.co.uk'], subject: testEmailSubject, logo: 'own-logo' }
+    { from: 'Own. Studio Desk <desk@ownsupport.co.uk>', to: ['desk@ownsupport.co.uk'], subject: testEmailSubject, logos: ['own-light-logo', 'own-dark-logo'] },
+    { from: 'Own. Quotes <quotes@example.com>', to: ['desk@ownsupport.co.uk'], subject: testEmailSubject, logos: ['own-light-logo', 'own-dark-logo'] }
   ]);
   assert.match(testEmailText(), /No client records were used/);
   await assert.rejects(sendTestEmail('not-an-address'), /Invalid test recipient/);

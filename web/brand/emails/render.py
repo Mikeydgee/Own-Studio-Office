@@ -4,7 +4,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from email.message import EmailMessage
 from email.policy import SMTP
-from email.utils import make_msgid
 root=Path(__file__).resolve().parent
 catalogue=json.loads((root/'catalogue.json').read_text())
 token=re.compile(r'{{([a-z_]+)}}')
@@ -26,9 +25,10 @@ def compose(key,data,recipient,from_address,allowed_hosts=(),pdf=None):
  t=catalogue[key]
  if bool(pdf)!=bool(t.get('pdf')):raise ValueError('Check PDF requirement')
  m=EmailMessage(policy=SMTP);m['Subject']=subject;m['To']=Address(addr_spec=recipient);m['From']=Address(display_name='own. Interior Design' if pdf else 'own. Studio Desk',addr_spec=from_address)
- cid=make_msgid()
- m.set_content(plain);m.add_alternative(rich.replace('cid:own-logo', 'cid:'+cid[1:-1]),subtype='html')
- m.get_payload()[1].add_related((root/'assets/own.png').read_bytes(),maintype='image',subtype='png',cid=cid,disposition='inline')
+ m.set_content(plain);m.add_alternative(rich,subtype='html')
+ html_part=m.get_payload()[1]
+ for cid,name in (('own-light-logo','own-light.png'),('own-dark-logo','own-dark.png')):
+  html_part.add_related((root/'assets'/name).read_bytes(),maintype='image',subtype='png',cid='<'+cid+'>',disposition='inline',filename=name)
  if pdf:
   if not pdf.startswith(b'%PDF-'):raise ValueError('Expected PDF bytes')
   m.add_attachment(pdf,maintype='application',subtype='pdf',filename=data['attachment_name'])

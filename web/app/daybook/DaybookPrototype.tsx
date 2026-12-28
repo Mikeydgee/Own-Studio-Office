@@ -218,7 +218,8 @@ export function DaybookPrototype({ initialRoute }: { initialRoute: DaybookRoute 
     <header className="db-top">
       <div className="db-top-inner">
         <a className="db-brand" href="/preview" aria-label="Own. Studio Desk Prototype home" onClick={handleHomeClick}>
-          <img src="/wordmark.png" alt="Own." width={64} height={16} />
+          <img src={route.view === 'today' && deskTheme === 'day' ? '/own-light.png' : '/own-dark.png'}
+            alt="Own. Interior Design" width={1200} height={406} />
           <span className="db-brand-name">Studio Desk</span>{' '}
           <span className="db-proto">Prototype</span>
         </a>
