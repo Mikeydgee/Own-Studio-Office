@@ -4,8 +4,10 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 're
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ChevronDown, ChevronLeft, ChevronRight, Moon, Sun } from 'lucide-react';
+import { useDeskTheme } from '../daybook/desk-theme-context';
+import type { DeskTheme } from '../daybook/desk-theme';
 
-export type DeskTheme = 'evening' | 'day';
+export type { DeskTheme };
 
 export interface DeskLane {
   id: string;
@@ -86,13 +88,17 @@ export function DeskLanding({
   const router = useRouter();
   const rootRef = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef(false);
-  const [theme, setTheme] = useState<DeskTheme>(initialTheme);
+  // Inside the signed-in app the chrome owns the theme, so the menu toggle
+  // and this switch always agree. The /preview walkthrough keeps local state.
+  const deskTheme = useDeskTheme();
+  const [ownTheme, setOwnTheme] = useState<DeskTheme>(initialTheme);
+  const theme = deskTheme?.theme ?? ownTheme;
   const [studioOpen, setStudioOpen] = useState(true);
   const currentId = items.find((item) => item.current)?.id ?? '';
   const movable = items.length > 1;
 
   useEffect(() => {
-    setTheme(initialTheme);
+    setOwnTheme(initialTheme);
   }, [initialTheme]);
 
   // All clear opens the studio floor again and rests on the clear sheet.
@@ -120,8 +126,12 @@ export function DeskLanding({
   }, [currentId, sheetId]);
 
   function toggleTheme() {
+    if (deskTheme) {
+      deskTheme.toggleTheme();
+      return;
+    }
     const next: DeskTheme = theme === 'day' ? 'evening' : 'day';
-    setTheme(next);
+    setOwnTheme(next);
     rootRef.current?.closest('.db-app, .daybook')?.setAttribute('data-desk-theme', next);
     if (persistTheme) document.cookie = `own_desk_theme=${next}; path=/; max-age=31536000; samesite=lax`;
     onThemeChange?.(next);

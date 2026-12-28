@@ -5,6 +5,7 @@ import { Shell } from './shell';
 import { TodayScreen } from './today/TodayScreen';
 import { WorkScreen } from './work/WorkScreen';
 import { activityQueueState } from '../lib/work-activity-navigation';
+import { DESK_THEME_COOKIE, resolveDeskTheme } from './daybook/desk-theme';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +47,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Que
   }
 
   // The landing page rides the Drafting Room theme: evening unless Day light was chosen.
-  const deskTheme = (await cookies()).get('own_desk_theme')?.value === 'day' ? 'day' as const : 'evening' as const;
+  const deskTheme = resolveDeskTheme((await cookies()).get(DESK_THEME_COOKIE)?.value);
   return <Shell active="today" owner={owner} email={email} viewer={uid} deskTheme={deskTheme}>
     <TodayScreen params={params} deskTheme={deskTheme} />
   </Shell>;

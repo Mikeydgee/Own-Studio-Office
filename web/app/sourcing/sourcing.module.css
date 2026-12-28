@@ -201,12 +201,12 @@
   border-left: 2px solid currentColor;
 }
 .flag[data-tone='failed'] {
-  color: #8a2f1f;
-  background: #f8e9e4;
+  color: var(--db-blush-ink, #8a2f1f);
+  background: var(--db-blush, #f8e9e4);
 }
 .flag[data-tone='review'] {
-  color: #7f4427;
-  background: #f7eee4;
+  color: var(--db-eyebrow, #7f4427);
+  background: var(--db-sand-bg, #f7eee4);
 }
 .edit,
 .void {

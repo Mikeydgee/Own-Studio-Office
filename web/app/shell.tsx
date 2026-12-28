@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import { cookies } from 'next/headers';
 import { Suspense, type ReactNode } from 'react';
 import { londonToday } from '../lib/growth';
 import { sessionClient } from '../lib/supabase';
@@ -10,6 +11,7 @@ import { navigationFor } from '../lib/navigation';
 import { AppChrome } from './daybook/AppChrome';
 import { buildAppNav, primaryForActive, type DaybookPrimaryKey } from './daybook/app-nav';
 import type { RolloutSession } from '../lib/rollout/shared.ts';
+import { DESK_THEME_COOKIE, resolveDeskTheme, type DeskTheme } from './daybook/desk-theme';
 
 export function Wordmark() {
   return <div className="brand">
@@ -43,7 +45,7 @@ const ACTIVE_ROUTE_IDS: Record<string, string> = {
  * receives the Daybook chrome around its own server-rendered content.
  */
 export async function Shell({ active, owner, preview, email, viewer, inlineChat = false, focusedQueue = false, returnKey, deskTheme, children }: {
-  active: 'desk' | 'work-queue' | 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security' | 'approvals' | 'studio-ai' | 'studio-services' | 'capacity' | 'studio' | 'ask'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; focusedQueue?: boolean; returnKey?: string; deskTheme?: 'evening' | 'day'; children: ReactNode;
+  active: 'desk' | 'work-queue' | 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security' | 'approvals' | 'studio-ai' | 'studio-services' | 'capacity' | 'studio' | 'ask'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; focusedQueue?: boolean; returnKey?: string; deskTheme?: DeskTheme; children: ReactNode;
 }) {
   const account = !preview && (!email || !viewer) ? await signedInAccount() : undefined;
   const accountEmail = email ?? account?.email;
@@ -56,8 +58,10 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
     : null;
   const nav = buildAppNav({ owner, allowed });
   const activePrimary: DaybookPrimaryKey | null = preview ? null : primaryForActive(active);
+  // Every signed-in page follows the same Day light / Evening cookie as Today.
+  const theme: DeskTheme = deskTheme ?? resolveDeskTheme((await cookies()).get(DESK_THEME_COOKIE)?.value);
 
-  return <AppChrome nav={nav} activePrimary={activePrimary} accountEmail={accountEmail} deskTheme={deskTheme}
+  return <AppChrome nav={nav} activePrimary={activePrimary} accountEmail={accountEmail} deskTheme={theme}
     quickAdd={!preview && !inlineChat && !focusedQueue ? <QuickAdd owner={owner} today={londonToday()} /> : undefined}>
     {!preview && <RegisterStudioWorker />}
     {!preview && accountId && <Suspense fallback={null}><RememberWorkspace viewer={accountId} owner={owner} /></Suspense>}

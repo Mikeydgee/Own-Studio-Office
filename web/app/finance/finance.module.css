@@ -26,7 +26,8 @@
 }
 
 .metric[data-tone='done'] {
-  background: #e5eadf;
+  background: var(--db-olive-bg, #e5eadf);
+  border-color: var(--db-olive-line, #c3cbb4);
 }
 
 .metric > span {
@@ -268,7 +269,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #7f4427;
+  color: var(--db-link, #7f4427);
   text-decoration: underline;
   text-underline-offset: 3px;
 }

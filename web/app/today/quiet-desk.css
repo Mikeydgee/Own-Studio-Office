@@ -103,9 +103,9 @@
   --db-sand-ink: #514833;
   --db-sand-line: #d6cdb9;
   --db-on-clay: #faf8f3;
-  --db-btn-bg: #27241f;
+  --db-btn-bg: #8d4f2c;
   --db-btn-ink: #faf8f3;
-  --db-btn-hover: #8d4f2c;
+  --db-btn-hover: #794528;
   --db-btn-hover-ink: #faf8f3;
   --db-field-bg: #fffdf8;
   --db-field-line: #8f8170;
@@ -1570,3 +1570,130 @@
   .dsk *, .dsk *::before, .dsk *::after,
   .sheet-review *, .sheet-review *::before, .sheet-review *::after { transition: none !important; animation: none !important; }
 }
+
+/* ── The Drafting Room on every Desk page ───────────────────────────────
+   Every signed-in page now carries data-desk-theme, so the walnut grid /
+   warm paper canvas, clay accent, serif headings and rounded paper edges
+   of the landing page run through the whole Desk. These rules bring the
+   legacy tools into the same quiet frame and replace fixed day-only tints
+   with palette tokens for both Evening and Day light. */
+
+html:has(.daybook[data-desk-theme="evening"]) { background-color: #191613; }
+html:has(.daybook[data-desk-theme="day"]) { background-color: #ece6db; }
+
+/* Paper edges: sheets and panels 10px, tiles and buttons 8px. */
+.daybook[data-desk-theme].db-app .panel,
+.daybook[data-desk-theme].db-app .question-card,
+.daybook[data-desk-theme].db-app .review.panel,
+.daybook[data-desk-theme].db-app .db-panel,
+.daybook[data-desk-theme].db-app .project-card,
+.daybook[data-desk-theme].db-app .project-photo,
+.daybook[data-desk-theme].db-app .project-photo-preview,
+.daybook[data-desk-theme].db-app .brief-week-card,
+.daybook[data-desk-theme].db-app .quick-add-panel,
+.daybook[data-desk-theme].db-app .db-sheet,
+.daybook[data-desk-theme].db-app .db-palette {
+  border-radius: 10px;
+  overflow: clip;
+}
+.daybook[data-desk-theme].db-app :is(.metric, .growth-figure, .db-empty, .db-work-placeholder, .site-suggestion, .db-assignee, .question-add) {
+  border-radius: 8px;
+  overflow: clip;
+}
+.daybook[data-desk-theme].db-app :is(.button, .quick-add-trigger, .quick-add-tabs button, .quick-add-ok, .quick-add-error, .db-filter-btn, .db-more-link, .db-more-link-icon, .db-more-search, .db-search-trigger, .db-top-search-icon) {
+  border-radius: 8px;
+}
+.daybook[data-desk-theme].db-app :is(.db-filter-btn, .db-filter-btn span) { border-radius: 999px; }
+.daybook[data-desk-theme].db-app :is(.project-carousel-arrow, .db-icon-btn) { border-radius: 50%; }
+.daybook[data-desk-theme].db-app .status { border-radius: 4px; }
+.daybook[data-desk-theme].db-app :is(.notice, .db-notice) { border-radius: 0 8px 8px 0; }
+.daybook[data-desk-theme].db-app :is(
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']):not([type='submit']):not([type='button']),
+  select, textarea
+):not(.michael-chat *) { border-radius: 8px; }
+.daybook[data-desk-theme].db-app input[type='file']::file-selector-button { border-radius: 6px; }
+@media (min-width: 981px) {
+  .daybook[data-desk-theme].db-app .db-ask-page .michael-chat[data-presentation='inline'] { border-radius: 10px; overflow: clip; }
+}
+
+/* Olive: done, sent, answered and clear states. */
+.daybook[data-desk-theme].db-app :is(
+  .metric[data-tone='done'], .growth-figure[data-tone='won'], .followup-card[data-state='contacted'],
+  .customer-next[data-tone='grow'], .task-question-panel[data-state='answered'],
+  .handoff-map-question[data-state='answered'], .social-post:has(.status[data-status='done'])
+) { background: var(--db-olive-bg); border-color: var(--db-olive-line); }
+.daybook[data-desk-theme].db-app :is(
+  .followup-count-pill[data-tone='done'], .questions-empty-icon, .followup-empty-icon, .customer-empty-icon,
+  .brief-clear-mark, .search-empty-icon,
+  .handoff-status[data-status='completed'], .handoff-map-state[data-state='complete'],
+  .handoff-map-state[data-state='answered'], .handoff-map-return[data-state='complete'],
+  .handoff-map-question-answer, .handoff-step-answer, .task-question-chip[data-state='answered'],
+  .task-question-state[data-state='answered'], .session-current, .session-badge,
+  .security-notice, .feed-notice, .customer-item[data-kind='follow-up'] .customer-dot,
+  .team-kind[data-kind='decision'],
+  .feed-blocker[data-tone='done'], .feed-state[data-tone='done'], .handoff-state[data-tone='done']
+) { background: var(--db-olive-bg); border-color: var(--db-olive-line); color: var(--db-olive); }
+
+/* Blush: waiting, review, action and alert states. */
+.daybook[data-desk-theme].db-app :is(
+  .team-message[data-kind='order'], .team-message[data-kind='question'], .feed-item[data-tone='alert']
+) { background: var(--db-blush); }
+.daybook[data-desk-theme].db-app :is(
+  .feed-blocker[data-tone='action'], .feed-blocker[data-tone='alert'],
+  .feed-state[data-tone='action'], .feed-state[data-tone='alert'],
+  .handoff-state[data-tone='action'], .handoff-state[data-tone='alert'],
+  .handoff-status[data-status='accepted'], .handoff-map-state[data-state='segments'],
+  .handoff-map-state[data-state='waiting'], .handoff-map-return[data-state='open'],
+  .handoff-map-waiting, .handoff-map-question:not([data-state='answered']),
+  .question-count-pill, .followup-count-pill:not([data-tone='done']), .question-draft-badge,
+  .search-total, .brief-watch-mark, .task-question-chip:not([data-state='answered']),
+  .team-kind[data-kind='order'], .team-kind[data-kind='question'], .team-needs,
+  .customer-item[data-kind='lead'] .customer-dot
+) { background: var(--db-blush); border-color: var(--db-blush-line); color: var(--db-blush-ink); }
+
+/* Sand: in progress and soft neutral states. */
+.daybook[data-desk-theme].db-app :is(
+  .feed-state[data-tone='progress'], .handoff-state[data-tone='progress'],
+  .customer-next[data-tone='web'], .customer-item[data-kind='project'] .customer-dot
+) { background: var(--db-sand-bg); border-color: var(--db-sand-line); color: var(--db-sand-ink); }
+.daybook[data-desk-theme].db-app .customer-next[data-tone='web'] .customer-next-icon {
+  color: var(--db-sand-ink); border-color: var(--db-sand-line);
+}
+
+/* Copy and links that used fixed light-mode inks. */
+.daybook[data-desk-theme].db-app :is(
+  .question-waiting, .chat-needs-input, .followup-when, .project-warning, .team-error, .feed-action[data-kind='issue']
+) { color: var(--db-blush-ink); }
+.daybook[data-desk-theme].db-app .feed-action[data-kind='issue'] { border-color: var(--db-blush-line); }
+.daybook[data-desk-theme].db-app :is(
+  .question-reply-state[data-reply='sent'], .followup-message-state[data-state='sent'], .question-public-tag,
+  .brief-value, .team-live[data-fresh='true'], .team-notice, .followup-card[data-state='contacted'] .followup-when
+) { color: var(--db-olive); }
+.daybook[data-desk-theme].db-app :is(.followup-close, .feed-link, .question-skip, .answers-clear) { color: var(--db-link); }
+.daybook[data-desk-theme].db-app :is(.followup-source, .followup-meta) { color: var(--db-faint); }
+.daybook[data-desk-theme].db-app :is(.question-approve, .answers-search-button, .followup-primary) { color: var(--db-on-clay); }
+.daybook[data-desk-theme].db-app .answers-footer-button:hover { background: var(--db-blush); border-color: var(--db-blush-line); color: var(--db-blush-ink); }
+.daybook[data-desk-theme].db-app .team-star[aria-pressed='true'] { color: var(--db-clay-bright); }
+
+/* The weekly brief keeps its night hero in both palettes, with cream copy. */
+.daybook[data-desk-theme].db-app .panel.brief-hero {
+  border: 0;
+  background: linear-gradient(135deg, #1c1a16 0%, #332720 58%, #4a3327 100%);
+  color: #f7f2e8;
+}
+.daybook[data-desk-theme].db-app .brief-hero-copy .eyebrow { color: #d6a984; }
+.daybook[data-desk-theme].db-app .brief-hero-copy h2 { color: #f7f2e8; }
+.daybook[data-desk-theme].db-app .brief-hero-copy > p:not(.eyebrow) { color: #d7c9ba; }
+.daybook[data-desk-theme].db-app .brief-hero-actions .button.secondary {
+  background: transparent; border-color: #7d6048; color: #f7f2e8;
+}
+.daybook[data-desk-theme].db-app .brief-hero-actions .button.secondary:hover {
+  background: #403129; border-color: #c08a5e; color: #f7f2e8;
+}
+.daybook[data-desk-theme].db-app .brief-hero-actions .text-link { color: #e4c3a3; }
+.daybook[data-desk-theme].db-app .brief-hero-actions .text-link:hover { color: #f7f2e8; }
+.daybook[data-desk-theme].db-app .brief-range { background: #2d241e; border-color: #5f4a39; }
+.daybook[data-desk-theme].db-app .brief-range svg { color: #d6a984; }
+.daybook[data-desk-theme].db-app .brief-range strong { color: #f7f2e8; }
+.daybook[data-desk-theme].db-app .brief-range span { color: #d6bda6; }
+.daybook[data-desk-theme].db-app .brief-range small { color: #bfae9c; border-top-color: #4c3d32; }

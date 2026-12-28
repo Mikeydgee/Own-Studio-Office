@@ -1,17 +1,19 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Activity, ArrowLeftRight, ArrowUpRight, BadgeCheck, BellRing, BookOpen, Briefcase, BriefcaseBusiness,
   CalendarDays, FileText, Gauge, Globe, Handshake, Inbox, LayoutGrid, ListTodo, LogOut, Mail, Menu,
-  MessageSquareText, Package, Plug, Scale, Search, ShieldCheck, Sparkles, TrendingUp, Users, UsersRound,
+  MessageSquareText, Moon, Package, Plug, Scale, Search, ShieldCheck, Sparkles, Sun, TrendingUp, Users, UsersRound,
   Wallet, X, type LucideIcon
 } from 'lucide-react';
 import { signOut } from '../auth-actions';
 import type { DaybookNav, DaybookPrimaryKey } from './app-nav';
 import { AppSearch } from './AppSearch';
+import { deskThemeCookie, type DeskTheme } from './desk-theme';
+import { DeskThemeContext, type DeskThemeControl } from './desk-theme-context';
 
 const MOBILE_ICONS: Partial<Record<DaybookPrimaryKey, LucideIcon>> = {
   today: CalendarDays,
@@ -75,9 +77,12 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
   activePrimary: DaybookPrimaryKey | null;
   accountEmail?: string;
   quickAdd?: ReactNode;
-  deskTheme?: 'evening' | 'day';
+  deskTheme?: DeskTheme;
   children: ReactNode;
 }) {
+  const [theme, setTheme] = useState<DeskTheme>(deskTheme ?? 'evening');
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -85,6 +90,19 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const searchIconRef = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
+
+  // The server resolves the cookie for each page; keep the state in step.
+  useEffect(() => {
+    setTheme(deskTheme ?? 'evening');
+  }, [deskTheme]);
+
+  const toggleTheme = useCallback(() => {
+    const next: DeskTheme = themeRef.current === 'day' ? 'evening' : 'day';
+    themeRef.current = next;
+    setTheme(next);
+    document.cookie = deskThemeCookie(next);
+  }, []);
+  const themeControl = useMemo<DeskThemeControl>(() => ({ theme, toggleTheme }), [theme, toggleTheme]);
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false);
@@ -161,7 +179,8 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
 
   const bottomActive = (key: DaybookPrimaryKey) => activePrimary === key;
 
-  return <div className="daybook db-app" data-desk-theme={deskTheme}>
+  return <DeskThemeContext.Provider value={themeControl}>
+  <div className="daybook db-app" data-desk-theme={theme}>
     <a className="db-skip" href="#db-main">Skip to workspace</a>
 
     <header className="db-top">
@@ -178,6 +197,18 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
           >{item.label}</Link>)}
         </nav>
         <div className="db-top-tools">
+          <button
+            type="button"
+            className="db-mode-top"
+            onClick={toggleTheme}
+            aria-label="Dark mode"
+            aria-pressed={theme === 'evening'}
+            title={theme === 'evening' ? 'Dark mode is on. Switch to day light.' : 'Dark mode is off. Switch to evening.'}
+          >
+            {theme === 'evening' ? <Moon size={15} aria-hidden="true" /> : <Sun size={15} aria-hidden="true" />}
+            <span className="db-mode-name">Dark mode</span>
+            <span className="db-switch" data-on={theme === 'evening'} aria-hidden="true"><i /></span>
+          </button>
           <button
             ref={searchButtonRef}
             type="button"
@@ -284,6 +315,20 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
             <span>Search or ask Robin</span>
             <kbd aria-hidden="true">⌘K</kbd>
           </button>
+          <button
+            type="button"
+            className="db-more-mode"
+            onClick={toggleTheme}
+            aria-label="Dark mode"
+            aria-pressed={theme === 'evening'}
+          >
+            <span className="db-more-mode-icon" aria-hidden="true">{theme === 'evening' ? <Moon size={16} /> : <Sun size={16} />}</span>
+            <span className="db-more-mode-copy">
+              <strong>Dark mode</strong>
+              <small>{theme === 'evening' ? 'Evening is on. Tap for day light.' : 'Day light is on. Tap for evening.'}</small>
+            </span>
+            <span className="db-switch" data-on={theme === 'evening'} aria-hidden="true"><i /></span>
+          </button>
           {nav.more.map((group, index) => {
             const GroupIcon = MORE_GROUP_ICONS[group.label] ?? LayoutGrid;
             return <section key={group.label} className="db-more-group" aria-labelledby={`more-group-${index}`}>
@@ -315,5 +360,6 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
         </footer>
       </div>
     </div>}
-  </div>;
+  </div>
+  </DeskThemeContext.Provider>;
 }
