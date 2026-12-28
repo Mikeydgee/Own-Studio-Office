@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Check } from 'lucide-react';
 import { requireMember } from '../../lib/access';
 import { modelConfigured, outboundConfigured } from '../../lib/config';
 import { openPipelineStages, pipelineLimit, weekWindowIso } from '../../lib/brief';
@@ -12,12 +12,39 @@ import { systemClient } from '../../lib/supabase';
 import { readLatestTaskQuestions, type TaskQuestion } from '../../lib/task-questions';
 import { stages } from '../../lib/project';
 import { projectImageSrc } from '../../lib/project-image';
-import { isUuid } from '../../lib/rollout/shared';
 import { TaskReview } from '../task-review';
 import { RefreshWorkspace } from '../refresh-workspace';
 import { loadTaskReviewData, TASK_FULL_SELECT, type TaskReviewData } from '../work/review-data';
+import { DeskLanding, type DeskItem, type DeskLane, type DeskTheme } from './DeskLanding';
 
 type Query = Record<string, string | string[] | undefined>;
+type DeskLaneId = 'all' | 'work' | 'questions' | 'followups' | 'approvals';
+
+const DESK_LANES: { id: DeskLaneId; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'work', label: 'Work' },
+  { id: 'questions', label: 'Questions' },
+  { id: 'followups', label: 'Follow-ups' },
+  { id: 'approvals', label: 'Approvals' }
+];
+
+/** How the four waiting queues read on the Quiet Desk. */
+const QUEUE_VIEW: Record<string, { key: string; lane: DeskLaneId; kind: string; kindLabel: string; openLabel: string }> = {
+  '/questions': { key: 'questions', lane: 'questions', kind: 'question', kindLabel: 'Customer questions', openLabel: 'Open customer questions' },
+  '/follow-ups': { key: 'followups', lane: 'followups', kind: 'followup', kindLabel: 'Follow-ups', openLabel: 'Open follow-ups' },
+  '/templates': { key: 'templates', lane: 'approvals', kind: 'approval', kindLabel: 'Templates', openLabel: 'Open templates' },
+  '/knowledge': { key: 'documents', lane: 'approvals', kind: 'approval', kindLabel: 'Documents', openLabel: 'Open documents' }
+};
+
+const pad2 = (value: number) => String(value).padStart(2, '0');
+
+function deskHref({ item, lane }: { item?: string | null; lane?: DeskLaneId }) {
+  const search = new URLSearchParams();
+  if (item) search.set('item', item);
+  if (lane && lane !== 'all') search.set('lane', lane);
+  const query = search.toString();
+  return `/${query ? `?${query}` : ''}#today-sheet`;
+}
 
 interface TodayProject {
   id: string;
@@ -54,15 +81,15 @@ function clockGreeting(now: Date) {
 }
 
 /**
- * Today: what needs you, in the studio, next and this week, from live studio
- * records. The first waiting work decision opens in the review panel beside
- * the list; picking another swaps the panel without leaving the page.
+ * The landing page: the Quiet Desk in the Drafting Room frame. One decision
+ * opens at a time beside a quiet, filterable rail. Work decisions keep their
+ * full TaskReview and real actions; the other waiting queues open on their own
+ * pages. The studio floor sits below, and the theme follows the Day light /
+ * Evening switch.
  */
-export async function TodayScreen({ params }: { params: Query }) {
+export async function TodayScreen({ params, deskTheme = 'evening' }: { params: Query; deskTheme?: DeskTheme }) {
   const { db, owner, uid } = await requireMember();
   const get = (key: string) => (typeof params[key] === 'string' ? params[key] as string : undefined);
-  const itemParam = get('item');
-  const selectedParam = itemParam && isUuid(itemParam) ? itemParam : null;
   const now = new Date();
   const { window: week, fromIso } = weekWindowIso();
 
@@ -89,21 +116,59 @@ export async function TodayScreen({ params }: { params: Query }) {
   const openTasks = (openTasksResult.data ?? []) as Task[];
   const needs = openTasks.filter((task) => task.status === 'review' || task.status === 'failed');
   const counts = waitingResult && !waitingResult.error ? waitingResult.counts : null;
-  const extraQueues = owner && counts ? [
+  const rawQueues = owner && counts ? [
     { label: 'Customer questions', count: counts.questions, href: '/questions', hint: 'Questions from clients waiting for an answer' },
     { label: 'Follow-ups due', count: counts.followups, href: '/follow-ups', hint: 'Gentle nudges for open conversations' },
     { label: 'Templates to approve', count: counts.templates, href: '/templates', hint: 'Client email templates waiting for sign-off' },
     { label: 'Documents to review', count: counts.documents, href: '/knowledge', hint: 'Policies and guides waiting for a review' }
   ].filter((queue) => queue.count > 0) : [];
-  const needsCount = needs.length + extraQueues.reduce((sum, queue) => sum + queue.count, 0);
+  const deskQueues = rawQueues.flatMap((queue) => {
+    const view = QUEUE_VIEW[queue.href];
+    return view ? [{ ...queue, ...view }] : [];
+  });
+  const needsCount = needs.length + rawQueues.reduce((sum, queue) => sum + queue.count, 0);
   const needsShown = needs.slice(0, 8);
+  const deskTotal = needsShown.length + deskQueues.length;
 
-  const selectedId = selectedParam && needs.some((task) => task.id === selectedParam) ? selectedParam : needs[0]?.id ?? null;
+  // The quiet rail: open work decisions first, then each waiting queue.
+  const railEntries = [
+    ...needsShown.map((task) => ({
+      id: task.id,
+      kind: 'work',
+      lane: 'work' as DeskLaneId,
+      kindLabel: 'Work decision',
+      title: task.title,
+      meta: [task.lane, team[task.agent].name, taskStatusLabel[task.status], task.due_at ? `by ${ukDate.format(new Date(task.due_at))}` : null].filter(Boolean).join(' · '),
+      count: undefined as number | undefined
+    })),
+    ...deskQueues.map((queue) => ({
+      id: `queue-${queue.key}`,
+      kind: queue.kind,
+      lane: queue.lane,
+      kindLabel: queue.kindLabel,
+      title: queue.label,
+      meta: queue.hint,
+      count: queue.count as number | undefined
+    }))
+  ];
+  const laneParam = get('lane');
+  const lane: DeskLaneId = DESK_LANES.some((entry) => entry.id === laneParam) ? laneParam as DeskLaneId : 'all';
+  const laneLabel = DESK_LANES.find((entry) => entry.id === lane)?.label ?? 'All';
+  const laneEntries = lane === 'all' ? railEntries : railEntries.filter((entry) => entry.lane === lane);
+  const itemParam = get('item');
+  const selectedEntry = laneEntries.find((entry) => entry.id === itemParam) ?? laneEntries[0] ?? null;
+  const selectedIndex = selectedEntry ? laneEntries.findIndex((entry) => entry.id === selectedEntry.id) : -1;
+  const previousEntry = laneEntries.length > 1 && selectedIndex >= 0 ? laneEntries[(selectedIndex - 1 + laneEntries.length) % laneEntries.length] : null;
+  const nextEntry = laneEntries.length > 1 && selectedIndex >= 0 ? laneEntries[(selectedIndex + 1) % laneEntries.length] : null;
+  const selectedTaskId = selectedEntry?.kind === 'work' ? selectedEntry.id : null;
+  const selectedQueueKey = selectedEntry && selectedEntry.kind !== 'work' ? selectedEntry.id.replace(/^queue-/, '') : null;
+  const selectedQueue = selectedQueueKey ? deskQueues.find((queue) => queue.key === selectedQueueKey) ?? null : null;
+
   let selectedTask: Task | null = null;
   let reviewData: TaskReviewData | null = null;
   let taskQuestion: TaskQuestion | undefined;
-  if (selectedId) {
-    const { data } = await db.from('studio_tasks').select(TASK_FULL_SELECT).eq('id', selectedId).maybeSingle();
+  if (selectedTaskId) {
+    const { data } = await db.from('studio_tasks').select(TASK_FULL_SELECT).eq('id', selectedTaskId).maybeSingle();
     selectedTask = (data ?? null) as Task | null;
     if (selectedTask) {
       const [bundle, questions] = await Promise.all([
@@ -116,8 +181,7 @@ export async function TodayScreen({ params }: { params: Query }) {
   }
 
   const projects = (projectsResult.data ?? []) as TodayProject[];
-  const featured = projects[0] ?? null;
-  const featureImage = featured ? projectImageSrc(featured) : null;
+  const floorProjects = projects.slice(0, 3);
   const stageFor = (project: TodayProject) => stages[Math.min(stages.length - 1, Math.max(0, Number(project.current_stage) || 0))]?.[0] ?? 'In progress';
   const progressFor = (project: TodayProject) => typeof project.progress === 'number'
     ? Math.max(0, Math.min(100, project.progress))
@@ -170,207 +234,186 @@ export async function TodayScreen({ params }: { params: Query }) {
   const dateLine = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' }).format(now);
   const greeting = clockGreeting(now);
   const heading = owner ? `${greeting}, John` : greeting;
+  const waitingInLane = lane === 'all' ? needsCount : laneEntries.reduce((sum, entry) => sum + (entry.count ?? 1), 0);
+  const progressText = selectedEntry
+    ? `Decision ${selectedIndex + 1} of ${laneEntries.length} · ${waitingInLane} waiting`
+    : lane === 'all' ? 'All clear · 0 waiting' : `${laneLabel} · 0 waiting`;
 
-  return <div className="db-today">
-    <RefreshWorkspace />
-    <header className="db-today-head">
+  const lanes: DeskLane[] = DESK_LANES.map((entry) => ({
+    id: entry.id,
+    label: entry.label,
+    // A lane keeps the open decision when it belongs there, as the sample desk does.
+    href: deskHref({
+      lane: entry.id,
+      item: selectedEntry && (entry.id === 'all' || selectedEntry.lane === entry.id) ? selectedEntry.id : null
+    }),
+    active: lane === entry.id
+  }));
+  const deskItems: DeskItem[] = laneEntries.map((entry) => ({
+    id: entry.id,
+    href: deskHref({ item: entry.id, lane }),
+    kind: entry.kind,
+    kindLabel: entry.kindLabel,
+    title: entry.title,
+    meta: entry.meta,
+    current: selectedEntry?.id === entry.id,
+    count: entry.count
+  }));
+
+  const sheet = selectedTask && reviewData
+    ? <article className="dsk-sheet" id="today-sheet" tabIndex={-1} aria-label="Selected decision">
+      <dl className="dsk-titleblock">
+        <div><dt>Kind</dt><dd>Work decision</dd></div>
+        <div><dt>Prepared by</dt><dd>{team[selectedTask.agent].name}</dd></div>
+        <div><dt>Due</dt><dd>{selectedTask.due_at ? ukDate.format(new Date(selectedTask.due_at)) : 'No date set'}</dd></div>
+        <div><dt>Sheet</dt><dd>{pad2(selectedIndex + 1)} / {pad2(laneEntries.length)}</dd></div>
+      </dl>
+      <TaskReview
+        task={selectedTask} mail={reviewData.mail} model={modelConfigured()} outbound={owner && outboundConfigured()}
+        owner={owner} history={reviewData.history} viewer={uid} files={reviewData.files} templates={reviewData.templates}
+        handoffs={reviewData.handoffs} handoffTasks={reviewData.handoffTasks} mailboxes={reviewData.mailboxes}
+        taskQuestion={taskQuestion} chatMessageId={reviewData.chatMessageId} audit={reviewData.audit}
+        taskHref={`/work?task=${selectedTask.id}#review`}
+      />
+    </article>
+    : selectedQueue
+      ? <article className="dsk-sheet" id="today-sheet" tabIndex={-1} aria-label="Selected decision">
+        <dl className="dsk-titleblock">
+          <div><dt>Kind</dt><dd>{selectedQueue.kindLabel}</dd></div>
+          <div><dt>Waiting</dt><dd>{selectedQueue.count}</dd></div>
+          <div><dt>Sheet</dt><dd>{pad2(selectedIndex + 1)} / {pad2(laneEntries.length)}</dd></div>
+        </dl>
+        <div className="dsk-queue-sheet">
+          <p className="dsk-kicker">{selectedQueue.kindLabel} · In the queue</p>
+          <h2>{selectedQueue.label}<span className="dsk-dot" aria-hidden="true">.</span></h2>
+          <p className="dsk-why">{selectedQueue.hint}. {selectedQueue.count === 1 ? 'One is waiting for you.' : `${selectedQueue.count} are waiting for you.`}</p>
+          <p className="dsk-detail">These decisions have their own page so you can read each one in full and answer it there. Nothing is sent from this desk.</p>
+          <div className="dsk-action-row">
+            <Link className="dsk-btn dsk-btn--accent" href={selectedQueue.href}>{selectedQueue.openLabel} <ArrowRight size={16} aria-hidden="true" /></Link>
+          </div>
+        </div>
+      </article>
+      : <article className="dsk-sheet dsk-sheet--clear" id="today-sheet" tabIndex={-1} aria-label="Selected decision">
+        <span className="dsk-clear-mark" aria-hidden="true"><Check size={24} strokeWidth={1.8} /></span>
+        <p className="dsk-kicker">{lane === 'all' ? 'All clear' : `${laneLabel} · Nothing waiting`}</p>
+        <h2>{lane === 'all'
+          ? <>You’re clear<span className="dsk-dot" aria-hidden="true">.</span></>
+          : <>Nothing in this lane<span className="dsk-dot" aria-hidden="true">.</span></>}</h2>
+        <p className="dsk-detail">{lane === 'all'
+          ? owner
+            ? 'Nothing is waiting for your decision today. New work appears here when Robin finishes a draft or a task fails.'
+            : 'Nothing is waiting for your decision today.'
+          : `No ${laneLabel.toLowerCase()} decisions are waiting for you right now.`}</p>
+        <div className="dsk-action-row">
+          <Link className="dsk-btn dsk-btn--ghost" href="/work">See what is moving <ArrowRight size={16} aria-hidden="true" /></Link>
+          {lane !== 'all' && <Link className="dsk-btn dsk-btn--ghost" href={deskHref({})}>Show all decisions</Link>}
+        </div>
+      </article>;
+
+  const studio = <section className="dsk-floor" aria-labelledby="in-studio-title">
+    <div className="dsk-floor-head">
       <div>
-        <p className="db-eyebrow">{dateLine} <span aria-hidden="true">·</span> Nottingham</p>
-        <h1>{heading}<span className="db-period" aria-hidden="true" /></h1>
-        <p className="db-lede">A clear view of what needs you, what is moving, and what comes next.</p>
+        <p className="dsk-eyebrow">In the studio</p>
+        <h2 id="in-studio-title">The studio floor<span className="dsk-dot" aria-hidden="true">.</span></h2>
       </div>
-      <nav className="db-head-links" aria-label="Today pages">
-        {owner
-          ? <>
-            <Link href="/brief">Weekly brief</Link>
-            <Link href="/approvals">Approvals</Link>
-          </>
-          : <>
-            <Link href="/work">Work queue</Link>
-            <Link href="/bookings">Bookings</Link>
-          </>}
-      </nav>
-    </header>
-
-    {unavailable && <p role="alert" className="db-notice db-notice--alert">Some studio records could not be loaded. Refresh to try again.</p>}
-
-    <section className="db-needs" aria-labelledby="needs-title">
-      <div className="db-needs-head">
-        <div className="db-needs-title">
-          <h2 id="needs-title">Needs you</h2>
-          <span className="db-count" aria-label={`${needsCount} waiting`}>{needsCount}</span>
-        </div>
-        <p className="db-needs-hint">In the order they matter.</p>
+      <Link className="dsk-floor-link" href="/projects">All projects <ArrowRight size={14} aria-hidden="true" /></Link>
+    </div>
+    {floorProjects.length > 0
+      ? <div className="dsk-floor-grid">
+        {floorProjects.map((project) => {
+          const image = projectImageSrc(project);
+          const progress = progressFor(project);
+          return <article className="dsk-proj" key={project.id}>
+            <figure data-plate={image ? undefined : 'true'}>
+              {image
+                ? <img src={image} alt="" />
+                : <span className="dsk-proj-plate" aria-hidden="true">{(project.title || 'Studio').slice(0, 1).toUpperCase()}</span>}
+            </figure>
+            <div className="dsk-proj-body">
+              <p className="dsk-proj-kicker">{project.project_type || 'Project'} · {project.location || 'Nottingham'}</p>
+              <h3><Link href={`/projects/${project.id}`}>{project.title}</Link></h3>
+              <p className="dsk-proj-meta">{[project.client_name, stageFor(project)].filter(Boolean).join(' · ')}</p>
+              <div className="dsk-proj-bar">
+                <span className="dsk-dim" role="img" aria-label={`${progress}% complete`}><i style={{ width: `${progress}%` }} /></span>
+                <em>{progress}%</em>
+              </div>
+            </div>
+          </article>;
+        })}
       </div>
-
-      <div className="db-needs-grid">
-        <div className="db-needs-list">
-          {needsShown.map((task, index) => {
-            const selected = task.id === selectedId;
-            return <Link
-              key={task.id}
-              href={`/?item=${task.id}#today-review`}
-              className="db-need-row"
-              data-selected={selected ? 'true' : undefined}
-              aria-current={selected ? 'true' : undefined}
-              prefetch={false}
-            >
-              <span className="db-rank" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-              <span className="db-need-body">
-                <span className="db-need-kind">Work decision <span aria-hidden="true">·</span> {task.lane} <span aria-hidden="true">·</span> {team[task.agent].name}</span>
-                <span className="db-need-title">{task.title}</span>
-                <span className="db-need-meta">
-                  {taskStatusLabel[task.status]}{task.due_at ? ` · Review by ${ukDate.format(new Date(task.due_at))}` : ''}
-                </span>
-              </span>
-              <span className="db-need-arrow" aria-hidden="true"><ArrowRight size={16} /></span>
-            </Link>;
-          })}
-
-          {needs.length > needsShown.length && <Link className="db-need-row db-need-row--queue db-needs-more" href="/work?filter=review">
-            <span className="db-need-body">
-              <span className="db-need-title">View all {needs.length} work decisions</span>
-              <span className="db-need-meta">Open the full queue in Work to filter, assign or search it.</span>
-            </span>
-            <span className="db-need-arrow" aria-hidden="true"><ArrowUpRight size={16} /></span>
-          </Link>}
-
-          {needs.length === 0 && <div className="db-needs-empty">
-            <p className="db-needs-empty-title">You are clear for now.</p>
-            <p>No work decisions are waiting. New work appears here when Robin finishes a draft or a task fails.</p>
-            <Link href="/work">See what is moving <ArrowRight size={14} aria-hidden="true" /></Link>
-          </div>}
-
-          {extraQueues.length > 0 && <>
-            <p className="db-needs-divider">Also waiting on you</p>
-            <ul className="db-extra-queue">
-              {extraQueues.map((queue) => <li key={queue.href}>
-                <Link className="db-need-row db-need-row--queue" href={queue.href}>
-                  <span className="db-need-body">
-                    <span className="db-need-title">{queue.label}</span>
-                    <span className="db-need-meta">{queue.hint}</span>
-                  </span>
-                  <span className="db-rank" aria-label={`${queue.count} waiting`}>{queue.count}</span>
-                  <span className="db-need-arrow" aria-hidden="true"><ArrowUpRight size={16} /></span>
-                </Link>
-              </li>)}
-            </ul>
-          </>}
-        </div>
-
-        <aside className="db-today-review" id="today-review" aria-label="Selected need">
-          {selectedTask && reviewData
-            ? <TaskReview
-              task={selectedTask} mail={reviewData.mail} model={modelConfigured()} outbound={owner && outboundConfigured()}
-              owner={owner} history={reviewData.history} viewer={uid} files={reviewData.files} templates={reviewData.templates}
-              handoffs={reviewData.handoffs} handoffTasks={reviewData.handoffTasks} mailboxes={reviewData.mailboxes}
-              taskQuestion={taskQuestion} chatMessageId={reviewData.chatMessageId} audit={reviewData.audit}
-              taskHref={`/work?task=${selectedTask.id}#review`}
-            />
-            : <div className="db-panel db-work-placeholder" id="review">
-              <p className="db-eyebrow">Review</p>
-              <h2>{selectedId ? 'Task unavailable' : 'Nothing to review'}</h2>
-              <p>{selectedId
-                ? 'This task could not be loaded into the review panel. Refresh to try again.'
-                : 'When work needs a decision, its full review opens here: the draft, the evidence, and the buttons to approve or ask for changes.'}</p>
-            </div>}
-        </aside>
-      </div>
-    </section>
-
-    <section className="db-studio-strip" aria-labelledby="in-studio-title">
-      {featured
-        ? <figure className="db-feature" data-plate={featureImage ? undefined : 'true'}>
-          {featureImage
-            ? <img src={featureImage} alt="" loading="lazy" />
-            : <span className="db-feature-plate" aria-hidden="true">{(featured.title || 'Studio').slice(0, 1).toUpperCase()}</span>}
-          <figcaption>
-            <p className="db-eyebrow">In the studio <span aria-hidden="true">·</span> {featured.location || 'Nottingham'}</p>
-            <h3><Link href={`/projects/${featured.id}`}>{featured.title}</Link></h3>
-            <p>{stageFor(featured)} · {progressFor(featured)}% complete{featured.client_name ? ` · ${featured.client_name}` : ''}</p>
-          </figcaption>
-        </figure>
-        : <div className="db-feature db-feature--empty"><p>No projects yet. New projects will appear here with their stage and progress.</p></div>}
-      <div className="db-studio-copy">
-        <div className="db-section-head">
-          <h2 id="in-studio-title">In the studio<span className="db-period" aria-hidden="true" /></h2>
-          <Link href="/projects">All projects <ArrowRight size={14} aria-hidden="true" /></Link>
-        </div>
-        <p className="db-section-lede">
-          {projects.length
-            ? `${projects.length} ${projects.length === 1 ? 'project is' : 'projects are'} in view. Here is where each one stands.`
-            : 'Project photos, stages and progress appear here as soon as a project is added.'}
-        </p>
-        {projects.length > 0 && <ul className="db-project-rows">
-          {projects.map((project) => {
-            const progress = progressFor(project);
-            return <li key={project.id}>
-              <Link className="db-project-row" href={`/projects/${project.id}`}>
-                <span className="db-project-row-copy">
-                  <strong>{project.title}</strong>
-                  <small>{[project.client_name || project.project_type, stageFor(project)].filter(Boolean).join(' · ')}</small>
-                </span>
-                <span className="db-project-row-bar">
-                  <span className="db-bar" data-tone={project.id === featured?.id ? 'clay' : 'ink'} role="img" aria-label={`${progress}% complete`}>
-                    <span style={{ width: `${progress}%` }} />
-                  </span>
-                  <small>{progress}%</small>
-                </span>
-                <ArrowRight size={15} aria-hidden="true" />
-              </Link>
-            </li>;
-          })}
-        </ul>}
-      </div>
-    </section>
-
-    <section className="db-quiet-grid" aria-label="Looking ahead">
-      <div className="db-quiet-col">
-        <div className="db-section-head">
-          <h2>Next<span className="db-period" aria-hidden="true" /></h2>
-          <span className="db-section-aside">After today</span>
-        </div>
+      : <p className="dsk-floor-empty">No projects yet. New projects appear here with their stage and progress.</p>}
+    <div className="dsk-floor-cols">
+      <div className="dsk-next">
+        <h3>Next<span className="dsk-dot" aria-hidden="true">.</span></h3>
         {upcoming.length > 0
-          ? <ul className="db-next-list">
+          ? <ol>
             {upcoming.map((item) => <li key={item.key}>
-              <span className="db-next-date"><strong>{item.day}</strong><span>{item.date}</span></span>
-              <span className="db-next-copy"><strong><Link href={item.href}>{item.title}</Link></strong><small>{item.meta}</small></span>
+              <span className="dsk-next-date"><strong>{item.day}</strong>{item.date}</span>
+              <span className="dsk-next-copy"><strong><Link href={item.href}>{item.title}</Link></strong><small>{item.meta}</small></span>
             </li>)}
-          </ul>
-          : <div className="db-empty db-empty--quiet">
-            <p>Nothing booked or due in the next seven days.</p>
-            <p><Link className="db-link" href="/bookings">Bookings</Link>{owner && <> <span aria-hidden="true">·</span> <Link className="db-link" href="/follow-ups">Follow-ups</Link></>}</p>
-          </div>}
+          </ol>
+          : <>
+            <p className="dsk-floor-empty">Nothing booked or due in the next seven days.</p>
+            <p className="dsk-next-links"><Link href="/bookings">Bookings</Link>{owner && <><span aria-hidden="true">·</span><Link href="/follow-ups">Follow-ups</Link></>}</p>
+          </>}
       </div>
-      <div className="db-quiet-col">
-        <div className="db-section-head">
-          <h2>This week<span className="db-period" aria-hidden="true" /></h2>
-          {owner
-            ? <Link href="/brief">Weekly brief <ArrowRight size={14} aria-hidden="true" /></Link>
-            : <span className="db-section-aside">{week.label}</span>}
-        </div>
+      <div className="dsk-week">
+        <h3>This week<span className="dsk-dot" aria-hidden="true">.</span></h3>
         <dl className="db-week-stats">
           {stats.map((stat) => <div key={stat.label}>
             <dt>{stat.label}</dt>
             <dd>{stat.value}</dd>
           </div>)}
         </dl>
-        <ul className="db-week-notes">
+        <ul className="dsk-moved">
           {moved.map((item) => <li key={item.title}>
             <strong>{item.title}</strong>
             <p>Completed {ukDate.format(new Date(item.closed_at))}</p>
           </li>)}
           {moved.length === 0 && <li>
-            <span className="db-label">This week</span>
             <p>No tasks have closed yet this week. Finished work will be listed here.</p>
           </li>}
         </ul>
-        <p className="db-week-foot">
+        <p className="dsk-week-foot">
           {owner
-            ? <Link href="/approvals">Open approvals <ArrowRight size={14} aria-hidden="true" /></Link>
-            : <Link href="/work?filter=done">See completed work <ArrowRight size={14} aria-hidden="true" /></Link>}
+            ? <><Link href="/brief">Weekly brief <ArrowRight size={14} aria-hidden="true" /></Link><Link href="/approvals">Open approvals <ArrowRight size={14} aria-hidden="true" /></Link></>
+            : <><span>{week.label}</span><Link href="/work?filter=done">See completed work <ArrowRight size={14} aria-hidden="true" /></Link></>}
         </p>
       </div>
-    </section>
-  </div>;
+    </div>
+  </section>;
+
+  return <>
+    <RefreshWorkspace />
+    {unavailable && <p role="alert" className="db-notice db-notice--alert">Some studio records could not be loaded. Refresh to try again.</p>}
+    <DeskLanding
+      theme={deskTheme}
+      dateLine={`${dateLine} · Nottingham`}
+      greeting={heading}
+      lede="One thing at a time. Here is what needs you first."
+      headLinks={<nav className="db-head-links" aria-label="Today pages">
+        {owner
+          ? <><Link href="/brief">Weekly brief</Link><Link href="/approvals">Approvals</Link></>
+          : <><Link href="/work">Work queue</Link><Link href="/bookings">Bookings</Link></>}
+      </nav>}
+      stats={[
+        { label: 'Waiting', value: String(needsCount) },
+        { label: 'Moving', value: String(projects.length) },
+        { label: 'Ahead', value: String(upcoming.length) }
+      ]}
+      lanes={lanes}
+      waiting={needsCount}
+      items={deskItems}
+      railEmpty={lane === 'all' ? 'Nothing is waiting for you.' : `No ${laneLabel.toLowerCase()} decisions are waiting.`}
+      railFoot={deskTotal > 0 && needs.length > needsShown.length
+        ? <Link className="dsk-rail-more" href="/work?filter=review">View all {needs.length} work decisions <ArrowUpRight size={14} aria-hidden="true" /></Link>
+        : undefined}
+      progressText={progressText}
+      prevHref={previousEntry ? deskHref({ item: previousEntry.id, lane }) : null}
+      nextHref={nextEntry ? deskHref({ item: nextEntry.id, lane }) : null}
+      sheet={sheet}
+      studioSummary={`${projects.length} ${projects.length === 1 ? 'project' : 'projects'} moving · ${upcoming.length} ${upcoming.length === 1 ? 'thing' : 'things'} ahead · ${needsCount} waiting`}
+      studio={studio}
+    />
+  </>;
 }

@@ -4,6 +4,7 @@ import './studio.css';
 import './business-loop.css';
 import './daybook/daybook.css';
 import './daybook/app.css';
+import './today/quiet-desk.css';
 import { NavigationLoader } from './navigation-loader';
 
 export const dynamic = 'force-dynamic';

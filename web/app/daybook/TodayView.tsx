@@ -1,16 +1,30 @@
 'use client';
 
-import type { MouseEvent } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import {
   DAYBOOK_NEEDS, DAYBOOK_PROJECTS, DAYBOOK_UPCOMING, DAYBOOK_WEEK,
-  type Need, type NeedOutcome, type Resolution
+  type NeedKind, type NeedOutcome, type Resolution
 } from './data';
 import { daybookHref, normalizeRoute, type DaybookRoute } from './routes';
 import { ReviewPanel } from './review';
-import { isPlainClick, TinyBar } from './ui';
+import { isPlainClick } from './ui';
+import { DeskLanding, type DeskItem, type DeskLane, type DeskTheme } from '../today/DeskLanding';
 
-export function TodayView({ resolved, drafts, selectedId, onSelect, onDraft, onResolve, onUndo, onOpenWork, onNavigate }: {
+type LaneId = 'all' | NeedKind;
+
+const LANES: { id: LaneId; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'work', label: 'Work' },
+  { id: 'question', label: 'Questions' },
+  { id: 'followup', label: 'Follow-ups' },
+  { id: 'approval', label: 'Approvals' },
+  { id: 'idea', label: 'Ideas' }
+];
+
+const pad2 = (value: number) => String(value).padStart(2, '0');
+
+export function TodayView({ resolved, drafts, selectedId, onSelect, onDraft, onResolve, onUndo, onOpenWork, onNavigate, theme, onTheme }: {
   resolved: Record<string, Resolution>;
   drafts: Record<string, string>;
   selectedId: string | null;
@@ -20,50 +34,70 @@ export function TodayView({ resolved, drafts, selectedId, onSelect, onDraft, onR
   onUndo: (id: string) => void;
   onOpenWork: (id: string) => void;
   onNavigate: (patch: Partial<DaybookRoute>) => void;
+  theme: DeskTheme;
+  onTheme: (theme: DeskTheme) => void;
 }) {
+  const [lane, setLane] = useState<LaneId>('all');
   const openNeeds = DAYBOOK_NEEDS.filter((need) => !resolved[need.id]);
-  const handledNeeds = DAYBOOK_NEEDS.filter((need) => Boolean(resolved[need.id]));
-  const selectedNeed = DAYBOOK_NEEDS.find((need) => need.id === selectedId) ?? openNeeds[0] ?? handledNeeds[0] ?? DAYBOOK_NEEDS[0];
+  const pool = lane === 'all' ? DAYBOOK_NEEDS : DAYBOOK_NEEDS.filter((need) => need.kind === lane);
+  const laneOpen = pool.filter((need) => !resolved[need.id]);
+  // Once every decision in the lane is handled, the desk rests: a resolved
+  // need can still be reopened from the rail, but with nothing left open the
+  // all-clear sheet takes its place.
+  const selectedNeed = laneOpen.length === 0
+    ? null
+    : (selectedId ? pool.find((need) => need.id === selectedId) : undefined) ?? laneOpen[0] ?? null;
   const selectedResolution = selectedNeed ? resolved[selectedNeed.id] : undefined;
-  const nextNeed = openNeeds.find((need) => need.id !== selectedNeed?.id);
-  const featured = DAYBOOK_PROJECTS[0];
+  const selectedIndex = selectedNeed ? pool.findIndex((need) => need.id === selectedNeed.id) : -1;
+  const nextNeed = selectedNeed
+    ? laneOpen.find((need) => need.id !== selectedNeed.id)
+    : undefined;
+  const previousNeed = selectedNeed && pool.length > 1 && selectedIndex >= 0 ? pool[(selectedIndex - 1 + pool.length) % pool.length] : null;
+  const nextInPool = selectedNeed && pool.length > 1 && selectedIndex >= 0 ? pool[(selectedIndex + 1) % pool.length] : null;
+  const laneLabel = LANES.find((entry) => entry.id === lane)?.label ?? 'All';
 
-  const selectNeed = (id: string) => {
-    onSelect(id);
-    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 980px)').matches) {
-      window.setTimeout(() => {
-        document.getElementById('today-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 40);
-    }
-  };
+  const todayHref = (item: string | null) => daybookHref(normalizeRoute({ view: 'today', tab: '', item }));
 
-  const renderRow = (need: Need) => {
+  function changeLane(id: LaneId) {
+    setLane(id);
+    const nextPool = id === 'all' ? DAYBOOK_NEEDS : DAYBOOK_NEEDS.filter((need) => need.kind === id);
+    const pick = nextPool.find((need) => !resolved[need.id]) ?? nextPool[0];
+    if (pick && pick.id !== selectedNeed?.id) onSelect(pick.id);
+  }
+
+  function move(direction: -1 | 1) {
+    if (!selectedNeed || pool.length < 2) return;
+    onSelect(pool[(selectedIndex + direction + pool.length) % pool.length].id);
+  }
+
+  const items: DeskItem[] = pool.map((need) => {
     const resolution = resolved[need.id];
-    const rank = DAYBOOK_NEEDS.findIndex((entry) => entry.id === need.id) + 1;
-    const selected = selectedNeed?.id === need.id;
     const resolvedLabel = resolution
       ? resolution.outcome === 'approved' ? (need.approveTitle ?? 'Approved and queued') : (need.changesTitle ?? 'Changes requested')
       : null;
-    return <button
-      key={need.id}
-      type="button"
-      className="db-need-row"
-      data-selected={selected || undefined}
-      data-resolved={resolution?.outcome}
-      aria-current={selected ? 'true' : undefined}
-      onClick={() => selectNeed(need.id)}
-    >
-      <span className="db-rank" aria-hidden="true">
-        {resolution ? <Check size={15} strokeWidth={2} /> : String(rank).padStart(2, '0')}
-      </span>
-      <span className="db-need-body">
-        <span className="db-need-kind">{need.kindLabel}<span aria-hidden="true"> · </span>{need.context}</span>
-        <span className="db-need-title">{need.title}</span>
-        <span className="db-need-meta">{resolvedLabel ?? need.meta}</span>
-      </span>
-      <span className="db-need-arrow" aria-hidden="true"><ArrowRight size={16} /></span>
-    </button>;
-  };
+    return {
+      id: need.id,
+      href: todayHref(need.id),
+      kind: need.kind,
+      kindLabel: need.kindLabel,
+      title: need.title,
+      meta: resolvedLabel ?? need.meta,
+      current: selectedNeed?.id === need.id,
+      done: Boolean(resolution),
+      onSelect: () => onSelect(need.id)
+    };
+  });
+
+  const lanes: DeskLane[] = LANES.map((entry) => {
+    const lanePool = entry.id === 'all' ? DAYBOOK_NEEDS : DAYBOOK_NEEDS.filter((need) => need.kind === entry.id);
+    return {
+      id: entry.id,
+      label: entry.label,
+      href: todayHref((lanePool.find((need) => !resolved[need.id]) ?? lanePool[0])?.id ?? null),
+      active: lane === entry.id,
+      onSelect: () => changeLane(entry.id)
+    };
+  });
 
   const linkTo = (patch: Partial<DaybookRoute>) => {
     const target = normalizeRoute(patch);
@@ -77,121 +111,83 @@ export function TodayView({ resolved, drafts, selectedId, onSelect, onDraft, onR
     };
   };
 
-  return <div className="db-today">
-    <header className="db-today-head">
+  const sheet = selectedNeed
+    ? <article className="dsk-sheet" id="today-sheet" tabIndex={-1} aria-label="Selected decision">
+      <dl className="dsk-titleblock">
+        <div><dt>Kind</dt><dd>{selectedNeed.kindLabel}</dd></div>
+        <div><dt>Prepared by</dt><dd>{selectedNeed.owner}</dd></div>
+        <div><dt>Due</dt><dd>{selectedNeed.due}</dd></div>
+        <div><dt>Sheet</dt><dd>{pad2(selectedIndex + 1)} / {pad2(pool.length)}</dd></div>
+      </dl>
+      <ReviewPanel
+        key={`today-${selectedNeed.id}`}
+        need={selectedNeed}
+        variant="today"
+        draft={drafts[selectedNeed.id] ?? selectedNeed.draft}
+        onDraft={(value) => onDraft(selectedNeed.id, value)}
+        resolution={selectedResolution}
+        onResolve={(outcome, note) => onResolve(selectedNeed.id, outcome, note)}
+        onUndo={() => onUndo(selectedNeed.id)}
+        onOpenWork={() => onOpenWork(selectedNeed.id)}
+        onNext={selectedResolution && nextNeed ? () => onSelect(nextNeed.id) : undefined}
+        nextLabel={selectedResolution && nextNeed ? 'Next need' : undefined}
+        autoFocusNext
+      />
+    </article>
+    : <article className="dsk-sheet dsk-sheet--clear" id="today-sheet" tabIndex={-1} aria-label="Selected decision">
+      <span className="dsk-clear-mark" aria-hidden="true"><Check size={24} strokeWidth={1.8} /></span>
+      <p className="dsk-kicker">{lane === 'all' ? 'All clear' : `${laneLabel} · Nothing waiting`}</p>
+      <h2>{lane === 'all'
+        ? <>You’re clear<span className="dsk-dot" aria-hidden="true">.</span></>
+        : <>Nothing in this lane<span className="dsk-dot" aria-hidden="true">.</span></>}</h2>
+      <p className="dsk-detail">Nothing else is waiting for your decision today. New work will appear here as soon as it needs you.</p>
+      <div className="dsk-action-row">
+        <a className="dsk-btn dsk-btn--ghost" {...linkTo({ view: 'work', tab: 'progress', item: null })}>See what is moving <ArrowRight size={16} aria-hidden="true" /></a>
+        {lane !== 'all' && <button type="button" className="dsk-btn dsk-btn--ghost" onClick={() => changeLane('all')}>Show all decisions</button>}
+      </div>
+    </article>;
+
+  const studio = <section className="dsk-floor" aria-labelledby="in-studio-title">
+    <div className="dsk-floor-head">
       <div>
-        <p className="db-eyebrow">Friday 11 December · Nottingham</p>
-        <h1>Good morning, John<span className="db-period" aria-hidden="true" /></h1>
-        <p className="db-lede">A clear view of what needs you, what is moving, and what comes next.</p>
+        <p className="dsk-eyebrow">In the studio</p>
+        <h2 id="in-studio-title">The studio floor<span className="dsk-dot" aria-hidden="true">.</span></h2>
       </div>
-      <nav className="db-head-links" aria-label="Today pages">
-        <a {...linkTo({ view: 'brief', tab: '', item: null })}>Weekly brief</a>
-        <a {...linkTo({ view: 'approvals', tab: '', item: null })}>Approvals</a>
-      </nav>
-    </header>
-
-    <section className="db-needs" aria-labelledby="needs-title">
-      <div className="db-needs-head">
-        <div className="db-needs-title">
-          <h2 id="needs-title">Needs you</h2>
-          <span className="db-count" aria-label={`${openNeeds.length} waiting`}>{openNeeds.length}</span>
+      <a className="dsk-floor-link" {...linkTo({ view: 'projects', tab: 'all', item: null })}>All projects <ArrowRight size={14} aria-hidden="true" /></a>
+    </div>
+    <div className="dsk-floor-grid">
+      {DAYBOOK_PROJECTS.slice(0, 3).map((project) => <article key={project.id} className="dsk-proj">
+        <figure><img src={project.image} alt={project.imageAlt} loading="lazy" /></figure>
+        <div className="dsk-proj-body">
+          <p className="dsk-proj-kicker">{project.type} · {project.location}</p>
+          <h3><a {...linkTo({ view: 'projects', tab: 'all', item: project.id })}>{project.title}</a></h3>
+          <p className="dsk-proj-meta">{project.clientName} · {project.stageLabel}</p>
+          <div className="dsk-proj-bar">
+            <span className="dsk-dim" role="img" aria-label={`${project.progress}% complete`}><i style={{ width: `${project.progress}%` }} /></span>
+            <em>{project.progress}%</em>
+          </div>
         </div>
-        <p className="db-needs-hint">In the order they matter.</p>
-      </div>
-
-      <div className="db-needs-grid">
-        <div className="db-needs-list">
-          {openNeeds.map(renderRow)}
-
-          {openNeeds.length === 0 && <div className="db-needs-empty">
-            <p className="db-needs-empty-title">You are clear for now.</p>
-            <p>Nothing else is waiting for your decision today. New work will appear here as soon as it needs you.</p>
-            <a {...linkTo({ view: 'work', tab: 'progress', item: null })}>See what is moving <ArrowRight size={14} aria-hidden="true" /></a>
-          </div>}
-
-          {handledNeeds.length > 0 && <>
-            <p className="db-needs-divider">Handled today</p>
-            {handledNeeds.map(renderRow)}
-          </>}
-        </div>
-
-        <aside className="db-today-review" id="today-review" aria-label="Selected need">
-          {selectedNeed && <ReviewPanel
-            key={`today-${selectedNeed.id}`}
-            need={selectedNeed}
-            variant="today"
-            draft={drafts[selectedNeed.id] ?? selectedNeed.draft}
-            onDraft={(value) => onDraft(selectedNeed.id, value)}
-            resolution={selectedResolution}
-            onResolve={(outcome, note) => onResolve(selectedNeed.id, outcome, note)}
-            onUndo={() => onUndo(selectedNeed.id)}
-            onOpenWork={() => onOpenWork(selectedNeed.id)}
-            onNext={selectedResolution && nextNeed ? () => onSelect(nextNeed.id) : undefined}
-            nextLabel={selectedResolution && nextNeed ? 'Next need' : undefined}
-          />}
-        </aside>
-      </div>
-    </section>
-
-    <section className="db-studio-strip" aria-labelledby="in-studio-title">
-      <figure className="db-feature">
-        <img src={featured.image} alt={featured.imageAlt} loading="lazy" />
-        <figcaption>
-          <p className="db-eyebrow">In the studio · {featured.location}</p>
-          <h3>{featured.title}</h3>
-          <p>{featured.stageLabel} · {featured.progress}% complete</p>
-        </figcaption>
-      </figure>
-      <div className="db-studio-copy">
-        <div className="db-section-head">
-          <h2 id="in-studio-title">In the studio<span className="db-period" aria-hidden="true" /></h2>
-          <a {...linkTo({ view: 'projects', tab: 'all', item: featured.id })}>All projects <ArrowRight size={14} aria-hidden="true" /></a>
-        </div>
-        <p className="db-section-lede">Three jobs are moving today. Here is where each one stands.</p>
-        <ul className="db-project-rows">
-          {DAYBOOK_PROJECTS.map((project) => <li key={project.id}>
-            <button type="button" className="db-project-row" onClick={() => onNavigate({ view: 'projects', tab: 'all', item: project.id })}>
-              <span className="db-project-row-copy">
-                <strong>{project.title}</strong>
-                <small>{project.clientName} · {project.stageLabel}</small>
-              </span>
-              <span className="db-project-row-bar">
-                <TinyBar value={project.progress} tone={project.id === featured.id ? 'clay' : 'ink'} label={`${project.progress}% complete`} />
-                <small>{project.progress}%</small>
-              </span>
-              <ArrowRight size={15} aria-hidden="true" />
-            </button>
-          </li>)}
-        </ul>
-        <p className="db-studio-note">Next studio milestone: the lighting and joinery samples are due for review on Wednesday.</p>
-      </div>
-    </section>
-
-    <section className="db-quiet-grid" aria-label="Looking ahead">
-      <div className="db-quiet-col">
-        <div className="db-section-head">
-          <h2>Next<span className="db-period" aria-hidden="true" /></h2>
-          <span className="db-section-aside">After today</span>
-        </div>
-        <ul className="db-next-list">
+      </article>)}
+    </div>
+    <div className="dsk-floor-cols">
+      <div className="dsk-next">
+        <h3>Next<span className="dsk-dot" aria-hidden="true">.</span></h3>
+        <ol>
           {DAYBOOK_UPCOMING.map((item) => <li key={`${item.day}-${item.date}`}>
-            <span className="db-next-date"><strong>{item.day}</strong><span>{item.date}</span></span>
-            <span className="db-next-copy"><strong>{item.title}</strong><small>{item.meta}</small></span>
+            <span className="dsk-next-date"><strong>{item.day}</strong>{item.date}</span>
+            <span className="dsk-next-copy"><strong>{item.title}</strong><small>{item.meta}</small></span>
           </li>)}
-        </ul>
+        </ol>
       </div>
-      <div className="db-quiet-col">
-        <div className="db-section-head">
-          <h2>This week<span className="db-period" aria-hidden="true" /></h2>
-          <a {...linkTo({ view: 'brief', tab: '', item: null })}>Weekly brief <ArrowRight size={14} aria-hidden="true" /></a>
-        </div>
+      <div className="dsk-week">
+        <h3>This week<span className="dsk-dot" aria-hidden="true">.</span></h3>
         <dl className="db-week-stats">
           {DAYBOOK_WEEK.stats.map((stat) => <div key={stat.label}>
             <dt>{stat.label}</dt>
             <dd>{stat.value}</dd>
           </div>)}
         </dl>
-        <ul className="db-week-notes">
+        <ul className="dsk-moved">
           {DAYBOOK_WEEK.moved.slice(0, 2).map((item) => <li key={item.title}>
             <strong>{item.title}</strong>
             <p>{item.detail}</p>
@@ -201,10 +197,42 @@ export function TodayView({ resolved, drafts, selectedId, onSelect, onDraft, onR
             <p>{DAYBOOK_WEEK.focus}</p>
           </li>
         </ul>
-        <p className="db-week-foot">
+        <p className="dsk-week-foot">
+          <a {...linkTo({ view: 'brief', tab: '', item: null })}>Weekly brief <ArrowRight size={14} aria-hidden="true" /></a>
           <a {...linkTo({ view: 'approvals', tab: '', item: null })}>Open approvals <ArrowRight size={14} aria-hidden="true" /></a>
         </p>
       </div>
-    </section>
-  </div>;
+    </div>
+  </section>;
+
+  return <DeskLanding
+    theme={theme}
+    persistTheme={false}
+    onThemeChange={onTheme}
+    dateLine="Friday 11 December · Nottingham"
+    greeting="Good morning, John"
+    lede="One thing at a time. Here is what needs you first."
+    headLinks={<nav className="db-head-links" aria-label="Today pages">
+      <a {...linkTo({ view: 'brief', tab: '', item: null })}>Weekly brief</a>
+      <a {...linkTo({ view: 'approvals', tab: '', item: null })}>Approvals</a>
+    </nav>}
+    stats={[
+      { label: 'Waiting', value: String(openNeeds.length) },
+      { label: 'Moving', value: String(DAYBOOK_PROJECTS.length) },
+      { label: 'Ahead', value: String(DAYBOOK_UPCOMING.length) }
+    ]}
+    lanes={lanes}
+    waiting={openNeeds.length}
+    items={items}
+    railEmpty={lane === 'all' ? 'Nothing is waiting for you.' : `No ${laneLabel.toLowerCase()} decisions are waiting.`}
+    progressText={selectedNeed
+      ? `Decision ${selectedIndex + 1} of ${pool.length} · ${laneOpen.length} waiting`
+      : lane === 'all' ? 'All clear · 0 waiting' : `${laneLabel} · 0 waiting`}
+    prevHref={previousNeed ? todayHref(previousNeed.id) : null}
+    nextHref={nextInPool ? todayHref(nextInPool.id) : null}
+    onMove={move}
+    sheet={sheet}
+    studioSummary={`${DAYBOOK_PROJECTS.length} projects moving · ${DAYBOOK_UPCOMING.length} things ahead · ${openNeeds.length} waiting`}
+    studio={studio}
+  />;
 }

@@ -37,6 +37,7 @@ const MORE_LINKS: { view: View; label: string; detail: string }[] = [
 
 export function DaybookPrototype({ initialRoute }: { initialRoute: DaybookRoute }) {
   const [route, setRoute] = useState<DaybookRoute>(() => normalizeRoute(initialRoute));
+  const [deskTheme, setDeskTheme] = useState<'evening' | 'day'>('evening');
   const [resolved, setResolved] = useState<Record<string, Resolution>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>(INITIAL_DRAFTS);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -211,7 +212,7 @@ export function DaybookPrototype({ initialRoute }: { initialRoute: DaybookRoute 
     ? ['today', 'brief', 'approvals'].includes(route.view)
     : route.view === view;
 
-  return <div className="daybook">
+  return <div className="daybook" data-desk-theme={route.view === 'today' ? deskTheme : undefined}>
     <a className="db-skip" href="#db-main">Skip to workspace</a>
 
     <header className="db-top">
@@ -253,6 +254,8 @@ export function DaybookPrototype({ initialRoute }: { initialRoute: DaybookRoute 
         onUndo={handleUndo}
         onOpenWork={(id) => handleOpenWorkItem(id)}
         onNavigate={(patch) => navigate(patch, 'push')}
+        theme={deskTheme}
+        onTheme={setDeskTheme}
       />}
 
       {route.view === 'work' && <WorkView

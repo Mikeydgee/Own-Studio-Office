@@ -42,8 +42,8 @@ const ACTIVE_ROUTE_IDS: Record<string, string> = {
  * The signed-in workspace shell. Every real page passes an `active` key and
  * receives the Daybook chrome around its own server-rendered content.
  */
-export async function Shell({ active, owner, preview, email, viewer, inlineChat = false, focusedQueue = false, returnKey, children }: {
-  active: 'desk' | 'work-queue' | 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security' | 'approvals' | 'studio-ai' | 'studio-services' | 'capacity' | 'studio' | 'ask'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; focusedQueue?: boolean; returnKey?: string; children: ReactNode;
+export async function Shell({ active, owner, preview, email, viewer, inlineChat = false, focusedQueue = false, returnKey, deskTheme, children }: {
+  active: 'desk' | 'work-queue' | 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security' | 'approvals' | 'studio-ai' | 'studio-services' | 'capacity' | 'studio' | 'ask'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; focusedQueue?: boolean; returnKey?: string; deskTheme?: 'evening' | 'day'; children: ReactNode;
 }) {
   const account = !preview && (!email || !viewer) ? await signedInAccount() : undefined;
   const accountEmail = email ?? account?.email;
@@ -57,7 +57,7 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
   const nav = buildAppNav({ owner, allowed });
   const activePrimary: DaybookPrimaryKey | null = preview ? null : primaryForActive(active);
 
-  return <AppChrome nav={nav} activePrimary={activePrimary} accountEmail={accountEmail}
+  return <AppChrome nav={nav} activePrimary={activePrimary} accountEmail={accountEmail} deskTheme={deskTheme}
     quickAdd={!preview && !inlineChat && !focusedQueue ? <QuickAdd owner={owner} today={londonToday()} /> : undefined}>
     {!preview && <RegisterStudioWorker />}
     {!preview && accountId && <Suspense fallback={null}><RememberWorkspace viewer={accountId} owner={owner} /></Suspense>}

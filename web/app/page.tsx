@@ -1,3 +1,4 @@
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../lib/access';
 import { Shell } from './shell';
@@ -44,7 +45,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Que
     </Shell>;
   }
 
-  return <Shell active="today" owner={owner} email={email} viewer={uid}>
-    <TodayScreen params={params} />
+  // The landing page rides the Drafting Room theme: evening unless Day light was chosen.
+  const deskTheme = (await cookies()).get('own_desk_theme')?.value === 'day' ? 'day' as const : 'evening' as const;
+  return <Shell active="today" owner={owner} email={email} viewer={uid} deskTheme={deskTheme}>
+    <TodayScreen params={params} deskTheme={deskTheme} />
   </Shell>;
 }

@@ -51,7 +51,7 @@ test('owner uploads a project photo and sees it on Today, Projects cards and the
   await expect(fullSize).toHaveAttribute('href', new RegExp(`^/api/projects/${fixture.projectId}/photo\\?v=`));
 
   await page.goto('/');
-  const feature = page.locator('.db-feature img');
+  const feature = page.locator('#today-floor .dsk-proj img').first();
   await expect(feature).toHaveAttribute('src', new RegExp(`^/api/projects/${fixture.projectId}/photo\\?v=`));
   await expect.poll(() => feature.evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
 

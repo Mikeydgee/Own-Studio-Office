@@ -70,11 +70,12 @@ function emailName(email?: string) {
  * plain links and a mobile bottom bar with one More sheet. No page in the
  * studio loses its route; every link comes from the role-aware nav model.
  */
-export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, children }: {
+export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskTheme, children }: {
   nav: DaybookNav;
   activePrimary: DaybookPrimaryKey | null;
   accountEmail?: string;
   quickAdd?: ReactNode;
+  deskTheme?: 'evening' | 'day';
   children: ReactNode;
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -160,7 +161,7 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, children
 
   const bottomActive = (key: DaybookPrimaryKey) => activePrimary === key;
 
-  return <div className="daybook db-app">
+  return <div className="daybook db-app" data-desk-theme={deskTheme}>
     <a className="db-skip" href="#db-main">Skip to workspace</a>
 
     <header className="db-top">

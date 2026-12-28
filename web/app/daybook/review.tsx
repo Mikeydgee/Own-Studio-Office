@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Clock3 } from 'lucide-react';
 import type { ExtraWork, Need, NeedOutcome, Resolution } from './data';
 import { TinyBar } from './ui';
@@ -11,7 +11,7 @@ function statusTone(status: ExtraWork['status']) {
   return 'progress';
 }
 
-export function ReviewPanel({ need, variant, draft, onDraft, resolution, onResolve, onUndo, onOpenWork, onNext, nextLabel }: {
+export function ReviewPanel({ need, variant, draft, onDraft, resolution, onResolve, onUndo, onOpenWork, onNext, nextLabel, autoFocusNext }: {
   need: Need;
   variant: 'today' | 'work';
   draft: string;
@@ -22,9 +22,24 @@ export function ReviewPanel({ need, variant, draft, onDraft, resolution, onResol
   onOpenWork?: () => void;
   onNext?: () => void;
   nextLabel?: string;
+  autoFocusNext?: boolean;
 }) {
   const [mode, setMode] = useState<'idle' | 'changes'>('idle');
   const [note, setNote] = useState('');
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const draftRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (autoFocusNext && resolution && onNext) nextRef.current?.focus();
+  }, [autoFocusNext, resolution, onNext]);
+
+  // The prepared reply grows to show every word; nothing is hidden below a scroll edge.
+  useEffect(() => {
+    const node = draftRef.current;
+    if (!node) return;
+    node.style.height = 'auto';
+    node.style.height = `${node.scrollHeight + 2}px`;
+  }, [draft, need.id, resolution]);
   const titleId = `review-title-${variant}-${need.id}`;
   const draftId = `draft-${variant}-${need.id}`;
   const noteId = `note-${variant}-${need.id}`;
@@ -58,7 +73,7 @@ export function ReviewPanel({ need, variant, draft, onDraft, resolution, onResol
       </div>
       <footer className="db-actionbar">
         <button type="button" className="db-btn db-btn--ghost" onClick={onUndo}>Undo</button>
-        {onNext && nextLabel && <button type="button" className="db-btn db-btn--primary" onClick={onNext}>{nextLabel} <ArrowRight size={15} aria-hidden="true" /></button>}
+        {onNext && nextLabel && <button ref={nextRef} type="button" className="db-btn db-btn--primary" onClick={onNext}>{nextLabel} <ArrowRight size={15} aria-hidden="true" /></button>}
       </footer>
     </article>;
   }
@@ -109,6 +124,7 @@ export function ReviewPanel({ need, variant, draft, onDraft, resolution, onResol
         {need.subject && <p className="db-draft-subject"><span>Subject</span>{need.subject}</p>}
         <textarea
           id={draftId}
+          ref={draftRef}
           value={draft}
           onChange={(event) => onDraft(event.target.value)}
           rows={variant === 'work' ? 9 : 5}
