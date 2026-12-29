@@ -42,19 +42,23 @@ const snapshotConfigured = () => {
   return Boolean(url && secretKey);
 };
 
-async function snapshotEnquiries(): Promise<EnquirySummary[]> {
-  const { data, error } = await systemClient().from('studio_enquiry_feed')
-    .select('id,reference,contact_name,email,enquiry_type,status,received_at')
-    .order('received_at', { ascending: false, nullsFirst: false }).limit(50);
-  if (error) throw new Error('Enquiry feed unavailable');
-  return (data ?? []) as EnquirySummary[];
+export interface EnquiryFeedRow extends EnquirySummary {
+  brief?: string | null;
 }
 
-export async function getEnquiries(): Promise<EnquirySummary[]> {
+async function snapshotEnquiries(): Promise<EnquiryFeedRow[]> {
+  const { data, error } = await systemClient().from('studio_enquiry_feed')
+    .select('id,reference,contact_name,email,enquiry_type,status,received_at,brief')
+    .order('received_at', { ascending: false, nullsFirst: false }).limit(50);
+  if (error) throw new Error('Enquiry feed unavailable');
+  return (data ?? []) as EnquiryFeedRow[];
+}
+
+export async function getEnquiries(): Promise<EnquiryFeedRow[]> {
   const db = sourcePool();
   if (!db) return snapshotConfigured() ? snapshotEnquiries() : [];
-  const { rows } = await db.query<EnquirySummary>(`
-    select id, reference, contact_name, email, enquiry_type, status, received_at::text
+  const { rows } = await db.query<EnquiryFeedRow>(`
+    select id, reference, contact_name, email, enquiry_type, status, received_at::text, brief
     from own_studio_bridge.enquiry_feed
     order by enquiry_feed.received_at desc nulls last, id desc limit 50
   `);

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formatPounds } from '../lib/growth.ts';
 import {
-  amountPence, defaultValidUntil, latestQuoteDocuments, longDate, quoteEmailBody, quoteEmailSubject,
-  quoteFileName, quoteItemsFromForm, quoteScope, quoteTotal, type QuoteItem
+  amountPence, defaultValidUntil, latestQuoteDocuments, longDate, newestQuoteDocument, quoteAmountInput,
+  quoteEmailBody, quoteEmailSubject, quoteFileName, quoteItemsFromForm, quoteScope, quoteTotal, type QuoteItem
 } from '../lib/quote-document.ts';
 
 const items: QuoteItem[] = [
@@ -54,6 +54,17 @@ test('the quote email names the version, the total and the validity date', () =>
   assert.ok(body.includes(`Total: ${formatPounds(2_400_000)}`));
   assert.ok(body.includes(`Valid until: ${longDate('2027-01-11')}`));
   assert.match(body, /Own\. Interior Design/);
+});
+
+test('a stored amount fills the pounds input and the newest version wins regardless of order', () => {
+  assert.equal(quoteAmountInput(240_000), '2400');
+  assert.equal(quoteAmountInput(240_050), '2400.50');
+  assert.equal(quoteAmountInput(5), '0.05');
+  assert.equal(quoteAmountInput(0), '0');
+  assert.equal(quoteAmountInput(null), '');
+  assert.equal(quoteAmountInput(undefined), '');
+  assert.equal(newestQuoteDocument([]), null);
+  assert.equal(newestQuoteDocument([{ version: 1 }, { version: 3 }, { version: 2 }])?.version, 3);
 });
 
 test('the file name is safe and the latest version wins', () => {
