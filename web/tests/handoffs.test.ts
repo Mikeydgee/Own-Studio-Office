@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  defaultHandoffPayload, groupHandoffs, handoffMaxHops, handoffNeedsReason, handoffSummary,
-  parseHandoff, validateHandoff, type Handoff
+  defaultHandoffPayload, groupHandoffs, handoffCarries, handoffChainState, handoffFilterMatches,
+  handoffHopState, handoffMaxHops, handoffNeedsReason, handoffOutgoingState, handoffPayloadFacts,
+  handoffPrimaryAction, handoffReasonState, handoffRoute, handoffSummary, handoffTaskLinks,
+  handoffTaskLookup, handoffWhen, parseHandoff, validateHandoff, type Handoff
 } from '../lib/handoffs.ts';
 
 const base = {
@@ -106,4 +108,266 @@ test('handoff chains group in hop order and summarise the route', () => {
     messages: 5, open: 4, throughMichael: 2, direct: 1, longestChain: 3
   });
   assert.equal(handoffMaxHops, 8);
+});
+
+const makeHop = (overrides: Partial<Handoff> = {}): Handoff => ({
+  id: 'h1', chain_id: 'chain-1', parent_id: null, source_task_id: 'task-source', task_id: 'task-receive',
+  hop: 1, from_agent: 'pam', to_agent: 'michael', subject: 'Measured plan', message: 'Please check.',
+  payload: { room: 'Main bedroom', width_mm: 3200 }, exception_reason: null, sensitive: false,
+  status: 'queued', created_by: null, created_at: '2026-12-13T10:01:00Z', accepted_at: null, completed_at: null,
+  ...overrides
+});
+
+test('the routing rule is visible on every hop in plain words', () => {
+  const through = handoffRoute(makeHop());
+  assert.equal(through.kind, 'through-michael');
+  assert.equal(through.label, 'Through Michael');
+  assert.equal(through.ruleBroken, false);
+  assert.match(through.rule, /default route/);
+
+  const fromMichael = handoffRoute(makeHop({ from_agent: 'michael', to_agent: 'meredith' }));
+  assert.equal(fromMichael.kind, 'from-michael');
+  assert.equal(fromMichael.ruleBroken, false);
+  assert.match(fromMichael.rule, /no exception reason/);
+
+  const direct = handoffRoute(makeHop({
+    to_agent: 'meredith', exception_reason: '  Meredith owns the measured plan and the supplier quote.  '
+  }));
+  assert.equal(direct.kind, 'direct-exception');
+  assert.equal(direct.label, 'Direct exception');
+  assert.equal(direct.exceptionReason, 'Meredith owns the measured plan and the supplier quote.');
+  assert.equal(direct.ruleBroken, false);
+  assert.match(direct.rule, /Recorded reason: Meredith owns/);
+
+  const broken = handoffRoute(makeHop({ to_agent: 'meredith', exception_reason: null }));
+  assert.equal(broken.ruleBroken, true);
+  assert.match(broken.rule, /no exception reason is recorded/);
+
+  const noted = handoffRoute(makeHop({ exception_reason: 'Escalating because the client is waiting.' }));
+  assert.equal(noted.kind, 'through-michael');
+  assert.equal(noted.exceptionReason, 'Escalating because the client is waiting.');
+});
+
+test('the exception reason check matches the 8 to 400 character rule and validateHandoff', () => {
+  assert.deepEqual(handoffReasonState('', true), {
+    ok: false, state: 'missing', length: 0,
+    message: 'Add a one-line exception reason of 8 to 400 characters.'
+  });
+  const optional = handoffReasonState('   ', false);
+  assert.equal(optional.ok, true);
+  assert.equal(optional.state, 'optional');
+  assert.equal(handoffReasonState('urgent', true).state, 'short');
+  assert.equal(handoffReasonState('1234567', true).ok, false);
+  const shortest = handoffReasonState(' 12345678 ', true);
+  assert.equal(shortest.ok, true);
+  assert.equal(shortest.length, 8);
+  assert.equal(handoffReasonState('x'.repeat(400), true).ok, true);
+  assert.equal(handoffReasonState('x'.repeat(401), true).state, 'long');
+  assert.equal(handoffReasonState('bad\u0000reason', true).state, 'control');
+
+  const samples = ['', '   ', 'urgent', '1234567', '12345678', '  a real reason  ', 'x'.repeat(400), 'x'.repeat(401), 'bad\u0007reason'];
+  for (const reason of samples) {
+    assert.equal(
+      handoffReasonState(reason, true).ok,
+      validateHandoff({ ...base, to: 'meredith', reason }).ok,
+      `required direct reason ${JSON.stringify(reason)}`
+    );
+    assert.equal(
+      handoffReasonState(reason, false).ok,
+      validateHandoff({ ...base, to: 'michael', reason }).ok,
+      `optional reason ${JSON.stringify(reason)}`
+    );
+  }
+});
+
+test('shared data becomes short readable facts instead of a JSON wall', () => {
+  const payload = {
+    room: 'Main bedroom', width_mm: 3200, nested: { a: 1, b: 2 }, list: [1, 2, 3], missing: null,
+    long: 'x'.repeat(100)
+  };
+  const summary = handoffPayloadFacts(payload, 4);
+  assert.equal(summary.empty, false);
+  assert.equal(summary.total, 6);
+  assert.equal(summary.more, 2);
+  assert.deepEqual(summary.facts, [
+    { key: 'room', value: 'Main bedroom' },
+    { key: 'width_mm', value: '3200' },
+    { key: 'nested', value: '2 fields' },
+    { key: 'list', value: '3 items' }
+  ]);
+  assert.equal(handoffCarries(payload), 'room: Main bedroom · width_mm: 3200 · nested: 2 fields · +3 more');
+  assert.equal(handoffCarries({ long: 'x'.repeat(100) }, 4), `long: ${'x'.repeat(71)}…`);
+  assert.equal(handoffCarries({}), 'No shared data');
+  assert.equal(handoffCarries(['not', 'an', 'object']), 'No shared data');
+  assert.equal(handoffPayloadFacts({}).empty, true);
+});
+
+test('each hop says who must act next and marks a missing task as blocked', () => {
+  const queued = handoffHopState(makeHop({ to_agent: 'meredith' }), 'found');
+  assert.equal(queued.status, 'queued');
+  assert.equal(queued.statusLabel, 'Queued');
+  assert.equal(queued.holder, 'meredith');
+  assert.match(queued.nextStep, /Meredith must start this task/);
+  assert.equal(queued.blockedReason, null);
+
+  const accepted = handoffHopState(makeHop({ to_agent: 'meredith', status: 'accepted' }), 'found');
+  assert.equal(accepted.status, 'accepted');
+  assert.equal(accepted.holder, 'meredith');
+  assert.match(accepted.nextStep, /Meredith is working/);
+
+  const completed = handoffHopState(makeHop({ to_agent: 'meredith', status: 'completed' }), 'found');
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.holder, null);
+  assert.match(completed.nextStep, /No one is waiting/);
+
+  const removed = handoffHopState(makeHop({ task_id: null }), 'none');
+  assert.equal(removed.status, 'blocked');
+  assert.equal(removed.statusLabel, 'Blocked');
+  assert.equal(removed.holder, null);
+  assert.match(removed.blockedReason ?? '', /receiving task was removed/);
+  assert.match(removed.nextStep, /Send the handoff again/);
+
+  const missing = handoffHopState(makeHop(), 'missing');
+  assert.equal(missing.status, 'blocked');
+  assert.match(missing.blockedReason ?? '', /not available/);
+
+  const unavailable = handoffHopState(makeHop(), 'unavailable');
+  assert.equal(unavailable.status, 'queued');
+
+  const completedRemoved = handoffHopState(makeHop({ status: 'completed', task_id: null }), 'none');
+  assert.equal(completedRemoved.status, 'completed');
+  assert.match(completedRemoved.nextStep, /was removed/);
+
+  const lookup = { tasks: { 'task-receive': { id: 'task-receive', title: 'Next task', status: 'queued', agent: 'michael' as const, due_at: null } } };
+  assert.equal(handoffTaskLookup(makeHop(), lookup), 'found');
+  assert.equal(handoffTaskLookup(makeHop(), { tasks: {} }), 'missing');
+  assert.equal(handoffTaskLookup(makeHop(), { tasks: {}, unavailable: true }), 'unavailable');
+  assert.equal(handoffTaskLookup(makeHop({ task_id: null }), { tasks: {}, unavailable: true }), 'none');
+  assert.equal(handoffTaskLookup(makeHop()), 'found');
+});
+
+test('a chain becomes one route card with route, holder, next step and owner-only state', () => {
+  const rows = [
+    makeHop({ id: 'a', hop: 1, from_agent: 'pam', to_agent: 'michael', status: 'accepted', task_id: 'task-michael' }),
+    makeHop({
+      id: 'b', hop: 2, from_agent: 'michael', to_agent: 'meredith', status: 'queued', task_id: 'task-2',
+      subject: 'Price the joinery', payload: { quote: 1200, note: 'Price the joinery' }
+    })
+  ];
+  const state = handoffChainState(rows);
+  assert.equal(state.chainId, 'chain-1');
+  assert.equal(state.subject, 'Price the joinery');
+  assert.deepEqual(state.route, ['pam', 'michael', 'meredith']);
+  assert.equal(state.from, 'pam');
+  assert.equal(state.to, 'meredith');
+  assert.equal(state.hops, 2);
+  assert.equal(state.status, 'queued');
+  assert.equal(state.statusLabel, 'Queued');
+  assert.equal(state.holder, 'meredith');
+  assert.equal(state.waitingOn, 'Meredith');
+  assert.match(state.nextStep, /Meredith must start/);
+  assert.equal(state.carries, 'quote: 1200 · note: Price the joinery');
+  assert.equal(state.open, true);
+  assert.equal(state.direct, false);
+  assert.equal(state.hasException, false);
+  assert.equal(state.ownerOnly, false);
+  assert.equal(state.finance, false);
+  assert.equal(state.payloadKeys, 2);
+  assert.equal(state.updatedAt, '2026-12-13T10:01:00Z');
+  assert.throws(() => handoffChainState([]));
+
+  const withTasks = handoffChainState(rows, { tasks: {
+    'task-michael': { id: 'task-michael', title: 'Check plan', status: 'queued', agent: 'michael', due_at: null },
+    'task-2': { id: 'task-2', title: 'Price joinery', status: 'queued', agent: 'meredith', due_at: null }
+  } });
+  assert.equal(withTasks.status, 'queued');
+  const missingTask = handoffChainState(rows, { tasks: {} });
+  assert.equal(missingTask.status, 'blocked');
+  assert.equal(missingTask.waitingOn, 'Blocked');
+  assert.match(missingTask.blockedReason ?? '', /not available/);
+  const removedTask = handoffChainState([makeHop({ status: 'queued', task_id: null })]);
+  assert.equal(removedTask.status, 'blocked');
+
+  const direct = handoffChainState([makeHop({
+    to_agent: 'meredith', exception_reason: 'Meredith owns the measured plan and the supplier quote.'
+  })]);
+  assert.equal(direct.direct, true);
+  assert.equal(direct.hasException, true);
+
+  const finance = handoffChainState([makeHop({ from_agent: 'michael', to_agent: 'oscar', sensitive: true, task_id: 'task-finance' })]);
+  assert.equal(finance.ownerOnly, true);
+  assert.equal(finance.finance, true);
+  const sensitive = handoffChainState([makeHop({ sensitive: true })]);
+  assert.equal(sensitive.ownerOnly, true);
+  assert.equal(sensitive.finance, false);
+  const finished = handoffChainState([makeHop({ status: 'completed' })]);
+  assert.equal(finished.open, false);
+  assert.equal(finished.waitingOn, 'Nobody');
+  assert.match(finished.nextStep, /No one is waiting/);
+});
+
+test('outgoing handoffs are blocked while drafting, while one is open and at eight hops', () => {
+  const running = handoffOutgoingState({ id: 'task-source', status: 'running', agent: 'pam' }, []);
+  assert.equal(running.canSend, false);
+  assert.match(running.reason ?? '', /draft/);
+
+  const open = makeHop({ source_task_id: 'task-source', task_id: 'task-next', to_agent: 'meredith' });
+  const blocked = handoffOutgoingState({ id: 'task-source', status: 'review', agent: 'meredith' }, [open]);
+  assert.equal(blocked.canSend, false);
+  assert.equal(blocked.openRecipient, 'meredith');
+  assert.match(blocked.reason ?? '', /already has an open handoff with Meredith/);
+  assert.equal(blocked.atHopLimit, false);
+
+  const incomingOpen = handoffOutgoingState({ id: 'task-next', status: 'review', agent: 'meredith' }, [open]);
+  assert.equal(incomingOpen.canSend, true);
+  assert.equal(incomingOpen.reason, null);
+
+  const eight = Array.from({ length: 8 }, (_, index) => makeHop({
+    id: `hop-${index + 1}`, hop: index + 1, source_task_id: `t${index}`, task_id: `t${index + 1}`,
+    from_agent: index % 2 === 0 ? 'pam' : 'michael', to_agent: index % 2 === 0 ? 'michael' : 'pam', status: 'completed'
+  }));
+  const full = handoffOutgoingState({ id: 't8', status: 'review', agent: 'pam' }, eight);
+  assert.equal(full.canSend, false);
+  assert.equal(full.atHopLimit, true);
+  assert.match(full.reason ?? '', /8-hop limit/);
+  const below = handoffOutgoingState({ id: 't8', status: 'review', agent: 'pam' }, eight.slice(0, 7));
+  assert.equal(below.canSend, true);
+});
+
+test('hop times show the Europe/London clock all year', () => {
+  assert.equal(handoffWhen('2026-12-13T10:01:00Z'), '13 Dec 2026, 10:01');
+  assert.equal(handoffWhen('2026-07-01T09:05:00Z'), '1 Jul 2026, 10:05');
+  assert.equal(handoffWhen(null), 'Time not recorded');
+  assert.equal(handoffWhen('not a date'), 'Time not recorded');
+});
+
+test('task links open the right tasks on Today and skip the task on screen', () => {
+  const row = makeHop({ source_task_id: 'source-1', task_id: 'receive-1' });
+  assert.deepEqual(handoffTaskLinks(row), [
+    { href: '/?task=receive-1#review', label: 'Open receiving task in Today', kind: 'receiving' },
+    { href: '/?task=source-1#review', label: 'Open source task in Today', kind: 'source' }
+  ]);
+  assert.equal(handoffPrimaryAction(row)?.kind, 'receiving');
+  assert.deepEqual(handoffTaskLinks(row, 'source-1'), [
+    { href: '/?task=receive-1#review', label: 'Open receiving task in Today', kind: 'receiving' }
+  ]);
+  assert.deepEqual(handoffTaskLinks(row, 'receive-1'), [
+    { href: '/?task=source-1#review', label: 'Open source task in Today', kind: 'source' }
+  ]);
+  const removed = makeHop({ source_task_id: 'source-1', task_id: null });
+  assert.equal(handoffPrimaryAction(removed)?.kind, 'source');
+  assert.equal(handoffPrimaryAction(makeHop({ source_task_id: null, task_id: null })), null);
+});
+
+test('figures filter chains by open, route through Michael and direct exceptions', () => {
+  const through = [makeHop({ status: 'queued', from_agent: 'pam', to_agent: 'michael' })];
+  const direct = [makeHop({ status: 'completed', from_agent: 'pam', to_agent: 'meredith', exception_reason: 'Meredith owns the measured plan and the supplier quote.' })];
+  const fromMichael = [makeHop({ status: 'completed', from_agent: 'michael', to_agent: 'pam' })];
+  for (const rows of [through, direct, fromMichael]) assert.equal(handoffFilterMatches(rows, 'all'), true);
+  assert.equal(handoffFilterMatches(through, 'open'), true);
+  assert.equal(handoffFilterMatches(direct, 'open'), false);
+  assert.equal(handoffFilterMatches(through, 'through-michael'), true);
+  assert.equal(handoffFilterMatches(fromMichael, 'through-michael'), false);
+  assert.equal(handoffFilterMatches(direct, 'direct'), true);
+  assert.equal(handoffFilterMatches(through, 'direct'), false);
 });
