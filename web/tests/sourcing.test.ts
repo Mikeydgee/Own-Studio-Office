@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   buyingGroups, canAdvanceSourcing, canDecideSourcing, canLinkSourcingDecision, canOrderSourcing,
-  formatSourcingDate, formatSourcingLine, formatSourcingPrice, formatSourcingQuantity, formatSourcingTotal,
-  isSourcingDate, isSourcingStatus, priceToPence, procurementSummary, sourcingDecisionLabel,
-  sourcingDeliveryLabel, sourcingDeliveryUnconfirmed, sourcingLate, sourcingLateReason, sourcingLinePence,
-  sourcingStatusTone, sourcingToday, type SourcingItem
+  formatSourcingDate, formatSourcingExpiry, formatSourcingLine, formatSourcingPrice, formatSourcingQuantity,
+  formatSourcingTotal, isSourcingDate, isSourcingStatus, parseSourcingFilter, parseSourcingPanel, priceToPence,
+  procurementFilterItems, procurementSummary, procurementTotalsHelp, sourcingDecisionFlag, sourcingDecisionLabel,
+  sourcingDeliveryLabel, sourcingDeliveryUnconfirmed, sourcingHref, sourcingLate, sourcingLateReason, sourcingLinePence,
+  sourcingMissingDetails, sourcingNextStep, sourcingSharePreview, sourcingStatusTone, sourcingToday, type SourcingItem
 } from '../lib/sourcing.ts';
 import { isPrivateHost, parseProductPage, safeProductUrl, shareToken } from '../lib/sourcing-read.ts';
 
@@ -224,4 +225,115 @@ test('procurement dates and status transitions are validated', () => {
   assert.equal(sourcingDecisionLabel('delivered'), 'Approved');
   assert.equal(sourcingDecisionLabel('installed'), 'Approved');
   assert.equal(sourcingDecisionLabel('declined'), 'Declined');
+});
+
+test('board filters match the four totals and skip voided items', () => {
+  const today = '2026-12-12';
+  const rows = [
+    item({ id: 'open-proposed', status: 'proposed', expected_on: null, needed_on: '2026-12-20', delivery_confirmed_on: null }),
+    item({ id: 'open-late', status: 'approved', expected_on: '2026-12-22', needed_on: '2026-12-20', delivery_confirmed_on: null }),
+    item({ id: 'unconfirmed', status: 'ordered', needed_on: '2026-12-20', expected_on: '2026-12-18', delivery_confirmed_on: null }),
+    item({ id: 'delivered', status: 'delivered', delivery_confirmed_on: '2026-12-10' }),
+    item({ id: 'declined', status: 'declined' }),
+    item({ id: 'voided', voided_at: '2026-12-01T00:00:00Z' })
+  ];
+  assert.deepEqual(procurementFilterItems(rows, 'all', today).map((row) => row.id),
+    ['open-proposed', 'open-late', 'unconfirmed', 'delivered', 'declined']);
+  assert.deepEqual(procurementFilterItems(rows, 'open', today).map((row) => row.id),
+    ['open-proposed', 'open-late', 'unconfirmed']);
+  assert.deepEqual(procurementFilterItems(rows, 'late', today).map((row) => row.id), ['open-late']);
+  assert.deepEqual(procurementFilterItems(rows, 'unconfirmed', today).map((row) => row.id), ['unconfirmed']);
+  assert.deepEqual(procurementFilterItems(rows, 'committed', today).map((row) => row.id), ['unconfirmed', 'delivered']);
+  assert.equal(parseSourcingFilter('late'), 'late');
+  assert.equal(parseSourcingFilter('bogus'), 'all');
+  assert.equal(parseSourcingFilter(undefined), 'all');
+  assert.equal(parseSourcingPanel('edit'), 'edit');
+  assert.equal(parseSourcingPanel('bogus'), null);
+  assert.equal(parseSourcingPanel(3), null);
+  assert.deepEqual(procurementTotalsHelp.map((rule) => rule.key), ['open', 'late', 'unconfirmed', 'committed']);
+});
+
+test('missing schedule details are named in plain words', () => {
+  assert.deepEqual(sourcingMissingDetails(item()), []);
+  assert.deepEqual(sourcingMissingDetails(item({ supplier: null, price_pence: null, needed_on: null, finish: null })), [
+    { key: 'supplier', label: 'Supplier to confirm', core: true },
+    { key: 'price', label: 'Price to confirm', core: true },
+    { key: 'needed_on', label: 'Needed-on-site date to confirm', core: true },
+    { key: 'finish', label: 'Finish to confirm', core: false }
+  ]);
+  assert.deepEqual(sourcingMissingDetails(item({ status: 'declined', supplier: null })), []);
+  assert.deepEqual(sourcingMissingDetails(item({ voided_at: '2026-12-01T00:00:00Z', supplier: null })), []);
+});
+
+test('next steps follow the stage, missing details and the linked client decision', () => {
+  const approvedDecision = { title: 'Oak finish', status: 'approved' };
+  const openDecision = { title: 'Oak finish', status: 'open' };
+  const declinedDecision = { title: 'Oak finish', status: 'declined' };
+
+  const proposed = item({ status: 'proposed' });
+  assert.equal(sourcingNextStep(proposed, undefined).label, 'Review and approve');
+  assert.equal(sourcingNextStep(proposed, undefined).panel, 'review');
+  const sparseProposed = sourcingNextStep(item({ status: 'proposed', supplier: null }), undefined);
+  assert.equal(sparseProposed.label, 'Add details');
+  assert.equal(sparseProposed.panel, 'edit');
+  assert.match(sparseProposed.text, /supplier/);
+
+  const sample = sourcingNextStep(item({ status: 'sample_ordered' }), undefined);
+  assert.equal(sample.label, 'Review sample');
+  assert.equal(sample.panel, 'review');
+  assert.equal(sourcingNextStep(item({ status: 'sample_ordered', supplier: null }), undefined).label, 'Add details');
+
+  const approved = item({ status: 'approved', decision_id: 'd1' });
+  assert.equal(sourcingNextStep(approved, approvedDecision).label, 'Record order');
+  assert.equal(sourcingNextStep(approved, approvedDecision).panel, 'order');
+  const blocked = sourcingNextStep(approved, openDecision);
+  assert.equal(blocked.key, 'decision');
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.label, 'Open decision');
+  assert.equal(blocked.href, `/projects/${approved.project_id}#decision-d1`);
+  assert.match(blocked.text, /Waiting on the client decision “Oak finish”/);
+  assert.match(sourcingNextStep(approved, declinedDecision).text, /was declined/);
+  const unavailable = sourcingNextStep(approved, null);
+  assert.equal(unavailable.blocked, true);
+  assert.equal(unavailable.label, 'Check decisions');
+  assert.equal(sourcingNextStep(item({ status: 'approved', decision_id: 'd1', price_pence: null }), approvedDecision).label, 'Add details');
+
+  assert.equal(sourcingDecisionFlag({ decision_id: null, voided_at: null, status: 'approved' }, null), null);
+  assert.equal(sourcingDecisionFlag({ decision_id: 'd1', voided_at: null, status: 'approved' }, approvedDecision), null);
+  assert.equal(sourcingDecisionFlag({ decision_id: 'd1', voided_at: null, status: 'ordered' }, openDecision)?.blockOrder, false);
+
+  const ordered = item({ status: 'ordered', delivery_confirmed_on: null });
+  assert.equal(sourcingNextStep(ordered, approvedDecision).label, 'Record delivery date');
+  assert.equal(sourcingNextStep(ordered, approvedDecision).panel, 'edit');
+  assert.equal(sourcingNextStep(ordered, openDecision).label, 'Record delivery date');
+  const delivered = sourcingNextStep(item({ status: 'ordered', delivery_confirmed_on: '2026-12-15' }), approvedDecision);
+  assert.equal(delivered.label, 'Mark delivered');
+  assert.equal(delivered.panel, 'advance');
+  assert.equal(sourcingNextStep(item({ status: 'delivered' }), undefined).label, 'Mark installed');
+  assert.equal(sourcingNextStep(item({ status: 'installed' }), undefined).label, 'Open item');
+  assert.equal(sourcingNextStep(item({ status: 'declined' }), undefined).label, 'Open item');
+  assert.equal(sourcingNextStep(item({ voided_at: '2026-12-01T00:00:00Z' }), undefined).label, '');
+});
+
+test('share preview keeps only client-safe fields and links keep their context', () => {
+  const preview = sourcingSharePreview([
+    item({ id: 'b', room: 'Office', title: 'Desk', decision_id: 'd1', order_ref: 'PO-1', status: 'ordered' }),
+    item({ id: 'a', room: 'Hall', title: 'Lamp' }),
+    item({ id: 'c', room: 'Office', title: 'Voided chair', voided_at: '2026-12-02T00:00:00Z' })
+  ]);
+  assert.deepEqual(preview.map((row) => row.id), ['a', 'b']);
+  for (const row of preview) {
+    assert.deepEqual(Object.keys(row).sort(), ['finish', 'id', 'quantity', 'room', 'status', 'supplier', 'title']);
+  }
+  assert.equal(sourcingHref({}), '/sourcing');
+  assert.equal(sourcingHref({ project: 'p1', filter: 'late' }), '/sourcing?project=p1&filter=late');
+  assert.equal(sourcingHref({ project: 'p1', filter: 'late', item: 'i1', panel: 'order' }),
+    '/sourcing?project=p1&filter=late&item=i1&panel=order');
+  assert.equal(sourcingHref({ project: 'p1', panel: 'share' }), '/sourcing?project=p1&panel=share');
+  assert.equal(sourcingHref({ filter: 'late', item: 'p1', panel: 'share' }), '/sourcing?filter=late&item=p1&panel=share');
+  assert.equal(sourcingHref({ project: 'p1', filter: 'late', item: 'p2', panel: 'share' }),
+    '/sourcing?project=p1&filter=late&item=p2&panel=share');
+  assert.equal(sourcingHref({ panel: 'add' }), '/sourcing?panel=add');
+  assert.match(formatSourcingExpiry('2027-01-28T12:00:00Z') ?? '', /28 Jan 2027/);
+  assert.equal(formatSourcingExpiry(null), null);
 });
