@@ -18,12 +18,12 @@ export function demoQuestionsEnabled() {
 const demoStorePath = () => process.env.STUDIO_DEMO_QUESTIONS_FILE || '/tmp/studio-demo-questions.json';
 
 const demoFacts: KnowledgeNote[] = [
-  { title: 'Services and scope', body: 'Own. Interior Design is a studio in Nottingham. We design homes, retail spaces and hospitality interiors. Services include full interior design, eDesign, styling, furniture sourcing and project supervision.\n\nWe start with the pieces you want to keep. The design can mix existing furniture with new pieces. If a piece does not suit the room, we will say so clearly.' },
-  { title: 'Fees and payment', body: 'The first consultation is paid. We confirm the fee in writing before the meeting. A design fee covers the concept, drawings and specifications.\n\nFurniture, joinery and building work are separate. The design fee is paid in stages.' },
-  { title: 'Response times and timings', body: 'We reply to new enquiries within two working days. An eDesign room takes two to three weeks after the brief and payment are complete.\n\nFull projects run for several months, depending on the scope and suppliers.' },
-  { title: 'Booking and changes', body: 'Consultation fees are non-refundable. We can pause a project by agreement. Any change to the agreed scope is priced before work continues.' },
-  { title: 'After handover', body: 'At handover we give you a care note for finishes and materials. We review snags before final sign-off. We can help with later additions.' },
-  { title: 'About the studio', body: 'Own. Interior Design is led by John Neal and works across Nottingham and the East Midlands. We travel for the right project.' }
+  { id: 'demo-knowledge-services', kind: 'guide', revision: 1, title: 'Services and scope', body: 'Own. Interior Design is a studio in Nottingham. We design homes, retail spaces and hospitality interiors. Services include full interior design, eDesign, styling, furniture sourcing and project supervision.\n\nWe start with the pieces you want to keep. The design can mix existing furniture with new pieces. If a piece does not suit the room, we will say so clearly.' },
+  { id: 'demo-knowledge-fees', kind: 'terms', revision: 1, title: 'Fees and payment', body: 'The first consultation is paid. We confirm the fee in writing before the meeting. A design fee covers the concept, drawings and specifications.\n\nFurniture, joinery and building work are separate. The design fee is paid in stages.' },
+  { id: 'demo-knowledge-timing', kind: 'process', revision: 1, title: 'Response times and timings', body: 'We reply to new enquiries within two working days. An eDesign room takes two to three weeks after the brief and payment are complete.\n\nFull projects run for several months, depending on the scope and suppliers.' },
+  { id: 'demo-knowledge-booking', kind: 'policy', revision: 1, title: 'Booking and changes', body: 'Consultation fees are non-refundable. We can pause a project by agreement. Any change to the agreed scope is priced before work continues.' },
+  { id: 'demo-knowledge-aftercare', kind: 'process', revision: 1, title: 'After handover', body: 'At handover we give you a care note for finishes and materials. We review snags before final sign-off. We can help with later additions.' },
+  { id: 'demo-knowledge-studio', kind: 'guide', revision: 1, title: 'About the studio', body: 'Own. Interior Design is led by John Neal and works across Nottingham and the East Midlands. We travel for the right project.' }
 ];
 
 const answered = (id: string, question: string, category: StudioQuestion['category'], answer: string, date: string): StudioQuestion => ({
@@ -174,11 +174,26 @@ export async function loadQuestionBoard(db: SupabaseClient | null): Promise<Ques
   return { questions: (data ?? []) as StudioQuestion[], unavailable: Boolean(error) };
 }
 
+export interface DraftKnowledge {
+  notes: KnowledgeNote[];
+  unavailable: boolean;
+}
+
+/** Approved Knowledge with its document id, kind and version for provenance. */
+export async function loadDraftKnowledgeState(db: SupabaseClient | null): Promise<DraftKnowledge> {
+  if (demoQuestionsEnabled()) return { notes: demoFacts, unavailable: false };
+  if (!db) return { notes: [], unavailable: false };
+  const { data, error } = await db.rpc('studio_search_documents', { term: '' });
+  const notes = ((data ?? []) as {
+    id?: string | null; title: string; kind?: string | null; revision?: number | null; body: string;
+  }[]).map((row) => ({
+    id: row.id ?? null, title: row.title, kind: row.kind ?? null, revision: row.revision ?? null, body: row.body
+  }));
+  return { notes, unavailable: Boolean(error) };
+}
+
 export async function loadDraftKnowledge(db: SupabaseClient | null) {
-  if (demoQuestionsEnabled()) return demoFacts;
-  if (!db) return [] as KnowledgeNote[];
-  const { data } = await db.rpc('studio_search_documents', { term: '' });
-  return ((data ?? []) as { title: string; body: string }[]).map((row) => ({ title: row.title, body: row.body }));
+  return (await loadDraftKnowledgeState(db)).notes;
 }
 
 function toPublic(row: StudioQuestion): PublicAnswer {

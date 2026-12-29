@@ -292,7 +292,7 @@ const sampleProject: Project = {
 };
 
 export default async function Preview({ searchParams }: {
-  searchParams: Promise<DashboardParams & { project?: string; q?: string; name?: string; email?: string; open?: string }>;
+  searchParams: Promise<DashboardParams & { project?: string; q?: string; name?: string; email?: string; open?: string; question?: string; add?: string }>;
 }) {
   if (!sampleEnabled(process.env.NODE_ENV, process.env.STUDIO_DEMO_ENABLED, studioAuthConfigured())) notFound();
   await syncFollowups(await getFollowupRepository());
@@ -328,7 +328,10 @@ export default async function Preview({ searchParams }: {
         { id: 1, actor: 'Studio team', text: 'Created the project.', created_at: '2026-12-07T15:00:00Z' }
       ]} review={null} owner model={false} preview /> : <ProjectIndex rows={[sampleProject]} preview />
       : active === 'integrations' ? <Integrations preview />
-      : active === 'questions' && demoBoard ? <QuestionsView questions={demoBoard} drafts={drafts} today="2026-12-11" origin="preview" />
+      : active === 'questions' && demoBoard ? <QuestionsView questions={demoBoard} drafts={drafts} today="2026-12-11" origin="preview"
+        notice={params.notice} knowledgeUnavailable={false}
+        openQuestion={typeof params.question === 'string' && /^[\da-f-]{36}$/i.test(params.question) ? params.question : undefined}
+        addOpen={params.add === '1'} />
       : active === 'follow-ups' ? <FollowupsView rows={demoFollowups} today="2026-12-11" notice={params.notice} sample />
       : active === 'growth' ? <GrowthView opportunities={opportunities} campaigns={campaigns} socialPosts={socialPosts}
         reviewFocus={reviewFocus} watch={watch} feedAvailable today="2026-12-11" preview />
