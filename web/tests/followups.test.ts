@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  dueGroups, followupBuckets, followupContactedText, followupDraft, followupDueText, followupFigures,
-  followupMessageText, followupSnoozedText, followupWhen, isFollowupId, isFollowupSnoozeDays, type Followup
+  dueGroups, followupAutomaticNext, followupBuckets, followupContactedText, followupDraft, followupDueText,
+  followupFigures, followupMessageText, followupNextStep, followupOrigin, followupQuoteLabel, followupRecordLink,
+  followupSnoozeReturn, followupSnoozedText, followupStateOf, followupWhen, isFollowupId, isFollowupSnoozeDays,
+  type Followup
 } from '../lib/followups.ts';
 import { briefingLine, ownerBriefing, type BriefingCounts } from '../lib/briefing.ts';
 
@@ -124,4 +126,90 @@ test('the owner briefing names customers to follow up before growth work', () =>
   assert.equal(briefingLine(counts),
     'You have 1 work decision, 2 customer questions to answer, 5 customers to follow up and 2 leads to follow up.');
   assert.equal(ownerBriefing({ ...counts, dueFollowups: 0 }).some((item) => item.key === 'followups'), false);
+});
+
+test('follow-up states map to the section a card belongs in', () => {
+  assert.equal(followupStateOf(row({ due_on: '2026-12-11' }), '2026-12-11'), 'due');
+  assert.equal(followupStateOf(row({ due_on: '2026-12-10' }), '2026-12-11'), 'due');
+  assert.equal(followupStateOf(row({ due_on: '2026-12-12' }), '2026-12-11'), 'upcoming');
+  assert.equal(followupStateOf(row({ status: 'snoozed', snoozed_until: '2026-12-20' }), '2026-12-11'), 'snoozed');
+  assert.equal(followupStateOf(row({ status: 'contacted', last_contact_on: '2026-12-10' }), '2026-12-11'), 'contacted');
+  assert.equal(followupStateOf(row({ status: 'closed', closed_on: '2026-12-02' }), '2026-12-11'), 'closed');
+});
+
+test('automatic entries name their source and rule in plain words', () => {
+  const checkIn = followupOrigin(row({ source: 'project', source_id: 'p1', reason: 'check_in' }));
+  const review = followupOrigin(row({ source: 'project', source_id: 'p1', reason: 'referral' }));
+  assert.equal(checkIn.automatic, true);
+  assert.equal(checkIn.label, 'From a finished project · Six-week check-in');
+  assert.match(checkIn.detail, /six weeks \(42 days\)/);
+  assert.equal(review.label, 'From a finished project · Review ask (eight weeks)');
+  assert.match(review.detail, /56 days \(eight weeks\)/);
+  assert.match(review.detail, /separate entry from the six-week check-in/);
+
+  const reply = followupOrigin(row({ source: 'enquiry', source_id: 'e1', reason: 'reply' }));
+  assert.equal(reply.label, 'From a new enquiry · Waiting for a reply');
+  assert.match(reply.detail, /Won and Lost enquiries never make one/);
+
+  const quote = followupOrigin(row({
+    source: 'enquiry', source_id: 'e1', reason: 'quiet',
+    detail: 'The £24,000 quote (version 2, valid until 5 January) went out on 6 December. There has been no reply for 5 days. A short call may help.'
+  }));
+  assert.equal(quote.label, 'From a new enquiry · Quote follow-up');
+  const brief = followupOrigin(row({
+    source: 'enquiry', source_id: 'e1', reason: 'quiet',
+    detail: 'The brief went out on 8 December. There has been no reply for 3 days. A short nudge may help.'
+  }));
+  assert.equal(brief.label, 'From a new enquiry · Brief follow-up');
+
+  const manual = followupOrigin(row({ source: 'manual' }));
+  assert.equal(manual.automatic, false);
+  assert.equal(manual.label, 'Added manually');
+  assert.match(manual.detail, /never change or remove manual entries/);
+});
+
+test('the named quote is shown as a short chip when a nudge is about a quote', () => {
+  assert.equal(followupQuoteLabel('The £24,000 quote (version 2, valid until 5 January) went out on 6 December. There has been no reply for 5 days. A short call may help.'),
+    '£24,000 quote · version 2 · valid until 5 January');
+  assert.equal(followupQuoteLabel('The £1,731 quote went out on 6 December. There has been no reply for 5 days. A short call may help.'),
+    '£1,731 quote');
+  assert.equal(followupQuoteLabel('The quote went out on 6 December. There has been no reply for 5 days. A short call may help.'), 'Quote');
+  assert.equal(followupQuoteLabel('The brief went out on 8 December. There has been no reply for 3 days. A short nudge may help.'), null);
+  assert.equal(followupQuoteLabel('Asked about fees.'), null);
+});
+
+test('each state gives one next step and what happens automatically next', () => {
+  const due = row({ reason: 'reply', due_on: '2026-12-11' });
+  assert.equal(followupNextStep(due, 'due', '2026-12-11'), 'Reply personally today, or mark as contacted if you spoke by phone.');
+  assert.equal(followupNextStep(row({ reason: 'check_in' }), 'due', '2026-12-11'),
+    'Send a short check-in, or mark as contacted if you already spoke.');
+  assert.equal(followupNextStep(row({ reason: 'quiet' }), 'due', '2026-12-11'),
+    'Send a gentle nudge, or mark as contacted if you spoke.');
+  assert.equal(followupNextStep(row({ reason: 'referral' }), 'due', '2026-12-11'),
+    'Ask for a short review, or mark as contacted if you spoke.');
+  assert.equal(followupNextStep(row({ due_on: '2026-12-18' }), 'upcoming', '2026-12-11'),
+    'No action needed yet — due in 7 days. You can write early if you wish.');
+  assert.equal(followupNextStep(row({ status: 'snoozed', snoozed_until: '2026-12-20' }), 'snoozed', '2026-12-11'),
+    'Back in the due list on 20 Dec. Resume now if it cannot wait.');
+  assert.equal(followupNextStep(row({ status: 'contacted', last_contact_on: '2026-12-10' }), 'contacted', '2026-12-11'),
+    'No reply is needed automatically. Close the thread when you are done.');
+  assert.equal(followupNextStep(row({ status: 'closed', closed_on: '2026-12-02' }), 'closed', '2026-12-11'),
+    'Nothing to do. The thread is kept for your records.');
+
+  assert.equal(followupAutomaticNext(due, 'due'), 'Stays in People waiting on you until you act. Nothing sends by itself.');
+  assert.equal(followupAutomaticNext(row({ due_on: '2026-12-18' }), 'upcoming'), 'Moves to People waiting on you on 18 Dec.');
+  assert.equal(followupAutomaticNext(row({ snoozed_until: '2026-12-20' }), 'snoozed'), 'Comes back to People waiting on you on 20 Dec.');
+  assert.equal(followupAutomaticNext(row({ status: 'contacted' }), 'contacted'), 'Stays in Recently contacted. No more automatic messages are created.');
+  assert.equal(followupAutomaticNext(row({ status: 'closed' }), 'closed'), 'Stays closed. Automatic entries never duplicate or reopen.');
+});
+
+test('snooze return dates and record links are accurate', () => {
+  assert.equal(followupSnoozeReturn('2026-12-11', 7), '18 Dec');
+  assert.equal(followupSnoozeReturn('2026-12-11', 14), '25 Dec');
+  assert.equal(followupSnoozeReturn('2026-12-11', 30), '10 Jan');
+  assert.deepEqual(followupRecordLink({ source: 'project', source_id: '70000000-0000-4000-8000-000000000001' }),
+    { href: '/projects/70000000-0000-4000-8000-000000000001', label: 'Open the project' });
+  assert.deepEqual(followupRecordLink({ source: 'enquiry', source_id: '80000000-0000-4000-8000-000000000001' }, true),
+    { href: '/preview?view=enquiries', label: 'Open the enquiry' });
+  assert.equal(followupRecordLink({ source: 'manual', source_id: null }), null);
 });
