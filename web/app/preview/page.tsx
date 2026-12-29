@@ -18,7 +18,9 @@ import { studioAuthConfigured } from '../../lib/config';
 import type { Enquiry, Task } from '../../lib/studio';
 import type { OfficeWork } from '../../lib/office';
 import type { Campaign, GrowthReviewRecord, Opportunity, SocialPost } from '../../lib/growth';
-import type { WeeklyBrief } from '../../lib/brief';
+import { briefFocusStep, type WeeklyBrief } from '../../lib/brief';
+import type { Followup } from '../../lib/followups';
+import { briefEmailPreview } from '../brief/email-preview';
 import { demoCustomer } from '../../lib/customer';
 import { demoSearch } from '../../lib/search';
 import type { EnquiryWatch } from '../growth/view';
@@ -135,27 +137,142 @@ const watch: EnquiryWatch[] = [
   { id: 'sample-enquiry-retail', name: 'Sam Sample', reference: 'ENQ-025', reason: 'quote', days: 7, quotePence: 4_200_000 }
 ];
 
+const sampleFollowup = (
+  id: string, customer_name: string, customer_email: string | null, reason: Followup['reason'],
+  detail: string, due_on: string, extra: Partial<Followup> = {}
+): Followup => ({
+  id, customer_name, customer_email, reason, detail, due_on, status: 'open', source: 'manual', source_id: null,
+  last_contact_on: null, snoozed_until: null, closed_on: null, message_status: 'none', message_sent_at: null,
+  created_at: `${due_on}T09:00:00Z`, updated_at: `${due_on}T09:00:00Z`, ...extra
+});
+
+const sampleQuestions = [
+  { id: '70000000-0000-4000-8000-000000000001', question: 'Do you charge for the first consultation?',
+    public_question: null, asker_name: 'Alex Sample', asker_email: 'alex@example.com', source: 'website' as const,
+    category: 'pricing' as const, status: 'waiting' as const, answer: null,
+    created_at: '2026-12-09T10:00:00Z', answered_at: null, reply_status: 'not_sent' as const, reply_sent_at: null,
+    updated_at: '2026-12-09T10:00:00Z' },
+  { id: '70000000-0000-4000-8000-000000000002', question: 'How long does a kitchen redesign usually take?',
+    public_question: null, asker_name: 'Sam Sample', asker_email: null, source: 'email' as const,
+    category: 'timing' as const, status: 'waiting' as const, answer: null,
+    created_at: '2026-12-10T11:30:00Z', answered_at: null, reply_status: 'not_sent' as const, reply_sent_at: null,
+    updated_at: '2026-12-10T11:30:00Z' }
+];
+const sampleAnswered = [
+  { id: '70000000-0000-4000-8000-000000000003', question: 'Do you work outside Nottingham? We are in Derby.',
+    public_question: 'Do you work outside Nottingham?', asker_name: 'Chris Sample', asker_email: 'chris@example.com',
+    source: 'website' as const, category: 'services' as const, status: 'answered' as const,
+    answer: 'Yes. We work across the East Midlands, including Derby.', updated_at: '2026-12-08T15:05:00Z',
+    created_at: '2026-12-01T10:00:00Z', answered_at: '2026-12-08T15:00:00Z',
+    reply_status: 'sent' as const, reply_sent_at: '2026-12-08T15:05:00Z' },
+  { id: '70000000-0000-4000-8000-000000000004', question: 'Can I keep my existing sofa in the new layout?',
+    public_question: 'Can I keep my existing sofa in the new layout?', asker_name: 'Mia Sample', asker_email: 'mia@example.com',
+    source: 'email' as const, category: 'process' as const, status: 'answered' as const,
+    answer: 'Yes. We design around the pieces you want to keep.', updated_at: '2026-12-09T09:00:00Z',
+    created_at: '2026-12-02T10:00:00Z', answered_at: '2026-12-09T09:00:00Z',
+    reply_status: 'queued' as const, reply_sent_at: null },
+  { id: '70000000-0000-4000-8000-000000000005', question: 'What happens after handover?',
+    public_question: 'What happens after handover?', asker_name: 'Priya Sample', asker_email: null,
+    source: 'phone' as const, category: 'aftercare' as const, status: 'answered' as const,
+    answer: 'We check in after handover and stay available for questions.', updated_at: '2026-12-10T12:00:00Z',
+    created_at: '2026-12-03T10:00:00Z', answered_at: '2026-12-10T12:00:00Z',
+    reply_status: 'no_email' as const, reply_sent_at: null }
+];
+const sampleDueFollowups = [
+  sampleFollowup('60000000-0000-4000-8000-000000000001', 'Alex Sample', 'alex@example.com', 'reply',
+    'Asked whether the first consultation is charged, and what the fee includes.', '2026-12-09'),
+  sampleFollowup('60000000-0000-4000-8000-000000000002', 'Sam Sample', 'sam@example.com', 'check_in',
+    'The kitchen and snug were finished in October. A short check-in keeps the relationship warm.', '2026-12-11')
+];
+const sampleContactedFollowups = [
+  sampleFollowup('60000000-0000-4000-8000-000000000003', 'Tom Sample', 'tom@example.com', 'check_in',
+    'Bathroom refresh finished in September. A thank-you note and check-in were sent.', '2026-12-04', {
+      status: 'contacted', last_contact_on: '2026-12-08', message_status: 'sent',
+      message_sent_at: '2026-12-08T11:00:00Z', updated_at: '2026-12-08T11:00:00Z'
+    })
+];
+const sampleFollowupsAhead = [
+  sampleFollowup('60000000-0000-4000-8000-000000000006', 'Jordan Sample', 'jordan@example.com', 'check_in',
+    'The hallway refresh finished last month. A friendly check-in is due next week.', '2026-12-16', {
+      created_at: '2026-12-08T09:00:00Z', updated_at: '2026-12-08T09:00:00Z'
+    })
+];
+
 const sampleBrief: WeeklyBrief = {
-  window: { from: '2026-12-05', to: '2026-12-11', weekStart: '2026-12-07', aheadTo: '2026-12-18', label: '5 – 11 December 2026' },
-  enquiries: 3, enquiriesWaiting: 1,
-  waitingEnquiries: [{ id: 'sample-enquiry-home', name: 'Alex Sample', reference: 'ENQ-024', received_at: '2026-12-08T10:00:00Z' }],
-  questionsWaiting: 3, questionsAnswered: 4, questionsEmailed: 2,
-  followupsDue: 9, followupsContacted: 3, followupsAhead: 2,
+  window: { from: '2026-12-05', to: '2026-12-11', weekStart: '2026-12-07', aheadTo: '2026-12-17', label: '5 – 11 December 2026' },
+  enquiries: 2, enquiriesWaiting: 1,
+  newEnquiries: [
+    { id: 'sample-enquiry-retail', name: 'Sam Sample', reference: 'ENQ-025', received_at: '2026-12-10T10:00:00Z',
+      waiting: false, pipeline_status: 'Contacted' },
+    { id: 'sample-enquiry-home', name: 'Alex Sample', reference: 'ENQ-024', received_at: '2026-12-08T10:00:00Z',
+      waiting: true, pipeline_status: null }
+  ],
+  waitingEnquiries: [
+    { id: 'sample-enquiry-home', name: 'Alex Sample', reference: 'ENQ-024', received_at: '2026-12-08T10:00:00Z',
+      waiting: true, pipeline_status: null }
+  ],
+  questionsWaiting: sampleQuestions.length, questionsAnswered: sampleAnswered.length,
+  questionsEmailed: sampleAnswered.filter((question) => question.reply_status === 'sent').length,
+  waitingQuestions: sampleQuestions, answeredQuestions: sampleAnswered,
+  emailedQuestions: sampleAnswered.filter((question) => question.reply_status === 'sent'),
+  followupsDue: sampleDueFollowups.length, followupsContacted: sampleContactedFollowups.length,
+  followupsAhead: sampleFollowupsAhead.length,
+  dueFollowups: sampleDueFollowups, contactedFollowups: sampleContactedFollowups, followupsAheadList: sampleFollowupsAhead,
   won: [{ id: 'sample-lead-kitchen', name: 'Kitchen and snug', valuePence: 2_400_000,
     channel: 'repeat_client', lesson: 'A short check-in call opened the next room.' }],
   wonPence: 2_400_000,
   lost: [{ id: 'sample-lead-office', name: 'Office refresh, Nottingham', valuePence: 1_500_000,
     channel: 'google', lesson: 'Our quote arrived late. They chose a local firm.' }],
   lostPence: 1_500_000, openPence: 6_850_000, openLeads: 3,
-  completed: 5, emailsSent: 7, liveCampaigns: 2, siteIdeas: 3,
-  leadsAhead: [
-    { id: 'sample-lead-garden', name: 'Garden room, West Bridgford', next_on: '2026-12-12',
-      next_step: 'Send the fee proposal', value_pence: 1_850_000 },
-    { id: 'sample-lead-retail', name: 'Shop refit, Derby', next_on: '2026-12-10',
-      next_step: 'Call after the proposal', value_pence: 4_200_000 }
+  openLeadsList: [
+    { id: 'sample-lead-retail', name: 'Shop refit, Derby', stage: 'proposal', channel: 'referral',
+      valuePence: 4_200_000, next_on: '2026-12-10', next_step: 'Call after the proposal', lesson: null },
+    { id: 'sample-lead-garden', name: 'Garden room, West Bridgford', stage: 'scoping', channel: 'website',
+      valuePence: 1_850_000, next_on: '2026-12-12', next_step: 'Send the fee proposal', lesson: null },
+    { id: 'sample-lead-let', name: 'Holiday let styling', stage: 'new', channel: 'instagram',
+      valuePence: 800_000, next_on: '2026-12-20', next_step: 'Ask for photos and dates', lesson: null }
   ],
-  focus: 'Answer 3 customer questions first. They are waiting on you.',
-  feedConfigured: true, feedAvailable: true, unavailable: false
+  completed: 2,
+  completedTasks: [
+    { id: '80000000-0000-4000-8000-000000000001', title: 'Review the bedroom brief', agent: 'pam',
+      agent_name: 'Pam', lane: 'eDesign', closed_at: '2026-12-10T12:00:00Z' },
+    { id: '80000000-0000-4000-8000-000000000002', title: 'Compare lighting and joinery samples', agent: 'meredith',
+      agent_name: 'Meredith', lane: 'Home', closed_at: '2026-12-09T16:00:00Z' }
+  ],
+  emailsSent: 2,
+  sentEmails: [
+    { id: '90000000-0000-4000-8000-000000000001', recipient: 'alex@example.com',
+      subject: 'Re: Do you work outside Nottingham?', sent_at: '2026-12-08T15:05:00Z',
+      task_id: null, question_id: '70000000-0000-4000-8000-000000000003', followup_id: null, quote_document_id: null },
+    { id: '90000000-0000-4000-8000-000000000002', recipient: 'tom@example.com',
+      subject: 'A quick hello from Own.', sent_at: '2026-12-08T11:00:00Z',
+      task_id: null, question_id: null, followup_id: '60000000-0000-4000-8000-000000000003', quote_document_id: null }
+  ],
+  liveCampaigns: 2,
+  liveCampaignsList: [
+    { id: 'sample-campaign-winter', name: 'Winter room refresh', goal: 'Book three January consultations',
+      channel: 'instagram', starts_on: '2026-12-01', ends_on: '2026-12-20' },
+    { id: 'sample-campaign-open', name: 'Christmas open house', goal: 'Meet past clients and neighbours',
+      channel: 'event', starts_on: '2026-12-12', ends_on: '2026-12-18' }
+  ],
+  siteIdeas: 2,
+  siteIdeasList: [
+    { code: 'seo_description', title: 'Add a homepage search description', category: 'SEO',
+      action: 'Write a short description that tells prospective clients what Own. offers and where it works.',
+      evidence: 'The homepage HTML has no populated meta description.', state: 'new', last_seen_at: '2026-12-10T08:00:00Z' },
+    { code: 'security_nosniff', title: 'Set the content type protection header', category: 'Security',
+      action: 'Set X-Content-Type-Options to nosniff on website responses.',
+      evidence: 'The public homepage response does not set X-Content-Type-Options to nosniff.',
+      state: 'held', last_seen_at: '2026-12-09T08:00:00Z' }
+  ],
+  leadsAhead: [
+    { id: 'sample-lead-retail', name: 'Shop refit, Derby', next_on: '2026-12-10',
+      next_step: 'Call after the proposal', value_pence: 4_200_000 },
+    { id: 'sample-lead-garden', name: 'Garden room, West Bridgford', next_on: '2026-12-12',
+      next_step: 'Send the fee proposal', value_pence: 1_850_000 }
+  ],
+  focus: 'Answer 2 customer questions first. They are waiting on you.',
+  feedConfigured: true, feedAvailable: true, unavailable: false, unavailableKeys: []
 };
 
 const sampleProgress = {
@@ -175,7 +292,7 @@ const sampleProject: Project = {
 };
 
 export default async function Preview({ searchParams }: {
-  searchParams: Promise<DashboardParams & { project?: string; q?: string; name?: string; email?: string }>;
+  searchParams: Promise<DashboardParams & { project?: string; q?: string; name?: string; email?: string; open?: string }>;
 }) {
   if (!sampleEnabled(process.env.NODE_ENV, process.env.STUDIO_DEMO_ENABLED, studioAuthConfigured())) notFound();
   await syncFollowups(await getFollowupRepository());
@@ -196,7 +313,8 @@ export default async function Preview({ searchParams }: {
     .map((question): [string, AnswerDraft] =>
       [question.id, suggestAnswer(question.question, question.category, demoKnowledge, pastAnswers)]));
   return <Shell active={shellActive} owner preview>
-    {active === 'brief' ? <BriefView brief={sampleBrief} notice={params.notice} emailReady={false} />
+    {active === 'brief' ? <BriefView brief={sampleBrief} focusStep={briefFocusStep(sampleBrief)} notice={params.notice} emailReady={false}
+      emailPreview={briefEmailPreview(sampleBrief, {})} openItem={typeof params.open === 'string' ? params.open : undefined} preview />
       : active === 'search' ? <SearchView groups={demoSearch(params.q ?? '')} query={params.q ?? ''} owner action="/preview?view=search" />
       : active === 'customer' ? (params.name || params.email
         ? <CustomerView profile={demoCustomer(params.name ?? 'Alex Sample')} today="2026-12-11"

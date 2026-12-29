@@ -1,9 +1,16 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { enquiryStatuses } from './enquiry-pipeline.ts';
 import {
   formatPounds, isOpenStage, londonToday, shiftDate,
-  type GrowthChannel, type Opportunity
+  type GrowthChannel, type Opportunity, type OpportunityStage
 } from './growth.ts';
-import type { EnquirySummary } from './studio.ts';
+import {
+  isQuestionCategory, isQuestionSource, questionReplyStatuses,
+  type QuestionReplyStatus, type StudioQuestion
+} from './questions.ts';
+import { siteChecks } from './site-suggestions.ts';
+import { team, type EnquirySummary } from './studio.ts';
+import type { Followup, FollowupMessageStatus } from './followups.ts';
 
 export interface BriefWindow {
   from: string;
@@ -37,39 +44,120 @@ export interface BriefLead {
   value_pence: number | null;
 }
 
+export interface BriefOpenLead {
+  id: string;
+  name: string;
+  stage: OpportunityStage;
+  channel: GrowthChannel;
+  valuePence: number | null;
+  next_on: string | null;
+  next_step: string | null;
+  lesson: string | null;
+}
+
 export interface BriefEnquiry {
   id: string;
   name: string;
   reference: string;
   received_at: string | null;
+  waiting: boolean;
+  pipeline_status: string | null;
 }
+
+export type BriefQuestion = StudioQuestion & {
+  reply_status: QuestionReplyStatus;
+  reply_sent_at: string | null;
+};
+
+export interface BriefSiteIdea {
+  code: string;
+  title: string;
+  category: string;
+  action: string;
+  evidence: string;
+  state: 'new' | 'held';
+  last_seen_at: string | null;
+}
+
+export interface BriefCampaign {
+  id: string;
+  name: string;
+  goal: string;
+  channel: GrowthChannel;
+  starts_on: string | null;
+  ends_on: string | null;
+}
+
+export interface BriefCompletedTask {
+  id: string;
+  title: string;
+  agent: string;
+  agent_name: string;
+  lane: string;
+  closed_at: string | null;
+}
+
+export interface BriefSentMail {
+  id: string;
+  recipient: string;
+  subject: string;
+  sent_at: string | null;
+  task_id: string | null;
+  question_id: string | null;
+  followup_id: string | null;
+  quote_document_id: string | null;
+}
+
+export type BriefDataKey =
+  | 'questionsWaiting' | 'questionsAnswered' | 'questionsEmailed'
+  | 'followupsDue' | 'followupsContacted' | 'followupsAhead'
+  | 'pipeline' | 'opportunities' | 'campaigns' | 'siteIdeas'
+  | 'completed' | 'emailsSent';
 
 export interface WeeklyBrief {
   window: BriefWindow;
   enquiries: number;
   enquiriesWaiting: number;
   waitingEnquiries: BriefEnquiry[];
+  newEnquiries: BriefEnquiry[];
   questionsWaiting: number;
   questionsAnswered: number;
   questionsEmailed: number;
+  waitingQuestions: BriefQuestion[];
+  answeredQuestions: BriefQuestion[];
+  emailedQuestions: BriefQuestion[];
   followupsDue: number;
   followupsContacted: number;
   followupsAhead: number;
+  dueFollowups: Followup[];
+  contactedFollowups: Followup[];
+  followupsAheadList: Followup[];
   won: BriefWin[];
   wonPence: number;
   lost: BriefMiss[];
   lostPence: number;
   openPence: number;
   openLeads: number;
+  openLeadsList: BriefOpenLead[];
   completed: number;
+  completedTasks: BriefCompletedTask[];
   emailsSent: number;
+  sentEmails: BriefSentMail[];
   liveCampaigns: number;
+  liveCampaignsList: BriefCampaign[];
   siteIdeas: number;
+  siteIdeasList: BriefSiteIdea[];
   leadsAhead: BriefLead[];
   focus: string;
   feedConfigured: boolean;
   feedAvailable: boolean;
   unavailable: boolean;
+  unavailableKeys: BriefDataKey[];
+}
+
+export interface BriefLoadOptions {
+  feed?: EnquirySummary[];
+  feedConfigured?: boolean;
 }
 
 const dayOnly = new Intl.DateTimeFormat('en-GB', {
@@ -133,6 +221,74 @@ export function briefFocus(counts: {
   return 'The studio is calm. Use the time to plan one marketing action.';
 }
 
+export type BriefFocusStep =
+  | { kind: 'question'; id: string; label: string; why: string }
+  | { kind: 'followup'; id: string; label: string; why: string }
+  | { kind: 'enquiry'; id: string; label: string; why: string; href: string }
+  | { kind: 'lost'; id: string; label: string; why: string; href: string }
+  | { kind: 'calm'; id: null; label: string; why: string; href: string };
+
+/** The focus line turned into one card: what needs you, why, and the one next step. */
+export function briefFocusStep(brief: Pick<WeeklyBrief, 'waitingQuestions' | 'dueFollowups' | 'waitingEnquiries' | 'lost'>): BriefFocusStep {
+  const question = brief.waitingQuestions[0];
+  if (question) {
+    return {
+      kind: 'question', id: question.id,
+      label: question.asker_name ? `Answer ${question.asker_name}’s question` : 'Answer the first customer question',
+      why: 'A customer is waiting on an answer. Only the owner can approve the public wording and the reply.'
+    };
+  }
+  const followup = brief.dueFollowups[0];
+  if (followup) {
+    return {
+      kind: 'followup', id: followup.id,
+      label: `Write to ${followup.customer_name}`,
+      why: `${followup.customer_name} needs a word today. Only the owner can queue studio email.`
+    };
+  }
+  const enquiry = brief.waitingEnquiries[0];
+  if (enquiry) {
+    return {
+      kind: 'enquiry', id: enquiry.id,
+      label: `Open ${enquiry.name}’s enquiry`,
+      why: 'A new enquiry has no first reply yet. A fast reply wins work.',
+      href: `/enquiries?enquiry=${encodeURIComponent(enquiry.id)}#enquiry-detail`
+    };
+  }
+  const lost = brief.lost[0];
+  if (lost) {
+    return {
+      kind: 'lost', id: lost.id,
+      label: `Read why ${lost.name} was lost`,
+      why: 'A lost lead needs a lesson so the studio can choose one change.',
+      href: '/growth#missed'
+    };
+  }
+  return {
+    kind: 'calm', id: null,
+    label: 'Plan one marketing action',
+    why: 'Nothing needs your decision today. Use the calm to move the studio forward.',
+    href: '/growth#social-plan'
+  };
+}
+
+/** Turn a website check row into a readable card. Unknown checks stay visible. */
+export function briefSiteIdea(row: {
+  code: string; evidence: string; state: string; last_seen_at?: string | null;
+}): BriefSiteIdea {
+  const checks = siteChecks as Record<string, { category: string; title: string; action: string }>;
+  const check = Object.hasOwn(checks, row.code) ? checks[row.code] : null;
+  return {
+    code: row.code,
+    title: check?.title ?? row.code.replaceAll('_', ' '),
+    category: check?.category ?? 'Website check',
+    action: check?.action ?? 'Review this website check in own.site.',
+    evidence: row.evidence,
+    state: row.state === 'held' ? 'held' : 'new',
+    last_seen_at: row.last_seen_at ?? null
+  };
+}
+
 export interface BriefEmailPayload {
   enquiries: number;
   questions: number;
@@ -155,24 +311,72 @@ export function briefPayload(brief: WeeklyBrief): BriefEmailPayload {
   };
 }
 
-const countOf = (value: number | null | undefined) => value ?? 0;
+const questionSelect = 'id,question,public_question,asker_name,asker_email,category,status,answer,answered_at,reply_status,reply_sent_at,created_at,updated_at';
+const followupSelect = 'id,customer_name,customer_email,reason,detail,due_on,status,source,source_id,last_contact_on,snoozed_until,closed_on,message_status,message_sent_at,created_at,updated_at';
+const messageStatuses: Record<FollowupMessageStatus, true> = { none: true, queued: true, sent: true, attention: true };
+
+const textOf = (value: unknown) => typeof value === 'string' ? value : null;
+
+function toQuestion(row: Record<string, unknown>): BriefQuestion {
+  const category = typeof row.category === 'string' && isQuestionCategory(row.category) ? row.category : 'general';
+  const source = typeof row.source === 'string' && isQuestionSource(row.source) ? row.source : 'other';
+  const status = row.status === 'answered' || row.status === 'skipped' ? row.status : 'waiting';
+  const reply = typeof row.reply_status === 'string' && Object.hasOwn(questionReplyStatuses, row.reply_status)
+    ? row.reply_status as QuestionReplyStatus : 'not_sent';
+  const created = String(row.created_at ?? '');
+  return {
+    id: String(row.id ?? ''),
+    question: String(row.question ?? ''),
+    public_question: textOf(row.public_question),
+    asker_name: textOf(row.asker_name),
+    asker_email: textOf(row.asker_email),
+    source,
+    category,
+    status,
+    answer: textOf(row.answer),
+    answered_at: textOf(row.answered_at),
+    reply_status: reply,
+    reply_sent_at: textOf(row.reply_sent_at),
+    created_at: created,
+    updated_at: String(row.updated_at ?? created)
+  };
+}
+
+function toFollowup(row: Followup): Followup {
+  const source = row.source === 'project' || row.source === 'enquiry' ? row.source : 'manual';
+  const message = row.message_status && Object.hasOwn(messageStatuses, row.message_status)
+    ? row.message_status : 'none';
+  return { ...row, source, message_status: message };
+}
+
+function enquiryStatusLabel(status: string | null | undefined) {
+  if (!status) return null;
+  return Object.hasOwn(enquiryStatuses, status)
+    ? enquiryStatuses[status as keyof typeof enquiryStatuses] : status;
+}
 
 /**
- * Read the owner brief from the records that already exist. A failed feed
- * leaves the rest of the brief usable, and a failed table marks the brief
- * incomplete instead of throwing the page away.
+ * Read the owner brief from the records that already exist. Every figure has
+ * the exact records behind it, so counts and lists always match. A failed
+ * table marks the affected sections instead of throwing the page away.
  */
-export async function loadWeeklyBrief(db: SupabaseClient, today = londonToday()): Promise<WeeklyBrief> {
+export async function loadWeeklyBrief(
+  db: SupabaseClient, today = londonToday(), options: BriefLoadOptions = {}
+): Promise<WeeklyBrief> {
   const window = weekWindow(today);
   const fromIso = `${window.from}T00:00:00Z`;
-  const feedConfigured = Boolean(process.env.OWN_SOURCE_DATABASE_URL?.trim());
+  const feedConfigured = options.feedConfigured ?? Boolean(process.env.OWN_SOURCE_DATABASE_URL?.trim());
 
   let feed: EnquirySummary[] = [];
   let feedAvailable = feedConfigured;
-  if (feedConfigured) {
+  if (feedConfigured && options.feed) {
+    feed = options.feed;
+    feedAvailable = true;
+  } else if (feedConfigured) {
     try {
       const { getEnquiries } = await import('./enquiries');
       feed = await getEnquiries();
+      feedAvailable = true;
     } catch {
       feedAvailable = false;
     }
@@ -184,108 +388,200 @@ export async function loadWeeklyBrief(db: SupabaseClient, today = londonToday())
     pipeline, opportunities, campaigns, siteIdeas,
     completed, emailsSent
   ] = await Promise.all([
-    db.from('studio_questions').select('id', { count: 'exact', head: true }).eq('status', 'waiting'),
-    db.from('studio_questions').select('id', { count: 'exact', head: true })
-      .eq('status', 'answered').gte('answered_at', fromIso),
-    db.from('studio_questions').select('id', { count: 'exact', head: true })
-      .eq('reply_status', 'sent').gte('reply_sent_at', fromIso),
-    db.from('studio_followups').select('id', { count: 'exact', head: true })
-      .eq('status', 'open').lte('due_on', today),
-    db.from('studio_followups').select('id', { count: 'exact', head: true })
-      .eq('status', 'contacted').gte('last_contact_on', window.from),
-    db.from('studio_followups').select('id', { count: 'exact', head: true })
-      .eq('status', 'open').gt('due_on', today).lte('due_on', window.aheadTo),
+    db.from('studio_questions').select(questionSelect)
+      .eq('status', 'waiting').order('created_at', { ascending: true }).limit(200),
+    db.from('studio_questions').select(questionSelect)
+      .eq('status', 'answered').gte('answered_at', fromIso)
+      .order('answered_at', { ascending: false }).limit(200),
+    db.from('studio_questions').select(questionSelect)
+      .eq('reply_status', 'sent').gte('reply_sent_at', fromIso)
+      .order('reply_sent_at', { ascending: false }).limit(200),
+    db.from('studio_followups').select(followupSelect)
+      .eq('status', 'open').lte('due_on', today)
+      .order('due_on', { ascending: true }).order('created_at', { ascending: true }).limit(300),
+    db.from('studio_followups').select(followupSelect)
+      .eq('status', 'contacted').gte('last_contact_on', window.from)
+      .order('last_contact_on', { ascending: false }).limit(300),
+    db.from('studio_followups').select(followupSelect)
+      .eq('status', 'open').gt('due_on', today).lte('due_on', window.aheadTo)
+      .order('due_on', { ascending: true }).limit(300),
     db.from('studio_enquiries').select('enquiry_id,status').limit(1000),
     db.from('studio_opportunities')
-      .select('id,name,channel,stage,value_pence,next_on,next_step,lesson,outcome_on,updated_at')
+      .select('id,name,channel,stage,value_pence,contact_name,next_on,next_step,lesson,outcome_on,updated_at')
       .order('updated_at', { ascending: false }).limit(300),
-    db.from('studio_campaigns').select('id,status').eq('status', 'live').limit(100),
-    db.from('studio_site_suggestions').select('code').in('state', ['new', 'held']).limit(200),
-    db.from('studio_tasks').select('id', { count: 'exact', head: true })
-      .eq('status', 'done').gte('closed_at', fromIso),
-    db.from('studio_outbox').select('id', { count: 'exact', head: true })
+    db.from('studio_campaigns').select('id,name,goal,channel,status,starts_on,ends_on')
+      .eq('status', 'live').order('starts_on', { ascending: true }).limit(100),
+    db.from('studio_site_suggestions').select('code,evidence,state,last_seen_at')
+      .in('state', ['new', 'held']).order('last_seen_at', { ascending: false }).limit(200),
+    db.from('studio_tasks').select('id,title,agent,lane,closed_at')
+      .eq('status', 'done').gte('closed_at', fromIso)
+      .order('closed_at', { ascending: false }).limit(200),
+    db.from('studio_outbox')
+      .select('id,task_id,question_id,followup_id,quote_document_id,recipient,subject,sent_at')
       .eq('status', 'sent').gte('sent_at', fromIso)
+      .order('sent_at', { ascending: false }).limit(200)
   ]);
 
-  const unavailable = [questionsWaiting, questionsAnswered, questionsEmailed, followupsDue,
-    followupsContacted, followupsAhead, pipeline, opportunities, campaigns, siteIdeas,
-    completed, emailsSent].some((result) => Boolean(result.error));
+  const keyed: [BriefDataKey, { error: unknown }][] = [
+    ['questionsWaiting', questionsWaiting],
+    ['questionsAnswered', questionsAnswered],
+    ['questionsEmailed', questionsEmailed],
+    ['followupsDue', followupsDue],
+    ['followupsContacted', followupsContacted],
+    ['followupsAhead', followupsAhead],
+    ['pipeline', pipeline],
+    ['opportunities', opportunities],
+    ['campaigns', campaigns],
+    ['siteIdeas', siteIdeas],
+    ['completed', completed],
+    ['emailsSent', emailsSent]
+  ];
+  const unavailableKeys = keyed.filter(([, result]) => Boolean(result.error)).map(([key]) => key);
+  const unavailable = unavailableKeys.length > 0;
 
-  const pipelineIds = new Set((pipeline.data ?? []).map((row: { enquiry_id: string }) => row.enquiry_id));
+  // Enquiries: the website feed tells us what arrived; the pipeline table tells
+  // us which of those already have a reply. A failed pipeline read never marks
+  // every enquiry as waiting.
+  const pipelineKnown = !pipeline.error;
+  const pipelineStatus = new Map<string, string>();
+  for (const row of (pipeline.data ?? []) as { enquiry_id: string; status: string | null }[]) {
+    if (typeof row.enquiry_id === 'string') pipelineStatus.set(row.enquiry_id, row.status ?? '');
+  }
   const windowEnquiries = feed.filter((row) => {
     const received = row.received_at?.slice(0, 10);
     return Boolean(received && received >= window.from && received <= window.to);
+  }).sort((a, b) => (b.received_at ?? '').localeCompare(a.received_at ?? ''));
+  const newEnquiries: BriefEnquiry[] = windowEnquiries.map((row) => {
+    const status = pipelineStatus.get(row.id) ?? null;
+    return {
+      id: row.id,
+      name: (row.contact_name ?? '').trim() || 'Website enquiry',
+      reference: row.reference,
+      received_at: row.received_at,
+      waiting: pipelineKnown && !pipelineStatus.has(row.id),
+      pipeline_status: pipelineKnown ? enquiryStatusLabel(status) : null
+    };
   });
-  const waitingAll = windowEnquiries
-    .filter((row) => !pipelineIds.has(row.id))
-    .sort((a, b) => (b.received_at ?? '').localeCompare(a.received_at ?? ''));
-  const waitingEnquiries = waitingAll.slice(0, 5).map((row) => ({
-    id: row.id,
-    name: (row.contact_name ?? '').trim() || 'Website enquiry',
-    reference: row.reference,
-    received_at: row.received_at
-  }));
+  const waitingEnquiries = newEnquiries.filter((enquiry) => enquiry.waiting);
+
+  const waitingQuestions = ((questionsWaiting.data ?? []) as Record<string, unknown>[])
+    .map(toQuestion).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const answeredQuestions = ((questionsAnswered.data ?? []) as Record<string, unknown>[])
+    .map(toQuestion).sort((a, b) => (b.answered_at ?? '').localeCompare(a.answered_at ?? ''));
+  const emailedQuestions = ((questionsEmailed.data ?? []) as Record<string, unknown>[])
+    .map(toQuestion).sort((a, b) => (b.reply_sent_at ?? '').localeCompare(a.reply_sent_at ?? ''));
+
+  const dueFollowups = ((followupsDue.data ?? []) as Followup[]).map(toFollowup)
+    .sort((a, b) => a.due_on.localeCompare(b.due_on) || a.created_at.localeCompare(b.created_at));
+  const contactedFollowups = ((followupsContacted.data ?? []) as Followup[]).map(toFollowup)
+    .sort((a, b) => (b.last_contact_on ?? '').localeCompare(a.last_contact_on ?? '')
+      || b.updated_at.localeCompare(a.updated_at));
+  const followupsAheadList = ((followupsAhead.data ?? []) as Followup[]).map(toFollowup)
+    .sort((a, b) => a.due_on.localeCompare(b.due_on));
 
   const rows = (opportunities.data ?? []) as Opportunity[];
-  const won = rows.filter((row) => row.stage === 'won' && row.outcome_on
+  const won: BriefWin[] = rows.filter((row) => row.stage === 'won' && row.outcome_on
     && row.outcome_on >= window.from && row.outcome_on <= window.to)
     .sort((a, b) => (b.outcome_on ?? '').localeCompare(a.outcome_on ?? ''))
     .map((row) => ({
       id: row.id, name: row.name, valuePence: row.value_pence ?? 0,
       channel: row.channel, lesson: row.lesson
     }));
-  const lost = rows.filter((row) => row.stage === 'lost' && row.outcome_on
+  const lost: BriefMiss[] = rows.filter((row) => row.stage === 'lost' && row.outcome_on
     && row.outcome_on >= window.from && row.outcome_on <= window.to)
     .sort((a, b) => (b.outcome_on ?? '').localeCompare(a.outcome_on ?? ''))
     .map((row) => ({
       id: row.id, name: row.name, valuePence: row.value_pence ?? 0,
       channel: row.channel, lesson: row.lesson
     }));
-  const open = rows.filter((row) => isOpenStage(row.stage));
-  const leadsAhead = open.filter((row) => row.next_on !== null && row.next_on <= window.aheadTo)
-    .sort((a, b) => (a.next_on ?? '').localeCompare(b.next_on ?? ''))
-    .slice(0, 6)
+  const openLeadsList: BriefOpenLead[] = rows.filter((row) => isOpenStage(row.stage))
     .map((row) => ({
-      id: row.id, name: row.name, next_on: row.next_on,
-      next_step: row.next_step, value_pence: row.value_pence
+      id: row.id, name: row.name, stage: row.stage, channel: row.channel,
+      valuePence: row.value_pence ?? null, next_on: row.next_on,
+      next_step: row.next_step, lesson: row.lesson
+    }))
+    .sort((a, b) => (a.next_on ?? '9999-12-31').localeCompare(b.next_on ?? '9999-12-31')
+      || a.name.localeCompare(b.name));
+  const leadsAhead: BriefLead[] = openLeadsList
+    .filter((lead) => lead.next_on !== null && lead.next_on <= window.aheadTo)
+    .map((lead) => ({
+      id: lead.id, name: lead.name, next_on: lead.next_on,
+      next_step: lead.next_step, value_pence: lead.valuePence
     }));
 
-  const enquiries = windowEnquiries.length;
-  const questionsWaitingCount = countOf(questionsWaiting.count);
-  const followupsDueCount = countOf(followupsDue.count);
+  const liveCampaignsList: BriefCampaign[] = ((campaigns.data ?? []) as {
+    id: string; name: string; goal: string; channel: GrowthChannel;
+    starts_on: string | null; ends_on: string | null;
+  }[]).map((row) => ({
+    id: row.id, name: row.name, goal: row.goal, channel: row.channel,
+    starts_on: row.starts_on, ends_on: row.ends_on
+  })).sort((a, b) => (a.starts_on ?? '9999-12-31').localeCompare(b.starts_on ?? '9999-12-31')
+    || a.name.localeCompare(b.name));
+
+  const siteIdeasList = ((siteIdeas.data ?? []) as {
+    code: string; evidence: string; state: string; last_seen_at: string | null;
+  }[]).map((row) => briefSiteIdea(row))
+    .sort((a, b) => (b.last_seen_at ?? '').localeCompare(a.last_seen_at ?? ''));
+
+  const completedTasks: BriefCompletedTask[] = ((completed.data ?? []) as {
+    id: string; title: string; agent: string; lane: string; closed_at: string | null;
+  }[]).map((row) => ({
+    id: row.id, title: row.title, agent: row.agent, lane: row.lane, closed_at: row.closed_at,
+    agent_name: (team as Record<string, { name: string } | undefined>)[row.agent]?.name ?? row.agent
+  })).sort((a, b) => (b.closed_at ?? '').localeCompare(a.closed_at ?? ''));
+
+  const sentEmails: BriefSentMail[] = ((emailsSent.data ?? []) as BriefSentMail[]).map((row) => ({
+    id: row.id, recipient: row.recipient, subject: row.subject, sent_at: row.sent_at,
+    task_id: row.task_id ?? null, question_id: row.question_id ?? null,
+    followup_id: row.followup_id ?? null, quote_document_id: row.quote_document_id ?? null
+  })).sort((a, b) => (b.sent_at ?? '').localeCompare(a.sent_at ?? ''));
+
   const focus = briefFocus({
-    questionsWaiting: questionsWaitingCount,
-    followupsDue: followupsDueCount,
-    enquiries: waitingAll.length,
+    questionsWaiting: waitingQuestions.length,
+    followupsDue: dueFollowups.length,
+    enquiries: waitingEnquiries.length,
     lost: lost.length
   });
 
   return {
     window,
-    enquiries,
-    enquiriesWaiting: waitingAll.length,
+    enquiries: newEnquiries.length,
+    enquiriesWaiting: waitingEnquiries.length,
     waitingEnquiries,
-    questionsWaiting: questionsWaitingCount,
-    questionsAnswered: countOf(questionsAnswered.count),
-    questionsEmailed: countOf(questionsEmailed.count),
-    followupsDue: followupsDueCount,
-    followupsContacted: countOf(followupsContacted.count),
-    followupsAhead: countOf(followupsAhead.count),
+    newEnquiries,
+    questionsWaiting: waitingQuestions.length,
+    questionsAnswered: answeredQuestions.length,
+    questionsEmailed: emailedQuestions.length,
+    waitingQuestions,
+    answeredQuestions,
+    emailedQuestions,
+    followupsDue: dueFollowups.length,
+    followupsContacted: contactedFollowups.length,
+    followupsAhead: followupsAheadList.length,
+    dueFollowups,
+    contactedFollowups,
+    followupsAheadList,
     won,
     wonPence: won.reduce((sum, row) => sum + row.valuePence, 0),
     lost,
     lostPence: lost.reduce((sum, row) => sum + row.valuePence, 0),
-    openPence: open.reduce((sum, row) => sum + (row.value_pence ?? 0), 0),
-    openLeads: open.length,
-    completed: countOf(completed.count),
-    emailsSent: countOf(emailsSent.count),
-    liveCampaigns: (campaigns.data ?? []).length,
-    siteIdeas: (siteIdeas.data ?? []).length,
+    openPence: openLeadsList.reduce((sum, row) => sum + (row.valuePence ?? 0), 0),
+    openLeads: openLeadsList.length,
+    openLeadsList,
+    completed: completedTasks.length,
+    completedTasks,
+    emailsSent: sentEmails.length,
+    sentEmails,
+    liveCampaigns: liveCampaignsList.length,
+    liveCampaignsList,
+    siteIdeas: siteIdeasList.length,
+    siteIdeasList,
     leadsAhead,
     focus,
     feedConfigured,
     feedAvailable,
-    unavailable
+    unavailable,
+    unavailableKeys
   };
 }
 
