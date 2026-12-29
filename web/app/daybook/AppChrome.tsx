@@ -5,13 +5,14 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Activity, ArrowLeftRight, ArrowUpRight, BadgeCheck, BellRing, BookOpen, Briefcase, BriefcaseBusiness,
-  CalendarDays, FileText, Gauge, Globe, Handshake, Inbox, LayoutGrid, ListTodo, LogOut, Mail, Menu,
+  CalendarDays, Compass, FileText, Gauge, Globe, Handshake, Inbox, LayoutGrid, ListTodo, LogOut, Mail, Menu,
   MessageSquareText, Moon, Package, Plug, Scale, Search, ShieldCheck, Sparkles, Sun, TrendingUp, Users, UsersRound,
   Wallet, X, type LucideIcon
 } from 'lucide-react';
 import { signOut } from '../auth-actions';
 import type { DaybookNav, DaybookPrimaryKey } from './app-nav';
 import { AppSearch } from './AppSearch';
+import { StudioTour } from './StudioTour';
 import { deskThemeCookie, type DeskTheme } from './desk-theme';
 import { DeskThemeContext, type DeskThemeControl } from './desk-theme-context';
 
@@ -72,12 +73,13 @@ function emailName(email?: string) {
  * plain links and a mobile bottom bar with one More sheet. No page in the
  * studio loses its route; every link comes from the role-aware nav model.
  */
-export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskTheme, children }: {
+export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskTheme, tourPending = false, children }: {
   nav: DaybookNav;
   activePrimary: DaybookPrimaryKey | null;
   accountEmail?: string;
   quickAdd?: ReactNode;
   deskTheme?: DeskTheme;
+  tourPending?: boolean;
   children: ReactNode;
 }) {
   const [theme, setTheme] = useState<DeskTheme>(deskTheme ?? 'evening');
@@ -85,8 +87,12 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
   themeRef.current = theme;
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourDone, setTourDone] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const tourFootRef = useRef<HTMLButtonElement>(null);
+  const tourReturnRef = useRef<'more' | 'footer' | null>(null);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const searchIconRef = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
@@ -95,6 +101,25 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
   useEffect(() => {
     setTheme(deskTheme ?? 'evening');
   }, [deskTheme]);
+
+  // The first-login tour opens by itself once for each member.
+  useEffect(() => {
+    if (!tourPending || tourDone || tourOpen) return;
+    const seen = document.cookie.split('; ').some((part) => part.startsWith('own_desk_tour_seen='));
+    if (seen) return;
+    const timer = window.setTimeout(() => setTourOpen(true), 500);
+    return () => window.clearTimeout(timer);
+  }, [tourPending, tourDone, tourOpen]);
+
+  const closeTour = useCallback(() => {
+    setTourOpen(false);
+    setTourDone(true);
+    const source = tourReturnRef.current;
+    tourReturnRef.current = null;
+    if (source) window.setTimeout(() => {
+      (source === 'more' ? moreButtonRef.current : tourFootRef.current)?.focus();
+    }, 0);
+  }, []);
 
   const toggleTheme = useCallback(() => {
     const next: DeskTheme = themeRef.current === 'day' ? 'evening' : 'day';
@@ -193,6 +218,7 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
           {nav.primary.map((item) => <Link
             key={item.key}
             href={item.href}
+            data-tour={item.key}
             aria-current={activePrimary === item.key ? 'page' : undefined}
           >{item.label}</Link>)}
         </nav>
@@ -245,6 +271,12 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
       <p>Own. Interior Design <span aria-hidden="true">·</span> Studio Desk</p>
       <div className="db-foot-meta">
         <span>Private workspace{accountEmail ? <><span aria-hidden="true"> · </span>{accountEmail}</> : null}</span>
+        {accountEmail && <button
+          ref={tourFootRef}
+          type="button"
+          className="db-foot-tour"
+          onClick={() => { tourReturnRef.current = 'footer'; setTourOpen(true); }}
+        ><Compass size={13} aria-hidden="true" /> Take the tour</button>}
         {accountEmail && <form action={signOut}>
           <button type="submit" className="db-foot-signout"><LogOut size={13} aria-hidden="true" /> Sign out</button>
         </form>}
@@ -259,6 +291,7 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
         return <Link
           key={item.key}
           href={item.href}
+          data-tour={item.key}
           aria-current={bottomActive(item.key) ? 'page' : undefined}
         >
           {Icon && <Icon size={19} strokeWidth={1.65} aria-hidden="true" />}
@@ -277,6 +310,7 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
         ref={moreButtonRef}
         type="button"
         className="db-bottom-more"
+        data-tour="more"
         aria-haspopup="dialog"
         aria-expanded={moreOpen}
         aria-current={bottomActive('money') || bottomActive('studio') ? 'page' : undefined}
@@ -329,6 +363,22 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
             </span>
             <span className="db-switch" data-on={theme === 'evening'} aria-hidden="true"><i /></span>
           </button>
+          {accountEmail && <button
+            type="button"
+            className="db-more-mode db-more-tour"
+            onClick={() => {
+              setMoreOpen(false);
+              tourReturnRef.current = 'more';
+              window.setTimeout(() => setTourOpen(true), 0);
+            }}
+          >
+            <span className="db-more-mode-icon" aria-hidden="true"><Compass size={16} /></span>
+            <span className="db-more-mode-copy">
+              <strong>Take the tour</strong>
+              <small>See the main areas of Studio Desk again.</small>
+            </span>
+            <ArrowUpRight size={15} aria-hidden="true" />
+          </button>}
           {nav.more.map((group, index) => {
             const GroupIcon = MORE_GROUP_ICONS[group.label] ?? LayoutGrid;
             return <section key={group.label} className="db-more-group" aria-labelledby={`more-group-${index}`}>
@@ -360,6 +410,8 @@ export function AppChrome({ nav, activePrimary, accountEmail, quickAdd, deskThem
         </footer>
       </div>
     </div>}
+
+    {tourOpen && <StudioTour owner={nav.owner} onClose={closeTour} />}
   </div>
   </DeskThemeContext.Provider>;
 }

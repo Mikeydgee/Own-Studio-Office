@@ -26,6 +26,17 @@ async function signedInAccount() {
   }
 }
 
+async function tourPendingFor(uid: string) {
+  try {
+    const db = await sessionClient();
+    const { data, error } = await db.from('studio_members').select('tour_seen_at')
+      .eq('user_id', uid).eq('enabled', true).maybeSingle();
+    return !error && data != null && data.tour_seen_at == null;
+  } catch {
+    return false;
+  }
+}
+
 const ACTIVE_ROUTE_IDS: Record<string, string> = {
   desk: 'today', today: 'today', brief: 'today', approvals: 'approvals', 'work-queue': 'work',
   office: 'office', handoffs: 'work', projects: 'projects', capacity: 'capacity', customers: 'customers',
@@ -55,8 +66,10 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
   const activePrimary: DaybookPrimaryKey | null = preview ? null : primaryForActive(active);
   // Every signed-in page follows the same Day light / Evening cookie as Today.
   const theme: DeskTheme = deskTheme ?? resolveDeskTheme((await cookies()).get(DESK_THEME_COOKIE)?.value);
+  // New members see the first-login tour once; existing members keep their workspace as it is.
+  const tourPending = !preview && accountId ? await tourPendingFor(accountId) : false;
 
-  return <AppChrome nav={nav} activePrimary={activePrimary} accountEmail={accountEmail} deskTheme={theme}
+  return <AppChrome nav={nav} activePrimary={activePrimary} accountEmail={accountEmail} deskTheme={theme} tourPending={tourPending}
     quickAdd={!preview && !inlineChat && !focusedQueue ? <QuickAdd owner={owner} today={londonToday()} /> : undefined}>
     {!preview && <RegisterStudioWorker />}
     {!preview && accountId && <Suspense fallback={null}><RememberWorkspace viewer={accountId} owner={owner} /></Suspense>}

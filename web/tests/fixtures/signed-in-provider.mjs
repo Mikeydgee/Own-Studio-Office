@@ -150,7 +150,8 @@ const isRotationEmail = (address) => address === change.oldEmail || address === 
 const emails = [ownerEmail, staffEmail, clientEmail, change.oldEmail, change.newEmail];
 const actors = emails.map((email, index) => ({
   email, id: `10000000-0000-4000-8000-00000000000${index + 1}`,
-  studioRole: ['owner', 'staff', null, null, null][index]
+  studioRole: ['owner', 'staff', null, null, null][index],
+  tourSeen: true
 }));
 const publishableKey = 'synthetic-loopback-publishable-key';
 const secretKey = 'synthetic-loopback-service-key';
@@ -410,6 +411,15 @@ export async function startProvider() {
         }
         return put({ photos: Object.fromEntries(projectPhotos) });
       }
+      if (path === '/__fixture/tour' && ['GET', 'POST'].includes(req.method)) {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        if (req.method === 'POST') {
+          const state = url.searchParams.get('state');
+          if (!['pending', 'seen'].includes(state)) return fail(400, 'Unknown tour fixture state');
+          for (const person of actors) person.tourSeen = state === 'seen';
+        }
+        return put({ pending: actors.filter((person) => person.studioRole && !person.tourSeen).map((person) => person.email) });
+      }
       if (path === '/__fixture/robin-email-change' && ['GET', 'POST'].includes(req.method)) {
         if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
         if (req.method === 'POST') {
@@ -541,6 +551,11 @@ export async function startProvider() {
       }
       if (path.startsWith('/rest/v1/rpc/')) {
         switch (path.split('/').at(-1)) {
+          case 'studio_member_mark_tour_seen': {
+            if (!studio || !actor?.studioRole) return fail(403, 'Member fixture access only');
+            actor.tourSeen = true;
+            return put(null);
+          }
           case 'studio_owner_saved_clients': {
             if (!studio || actor.studioRole !== 'owner') return fail(403, 'Owner fixture access only');
             if (!isComposing() || input.p_after) return put([]);
@@ -891,7 +906,7 @@ export async function startProvider() {
       };
       if (table === 'studio_members' && actor?.studioRole && filters.get('user_id') === `eq.${actor.id}`
         && filters.get('enabled') === 'eq.true' && !(actor.email === ownerEmail && chatFileMode === 'disabled'))
-        rows = [{ role: actor.studioRole }];
+        rows = [{ role: actor.studioRole, tour_seen_at: actor.tourSeen ? time : null }];
       if (studio && actor.studioRole === 'owner' && table === 'studio_chat_messages' && intakeMode !== 'off'
         && (!filters.get('id') || filters.get('id') === `eq.${intake.replyId}`) && !filters.has('task_id')) rows = [{
         id: intake.replyId, author: 'michael', body: intakeMode === 'prose'
