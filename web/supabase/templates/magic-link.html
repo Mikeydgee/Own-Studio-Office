@@ -50,17 +50,25 @@
 <h1 class="dr-ink" style="margin:24px 0 20px;font:normal 34px/40px Georgia,'Times New Roman',serif;letter-spacing:-0.6px;color:#27241f">Confirm your sign-in</h1>
 <div class="dr-ink" style="font:16px/26px Arial,Helvetica,sans-serif;color:#27241f">
 <p class="dr-ink" style="margin:0 0 16px;color:#27241f">Hello,</p>
-<p class="dr-ink" style="margin:0 0 16px;color:#27241f">Enter the code below in the Studio Desk sign-in window you already have open, or open the sign-in page and enter it there.</p>
+<p class="dr-ink" style="margin:0 0 16px;color:#27241f">Enter the code below on the sign-in page where you requested it, or use the link for your page below.</p>
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border-collapse:collapse"><tr>
 <td class="dr-code" align="center" bgcolor="#ece6db" style="padding:18px 8px;background-color:#ece6db;border:1px dashed #cfc4b3;border-radius:8px;font:bold 32px/40px 'Courier New',Courier,monospace;letter-spacing:8px;color:#27241f">{{ .Token }}</td>
 </tr></table>
 <p class="dr-faint" style="margin:12px 0 0;font:12px/19px Arial,Helvetica,sans-serif;color:#6f6255">This code is for {{ .Email }}.</p>
-<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:22px 0 8px"><tr>
-<td class="dr-button" bgcolor="#8d4f2c" style="border-radius:8px;background-color:#8d4f2c">
-<a class="dr-button" href="{{ .SiteURL }}/sign-in" style="display:inline-block;padding:13px 22px;border-radius:8px;background-color:#8d4f2c;font:700 13.5px/1.2 Arial,Helvetica,sans-serif;letter-spacing:.02em;color:#faf8f3;text-decoration:none">Open Studio Desk sign-in &rarr;</a>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border-collapse:collapse;margin:22px 0 14px">
+<tr>
+<td class="dr-rule dr-soft" style="padding:16px 0 0;border-top:1px solid #cfc4b3">
+<p class="dr-faint" style="margin:0;font:12px/19px Arial,Helvetica,sans-serif;color:#6f6255">Studio team sign-in</p>
+<p style="margin:2px 0 0;font:14px/22px Arial,Helvetica,sans-serif;overflow-wrap:anywhere"><a class="dr-link" href="{{ .SiteURL }}/sign-in" style="color:#7f4427;text-decoration:underline">{{ .SiteURL }}/sign-in</a></p>
 </td>
-</tr></table>
-<p class="dr-faint" style="margin:0 0 16px;font:12px/19px Arial,Helvetica,sans-serif;color:#6f6255;overflow-wrap:anywhere"><a class="dr-link" href="{{ .SiteURL }}/sign-in" style="color:#7f4427;text-decoration:underline">{{ .SiteURL }}/sign-in</a></p>
+</tr>
+<tr>
+<td style="padding:12px 0 0">
+<p class="dr-faint" style="margin:0;font:12px/19px Arial,Helvetica,sans-serif;color:#6f6255">Client sign-in</p>
+<p style="margin:2px 0 0;font:14px/22px Arial,Helvetica,sans-serif;overflow-wrap:anywhere"><a class="dr-link" href="{{ .SiteURL }}/client/sign-in" style="color:#7f4427;text-decoration:underline">{{ .SiteURL }}/client/sign-in</a></p>
+</td>
+</tr>
+</table>
 <p class="dr-ink" style="margin:0 0 16px;color:#27241f">Never share this code, even with the studio. If you didn’t try to sign in, keep the code private and review your account from your usual sign-in page.</p>
 <p class="dr-ink" style="margin:0 0 16px;color:#27241f">own. Studio Desk</p>
 </div>

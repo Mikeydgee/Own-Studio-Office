@@ -26,6 +26,7 @@ export async function respondReview(form: FormData) {
   const { data, error } = await db.rpc('studio_client_respond_review', {
     p_project: project, p_review: review, p_revision: revision, p_outcome: decision
   });
+  if (!error && data === true) await db.rpc('studio_project_workflow_sync', { p_project: project });
   redirect(resultPath(project, error || data !== true ? 'review-changed' : 'review-recorded'));
 }
 
@@ -54,5 +55,6 @@ export async function acceptHandover(form: FormData) {
   const revision = formRevision(form.get('revision'));
   if (revision === null || value(form,'confirm') !== 'yes') redirect(resultPath(project,'handover-invalid','client-handover'));
   const { data, error } = await db.rpc('studio_client_accept_handover',{p_project:project,p_revision:revision});
+  if (!error && data === true) await db.rpc('studio_project_workflow_sync', { p_project: project });
   redirect(resultPath(project,error || data !== true ? 'handover-invalid' : 'handover-signed','client-handover'));
 }

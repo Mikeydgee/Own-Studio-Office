@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireMember } from '../../../lib/access';
@@ -18,6 +19,10 @@ import { ProjectCostsAndOrders, ProjectDecisionHistory, ProjectStatusOverview, d
   type ProjectExpenseRow, type ProjectOrderRow } from '../project-context';
 import type { ProjectBlocker, ProjectOutcome } from '../project-context-data';
 import { featureVisible } from '../../../lib/rollout/flags';
+import { londonToday } from '../../../lib/growth';
+import { billingState, workflowProgress, type CompletionCode, type WorkflowKey, type WorkflowTrackView } from '../../../lib/project-workflow';
+import { ensureProjectWorkflow, syncProjectWorkflow } from '../../../lib/project-workflow-server';
+import { ProjectWorkflowSummary, type WorkflowSummaryBill } from './workflow/summary';
 import { assessScopeChange, confirmScopeSignal, lockScopeBaseline } from './scope-actions';
 
 export const dynamic = 'force-dynamic';
@@ -114,10 +119,76 @@ export default async function ProjectDetail({ params, searchParams }: {
     .eq('project_id', id).order('created_at', { ascending: false }).limit(50) : null;
   const scopeBaseline = scopeBaselineResult?.data ?? null;
   const scopeSignals = (scopeSignalsResult?.data ?? []) as Record<string, unknown>[];
+
+  await ensureProjectWorkflow(db, record);
+  await syncProjectWorkflow(db, record.id);
+  const wfToday = londonToday();
+  const [wfTracksResult, wfStagesResult, wfItemsResult, wfRunsResult, wfContractsResult, wfScopeResult] = await Promise.all([
+    db.from('studio_project_tracks').select('id,template_key,label,kind,status').eq('project_id', id),
+    db.from('studio_project_stages').select('id,track_id,sequence,stage_key,title,summary,status,billing_group').eq('project_id', id).order('sequence'),
+    db.from('studio_project_stage_items').select('id,stage_id,sequence,item_key,title,client_label,completion,done').eq('project_id', id).order('sequence'),
+    db.from('studio_stage_billing_runs').select('label,amount_pence,invoice_id,created_at').eq('project_id', id).order('created_at', { ascending: false }),
+    db.from('studio_contract_revisions').select('version,status').eq('project_id', id).order('version', { ascending: false }).limit(1),
+    db.from('studio_scope_requests').select('reason,further_payment_pence,invoice_id,created_at').eq('project_id', id).eq('disposition', 'out_of_scope').order('created_at', { ascending: false })
+  ]);
+  let workflowPanel: ReactNode;
+  if (wfTracksResult.error || wfStagesResult.error || wfItemsResult.error || wfRunsResult.error || wfContractsResult.error) {
+    workflowPanel = <section className="panel" id="project-workflow"><p role="alert">Workflow records are unavailable. Apply migration 20261229090000_project_workflow_billing.sql, then refresh.</p></section>;
+  } else {
+    const wfTracks = (wfTracksResult.data ?? []) as { id: string; template_key: string; label: string; kind: 'primary' | 'addon'; status: 'active' | 'complete' }[];
+    const wfStages = (wfStagesResult.data ?? []) as { id: string; track_id: string; sequence: number; stage_key: string; title: string; summary: string; status: 'pending' | 'active' | 'complete'; billing_group: string | null }[];
+    const wfItems = (wfItemsResult.data ?? []) as { id: string; stage_id: string; sequence: number; item_key: string; title: string; client_label: string; completion: string; done: boolean }[];
+    const primaryTrack = wfTracks.find((track) => track.kind === 'primary');
+    if (!primaryTrack) {
+      workflowPanel = <section className="panel" id="project-workflow"><p className="empty">This project has no workflow stages yet. Open the workflow page to check the setup.</p><Link className="button secondary" href={`/projects/${id}/workflow`}>Open workflow</Link></section>;
+    } else {
+      const primaryView: WorkflowTrackView = {
+        id: primaryTrack.id, template_key: primaryTrack.template_key as WorkflowKey, label: primaryTrack.label,
+        kind: 'primary', status: primaryTrack.status,
+        stages: wfStages.filter((stage) => stage.track_id === primaryTrack.id).map((stage) => ({
+          id: stage.id, key: stage.stage_key, title: stage.title, summary: stage.summary, sequence: stage.sequence,
+          status: stage.status, billing_group: stage.billing_group,
+          items: wfItems.filter((entry) => entry.stage_id === stage.id).map((entry) => ({
+            id: entry.id, key: entry.item_key, title: entry.title, client_label: entry.client_label,
+            completion: entry.completion as CompletionCode, done: entry.done
+          }))
+        }))
+      };
+      const progress = workflowProgress(primaryView);
+      const contracts = (wfContractsResult.data ?? []) as { version: number; status: string }[];
+      const runs = (wfRunsResult.data ?? []) as { label: string; amount_pence: number; invoice_id: string | null; created_at: string }[];
+      const extraRequests = (wfScopeResult.data ?? []) as { reason: string; further_payment_pence: number | null; invoice_id: string | null; created_at: string }[];
+      const invoiceIds = [...new Set([...runs, ...extraRequests].map((row) => row.invoice_id).filter((value): value is string => Boolean(value)))];
+      const invoiceResult = invoiceIds.length ? await db.rpc('studio_project_billing_status', { p_project: id }) : { data: [], error: null };
+      const invoices = new Map<string, { invoice_id: string; reference: string | null; status: string; amount_pence: number; paid_pence: number; due_on: string | null; voided_at: string | null }>();
+      for (const invoice of (invoiceResult.data ?? []) as { invoice_id: string; reference: string | null; status: string; amount_pence: number; paid_pence: number; due_on: string | null; voided_at: string | null }[]) {
+        invoices.set(invoice.invoice_id, invoice);
+      }
+      const stateOf = (invoiceId: string | null) => {
+        const invoice = invoiceId ? invoices.get(invoiceId) : undefined;
+        return { ...billingState(invoice, wfToday), reference: invoice?.reference ?? null };
+      };
+      const bills: WorkflowSummaryBill[] = [
+        ...runs.map((run) => {
+          const state = stateOf(run.invoice_id);
+          return { label: run.label, amount_pence: run.amount_pence, state: state.label, tone: state.tone, reference: state.reference, invoice_id: run.invoice_id, created_at: run.created_at };
+        }),
+        ...extraRequests.filter((request) => request.further_payment_pence).map((request) => {
+          const state = stateOf(request.invoice_id);
+          return { label: `Extra payment: ${request.reason.slice(0, 80)}`, amount_pence: request.further_payment_pence ?? 0, state: state.label, tone: state.tone, reference: state.reference, invoice_id: request.invoice_id, created_at: request.created_at };
+        })
+      ].sort((a, b) => b.created_at.localeCompare(a.created_at)).map(({ created_at: _createdAt, ...bill }) => bill);
+      workflowPanel = <ProjectWorkflowSummary projectId={id} label={primaryTrack.label} progress={progress}
+        contract={contracts[0] ?? null} bills={bills} />;
+    }
+  }
   return <Shell active="projects" owner={owner}>
     <ProjectOverview project={record} activity={(activity.data ?? []) as ProjectActivity[]}
       review={review.data as ProjectReview | null} model={modelConfigured()} owner={owner} notice={notice}
       statusPanel={<ProjectStatusOverview project={record} blockers={blockers.error ? null : blockers.data ?? []} />} />
+    {workflowPanel}
+    <Link className="button secondary" href={`/projects/${id}/workflow`}>Workflow, contracts and billing</Link>
+    <Link className="button secondary" href={`/projects/${id}/client-viewer`}>Client viewer</Link>
     <Link className="button secondary" href={`/projects/${id}/promises`}>Client promises and due dates</Link>
     <Link className="button secondary" href={`/projects/${id}/time`}>Labour capture</Link>
     <Link className="text-link" href={`/projects/${id}/updates`}>Weekly client updates</Link>

@@ -1,6 +1,6 @@
 import { followupDueText, followupReasons, type Followup } from './followups.ts';
 import { formatPounds, growthChannels, isOpenStage, londonToday, type Opportunity } from './growth.ts';
-import { stages } from './project.ts';
+import { workflowForProjectType, workflowTemplate } from './project-workflow.ts';
 import { questionCategories, questionStatuses, type StudioQuestion } from './questions.ts';
 import type { EnquirySummary } from './studio.ts';
 
@@ -8,6 +8,7 @@ export interface CustomerProject {
   id: string;
   title: string;
   project_type: string;
+  workflow_key?: string | null;
   client_name: string | null;
   status: string;
   current_stage: number;
@@ -112,7 +113,8 @@ export function customerHref(name?: string | null, email?: string | null, previe
   return query ? `${base}${preview ? '&' : '?'}${query}` : base;
 }
 
-const stageLabel = (stage: number) => stages[stage]?.[0] ?? 'In progress';
+const stageLabel = (projectType: string, workflowKey: string | null | undefined, stage: number) =>
+  workflowTemplate(workflowForProjectType(projectType, workflowKey)).stages[stage]?.title ?? 'In progress';
 
 const projectLabel = (status: string) =>
   status === 'completed' ? 'Completed' : status === 'paused' ? 'Paused' : 'Active';
@@ -195,7 +197,7 @@ export function buildCustomerProfile(input: CustomerInput, today = londonToday()
       kind: 'project' as const,
       at: row.completed_on || row.updated_at || '',
       title: row.title,
-      detail: [row.project_type, stageLabel(row.current_stage), projectLabel(row.status)].filter(Boolean).join(' · '),
+      detail: [row.project_type, stageLabel(row.project_type, row.workflow_key, row.current_stage), projectLabel(row.status)].filter(Boolean).join(' · '),
       href: projectHref(row.id)
     })),
     ...questions.map((row) => ({
@@ -279,7 +281,7 @@ export function buildCustomerProfile(input: CustomerInput, today = londonToday()
           : activeProject
             ? {
               label: 'Open the project',
-              detail: `${activeProject.title} is ${projectLabel(activeProject.status).toLowerCase()} at ${stageLabel(activeProject.current_stage)}.`,
+              detail: `${activeProject.title} is ${projectLabel(activeProject.status).toLowerCase()} at ${stageLabel(activeProject.project_type, activeProject.workflow_key, activeProject.current_stage)}.`,
               href: projectHref(activeProject.id), tone: 'web'
             }
             : null;

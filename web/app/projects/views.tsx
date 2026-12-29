@@ -4,9 +4,10 @@ import { SectionTabs } from '../daybook/SectionTabs';
 import { enquiryIntakeFingerprint } from '../../lib/studio-operations';
 import { ArrowLeft, ArrowUpRight, Check, CircleAlert, ClipboardList, Compass, DraftingCompass, Hammer, Image as ImageIcon, KeyRound, MessageSquare, Pencil, Plus } from 'lucide-react';
 import {
-  fields, isDateField, isListField, projectQuestions, projectStatus, projectTypeFromEnquiry, projectTypes, showProjectDate, stages,
+  fields, isDateField, isListField, projectQuestions, projectStatus, projectTypeFromEnquiry, projectTypes, showProjectDate,
   type Field, type Project, type ProjectActivity, type ProjectReview
 } from '../../lib/project';
+import { workflowForProjectType, workflowKeys, workflowLabels, workflowTemplate } from '../../lib/project-workflow';
 import type { Enquiry } from '../../lib/studio';
 import type { TaskProjectPrefill } from '../../lib/task-project-facts';
 import { projectImageSrc } from '../../lib/project-image';
@@ -48,7 +49,7 @@ export function ProjectNotice({ notice }: { notice?: string }) {
   return notice && Object.hasOwn(notices, notice) ? <p role="status" className="notice">{notices[notice]}</p> : null;
 }
 
-type Summary = Pick<Project, 'id' | 'title' | 'project_type' | 'location' | 'current_stage' | 'status'
+type Summary = Pick<Project, 'id' | 'title' | 'project_type' | 'workflow_key' | 'location' | 'current_stage' | 'status'
   | 'progress' | 'client_name' | 'renders_url' | 'cover_image_path'>;
 
 const emptyProjects = <section className="panel project-carousel-panel" aria-labelledby="project-list">
@@ -64,7 +65,7 @@ export function ProjectIndex({ rows, preview, unavailable, notice, owner = true 
     title: project.title,
     projectType: project.project_type,
     location: project.location,
-    stage: stages[project.current_stage]?.[0] ?? 'In progress',
+    stage: workflowTemplate(workflowForProjectType(project.project_type, project.workflow_key)).stages[project.current_stage]?.title ?? 'In progress',
     status: project.status,
     progress: project.progress ?? 0,
     clientName: project.client_name,
@@ -97,6 +98,7 @@ export function NewProjectForm({ enquiry, model, notice, task }: {
   const fromTask = task ?? null;
   const initialType = fromTask?.prefill.project_type || projectTypeFromEnquiry(enquiry?.enquiry_type);
   const typeNeedsSelection = Boolean(enquiry && !fromTask && !initialType);
+  const initialWorkflow = workflowForProjectType(initialType || null, null);
   return <>
     <header className="page-heading"><div>
       <Link className="text-link project-return" href="/projects"><ArrowLeft size={15} aria-hidden /> Projects</Link>
@@ -136,12 +138,19 @@ export function NewProjectForm({ enquiry, model, notice, task }: {
             </select></label>
             {typeNeedsSelection && <p className="muted" id="project-type-source-hint">The enquiry does not specify one project type. Choose the correct type before saving.</p>}
           </div>
+          <div>
+            <label>Workflow<select name="workflow_key" defaultValue={initialWorkflow}>
+              {workflowKeys.map((key) => <option key={key} value={key}>{workflowLabels[key]}</option>)}
+            </select></label>
+            <p className="muted">The workflow sets the stages, milestones and billing groups for this project.</p>
+          </div>
           <label>Client<input name="client_name" maxLength={160} defaultValue={fromTask ? fromTask.prefill.client_name : enquiry?.contact_name ?? ''} /></label>
           <label>Client company<input name="client_company" maxLength={160} defaultValue={fromTask ? fromTask.prefill.client_company : enquiry?.company ?? ''} /></label>
           <label>Location<input name="location" maxLength={200} defaultValue={fromTask?.prefill.location ?? ''} placeholder="Town, postcode or full address" /></label>
         </div>
         <label>About the project<textarea name="description" maxLength={2000} rows={3} defaultValue={fromTask?.prefill.description ?? ''} /></label>
         <label>Brief<textarea name="source_brief" maxLength={8000} rows={7} defaultValue={fromTask ? fromTask.prefill.source_brief : enquiry?.brief?.slice(0, 8000) ?? ''} /></label>
+        <label className="checkbox"><input type="checkbox" name="pm_addon" value="yes" /> Add the project management add-on stage collection</label>
         <label>Project photo (optional)<input name="image" type="file" accept="image/jpeg,image/png,image/webp" /></label>
         <p className="muted">JPG, PNG or WebP, up to 8 MB. You can also add or change this photo later.</p>
         {model && <label className="checkbox"><input type="checkbox" name="ask_supervisor" value="yes" defaultChecked /> Ask Holly Daze to review this brief</label>}
@@ -165,14 +174,15 @@ function Panel({ title, children, id, aside }: {
 }
 
 function StagePipeline({ project, recordedOnly }: { project: Project; recordedOnly?: boolean }) {
+  const template = workflowTemplate(workflowForProjectType(project.project_type, project.workflow_key));
   return <ol className="stage-pipeline" aria-label={recordedOnly ? 'Design stages with the recorded stage marked' : 'Design stages'}>
-    {stages.map(([label, description], index) => {
+    {template.stages.map((entry, index) => {
       const state = recordedOnly ? recordedStageMarker(project.current_stage, index)
         : project.status === 'completed' || index < project.current_stage ? 'done' : index === project.current_stage ? 'current' : 'future';
-      const Icon = icons[index];
-      const stage = <><span className="stage-dot"><Icon aria-hidden size={16} /></span><span>{label}</span></>;
-      return <li key={label} data-stage={state} aria-current={state === 'current' ? 'step' : undefined} title={description}>
-        {index === 3 && project.renders_url
+      const Icon = icons[index % icons.length];
+      const stage = <><span className="stage-dot"><Icon aria-hidden size={16} /></span><span>{entry.title}</span></>;
+      return <li key={entry.key} data-stage={state} aria-current={state === 'current' ? 'step' : undefined} title={entry.summary}>
+        {entry.key.includes('concept') && project.renders_url
           ? <a href={project.renders_url} target="_blank" rel="noreferrer" aria-label="Open 3D renders">{stage}</a>
           : stage}
       </li>;
@@ -254,14 +264,13 @@ function EditProject({ project, open }: { project: Project; open: boolean }) {
         <label>Title<input name="title" defaultValue={project.title} maxLength={160} required /></label>
         <label>Project type<select defaultValue={project.project_type} name="project_type">{projectTypes.map((type) => <option key={type}>{type}</option>)}</select></label>
         <label>Status<select name="status" defaultValue={project.status}><option value="active">Active</option><option value="paused">Paused</option></select></label>
-        <label>Current stage<select name="current_stage" defaultValue={String(project.current_stage)}>
-          {stages.map(([title], index) => <option value={index} key={title}>{title}</option>)}
-        </select></label>
+        <input type="hidden" name="current_stage" value={project.current_stage} />
         <label>Progress (%)<input name="progress" type="number" min={0} max={100} defaultValue={project.progress} required /></label>
         <label>Open snags<input name="open_snags" type="number" min={0} max={10000} defaultValue={project.open_snags ?? ''} /></label>
         {(Object.keys(fields) as Field[]).filter((field) => field !== 'description').map((field) =>
           <label key={field}>{fields[field].label}<FactInput field={field} name={field} initial={project[field]} /></label>)}
       </div>
+      <p className="muted">Stages follow the project workflow. Open “Workflow, contracts and billing” to view stages, milestones and automatic bills.</p>
       <label>About the project<FactInput field="description" name="description" initial={project.description} /></label>
       <label>Original brief<textarea name="source_brief" rows={5} maxLength={8000} defaultValue={project.source_brief ?? ''} /></label>
       <label>3D renders link<input name="renders_url" type="url" maxLength={2048} defaultValue={project.renders_url ?? ''} /></label>
@@ -324,6 +333,7 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
 }) {
   const signed = project.signoff_status === 'signed';
   const photo = projectImageSrc(project);
+  const stageLabel = workflowTemplate(workflowForProjectType(project.project_type, project.workflow_key)).stages[project.current_stage]?.title;
   const facts = [
     ['Location', project.location || 'To confirm'],
     ['Budget', project.budget ? [project.budget, project.budget_label].filter(Boolean).join(' — ') : 'To confirm'],
@@ -334,7 +344,7 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
     <header className="page-heading project-head"><div>
       <Link className="text-link project-return" href={preview ? '/preview?view=projects' : '/projects'}><ArrowLeft size={15} aria-hidden /> Projects</Link>
       <p className="eyebrow">{project.project_type} · {project.status}</p>
-      <h1>{project.title}<span className="period" aria-hidden="true" /></h1><p>{[project.location, stages[project.current_stage]?.[0]].filter(Boolean).join(' · ')}</p>
+      <h1>{project.title}<span className="period" aria-hidden="true" /></h1><p>{[project.location, stageLabel].filter(Boolean).join(' · ')}</p>
     </div>{!preview && <Link className="button secondary" href={`/projects/${project.id}/operations`}>Survey and operations</Link>}</header>
     <ProjectNotice notice={notice} />
     {photo && <figure className="project-photo">

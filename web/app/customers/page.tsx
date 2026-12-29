@@ -242,7 +242,7 @@ export default async function CustomerPage({ searchParams }: {
 
   const [projects, questions, followups, leads, enquiries, outbox, inbound] = await Promise.all([
     db.from('studio_projects')
-      .select('id,title,project_type,client_name,status,current_stage,completed_on,updated_at')
+      .select('id,title,project_type,workflow_key,client_name,status,current_stage,completed_on,updated_at')
       .order('updated_at', { ascending: false }).limit(200),
     db.from('studio_questions')
       .select('id,question,public_question,asker_name,asker_email,source,category,status,answer,answered_at,reply_status,reply_sent_at,created_at,updated_at')

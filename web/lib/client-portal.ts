@@ -99,7 +99,7 @@ export function safePortal(value: unknown): ClientPortalData | null {
   if (!project || typeof project !== 'object' || Array.isArray(project)) return null;
   const p = project as Record<string, unknown>;
   const title = text(p.title, 160);
-  const stage = whole(p.current_stage, 0, 6);
+  const stage = whole(p.current_stage, 0, 31);
   const progress = whole(p.progress, 0, 100);
   const nextStep = optionalText(p.next_step, 300);
   const signoffRevision = whole(p.signoff_revision, 1, 2_147_483_647);

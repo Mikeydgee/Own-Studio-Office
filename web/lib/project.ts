@@ -40,6 +40,8 @@ export interface Project {
   client_company: string | null;
   team: string[];
   current_stage: number;
+  workflow_key?: string | null;
+  brief_summary?: string | null;
   progress: number;
   status: 'active' | 'paused' | 'completed';
   open_snags: number | null;

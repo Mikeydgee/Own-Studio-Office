@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { notFound } from 'next/navigation';
-import { stages } from '../../../lib/project';
+import { workflowTemplate } from '../../../lib/project-workflow';
 import { workerConfigured } from '../../../lib/config';
 import {
   canClientSign, isPortalToken, paymentLabel, portalDocumentPath, portalImagePath,
@@ -42,7 +42,7 @@ export default async function ClientStatus({ params, searchParams }: {
   const portal: ClientPortalData | null = safePortal(data.portal);
   if (!portal) notFound();
 
-  const stage = stages[portal.project.current_stage]?.[0] ?? 'In progress';
+  const stage = workflowTemplate('interior_design').stages[portal.project.current_stage]?.title ?? 'In progress';
   const message = typeof notice === 'string' ? portalNotices[notice] : undefined;
   const signed = portal.project.signoff_status === 'signed';
 

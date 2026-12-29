@@ -8,6 +8,8 @@ import { enquiryIntakeFingerprint } from '../../lib/studio-operations';
 import { systemClient } from '../../lib/supabase';
 import { modelConfigured } from '../../lib/config';
 import { fields, isField, projectTypes, projectValue, type Field, type Project } from '../../lib/project';
+import { isWorkflowKey, workflowForProjectType } from '../../lib/project-workflow';
+import { ensureProjectWorkflow } from '../../lib/project-workflow-server';
 import { hasProjectPhotoFile, removeProjectPhoto, storeProjectPhoto } from '../../lib/project-image-server';
 import { isEnquiryId, studioDate } from '../../lib/studio';
 import { londonTime } from '../../lib/studio-time';
@@ -27,6 +29,9 @@ export async function createProject(form: FormData) {
   const { db, uid } = await requireMember();
   const title = value(form, 'title');
   const project_type = value(form, 'project_type') as Project['project_type'];
+  const workflowRaw = value(form, 'workflow_key');
+  const workflow_key = isWorkflowKey(workflowRaw) ? workflowRaw : workflowForProjectType(project_type, null);
+  const pmAddon = form.get('pm_addon') === 'yes' && workflow_key !== 'project_management';
   const source_brief = value(form, 'source_brief') || null;
   const enquiryId = value(form, 'enquiry');
   const taskId = value(form, 'task');
@@ -37,7 +42,7 @@ export async function createProject(form: FormData) {
   const description = value(form, 'description') || null;
   const formUrl = (notice: string) => fromTask ? `/projects/new?task=${fromTask}&notice=${notice}`
     : isEnquiryId(enquiryId) ? `/projects/new?enquiry=${enquiryId}&notice=${notice}` : `/projects/new?notice=${notice}`;
-  if ((taskId && !fromTask) || !title || title.length > 160 || !projectTypes.includes(project_type) || (source_brief?.length ?? 0) > 8000
+  if ((taskId && !fromTask) || !title || title.length > 160 || !projectTypes.includes(project_type) || (workflowRaw && !isWorkflowKey(workflowRaw)) || (source_brief?.length ?? 0) > 8000
       || (client_name?.length ?? 0) > 160 || (client_company?.length ?? 0) > 160
       || (location?.length ?? 0) > 200 || (description?.length ?? 0) > 2000 || (enquiryId && !isEnquiryId(enquiryId))) {
     redirect(formUrl('invalid'));
@@ -66,6 +71,8 @@ export async function createProject(form: FormData) {
     if (error || !data) redirect(formUrl('failed'));
     id = data.id;
   }
+
+  await ensureProjectWorkflow(db, { id, project_type, workflow_key }, { pmAddon });
 
   let notice = 'created';
   if (source_brief && modelConfigured() && value(form, 'ask_supervisor') === 'yes') {
@@ -174,7 +181,7 @@ export async function saveProject(form: FormData) {
   const source_brief = value(form, 'source_brief') || null;
   const renders_url = value(form, 'renders_url') || null;
   const status = value(form, 'status');
-  const current_stage = boundedInt(value(form, 'current_stage'), 6);
+  const current_stage = boundedInt(value(form, 'current_stage'), 31);
   const progress = boundedInt(value(form, 'progress'), 100);
   const open_snags = boundedInt(value(form, 'open_snags'), 10000, true);
   if (!title || title.length > 160 || !projectTypes.includes(project_type) || (source_brief?.length ?? 0) > 8000 ||

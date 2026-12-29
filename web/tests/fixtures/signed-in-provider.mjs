@@ -1001,7 +1001,7 @@ export async function startProvider() {
         if (reviewBriefActive && filters.get('id') === `eq.${reviewBrief.projectId}`) rows = [reviewBriefProjectRow()];
         if (reviewBriefActive && !filters.has('id') && select.includes('renders_url') && select.includes('cover_image_path'))
           rows = [reviewBriefProjectRow()];
-        if (navigationActive && select.startsWith('id,title,project_type,location,current_stage,status')
+        if (navigationActive && select.startsWith('id,title,project_type,workflow_key,location,current_stage,status')
           && !select.includes('progress') && !filters.has('id')) rows = directoryEntries.slice(0,2).map(({project_id, project_title}) => ({
           id: project_id, title: project_title, project_type: 'Residential', location: 'Fixture address area',
           current_stage: 1, status: 'active'

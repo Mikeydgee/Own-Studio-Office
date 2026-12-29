@@ -13,11 +13,11 @@ export default async function Projects({ searchParams }: { searchParams: Promise
   const [{ data, error }, appointments] = await Promise.all([
     (async () => {
       const first = await db.from('studio_projects')
-        .select('id,title,project_type,location,current_stage,status,progress,client_name,cover_image_path,renders_url')
+        .select('id,title,project_type,workflow_key,location,current_stage,status,progress,client_name,cover_image_path,renders_url')
         .order('updated_at', { ascending: false }).limit(100);
       if (!first.error || first.error.code !== '42703') return first;
       return db.from('studio_projects')
-        .select('id,title,project_type,location,current_stage,status,progress,client_name,renders_url')
+        .select('id,title,project_type,workflow_key,location,current_stage,status,progress,client_name,renders_url')
         .order('updated_at', { ascending: false }).limit(100);
     })(),
     config ? upcomingStudioCalendar(config).catch(() => null) : null
