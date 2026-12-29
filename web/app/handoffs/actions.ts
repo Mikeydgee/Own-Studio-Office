@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
 import { validateHandoff } from '../../lib/handoffs';
@@ -50,5 +51,7 @@ export async function sendHandoff(_previous: HandoffFormState, form: FormData): 
   if (error || !created) {
     return { error: 'The handoff could not be queued. This task may already have an open handoff, or the chain may have reached its safety limit.' };
   }
+  revalidatePath('/handoffs');
+  revalidatePath('/');
   redirect(`/?task=${created}&notice=handoff-sent#review`);
 }
