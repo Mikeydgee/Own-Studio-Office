@@ -433,7 +433,10 @@ test('staff accept or decline one requested reschedule with a real calendar and 
       outcome: string; starts_at: string | Date | null; calendar_event_id: string | null;
       mail_queued: boolean; request_id: string | null;
     };
-    const slots = bookingSlots(new Date());
+    // The reschedule RPC accepts offered times inside 30 days. Use a window
+    // that always holds at least 19 slots after the 2-hour lead cut, even when
+    // the suite runs late in the day or near a weekend.
+    const slots = bookingSlots(new Date(), 20);
     assert.ok(slots.length >= 19, 'enough future booking slots');
     const token = {
       a: 'a'.repeat(64), b: 'b'.repeat(64), c: 'c'.repeat(64), d: 'd'.repeat(64),

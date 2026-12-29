@@ -1,14 +1,13 @@
 'use server';
 
-import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
 import {
   bookingCalendarAction, bookingEmailBody, bookingEmailSubject, bookingRescheduleEmailBody,
   bookingRescheduleEmailSubject, isBookingKind, type BookingEmailKind, type BookingRescheduleDecision
 } from '../../lib/booking';
-import { bookingManagePath } from '../../lib/booking-token';
-import { cancelBooking, confirmBooking, ensureBookingManageToken } from '../../lib/booking-workflow';
+import { bookingManageUrl } from '../../lib/booking-server';
+import { cancelBooking, confirmBooking } from '../../lib/booking-workflow';
 import { createBookingEvent, deleteBookingEvent, moveBookingEvent, repairBookingEvent } from '../../lib/calendar-booking';
 import { outboundProblem } from '../../lib/config';
 import { googleCalendarConfig } from '../../lib/google-calendar';
@@ -56,55 +55,20 @@ interface CalendarRepairResult {
 
 type StudioDb = ReturnType<typeof systemClient>;
 
-function configuredOrigin() {
-  const value = process.env.STUDIO_DESK_URL?.trim();
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin;
-  } catch {
-    // Fall back to the request headers.
-  }
-  return null;
+/** After a booking action the owner lands back on the updated booking and keeps their place. */
+function bookingResultPath(id: string, query: string) {
+  return `/bookings?booking=${encodeURIComponent(id)}&panel=details&${query}#booking-${encodeURIComponent(id)}`;
 }
 
-async function requestOrigin() {
-  const configured = configuredOrigin();
-  if (configured) return configured;
-  const values = await headers();
-  // A browser action carries the public page origin. The proxy host can be an
-  // internal address, so prefer the origin or referer before the host header.
-  for (const key of ['referer', 'origin']) {
-    const value = values.get(key);
-    if (!value) continue;
-    try {
-      const url = new URL(value);
-      if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin;
-    } catch {
-      // Try the next header.
-    }
-  }
-  const host = (values.get('x-forwarded-host') ?? values.get('host') ?? '').split(',')[0].trim().toLowerCase();
-  const proto = (values.get('x-forwarded-proto') ?? 'http').split(',')[0].trim().toLowerCase();
-  if (!/^[a-z0-9.-]+(?::\d+)?$/.test(host)) return null;
-  return `${proto === 'https' ? 'https' : 'http'}://${host}`;
-}
-
-async function confirmationManageUrl(booking: BookingRow) {
-  const origin = await requestOrigin();
-  if (!origin) return null;
-  const token = await ensureBookingManageToken(booking);
-  if (!token) return null;
-  const path = bookingManagePath(token);
-  return path ? `${origin}${path}` : null;
-}
+/** Email queueing only happens after the owner ticks the exact-message approval box. */
+const emailApproved = (form: FormData) => form.get('approve_email') === 'yes';
 
 async function queueBookingEmail(db: StudioDb, booking: BookingRow, kind: BookingEmailKind) {
   if (!isBookingKind(booking.kind) || outboundProblem()) return false;
   const subject = bookingEmailSubject({ kind: booking.kind, status: kind });
   let body: string;
   if (kind === 'confirmed') {
-    const manageUrl = await confirmationManageUrl(booking);
+    const manageUrl = await bookingManageUrl(booking);
     if (!manageUrl) return false;
     body = bookingEmailBody({
       name: booking.name, kind: booking.kind, starts_at: booking.starts_at, status: kind, manage_url: manageUrl
@@ -227,7 +191,7 @@ export async function repairBookingCalendarSync(form: FormData) {
     redirect('/bookings?notice=calendar-sync-record-failed');
   }
   const resultName = result.outcome === 'none' && claim.action === 'remove' ? 'removed' : result.outcome;
-  redirect(`/bookings?notice=calendar-repaired&result=${resultName}`);
+  redirect(bookingResultPath(id, `notice=calendar-repaired&result=${resultName}`));
 }
 
 export async function repairAllBookingCalendarSync() {
@@ -289,14 +253,19 @@ export async function updateBooking(form: FormData) {
   if (operation === 'cancel') {
     const result = await cancelBooking(booking);
     if (!result.ok) redirect('/bookings?notice=failed');
-    const emailQueued = await queueBookingEmail(sessionDb, { ...booking, status: 'cancelled' }, 'cancelled');
-    redirect(`/bookings?notice=cancelled&calendar=${calendarFlag(result.calendar)}&email=${emailQueued ? '1' : '0'}`);
+    const emailQueued = emailApproved(form)
+      ? await queueBookingEmail(sessionDb, { ...booking, status: 'cancelled' }, 'cancelled')
+      : false;
+    redirect(bookingResultPath(id, `notice=cancelled&calendar=${calendarFlag(result.calendar)}&email=${emailQueued ? '1' : '0'}`));
   }
 
   const result = await confirmBooking(booking);
   if (!result.ok) redirect('/bookings?notice=failed');
-  const emailQueued = await queueBookingEmail(sessionDb, { ...booking, status: 'confirmed' }, 'confirmed');
-  redirect(`/bookings?notice=confirmed&calendar=${result.event_id ? '1' : '0'}&email=${emailQueued ? '1' : '0'}`);
+  // Confirmation queues email only when the owner approved the previewed email.
+  const emailQueued = emailApproved(form)
+    ? await queueBookingEmail(sessionDb, { ...booking, status: 'confirmed' }, 'confirmed')
+    : false;
+  redirect(bookingResultPath(id, `notice=confirmed&calendar=${result.event_id ? '1' : '0'}&email=${emailQueued ? '1' : '0'}`));
 }
 
 export async function decideReschedule(form: FormData) {
@@ -319,11 +288,13 @@ export async function decideReschedule(form: FormData) {
   if (!isBookingKind(booking.kind)) redirect('/bookings?notice=invalid');
 
   const emailDecision: BookingRescheduleDecision = decision === 'accept' ? 'accepted' : 'declined';
-  const canMail = booking.reschedule_status === 'requested'
+  // A reschedule decision queues email only when the owner approved the previewed email.
+  const canMail = emailApproved(form)
+    && booking.reschedule_status === 'requested'
     && booking.requested_starts_at !== null
     && Date.parse(booking.requested_starts_at) === expected
     && outboundProblem() === null;
-  const manageUrl = canMail ? await confirmationManageUrl(booking) : null;
+  const manageUrl = canMail ? await bookingManageUrl(booking) : null;
   const queueMail = Boolean(canMail && manageUrl);
   const requestedAt = booking.requested_starts_at ?? new Date(expected).toISOString();
   const subject = queueMail
@@ -370,10 +341,10 @@ export async function decideReschedule(form: FormData) {
     await db.rpc('studio_booking_record_calendar_move', {
       p_booking: id, p_outcome: calendar, p_event_id: movedEventId
     });
-    redirect(`/bookings?notice=reschedule-accepted&calendar=${calendar}&email=${result.mail_queued ? '1' : '0'}`);
+    redirect(bookingResultPath(id, `notice=reschedule-accepted&calendar=${calendar}&email=${result.mail_queued ? '1' : '0'}`));
   }
   if (result.outcome === 'declined') {
-    redirect(`/bookings?notice=reschedule-declined&email=${result.mail_queued ? '1' : '0'}`);
+    redirect(bookingResultPath(id, `notice=reschedule-declined&email=${result.mail_queued ? '1' : '0'}`));
   }
 
   const notices: Record<string, string> = {
