@@ -18,3 +18,8 @@ export const workNotices: Record<string, string> = {
   'internal-sent': 'Internal message sent to the chat with Robin Banks.',
   waiting: 'This task is waiting on Robin Banks. Answer the question before sending email.'
 };
+
+/** Notices that report a blocked or failed action. The rest confirm a saved change. */
+export const workAlertNotices = new Set([
+  'approval-stale', 'approval-blocked', 'duplicate', 'failed', 'denied', 'invalid', 'question-continue-refused', 'waiting'
+]);

@@ -141,7 +141,7 @@ export default async function StudioAiPage({ searchParams }: {
         </form>
         {previewError && <p role="alert" className="notice">{previewError}</p>}
         {preview && <div className="stack">
-          <p className={preview.ok ? 'security-notice' : 'notice'} role="status">
+          <p className={preview.ok ? 'security-notice' : 'notice'} role={preview.ok ? 'status' : 'alert'}>
             {preview.ok ? `Approved context ready for ${preview.purpose}. ${preview.approvedFields.length} field(s), ${Object.keys(preview.tokens).length} token(s).` : `Blocked: ${preview.blockedReasons.join(', ')}`}
           </p>
           {preview.ok && <pre className="code-block">{JSON.stringify(preview.context, null, 2)}</pre>}

@@ -24,6 +24,8 @@ const notices: Record<string, string> = {
   denied: 'Only the studio owner can approve documents.'
 };
 
+const alertNotices = new Set(['invalid', 'failed', 'denied', 'waiting']);
+
 function WriterDraftCard({ draft }: { draft: WriterDraft }) {
   const body = draft.draft_sections?.draft || draft.result || '';
   return <article className="panel integration">
@@ -63,7 +65,7 @@ export function KnowledgeView({ documents, revisions, drafts, owner, viewer, not
       <BookOpen size={22} strokeWidth={1.5} aria-hidden />
     </header>
     <SectionTabs section="studio" active="knowledge" owner={owner} />
-    {notice && Object.hasOwn(notices, notice) && <p role="status" className="notice">{notices[notice]}</p>}
+    {notice && Object.hasOwn(notices, notice) && <p role={alertNotices.has(notice) ? 'alert' : 'status'} className="notice">{notices[notice]}</p>}
     {unavailable && <p role="alert" className="notice">Knowledge could not be loaded. Refresh to try again.</p>}
 
     <section className="panel" aria-labelledby="knowledge-rule">

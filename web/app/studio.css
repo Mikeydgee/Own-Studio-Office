@@ -122,7 +122,10 @@ h3{font-size:1.55rem}
 .work-form form{padding:0 22px 22px}
 .stack label.checkbox{display:flex;align-items:center;gap:8px}
 .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
-.notice{padding:12px 15px;border-left:3px solid var(--clay);background:var(--blush);margin-bottom:16px;overflow-wrap:anywhere}
+.notice{padding:12px 15px;border-left:3px solid var(--stone);background:var(--linen);margin-bottom:16px;overflow-wrap:anywhere}
+.notice[role='status']{border-left-color:#7c9a72;background:#eef2e8;color:#3a4e36}
+.notice[role='alert']{border-left-color:var(--clay);background:var(--blush)}
+.notice.notice--quiet{border-left-color:var(--stone);background:var(--linen);color:inherit}
 .enquiry-row{display:grid;grid-template-columns:1fr 1.15fr 1fr auto;gap:12px;align-items:center;padding:13px 22px;min-height:72px}
 .enquiry-list{border-top:1px solid var(--rule)}
 .enquiry-row:hover{background:var(--plaster)}
@@ -268,8 +271,9 @@ h3{font-size:1.55rem}
   .webhook-headers div{grid-template-columns:1fr}
 }
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.page-loader{position:fixed;inset:0;z-index:100;display:grid;place-items:center;min-height:100vh;min-height:100dvh;padding:24px;background:rgba(0,0,0,.24);-webkit-backdrop-filter:blur(4px) saturate(.95);backdrop-filter:blur(4px) saturate(.95);animation:page-loader-fade-in .35s ease-out both}
-.page-loader picture{display:block;width:192px;max-width:100%}
+/* The page behind the loader stays sharp and keeps its full colour. */
+.page-loader{position:fixed;inset:0;z-index:100;display:grid;place-items:center;min-height:100vh;min-height:100dvh;padding:24px;background:transparent;cursor:progress;animation:page-loader-fade-in .35s ease-out both}
+.page-loader picture{display:block;width:128px;max-width:100%;padding:18px;background:var(--paper);border:1px solid var(--stone);border-radius:16px;box-shadow:0 16px 40px rgba(28,26,22,.22)}
 .page-loader img{display:block;width:100%;height:auto}
 @keyframes page-loader-fade-in{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.page-loader{animation:none}}

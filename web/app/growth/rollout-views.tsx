@@ -145,7 +145,7 @@ export function ResultsView({ month, result, campaigns, notice, code }: {
           <div className="growth-figure"><dt>Spend</dt><dd>{formatPence(result.totals.spendPence)}</dd></div>
           <div className="growth-figure"><dt>Cost per acquisition</dt><dd>{formatPence(result.totals.costPerAcquisitionPence)}</dd></div>
         </dl>
-        {result.incomplete && <p className="notice" role="status">Some source feeds are incomplete; affected figures are marked unavailable.</p>}
+        {result.incomplete && <p className="notice notice--quiet" role="status">Some source feeds are incomplete; affected figures are marked unavailable.</p>}
         <div style={{ overflowX: 'auto' }}><table>
           <thead><tr><th>Rank</th><th>Channel</th><th>Leads</th><th>Qualified</th><th>Consultations</th><th>Acquired</th><th>Accepted fees</th><th>Spend</th><th>CPA</th><th>Ranking</th></tr></thead>
           <tbody>{result.channels.map((row) => <tr key={row.channel}>

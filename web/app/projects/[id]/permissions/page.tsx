@@ -110,7 +110,7 @@ export default async function ProjectPermissionsPage({ params, searchParams }: {
         </div>
         <button className="button secondary">Check permission</button>
       </form>
-      {check && <p className={check.allowed ? 'security-notice' : 'notice'} role="status">
+      {check && <p className={check.allowed ? 'security-notice' : 'notice'} role={check.allowed ? 'status' : 'alert'}>
         {check.allowed ? `Allowed (${check.basis ?? 'exact'}) until ${check.allowedUntil ?? '—'} · grant ${check.grantRef ?? '—'}` : `Denied: ${check.code} — ${check.reason}`}
       </p>}
     </section>

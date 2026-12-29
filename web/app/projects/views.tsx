@@ -13,6 +13,7 @@ import type { TaskProjectPrefill } from '../../lib/task-project-facts';
 import { projectImageSrc } from '../../lib/project-image';
 import { recordedStageMarker } from './project-context-data';
 import { ProjectCarousel, type ProjectCardItem } from './project-carousel';
+import { ProjectPhotoInput } from './project-photo-input';
 import { answerProjectQuestion, createProject, projectSignoff, queueProjectReview, reviewProjectDraft, saveProject, saveProjectImage } from './actions';
 
 const icons = [Compass, Pencil, DraftingCompass, ImageIcon, Check, Hammer, KeyRound];
@@ -45,8 +46,14 @@ const notices: Record<string, string> = {
   owner: 'A studio owner can answer these questions.'
 };
 
+const alertNotices = new Set([
+  'photo-invalid', 'photo-failed', 'queue-failed', 'signoff-blocked', 'changed', 'invalid', 'failed',
+  'source', 'task-missing', 'source-changed', 'intake-held', 'model', 'owner'
+]);
+
 export function ProjectNotice({ notice }: { notice?: string }) {
-  return notice && Object.hasOwn(notices, notice) ? <p role="status" className="notice">{notices[notice]}</p> : null;
+  if (!notice || !Object.hasOwn(notices, notice)) return null;
+  return <p role={alertNotices.has(notice) ? 'alert' : 'status'} className="notice">{notices[notice]}</p>;
 }
 
 type Summary = Pick<Project, 'id' | 'title' | 'project_type' | 'workflow_key' | 'location' | 'current_stage' | 'status'
@@ -151,8 +158,8 @@ export function NewProjectForm({ enquiry, model, notice, task }: {
         <label>About the project<textarea name="description" maxLength={2000} rows={3} defaultValue={fromTask?.prefill.description ?? ''} /></label>
         <label>Brief<textarea name="source_brief" maxLength={8000} rows={7} defaultValue={fromTask ? fromTask.prefill.source_brief : enquiry?.brief?.slice(0, 8000) ?? ''} /></label>
         <label className="checkbox"><input type="checkbox" name="pm_addon" value="yes" /> Add the project management add-on stage collection</label>
-        <label>Project photo (optional)<input name="image" type="file" accept="image/jpeg,image/png,image/webp" /></label>
-        <p className="muted">JPG, PNG or WebP, up to 8 MB. You can also add or change this photo later.</p>
+        <ProjectPhotoInput label="Project photo (optional)" />
+        <p className="muted">JPG, PNG or WebP, up to 8 MB. Crop it to 16:10 to fit project cards, Today and the project page. You can also add or change this photo later.</p>
         {model && <label className="checkbox"><input type="checkbox" name="ask_supervisor" value="yes" defaultChecked /> Ask Holly Daze to review this brief</label>}
         <button className="button">{fromTask ? 'Create project record' : 'Create project'}</button>
       </form>
@@ -241,14 +248,14 @@ function EditProject({ project, open }: { project: Project; open: boolean }) {
     <div className="project-photo-edit">
       <div>
         <h3>Project photo</h3>
-        <p className="muted">Shown on Today, in the project picker and at the top of this page. JPG, PNG or WebP, up to 8 MB.</p>
+        <p className="muted">Shown on Today, in the project picker and at the top of this page. Crop it to 16:10 (1600 × 1000 pixels). JPG, PNG or WebP, up to 8 MB.</p>
       </div>
       {currentPhoto && <figure className="project-photo-preview"><img src={currentPhoto} alt={`${project.title} current photo`} /></figure>}
       <div className="project-photo-actions">
         <form action={saveProjectImage} className="project-photo-upload">
           <HiddenProject project={project} />
           <input type="hidden" name="intent" value="upload" />
-          <label>Choose a photo<input name="image" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
+          <ProjectPhotoInput label="Choose a photo" required />
           <button className="button">{currentPhoto ? 'Replace photo' : 'Upload photo'}</button>
         </form>
         {project.cover_image_path && <form action={saveProjectImage}>

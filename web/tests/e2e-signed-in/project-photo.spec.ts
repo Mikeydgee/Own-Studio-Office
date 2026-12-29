@@ -40,12 +40,17 @@ test('owner uploads a project photo and sees it on Today, Projects cards and the
   const photoForm = page.locator('.project-photo-upload');
   const image = await readFile(new URL('../../public/daybook/garden-room.jpg', import.meta.url));
   await photoForm.getByLabel('Choose a photo').setInputFiles({ name: 'blue-room.jpg', mimeType: 'image/jpeg', buffer: image });
+  await expect(photoForm.getByRole('group', { name: /^Crop photo/ })).toBeVisible();
+  await photoForm.getByRole('slider', { name: 'Zoom' }).fill('1.2');
+  await photoForm.getByRole('button', { name: 'Apply crop' }).click();
+  await expect(photoForm.getByAltText('Cropped project photo preview')).toBeVisible();
   await photoForm.getByRole('button', { name: 'Upload photo' }).click();
   await expect(page).toHaveURL(fixture.appOrigin + `/projects/${fixture.projectId}?notice=photo-saved#edit-project`, { timeout: 20_000 });
   await expect(page.getByRole('status').filter({ hasText: 'Project photo updated.' })).toBeVisible();
   const hero = page.locator('.project-photo img');
   await expect(hero).toBeVisible();
-  await expect.poll(() => hero.evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(() => hero.evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBe(1600);
+  await expect.poll(() => hero.evaluate((node) => (node as HTMLImageElement).naturalHeight)).toBe(1000);
   const fullSize = page.locator('.project-photo a');
   await expect(fullSize).toHaveText(/View full size/);
   await expect(fullSize).toHaveAttribute('href', new RegExp(`^/api/projects/${fixture.projectId}/photo\\?v=`));

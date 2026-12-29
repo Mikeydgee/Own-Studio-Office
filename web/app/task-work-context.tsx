@@ -26,7 +26,7 @@ export async function TaskWorkContext({ taskId, model, hasMail, activeMail, wait
       <Link className="text-link" href={`/projects/${scope.projectId}/design-context`}>{pack?.project?.title ?? 'Project'}</Link>
       {pack?.room && <> · {pack.room}</>}
     </p>}
-    {row.context_criteria_needs_redraft && <div className="notice" role="status">
+    {row.context_criteria_needs_redraft && <div className="notice notice--quiet" role="status">
       <p>The goal or done criteria changed. The previous draft cannot be approved or retried.</p>
       {hasMail ? <p>The existing email stays in history. Start a fresh task for corrected copy.</p>
         : waiting ? <p>Answer the open question before re-drafting.</p>
@@ -48,7 +48,7 @@ export async function TaskWorkContext({ taskId, model, hasMail, activeMail, wait
       <div><dt>Done when</dt><dd>{row.done_when || 'Not set'}</dd></div>
     </dl>}
     {scope && <>
-      {(check?.error || pack?.available === false) && <p className="notice" role="status">Project evidence could not be checked in full.</p>}
+      {(check?.error || pack?.available === false) && <p className="notice notice--quiet" role="status">Project evidence could not be checked in full.</p>}
       {stale && <div className="notice">
         <p>This draft needs rechecking before approval. Its measurement source changed or could not be checked.</p>
         {model && !hasMail && !waiting && !row.context_criteria_needs_redraft && row.context_project_id && row.status === 'review' &&

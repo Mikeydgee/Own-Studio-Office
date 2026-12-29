@@ -19,6 +19,8 @@ const notices: Record<string, string> = {
   denied: 'Only the studio owner can approve templates.'
 };
 
+const alertNotices = new Set(['invalid', 'failed', 'denied']);
+
 function TemplateForm({ template, subject = '', body = '' }: {
   template?: EmailTemplateRecord; subject?: string; body?: string;
 }) {
@@ -57,7 +59,7 @@ export function TemplatesView({ templates, revisions, owner, viewer, notice, una
       <Mail size={22} strokeWidth={1.5} aria-hidden />
     </header>
     <SectionTabs section="studio" active="templates" owner={owner} />
-    {notice && Object.hasOwn(notices, notice) && <p role="status" className="notice">{notices[notice]}</p>}
+    {notice && Object.hasOwn(notices, notice) && <p role={alertNotices.has(notice) ? 'alert' : 'status'} className="notice">{notices[notice]}</p>}
     {unavailable && <p role="alert" className="notice">Templates could not be loaded. Refresh to try again.</p>}
 
     <section className="panel" aria-labelledby="templates-rule">

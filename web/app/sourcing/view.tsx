@@ -152,7 +152,7 @@ export function SourcingView({ projects, items, decisions, links, owner, notice,
     {unavailable && <p className="notice" role="alert">Some procurement records could not be loaded. Refresh to try again.</p>}
     {notice && notices[notice] && <p className="notice" role={goodNotice(notice) ? 'status' : 'alert'}>{notices[notice]}</p>}
 
-    {scoped && scoped.links === null && <p className="notice" role="status">Share status could not be checked.</p>}
+    {scoped && scoped.links === null && <p className="notice notice--quiet" role="status">Share status could not be checked.</p>}
     {pageOnly && !scheduleUnavailable && <p className="muted">Summary and buying view cover only items on this page.</p>}
     {!scheduleUnavailable && <section className={styles.summary} aria-label={pageOnly ? 'Current page procurement summary' : 'Procurement summary'}>
       <div><small>Open items</small><strong>{summary.open}</strong></div>
@@ -164,7 +164,7 @@ export function SourcingView({ projects, items, decisions, links, owner, notice,
     <section className="panel" id="add">
       <AddSourcingForm projects={projects} decisions={decisions} defaultProject={defaultProject} startOpen={!activeItems.length && !scheduleUnavailable} />
     </section>
-    {scoped?.decisionOptionsUnavailable && <p className="notice" role="status">New decision choices could not be checked. Existing links are not removed.</p>}
+    {scoped?.decisionOptionsUnavailable && <p className="notice notice--quiet" role="status">New decision choices could not be checked. Existing links are not removed.</p>}
     {scoped?.decisionsPartial && <p className="muted">The picker shows recent eligible decisions and eligible links from this page. Older choices may not appear.</p>}
 
     {boards.length === 0
@@ -198,7 +198,7 @@ export function SourcingView({ projects, items, decisions, links, owner, notice,
       {scoped.active.hasNext && <Link className="text-link" prefetch={false}
         href={procurementPageHref(scoped.project.id, scoped.active.page + 1, scoped.voided?.page ?? 1, 'project')}>Next page</Link>}
     </nav>}
-    {scoped?.active.limited && <p className="notice" role="status">More project items exist beyond the browsing limit.</p>}
+    {scoped?.active.limited && <p className="notice notice--quiet" role="status">More project items exist beyond the browsing limit.</p>}
 
     {groups.length > 0 && <section className="panel" id="buying">
       <div className="panel-heading">
@@ -229,7 +229,7 @@ export function SourcingView({ projects, items, decisions, links, owner, notice,
       </div>
     </section>}
 
-    {owner && scoped?.voided?.rows === null && <p className="notice" role="status">Voided item records could not be loaded.</p>}
+    {owner && scoped?.voided?.rows === null && <p className="notice notice--quiet" role="status">Voided item records could not be loaded.</p>}
     {owner && (voidedItems.length > 0 || Boolean(scoped?.voided && scoped.voided.page > 1)) &&
     <details className={`panel ${styles.voided}`} id="voided" open={scoped?.voidedExpanded}>
       <summary>Voided items ({voidedItems.length}{scoped?.voided && (scoped.voided.hasNext || scoped.voided.page > 1 || scoped.voided.limited) ? ' on this page' : ''})</summary>
@@ -248,7 +248,7 @@ export function SourcingView({ projects, items, decisions, links, owner, notice,
             {scoped.voided.hasNext && <Link className="text-link" prefetch={false}
               href={procurementPageHref(scoped.project.id, scoped.active.page, scoped.voided.page + 1, 'voided')}>Next voided page</Link>}
           </nav>}
-        {scoped?.voided?.limited && <p className="notice" role="status">More voided items exist beyond the browsing limit.</p>}
+        {scoped?.voided?.limited && <p className="notice notice--quiet" role="status">More voided items exist beyond the browsing limit.</p>}
       </div>
     </details>}
   </>;

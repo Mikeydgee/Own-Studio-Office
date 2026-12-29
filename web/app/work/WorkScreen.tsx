@@ -12,7 +12,7 @@ import { SectionTabs } from '../daybook/SectionTabs';
 import { TaskReview } from '../task-review';
 import { WorkForm } from '../work-form';
 import { loadTaskReviewData, TASK_FULL_SELECT } from './review-data';
-import { workNotices } from './notices';
+import { workAlertNotices, workNotices } from './notices';
 
 type Query = Record<string, string | string[] | undefined>;
 
@@ -95,7 +95,7 @@ export async function WorkScreen({ params }: { params: Query }) {
   };
   const backLabel = filter !== 'all' || agent || page > 1 ? 'Back to filtered queue' : 'Back to Work';
   const feedback = <>
-    {get('notice') && workNotices[get('notice')!] && <p role="status" className="db-notice">{workNotices[get('notice')!]}</p>}
+    {get('notice') && workNotices[get('notice')!] && <p role={workAlertNotices.has(get('notice')!) ? 'alert' : 'status'} className="db-notice">{workNotices[get('notice')!]}</p>}
     {get('mail') && mailRetryNotices[get('mail')!] && <p role={mailRetryNoticeOk(get('mail')!) ? 'status' : 'alert'} className="db-notice">{mailRetryNotices[get('mail')!]}</p>}
     {unavailable && <p role="alert" className="db-notice db-notice--alert">Some studio records could not be loaded. Refresh to try again.</p>}
   </>;

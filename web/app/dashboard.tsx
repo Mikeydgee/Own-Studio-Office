@@ -38,6 +38,10 @@ const notices: Record<string, string> = {
   waiting: 'This task is waiting on Robin Banks. Answer the question before sending email.'
 };
 
+const alertNotices = new Set([
+  'approval-stale', 'approval-blocked', 'duplicate', 'failed', 'denied', 'invalid', 'question-continue-refused', 'waiting'
+]);
+
 
 export interface DashboardParams {
   task?: string;
@@ -83,7 +87,7 @@ export function Dashboard({ tasks, complete = [], mail, params, owner, model, ou
     return `${root}?${query.toString()}${hash}`;
   };
   const feedback = <>
-    {params.notice && Object.hasOwn(notices, params.notice) && <p role="status" className="notice">{notices[params.notice]}</p>}
+    {params.notice && Object.hasOwn(notices, params.notice) && <p role={alertNotices.has(params.notice) ? 'alert' : 'status'} className="notice">{notices[params.notice]}</p>}
     {params.mail && mailRetryNotices[params.mail] && <p role={mailRetryNoticeOk(params.mail) ? 'status' : 'alert'} className="notice">{mailRetryNotices[params.mail]}</p>}
     {unavailable && <p role="alert" className="notice">Studio records could not be loaded. Refresh to try again.</p>}
   </>;

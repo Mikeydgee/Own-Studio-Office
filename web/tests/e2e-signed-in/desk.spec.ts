@@ -197,7 +197,7 @@ test.describe('signed-in mobile navigation', () => {
     await expect(page).toHaveURL(/\?notice=denied$/);
     await expect(main.getByRole('heading', { level: 1, name: 'Work', exact: true })).toBeVisible();
     await expect(main.getByRole('heading', { name: 'Clients', exact: true })).toHaveCount(0);
-    await expect(main.getByRole('status')).toHaveText('This action requires the studio owner and a configured integration.');
+    await expect(main.getByRole('alert').filter({ hasText: 'This action requires the studio owner and a configured integration.' })).toBeVisible();
     await page.goto('/brief');
     await expect(page).toHaveURL(/\?notice=denied$/);
     await expect(main.getByRole('heading', { level: 1, name: 'Work', exact: true })).toBeVisible();

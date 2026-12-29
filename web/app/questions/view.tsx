@@ -21,9 +21,11 @@ const notices: Record<string, string> = {
   failed: 'That change could not be saved. Refresh and try again.'
 };
 
+const alertNotices = new Set(['invalid', 'failed']);
+
 function Notice({ notice, sample }: { notice?: string; sample?: boolean }) {
   if (!notice || !Object.hasOwn(notices, notice)) return null;
-  return <p role="status" className="notice question-notice">
+  return <p role={alertNotices.has(notice) ? 'alert' : 'status'} className="notice question-notice">
     {notices[notice]}{sample && notice === 'emailed' ? ' In the sample workspace, no real email leaves the Desk.' : ''}
   </p>;
 }

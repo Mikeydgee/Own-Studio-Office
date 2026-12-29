@@ -18,6 +18,7 @@ const scopeNotices: Record<string, string> = {
   invalid: 'Check the scope signal fields.',
   failed: 'The scope signal could not be saved.'
 };
+const scopeAlertNotices = new Set(['disabled', 'denied', 'invalid', 'failed']);
 const pageSize = 30;
 
 type Row = {
@@ -76,7 +77,7 @@ export default async function DecisionsPage({ searchParams }: { searchParams: Pr
     </section>
     {scopeEnabled && <section className="panel" aria-label="Scope signals">
       <div className="panel-heading"><h2>Scope signals</h2><span className="status">{scopeSignals.length}</span></div>
-      {notice && scopeNotices[notice] && <p className="notice" role="status">{scopeNotices[notice]}</p>}
+      {notice && scopeNotices[notice] && <p className="notice" role={scopeAlertNotices.has(notice) ? 'alert' : 'status'}>{scopeNotices[notice]}</p>}
       {scopeResult?.error ? <p role="alert">Scope signals are unavailable.</p> : null}
       {scopeSignals.length === 0 ? <p className="empty">No scope signals are recorded.</p>
         : <ul className="enquiry-list">{scopeSignals.map((signal) => <li key={String(signal.id)}>

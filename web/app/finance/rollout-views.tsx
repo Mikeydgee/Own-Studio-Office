@@ -207,7 +207,7 @@ export function CollectionsView({ cases, invoices, today, notice }: {
         <span className="status" data-status={review?.action === 'send' ? 'review' : review?.action === 'complete' ? 'done' : undefined}>{review?.action ?? collectionCase.status}</span>
       </div>
       <p className="muted">Case status {collectionCase.status} · balance version {collectionCase.balance_version} · due {invoice?.due_on ?? '—'} · next {review?.nextDate ?? '—'}</p>
-      {review?.reason && <p className="notice" role="status">Review: {review.reason}{review.ownerIntervention ? ' · owner intervention required' : ''}</p>}
+      {review?.reason && <p className="notice notice--quiet" role="status">Review: {review.reason}{review.ownerIntervention ? ' · owner intervention required' : ''}</p>}
       {review?.draft && <details><summary>Draft reminder ({review.draft.checkpoint} days)</summary>
         <p><strong>{review.draft.subject}</strong></p><pre style={{ whiteSpace: 'pre-wrap' }}>{review.draft.body}</pre>
         <p className="muted">No new bank details and no penalty. Recipient: {review.draft.recipient}</p>

@@ -39,6 +39,8 @@ const scopeNotices: Record<string, string> = {
   failed: 'The scope record could not be saved.'
 };
 
+const scopeAlertNotices = new Set(['baseline-conflict', 'baseline-required', 'disabled', 'denied', 'invalid', 'failed']);
+
 const decisionDetails = `id,title,detail,kind,needed_by,blocks_work,cost_impact_pence,programme_days,status,
   outcome_evidence,outcome_on,version,drawing:studio_drawing_issues!studio_decision_project_drawing(id,drawing_ref,revision,voided_at)`;
 
@@ -216,7 +218,7 @@ export default async function ProjectDetail({ params, searchParams }: {
     {scopeEnabled && <section className="panel" id="scope">
       <div className="panel-heading"><h2>Agreed scope and change signals</h2>
         <span className="status">{scopeBaseline ? `Baseline v${String(scopeBaseline.version)}` : 'No baseline'}</span></div>
-      {notice && scopeNotices[notice] && <p className="notice" role="status">{scopeNotices[notice]}</p>}
+      {notice && scopeNotices[notice] && <p className="notice" role={scopeAlertNotices.has(notice) ? 'alert' : 'status'}>{scopeNotices[notice]}</p>}
       {scopeBaselineResult?.error || scopeSignalsResult?.error ? <p role="alert">Scope records are unavailable.</p> : null}
       {scopeBaseline ? <div className="stack">
         <p>Locked baseline v{String(scopeBaseline.version)} · quote {String(scopeBaseline.quote_ref ?? '—')} · {scopeBaseline.locked_at ? 'locked' : 'not locked'}.</p>

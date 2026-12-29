@@ -56,7 +56,7 @@ export function WebhookSettings({ endpoints, attempts, deliveries, unavailable, 
     </header>
 
     {unavailable && <p className="notice" role="alert">Webhooks are unavailable. Apply migrations through <code>20261212390000_webhook_retry.sql</code> and refresh.</p>}
-    {!baseUrlConfigured && <p className="notice" role="status">No public Desk base URL is set. Webhook delivery does not need one; payloads carry booking data only.</p>}
+    {!baseUrlConfigured && <p className="notice notice--quiet" role="status">No public Desk base URL is set. Webhook delivery does not need one; payloads carry booking data only.</p>}
     {replayState.message && <p role={replayState.status === 'error' ? 'alert' : 'status'} className={replayState.status === 'error' ? 'notice' : 'muted'}>
       {replayState.message}
     </p>}

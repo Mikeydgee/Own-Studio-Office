@@ -43,6 +43,10 @@ const messages: Record<string, string> = {
   'grant-invalid': 'Access was not granted. Check the client email and use a future expiry within one year. An existing account must have a verified email and must not be a studio member.'
 };
 
+const alertMessages = new Set([
+  'grant-unpublished', 'invalid', 'estimate-invalid', 'trace-invalid', 'handover-invalid', 'grant-invalid'
+]);
+
 function MilestoneForm({ project, item }: { project: string; item?: ClientMilestone }) {
   return <form className="stack" action={saveClientMilestone}>
     <input type="hidden" name="project" value={project} />
@@ -85,7 +89,7 @@ export default async function ClientViewerAdmin({ params, searchParams }: {
     <Link className="text-link" href={`/projects/${id}`}>Back to project</Link>
     <h1>Client Viewer<span className="period" aria-hidden="true" /></h1>
     <p>Share only what the client should see. Internal project fields are never copied to this page.</p>
-    {status && messages[status] && <p role="status" className="notice">{messages[status]}</p>}
+    {status && messages[status] && <p role={alertMessages.has(status) ? 'alert' : 'status'} className="notice">{messages[status]}</p>}
     <section className="panel" aria-labelledby="viewer-summary">
       <h2 id="viewer-summary">Client-facing summary</h2>
       <p>{view.published ? 'Published to named project members' : 'Not published'}</p>

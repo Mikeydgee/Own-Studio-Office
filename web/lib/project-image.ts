@@ -1,6 +1,8 @@
 /** Shared rules for a project's uploaded photo. No server imports here. */
 
 export const projectPhotoLimit = 8 * 1024 * 1024;
+export const projectPhotoCropWidth = 1600;
+export const projectPhotoCropHeight = 1000;
 export const projectPhotoTypes = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export type ProjectPhotoType = typeof projectPhotoTypes[number];
 
