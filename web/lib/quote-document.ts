@@ -52,6 +52,17 @@ export interface QuoteDocumentRecord {
   delivery_event_at?: string | null;
 }
 
+/** The newest stored version, by version number rather than list order. */
+export function newestQuoteDocument<T extends { version: number }>(rows: T[]): T | null {
+  return rows.reduce<T | null>((latest, row) => (!latest || row.version > latest.version ? row : latest), null);
+}
+
+/** Format a stored pence amount for the pounds input, for example 240000 becomes "2400". */
+export function quoteAmountInput(pence: number | null | undefined) {
+  if (pence === null || pence === undefined) return '';
+  return (pence / 100).toFixed(pence % 100 ? 2 : 0);
+}
+
 /** A quote is valid for 30 days from the day it is sent. */
 export const defaultValidUntil = (sentOn: string) => shiftDate(sentOn.slice(0, 10), quoteValidityDays);
 
