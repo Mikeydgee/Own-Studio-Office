@@ -3,7 +3,7 @@ import { modelConfigured } from '../../../lib/config';
 import { getEnquiry } from '../../../lib/enquiries';
 import { isEnquiryId } from '../../../lib/studio';
 import { Shell } from '../../shell';
-import { NewProjectForm } from '../views';
+import { NewProjectForm } from '../new-project-form';
 
 export const dynamic = 'force-dynamic';
 

@@ -194,3 +194,70 @@ export const portalNotices: Record<string, string> = {
 };
 
 export const portalNoticeIsError = (code: string | undefined) => code === 'invalid';
+
+export interface ClientLinkPreview {
+  title: string;
+  stage: string;
+  progress: number;
+  nextStep: string | null;
+  payment: string;
+  signoff: string;
+  updates: { title: string; note: string; date: string; hasPhoto: boolean }[];
+  decisions: { title: string; detail: string; neededBy: string | null }[];
+}
+
+const previewDate = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/London'
+});
+
+/**
+ * Exactly what the client link shows, built only from client-designated fields.
+ * Hidden updates, hidden or closed decisions, internal notes, costs, supplier
+ * data and staff-only fields are dropped here before any preview renders.
+ */
+export function clientLinkPreview(input: {
+  project: {
+    title: string; current_stage: number; progress: number;
+    payment_status: unknown; signoff_status: 'pending' | 'signed' | null;
+  };
+  stageLabels: readonly string[];
+  nextStep: string | null | undefined;
+  updates: { id?: string; title: string; note: string; image_url: string | null; visible: boolean; created_at: string }[];
+  decisions: { id?: string; title: string; detail?: string | null; status: string; client_visible: boolean; needed_by: string | null }[];
+}): ClientLinkPreview {
+  const stageIndex = Math.min(Math.max(0, Math.trunc(input.project.current_stage)), input.stageLabels.length - 1);
+  const next = typeof input.nextStep === 'string' ? input.nextStep.trim().slice(0, 300) : '';
+  const updates = input.updates
+    .filter((row) => row.visible && typeof row.title === 'string' && row.title.trim().length > 0
+      && typeof row.note === 'string' && row.note.trim().length > 0 && row.created_at)
+    .map((row) => {
+      const date = new Date(row.created_at);
+      return {
+        title: row.title.trim().slice(0, 160), note: row.note.trim().slice(0, 2000),
+        date: Number.isFinite(date.getTime()) ? previewDate.format(date) : row.created_at,
+        hasPhoto: isPortalImageUrl(row.image_url)
+      };
+    });
+  const decisions = input.decisions
+    .filter((row) => row.status === 'open' && row.client_visible
+      && typeof row.title === 'string' && row.title.trim().length > 0
+      && typeof row.detail === 'string' && row.detail.trim().length > 0)
+    .map((row) => ({
+      title: row.title.trim().slice(0, 160), detail: row.detail!.trim().slice(0, 2000),
+      neededBy: row.needed_by
+    }));
+  const signed = input.project.signoff_status === 'signed';
+  const pending = input.project.signoff_status === 'pending';
+  return {
+    title: input.project.title,
+    stage: input.stageLabels[stageIndex] ?? 'In progress',
+    progress: Math.min(100, Math.max(0, Math.trunc(input.project.progress))),
+    nextStep: next || null,
+    payment: paymentLabel(input.project.payment_status),
+    signoff: signed ? 'Signed off — the client page thanks them and closes sign-off.'
+      : pending ? 'Sign-off is open while the project is pending with no open snags.'
+      : 'Sign-off is closed until the studio requests it.',
+    updates,
+    decisions
+  };
+}
