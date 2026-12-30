@@ -45,6 +45,7 @@ const MORE_ICONS: Record<string, LucideIcon> = {
   '/knowledge': BookOpen,
   '/templates': Mail,
   '/team': UsersRound,
+  '/accounts': UsersRound,
   '/integrations': Plug,
   '/studio/ai': Sparkles,
   '/studio/services': Briefcase,

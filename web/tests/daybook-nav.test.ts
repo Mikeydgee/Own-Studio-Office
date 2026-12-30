@@ -9,14 +9,14 @@ const OWNER_ALLOWED = new Set([
   'procurement', 'quotes', 'orders', 'risks', 'income', 'expenses', 'margin', 'forecast', 'collections', 'close',
   'growth', 'pipeline', 'leads', 'own-site', 'site', 'team', 'templates', 'template', 'knowledge', 'documents',
   'office', 'ai', 'studio-ai', 'services', 'pricing', 'studio-services', 'integrations', 'sync', 'security',
-  'passkeys', 'sessions'
+  'passkeys', 'sessions', 'accounts'
 ]);
 
 const STAFF_ALLOWED = new Set([
   'today', 'desk', 'home', 'robin', 'approvals', 'work', 'work-queue', 'queue', 'task', 'enquiries', 'enquiry',
   'customers', 'customer', 'bookings', 'booking', 'follow-ups', 'followup', 'followups', 'projects', 'project',
   'decisions', 'decision', 'capacity', 'sourcing', 'products', 'procurement', 'quotes', 'orders', 'risks', 'office',
-  'knowledge', 'documents', 'templates', 'template', 'integrations', 'sync', 'security', 'passkeys', 'sessions'
+  'knowledge', 'documents', 'templates', 'template', 'integrations', 'sync', 'security', 'passkeys', 'sessions', 'accounts'
 ]);
 
 const labels = (items: { label: string }[]) => items.map((item) => item.label);
@@ -30,7 +30,7 @@ test('owner navigation keeps every Daybook destination, tab and tool', () => {
   assert.deepEqual(labels(nav.tabs.projects), ['All projects', 'Decisions', 'Promises', 'Capacity']);
   assert.deepEqual(labels(nav.tabs.clients), ['Clients', 'Enquiries', 'Questions', 'Follow-ups', 'Bookings']);
   assert.deepEqual(labels(nav.tabs.money), ['Finance', 'Procurement', 'Growth']);
-  assert.deepEqual(labels(nav.tabs.studio), ['Overview', 'own.site', 'Knowledge', 'Templates', 'Team', 'Integrations', 'AI controls', 'Services & pricing', 'Security']);
+  assert.deepEqual(labels(nav.tabs.studio), ['Overview', 'own.site', 'Knowledge', 'Templates', 'Team', 'Accounts', 'Integrations', 'AI controls', 'Services & pricing', 'Security']);
   assert.equal(nav.tabs.today[0].href, '/');
   // Every original shell destination is reachable from the jumps or the More sheet.
   const everyHref = new Set([...hrefs(nav.primary), ...nav.jumps.map((jump) => jump.href),
@@ -38,7 +38,7 @@ test('owner navigation keeps every Daybook destination, tab and tool', () => {
   for (const href of ['/brief', '/approvals', '/office', '/handoffs', '/projects/decisions', '/follow-ups/promises',
     '/projects/capacity', '/customers', '/enquiries', '/questions', '/follow-ups', '/bookings', '/finance',
     '/sourcing', '/growth', '/own.site', '/knowledge', '/templates', '/team', '/integrations', '/studio/ai',
-    '/studio/services', '/security', '/search', '/ask', '/work/activity']) {
+    '/studio/services', '/security', '/accounts', '/search', '/ask', '/work/activity']) {
     assert.ok(everyHref.has(href), `missing ${href}`);
   }
   assert.deepEqual(labels(nav.mobile), ['Today', 'Work', 'Projects', 'Clients']);
@@ -51,7 +51,7 @@ test('staff navigation hides owner-only tools and gates optional routes', () => 
   assert.deepEqual(labels(nav.tabs.clients), ['Enquiries', 'Bookings']);
   assert.deepEqual(labels(nav.tabs.money), ['Expenses', 'Procurement']);
   assert.equal(nav.tabs.money[0].href, '/finance');
-  assert.deepEqual(labels(nav.tabs.studio), ['Overview', 'Knowledge', 'Templates', 'Integrations', 'Security']);
+  assert.deepEqual(labels(nav.tabs.studio), ['Overview', 'Knowledge', 'Templates', 'Accounts', 'Integrations', 'Security']);
   assert.deepEqual(labels(nav.tabs.work), ['Queue', 'Office', 'Handoffs', 'Capacity']);
   assert.ok(!nav.jumps.some((jump) => jump.href === '/ask' || jump.href === '/growth' || jump.href === '/team' || jump.href === '/customers'));
   assert.ok(!nav.more.some((group) => group.items.some((item) => item.href === '/ask')));

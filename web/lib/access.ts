@@ -2,6 +2,7 @@ import 'server-only';
 import { redirect } from 'next/navigation';
 import { studioAuthConfigured } from './config';
 import { checkSessionActive } from './auth-session-gate.ts';
+import { recordAccessFailure } from './access-failures';
 import { recordSecurityEvent } from './security-events';
 import { recordSecurityFailure } from './security-alerts';
 import { recordSessionTouch } from './session-touch';
@@ -20,9 +21,16 @@ export async function requireMember(requireMfa = true) {
   const { data } = await db.auth.getClaims();
   const claims = data?.claims;
   if (!claims?.sub) redirect('/sign-in');
-  const { data: member } = await db.from('studio_members').select('role')
-    .eq('user_id', claims.sub).eq('enabled', true).maybeSingle();
-  if (!member || !['owner', 'staff'].includes(member.role)) redirect('/sign-in?status=denied');
+  const { data: member } = await db.from('studio_members').select('role, enabled')
+    .eq('user_id', claims.sub).maybeSingle();
+  if (!member || !member.enabled || !['owner', 'staff'].includes(member.role)) {
+    await recordAccessFailure({
+      email: typeof claims.email === 'string' ? claims.email : null,
+      userId: claims.sub,
+      kind: member && !member.enabled ? 'disabled' : 'not_member'
+    });
+    redirect('/sign-in?status=denied');
+  }
   const sessionId = typeof claims.session_id === 'string' && claims.session_id.trim() ? claims.session_id : null;
   // A revoked session loses its refresh token at once. This check also refuses
   // an access token that is still inside its lifetime after another window

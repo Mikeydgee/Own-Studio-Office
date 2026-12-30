@@ -92,6 +92,7 @@ const SECTION_TABS: Record<DaybookPrimaryKey, NavEntry[]> = {
     { id: 'knowledge', label: 'Knowledge', href: '/knowledge', hint: 'Policies, guides and studio documents', anyOf: ['knowledge', 'documents'] },
     { id: 'templates', label: 'Templates', href: '/templates', hint: 'Approved client email templates', anyOf: ['templates', 'template'] },
     { id: 'team', label: 'Team', href: '/team', hint: 'Who works at the studio', ownerOnly: true, anyOf: ['team'] },
+    { id: 'accounts', label: 'Accounts', href: '/accounts', hint: 'Members, permissions, client access and account security', anyOf: ['accounts'] },
     { id: 'integrations', label: 'Integrations', href: '/integrations', hint: 'Connections, mailboxes and settings', anyOf: ['integrations', 'sync'] },
     { id: 'ai', label: 'AI controls', href: '/studio/ai', hint: 'Which helpers can work on their own', ownerOnly: true, gated: 'studio-ai' },
     { id: 'services', label: 'Services & pricing', href: '/studio/services', hint: 'How the studio describes its services', ownerOnly: true, gated: 'studio-services' },

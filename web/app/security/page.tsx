@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { ShieldCheck } from 'lucide-react';
 import { SectionTabs } from '../daybook/SectionTabs';
 import { requireMember } from '../../lib/access';
@@ -56,6 +57,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         <h1>Sign-in and devices<span className="period" aria-hidden="true" /></h1>
         <p>Review where your account is signed in. End any session you do not recognise. This window stays signed in.</p>
       </div>
+      <Link className="text-link" href="/accounts">Account management</Link>
     </header>
     <SectionTabs section="studio" active="security" owner={owner} />
 
