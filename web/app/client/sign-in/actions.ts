@@ -1,9 +1,10 @@
 'use server';
 
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { recordAccessFailure } from '../../../lib/access-failures';
 import { clientAddress, takeAuthAttempt, turnstileConfigured, verifyTurnstile } from '../../../lib/auth-throttle';
+import { SIGNIN_EMAIL_COOKIE, signinEmailCookieOptions } from '../../../lib/signin-email.ts';
 import { clientViewerEnabled, clientViewerOtpEnabled, safeClientPath } from '../../../lib/client-viewer';
 import { studioAuthConfigured } from '../../../lib/config';
 import { isEmail } from '../../../lib/studio';
@@ -11,6 +12,16 @@ import { sessionClient, systemClient } from '../../../lib/supabase';
 
 function signInUrl(next: string, status: string) {
   return `/client/sign-in?${new URLSearchParams({ next, status })}`;
+}
+
+async function rememberEmail(email: string) {
+  const store = await cookies();
+  store.set(SIGNIN_EMAIL_COOKIE.client, email, signinEmailCookieOptions(process.env.NODE_ENV === 'production'));
+}
+
+async function forgetEmail() {
+  const store = await cookies();
+  store.delete(SIGNIN_EMAIL_COOKIE.client);
 }
 
 async function clientGuard(form: FormData, kind: 'emailRequest' | 'emailVerify', email: string) {
@@ -34,6 +45,7 @@ export async function requestClientCode(form: FormData) {
   if (!isEmail(email) || email.length > 254) redirect(signInUrl(next, 'email'));
   const db = await clientGuard(form, 'emailRequest', email);
   if (!db) redirect(signInUrl(next, 'unavailable'));
+  await rememberEmail(email);
   try {
     const allowed = await systemClient().rpc('studio_client_access_request_allowed', { p_email: email });
     if (!allowed.error && allowed.data === true) {
@@ -62,6 +74,7 @@ export async function verifyClientCode(form: FormData) {
     await recordAccessFailure({ email, kind: 'client_code' });
     redirect(signInUrl(next, 'invalid'));
   }
+  await forgetEmail();
   redirect(next);
 }
 

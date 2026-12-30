@@ -6,6 +6,7 @@ import { parseDraft } from '../../lib/draft.ts';
 import { usedMeasurementDependencies } from '../../lib/studio-measurement-claims.ts';
 
 const owner = '20d94460-c032-4ab3-99a3-3a5b2df37c4e';
+const ownerSession = '20d94460-c032-4ab3-99a3-3a5b2df37c4f';
 
 async function install() {
   const db = new PGlite();
@@ -28,6 +29,7 @@ async function install() {
     await db.exec(await readFile(new URL(filename, migrations), 'utf8'));
   }
   await db.query('insert into auth.users values ($1)', [owner]);
+  await db.query('insert into auth.sessions(id,user_id,aal) values ($1,$2,$3)', [ownerSession, owner, 'aal2']);
   await db.query("insert into public.studio_members(user_id,role) values ($1, 'owner')", [owner]);
   return db;
 }
@@ -51,7 +53,7 @@ try {
     const { rows: [source] } = await fixture.query<{ id: string }>(
       "insert into public.studio_tasks(title,detail,lane,agent,status,created_by,context_project_id,context_room_id) values ('Return','Fixture','Home','meredith','review',$1,$2,$3) returning id",
       [owner, a, kitchen]);
-    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2' })]);
+    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2', session_id: ownerSession })]);
     await fixture.exec('set role authenticated');
     const { rows: [handoff] } = await fixture.query<{ task: string }>(
       "select public.studio_send_handoff($1,'michael','Check survey','Check the whole record','{}'::jsonb,null) as task", [source.id]);
@@ -66,7 +68,7 @@ try {
     const { rows: [room] } = await fixture.query<{id: string}>('select id from public.studio_project_rooms where project_id=$1',[project.id]);
     const { rows: [drawing] } = await fixture.query<{id: string}>(
       "insert into public.studio_drawing_issues(project_id,drawing_ref,revision,issued_on) values ($1,'Survey sheet','A','2026-12-15') returning id",[project.id]);
-    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2' })]);
+    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2', session_id: ownerSession })]);
     await fixture.exec('set role authenticated');
     const result = await fixture.query<{id: string}>(
       "select public.studio_record_project_measurement($1,$2,null,0,'ceiling-height',2430,$3,'Site survey first measurement') as id",[project.id,room.id,drawing.id]);
@@ -107,7 +109,7 @@ try {
   });
   await test('a voided source never dispatches an approved dependent draft and next mail can proceed', async () => {
     await fixture.exec('reset role');
-    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2' })]);
+    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2', session_id: ownerSession })]);
     const { rows: [project] } = await fixture.query<{id: string}>(
       "insert into public.studio_projects(title,project_type,rooms) values ('Voided survey fixture','Residential','{Kitchen}') returning id");
     const { rows: [room] } = await fixture.query<{id: string}>('select id from public.studio_project_rooms where project_id=$1', [project.id]);
@@ -141,7 +143,7 @@ try {
   assert.equal(gate.installed, true, 'The context release gate requires the integrated review approval lane.');
   await test('review revision and measurement gates compose without changing an approved payload', async () => {
     await fixture.exec('reset role');
-    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2' })]);
+    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2', session_id: ownerSession })]);
     const { rows: [project] } = await fixture.query<{id: string}>(
       "insert into public.studio_projects(title,project_type,rooms) values ('Cross-lane approval','Residential','{Kitchen}') returning id");
     const { rows: [room] } = await fixture.query<{id: string}>('select id from public.studio_project_rooms where project_id=$1', [project.id]);
@@ -179,7 +181,7 @@ try {
   });
   await test('criteria revision holds both approval routes until a claimed internal re-draft finishes', async () => {
     await fixture.exec('reset role');
-    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2' })]);
+    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2', session_id: ownerSession })]);
     const sections = JSON.stringify({ summary: 'Previously reviewed', nextAction: 'Review', draft: 'Original words', missing: [] });
     type Draft = { id: string; approval_revision: string; status: string };
     const makeDraft = async (title: string, draft: string | null) => (await fixture.query<Draft>(
@@ -254,7 +256,7 @@ try {
   });
   await test('correcting an unused supplied measurement does not stale a cited review', async () => {
     await fixture.exec('reset role');
-    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2' })]);
+    await fixture.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: owner, aal: 'aal2', session_id: ownerSession })]);
     const { rows: [project] } = await fixture.query<{id: string}>(
       "insert into studio_projects(title,project_type,rooms) values ('Cited dependencies','Residential','{Kitchen}') returning id");
     const { rows: [room] } = await fixture.query<{id: string}>('select id from studio_project_rooms where project_id=$1', [project.id]);

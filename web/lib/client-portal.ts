@@ -198,30 +198,95 @@ export function portalDocumentPath(token: string, document: string): string {
 
 // The public image route fetches a staff-supplied URL. It must never reach a
 // loopback or private address, including an IPv4 address embedded in IPv6.
-export function isPublicAddress(address: string): boolean {
-  const lower = address.toLowerCase();
-  if (/^::ffff:(\d+\.\d+\.\d+\.\d+)$/.test(lower)) {
-    return isPublicAddress(lower.replace('::ffff:', ''));
-  }
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(lower)) {
-    const [a, b] = lower.split('.').map(Number);
-    if (a === 0 || a === 10 || a === 127) return false;
-    if (a === 169 && b === 254) return false;
-    if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 192 && b === 168) return false;
-    if (a === 100 && b >= 64 && b <= 127) return false;
-    if (a === 192 && b === 0) return false;
-    if (a === 198 && (b === 18 || b === 19)) return false;
-    if (a >= 224) return false;
-    return true;
-  }
-  if (!lower.includes(':')) return false;
-  if (lower === '::' || lower === '::1') return false;
-  if (/^f[cd][0-9a-f]{2}:/.test(lower)) return false;
-  if (/^fe[89ab][0-9a-f]:/.test(lower)) return false;
-  if (/^ff[0-9a-f]{2}:/.test(lower)) return false;
-  if (/^2001:db8:/.test(lower)) return false;
+function parseIpv4(value: string): number[] | null {
+  const parts = value.split('.');
+  if (parts.length !== 4) return null;
+  const octets = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : NaN));
+  return octets.every((n) => Number.isInteger(n) && n >= 0 && n <= 255) ? octets : null;
+}
+
+function ipv4IsPublic([a, b, c]: number[]): boolean {
+  if (a === 0 || a === 10 || a === 127) return false;                       // this network, private, loopback
+  if (a === 100 && b >= 64 && b <= 127) return false;                       // carrier-grade NAT
+  if (a === 169 && b === 254) return false;                                 // link-local
+  if (a === 172 && b >= 16 && b <= 31) return false;                        // private
+  if (a === 192 && b === 0 && c === 0) return false;                        // IETF protocol assignments
+  if (a === 192 && b === 0 && c === 2) return false;                        // TEST-NET-1
+  if (a === 192 && b === 88 && c === 99) return false;                      // 6to4 relay anycast
+  if (a === 192 && b === 168) return false;                                 // private
+  if (a === 198 && (b === 18 || b === 19)) return false;                    // benchmarking
+  if (a === 198 && b === 51 && c === 100) return false;                     // TEST-NET-2
+  if (a === 203 && b === 0 && c === 113) return false;                      // TEST-NET-3
+  if (a >= 224) return false;                                               // multicast and reserved
   return true;
+}
+
+function parseIpv6(value: string): number[] | null {
+  let text = value.toLowerCase();
+  if (text.includes('%')) text = text.slice(0, text.indexOf('%'));
+  let tail: number[] = [];
+  const lastColon = text.lastIndexOf(':');
+  if (lastColon >= 0 && text.slice(lastColon + 1).includes('.')) {
+    const v4 = parseIpv4(text.slice(lastColon + 1));
+    if (!v4) return null;
+    tail = [(v4[0] << 8) | v4[1], (v4[2] << 8) | v4[3]];
+    text = text.slice(0, lastColon + 1);
+    if (text.endsWith(':') && !text.endsWith('::')) text = text.slice(0, -1);
+    else if (text === '::') text = '::';
+    else text = text.replace(/:$/, ':');
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const parse = (part: string) => (part ? part.split(':') : []);
+  const left = parse(halves[0]);
+  const right = halves.length === 2 ? parse(halves[1]) : [];
+  const total = left.length + right.length + tail.length;
+  if (halves.length === 1 && total !== 8) return null;
+  if (halves.length === 2 && total > 7) return null;
+  const fill = halves.length === 2 ? 8 - total : 0;
+  const groups = [...left, ...Array<string>(fill).fill('0'), ...right];
+  if (groups.some((part) => !/^[0-9a-f]{1,4}$/.test(part))) return null;
+  const hextets = [...groups.map((part) => parseInt(part, 16)), ...tail];
+  return hextets.length === 8 ? hextets : null;
+}
+
+function ipv6IsPublic(h: number[]): boolean {
+  const embeddedV4 = () => [h[6] >> 8, h[6] & 255, h[7] >> 8, h[7] & 255];
+  const zeroPrefix = (n: number) => h.slice(0, n).every((part) => part === 0);
+  if (zeroPrefix(8)) return false;                                          // ::
+  if (zeroPrefix(7) && h[7] === 1) return false;                            // ::1
+  if (zeroPrefix(5) && (h[5] === 0xffff || h[5] === 0)) {                   // IPv4-mapped and IPv4-compatible
+    return ipv4IsPublic(embeddedV4());
+  }
+  if (h[0] === 0x64 && h[1] === 0xff9b) return false;                       // NAT64 well-known + local-use (64:ff9b::/96, 64:ff9b:1::/48)
+  if (h[0] === 0x2002) return false;                                        // 6to4 2002::/16
+  if (h[0] === 0x2001 && h[1] === 0x0000) return false;                     // Teredo 2001::/32
+  if (h[0] === 0x2001 && h[1] === 0x0002) return false;                     // benchmarking 2001:2::/48
+  if (h[0] === 0x2001 && h[1] === 0x0db8) return false;                     // documentation 2001:db8::/32
+  if (h[0] === 0x2001 && (h[1] === 0x0010 || h[1] === 0x0020) && (h[2] & 0xfff0) === 0) return false; // ORCHID
+  if (h[0] === 0x3fff && (h[1] & 0xf000) === 0) return false;               // documentation 3fff::/20
+  if (h[0] === 0x0100 && h[1] === 0 && h[2] === 0 && h[3] === 0) return false; // discard-only 100::/64
+  if ((h[0] & 0xfe00) === 0xfc00) return false;                             // unique local fc00::/7
+  if ((h[0] & 0xffc0) === 0xfe80) return false;                             // link-local fe80::/10
+  if ((h[0] & 0xffc0) === 0xfec0) return false;                             // site-local fec0::/10
+  if ((h[0] & 0xff00) === 0xff00) return false;                             // multicast ff00::/8
+  return true;
+}
+
+/**
+ * True only for globally routable unicast addresses. Private, loopback,
+ * link-local, carrier-grade NAT, multicast, documentation, benchmarking,
+ * IPv4-mapped and IPv4-embedded transition prefixes (NAT64, 6to4, Teredo)
+ * are refused so the image proxy cannot be steered at internal or special
+ * purpose networks.
+ */
+export function isPublicAddress(address: string): boolean {
+  const lower = address.trim().toLowerCase();
+  const v4 = parseIpv4(lower);
+  if (v4) return ipv4IsPublic(v4);
+  if (!lower.includes(':')) return false;
+  const v6 = parseIpv6(lower);
+  return v6 ? ipv6IsPublic(v6) : false;
 }
 
 export const portalNotices: Record<string, string> = {

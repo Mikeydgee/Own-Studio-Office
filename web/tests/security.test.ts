@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { ensureTestSession } from './test-session.ts';
 import { PGlite } from '@electric-sql/pglite';
 import { parseAgentMemory, readMemory, remember, saveMemory } from '../lib/agent-memory.ts';
 import { startNamedTask } from '../lib/agent-start.ts';
@@ -210,6 +211,9 @@ test('migrations apply in order to a clean Postgres database', async () => {
 });
 
 async function assume(db: PGlite, role: 'authenticated' | 'anon' | 'service_role', sub?: string, aal?: string, sessionId?: string) {
+  // A live session row is required by the shared RLS gate; explicit session
+  // ids are left as-is so revoked-session tests still fail closed.
+  if (role === 'authenticated' && sub && !sessionId) sessionId = (await ensureTestSession(db, sub)) ?? undefined;
   await db.exec(`set role ${role}`);
   await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal, session_id: sessionId })]);
 }
