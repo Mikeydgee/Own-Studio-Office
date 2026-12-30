@@ -5,7 +5,8 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 /**
  * Accessible dialog built on the native <dialog> element. It opens in the top
  * layer, traps keyboard focus, closes on Escape or a backdrop click, and returns
- * focus to the control that opened it.
+ * focus to the control that opened it. On open, focus lands on the heading
+ * rather than the Close button so screen readers hear the dialog title first.
  */
 export function IntegrationsDialog({ open, onClose, title, intro, wide = false, children }: {
   open: boolean;
@@ -16,6 +17,7 @@ export function IntegrationsDialog({ open, onClose, title, intro, wide = false, 
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
   const restoreTo = useRef<HTMLElement | null>(null);
 
@@ -27,6 +29,7 @@ export function IntegrationsDialog({ open, onClose, title, intro, wide = false, 
         restoreTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         dialog.showModal();
       }
+      headingRef.current?.focus({ preventScroll: true });
     } else if (dialog.open) {
       dialog.close();
     }
@@ -48,7 +51,7 @@ export function IntegrationsDialog({ open, onClose, title, intro, wide = false, 
   >
     <div className="ix-dialog-panel">
       <header className="ix-dialog-head">
-        <h2 id={headingId}>{title}</h2>
+        <h2 id={headingId} ref={headingRef} tabIndex={-1}>{title}</h2>
         <button type="button" className="ix-dialog-close" onClick={onClose} aria-label="Close dialog">×</button>
       </header>
       {intro && <div className="ix-dialog-intro">{intro}</div>}

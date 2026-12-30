@@ -45,7 +45,7 @@
   outline-offset: -2px;
 }
 .figure span {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -223,7 +223,7 @@
   flex-wrap: wrap;
 }
 .channelTag {
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--accent);
@@ -275,7 +275,7 @@
   padding: 0;
 }
 .flags li {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   padding: 3px 7px;
   border: 1px solid var(--rule);
@@ -392,7 +392,7 @@
 }
 .table th {
   text-align: left;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--soft);
@@ -600,7 +600,7 @@
 }
 .nextLabel {
   margin: 0 0 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -620,7 +620,7 @@
   min-width: 0;
 }
 .detailGrid dt {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;

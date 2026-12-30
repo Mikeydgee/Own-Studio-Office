@@ -3,7 +3,6 @@ import {
   isKnowledgeId, writerSourceTask, type DocumentRevision, type KnowledgeDocument,
   type SourceTaskSummary, type WriterDraft
 } from '../../lib/knowledge';
-import { systemClient } from '../../lib/supabase';
 import { Shell } from '../shell';
 import { KnowledgeView } from './view';
 
@@ -61,20 +60,26 @@ async function loadWriterJobs(db: Awaited<ReturnType<typeof requireMember>>['db'
   };
 }
 
-async function authorNamesFor(userIds: string[]): Promise<Record<string, string>> {
+// Author names are a convenience. The member-scoped directory RPC returns only
+// studio members, so this never reads client Auth users through the service role.
+async function authorNamesFor(
+  db: Awaited<ReturnType<typeof requireMember>>['db'],
+  userIds: string[]
+): Promise<Record<string, string>> {
   const unique = [...new Set(userIds.filter(Boolean))].slice(0, 40);
   if (unique.length === 0) return {};
   try {
-    const { data } = await systemClient().auth.admin.listUsers({ page: 1, perPage: 200 });
+    const { data, error } = await db.rpc('studio_account_directory');
+    if (error) return {};
     const names: Record<string, string> = {};
-    for (const user of data?.users ?? []) {
-      if (unique.includes(user.id) && typeof user.email === 'string' && user.email.trim()) {
-        names[user.id] = user.email.trim().toLowerCase();
+    for (const member of (data ?? []) as { user_id?: string; email?: string }[]) {
+      if (member.user_id && unique.includes(member.user_id) && typeof member.email === 'string' && member.email.trim()) {
+        names[member.user_id] = member.email.trim().toLowerCase();
       }
     }
     return names;
   } catch {
-    // Author names are a convenience. The page still shows "Studio team".
+    // The page still shows "Studio team" when the directory is unavailable.
     return {};
   }
 }
@@ -103,7 +108,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
     ...documents.rows.map((document) => document.submitted_by),
     ...revisions.rows.flatMap((revision) => [revision.submitted_by, revision.approved_by])
   ].filter((id): id is string => isKnowledgeId(id));
-  const authorNames = await authorNamesFor(authorIds);
+  const authorNames = await authorNamesFor(db, authorIds);
 
   return <Shell active="knowledge" owner={owner} email={email}>
     <KnowledgeView
