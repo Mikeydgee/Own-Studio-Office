@@ -16,7 +16,8 @@ export const noticePaths = {
   new_enquiry: '/enquiries',
   task_review: '/?filter=review#work-queue',
   task_failed: '/?filter=review#work-queue',
-  outcome_failed: '/'
+  outcome_failed: '/',
+  response_alert: '/enquiries'
 } as const;
 
 export type NoticePathKind = keyof typeof noticePaths;
@@ -58,6 +59,11 @@ export function noticePath(kind: string, payload?: NoticePayload | null, eventKe
     if (id) return `/enquiries?enquiry=${id}#enquiry-detail`;
     return '/enquiries';
   }
+  if (kind === 'response_alert') {
+    const id = uuid(payload?.enquiry_id) ?? uuid(payload?.enquiryId);
+    if (id) return `/enquiries?enquiry=${id}#response-panel`;
+    return '/enquiries';
+  }
   return Object.hasOwn(noticePaths, kind) ? noticePaths[kind as NoticePathKind] : '/';
 }
 
@@ -66,6 +72,7 @@ const noticeLabels: Partial<Record<NoticePathKind, string>> = {
   task_failed: 'Open the task',
   outcome_failed: 'Open the task',
   new_enquiry: 'Open the enquiry',
+  response_alert: 'Open the enquiry response',
   site_preview: 'Open own.site',
   weekly_brief: 'Open the brief',
   security_alert: 'Open Security'

@@ -10,8 +10,17 @@ import { decideApproval, issueApproval } from './actions';
 export const dynamic = 'force-dynamic';
 
 const notices: Record<string, { text: string; error?: boolean }> = {
-  accepted: { text: 'Decision recorded once. No external message was sent.' },
+  accepted: { text: 'Decision recorded as a non-binding owner note. The source record is unchanged and must be actioned in its own area. No external message was sent.' },
   replayed: { text: 'That decision was already recorded. No second action was queued.' },
+  'source-unavailable': { text: 'The source record could not be read. Nothing was changed.', error: true },
+  'source-missing': { text: 'The source record is no longer open for review. Nothing was changed.', error: true },
+  'source-changed': { text: 'The source record changed since this confirmation was prepared. Review the current revision first.', error: true },
+  source_unavailable: { text: 'The source record is unavailable or no longer open for review. Nothing was changed.', error: true },
+  stale_version: { text: 'A newer revision of the source record is open. Compare it before deciding.', error: true },
+  already_queued: { text: 'This exact action is already queued once.', error: true },
+  confirmation_expired: { text: 'The ten-minute review window expired. Reopen the item and confirm again.', error: true },
+  confirmation_used: { text: 'That confirmation was already used for a different decision.', error: true },
+  confirmation_mismatch: { text: 'That confirmation belongs to a different record, revision or action.', error: true },
   denied: { text: 'Only John can approve, edit, change or delegate a decision.', error: true },
   disabled: { text: 'F06 is not enabled for this user.', error: true },
   invalid: { text: 'Check the decision and confirmation details.', error: true },
@@ -65,7 +74,7 @@ export default async function ApprovalsPage({ searchParams }: {
     <header className="page-heading"><div>
       <p className="eyebrow">Owner workspace</p>
       <h1>Review and approvals<span className="period" aria-hidden="true" /></h1>
-      <p>One inbox for decisions. Staff prepare; John approves. A confirmation is bound to the exact reviewed revision and can be used once.</p>
+      <p>One inbox for decisions. Staff prepare; John approves. A confirmation is bound to the exact reviewed revision and can be used once. Decisions are recorded as non-binding owner notes: the source record is not changed here and must be actioned in its own area.</p>
     </div><span className="status">{summary.label}</span></header>
     <SectionTabs section="today" active="approvals" owner={owner} />
     {message && <p className={message.error ? 'notice' : 'security-notice'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
@@ -75,6 +84,7 @@ export default async function ApprovalsPage({ searchParams }: {
       <div className="panel-heading"><h2>Confirm decision</h2><span className="status">Single use</span></div>
       {!selectedConfirmation ? <p role="alert">That confirmation was not found. Prepare a fresh review.</p> : <>
         <p>Confirm <strong>{String(selectedConfirmation.decision)}</strong> for <strong>{String(selectedConfirmation.subject_ref)}</strong> at revision {String(selectedConfirmation.subject_version)}. Expires {new Date(String(selectedConfirmation.expires_at)).toLocaleString('en-GB', { timeZone: 'Europe/London' })}.</p>
+        <p className="muted">This records a non-binding owner note only. The source record is unchanged; complete the change in its own area.</p>
         <form className="stack" action={decideApproval}>
           <input type="hidden" name="confirmation" value={String(selectedConfirmation.id)} />
           <input type="hidden" name="subject" value={String(selectedConfirmation.subject_ref)} />

@@ -36,6 +36,7 @@ export interface OwnerNoticePayload extends NoticePayload {
   lost?: number;
   pipeline?: string;
   focus?: string;
+  threshold?: string;
 }
 
 export function ownerNoticeCopy(kind: string, payload: OwnerNoticePayload) {
@@ -46,6 +47,13 @@ export function ownerNoticeCopy(kind: string, payload: OwnerNoticePayload) {
     const name = payload.name?.trim() || 'A visitor';
     const reference = payload.reference?.trim();
     return ['New website enquiry', `${name} sent a new enquiry${reference ? ` (${reference})` : ''}. Reply today to keep the lead warm.`] as const;
+  }
+  if (kind === 'response_alert') {
+    const urgent = payload.threshold === 'breach';
+    return ['Enquiry response deadline needs attention',
+      urgent
+        ? 'A website enquiry passed its response deadline without a reply. Open the enquiry and respond today.'
+        : 'A website enquiry response deadline is due within the hour. Open the enquiry to reply in time.'] as const;
   }
   if (kind === 'weekly_brief') {
     const focus = payload.focus?.trim();
