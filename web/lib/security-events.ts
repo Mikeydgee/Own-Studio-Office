@@ -86,6 +86,29 @@ export async function recordSecurityEvent(
   }
 }
 
+/**
+ * Record an owner-initiated account change against the target member with the
+ * owner as actor. Uses the owner-only RPC so member histories and anomaly rule
+ * E (security setting changed by another account) can fire from real writes.
+ */
+export async function recordOwnerSecurityEvent(
+  db: RpcClient,
+  target: string,
+  event: SecurityEventKind,
+  detail: Record<string, unknown> = {}
+): Promise<boolean> {
+  try {
+    const { data, error } = await db.rpc('studio_owner_record_security_event', {
+      p_user: target,
+      p_event: event,
+      p_detail: sanitizeSecurityDetail({ ...detail, target })
+    });
+    return !error && data !== false;
+  } catch {
+    return false;
+  }
+}
+
 export async function listSecurityEvents(
   db: RpcClient,
   limit = 20

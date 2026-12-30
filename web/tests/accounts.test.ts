@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
-  accessEmailCopy, accountPermissions, accountNotices, accountsHref, clientAccessState, detectAccountAnomalies,
-  formatLondonDate, formatLondonDateTime, parseAccountPanel, permissionSummary, summariseAccessFailures,
-  urgentAlertCopy, type AccessFailureRow, type OwnerSecurityEventRow
+  accessEmailCopy, accountPermissions, accountNotices, accountRequestId, accountsHref, clientAccessState,
+  detectAccountAnomalies, formatLondonDate, formatLondonDateTime, parseAccountPanel, permissionSummary,
+  summariseAccessFailures, urgentAlertCopy, type AccessFailureRow, type OwnerSecurityEventRow
 } from '../lib/accounts.ts';
+import { clientLinkPreview, portalOutcome, portalPaymentLabel } from '../lib/client-portal.ts';
 import { ACCESS_FAILURE_KINDS, emailHash, ipHash } from '../lib/access-failures.ts';
 import { describeSecurityEvent, sanitizeSecurityDetail, securityEventLabels } from '../lib/security-events.ts';
 
@@ -203,4 +205,61 @@ test('account security event labels cover the new lifecycle events', () => {
     sanitizeSecurityDetail({ target: 'u1', role: 'staff', kind: 'urgent', reason: 'left', secret: 'drop', token: 'drop' }),
     { target: 'u1', role: 'staff', kind: 'urgent', reason: 'left' }
   );
+});
+
+test('email request ids, the sessions panel and account notices stay strict', () => {
+  assert.equal(parseAccountPanel('account-security'), 'account-security');
+  const id = '30000000-0000-4000-8000-00000000000a';
+  assert.equal(accountRequestId(id), id);
+  assert.equal(accountRequestId(` ${id.toUpperCase()} `), id);
+  assert.equal(accountRequestId('not-a-uuid'), null);
+  assert.equal(accountRequestId(undefined), null);
+  assert.equal(accountNotices['park-reason'].error, true);
+  assert.match(accountNotices.parked.text, /client project grants removed/);
+  assert.equal(accountNotices['grant-unavailable'].error, true);
+  assert.equal(accountNotices['deleted-kept'].error, undefined);
+});
+
+test('client portal outage and ledger payment helpers separate outage from a bad link', () => {
+  assert.equal(portalOutcome({ error: { message: 'down' } }), 'unavailable');
+  assert.equal(portalOutcome({ data: null }), 'not-found');
+  assert.equal(portalOutcome({ data: undefined }), 'not-found');
+  assert.equal(portalOutcome({ data: { portal: {} } }), 'ok');
+  assert.equal(portalPaymentLabel('payment_due'), 'Invoices issued — payment due');
+  assert.equal(portalPaymentLabel('part_paid'), 'Part paid');
+  assert.equal(portalPaymentLabel('paid_in_full'), 'Paid in full');
+  assert.equal(portalPaymentLabel('not_set'), 'No payment update yet');
+  assert.equal(portalPaymentLabel('deposit_due'), 'Deposit due');
+  assert.equal(portalPaymentLabel('unexpected'), 'No payment update yet');
+  const project = { title: 'Test', current_stage: 1, progress: 50, payment_status: 'deposit_due', signoff_status: 'pending' as const };
+  const base = { project, stageLabels: ['A', 'B', 'C'], nextStep: 'Next', updates: [], decisions: [] };
+  assert.equal(clientLinkPreview({ ...base, paymentStatus: 'payment_due' }).payment, 'Invoices issued — payment due');
+  assert.equal(clientLinkPreview({ ...base, paymentStatus: null }).payment, 'Payment status unavailable');
+  assert.equal(clientLinkPreview(base).payment, 'Deposit due');
+});
+
+test('account dialogs focus their heading and email forms carry a request id', async () => {
+  const view = await readFile(new URL('../app/accounts/view.tsx', import.meta.url), 'utf8');
+  assert.match(view, /const heading = useRef<HTMLHeadingElement \| null>\(null\)/);
+  assert.match(view, /heading\.current\?\.focus\(\)/);
+  assert.match(view, /<h2 ref=\{heading\} tabIndex=\{-1\}>\{title\}<\/h2>/);
+  assert.match(view, /<input type="hidden" name="request" value=\{requestId\} \/>/);
+  assert.match(view, /disabled=\{pending\}/);
+  const page = await readFile(new URL('../app/accounts/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /studio_owner_member_session_summary/);
+  assert.doesNotMatch(page, /admin\.listUsers/);
+  assert.doesNotMatch(page, /project_id === projectId\)\.slice\(0, VIEWER/);
+});
+
+test('client self-service cancellation uses a confirming native dialog', async () => {
+  const dialog = await readFile(new URL('../app/booking/[token]/cancel-dialog.tsx', import.meta.url), 'utf8');
+  assert.match(dialog, /<dialog/);
+  assert.match(dialog, /node\.showModal\(\)/);
+  assert.match(dialog, /trigger\.current\?\.focus\(\)/);
+  assert.match(dialog, /onCancel=/);
+  assert.match(dialog, /Yes, cancel my booking/);
+  assert.match(dialog, /Keep my booking/);
+  const page = await readFile(new URL('../app/booking/[token]/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /<CancelBooking token=\{token\} \/>/);
+  assert.doesNotMatch(page, /action=\{cancelClientBooking\}/);
 });

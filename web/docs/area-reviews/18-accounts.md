@@ -82,3 +82,17 @@ Route: `/accounts` (Studio → Accounts). Owners have full management. Staff see
 ## 5. Suggested `web/README.md` wording
 
 Applied as the new **Account management** section directly after **Sign-in security: sessions and passkeys**.
+
+## 6. Full-site audit follow-up fixes (30 December 2026)
+
+After the full-site lane audits (`docs/portal-audit/2026-12-30-full-site/`), this area was tightened:
+
+- **Email queue idempotency**: each email dialog now renders one hidden UUID `request` shared by retries; the action validates it with `accountRequestId`, and every submit button disables while pending. A double submit queues one task and one outbox row.
+- **Bounded page load**: `/accounts` loads one wave of bounded owner reads. Member sessions/passkeys load only for the open `?panel=account-security&account=…` dialog; link and viewer previews load only for the open preview dialog. Truncation notices appear for links (40), events (100), failures (4000), session locations (500) and link previews (200 updates / 300 decisions).
+- **Account lifecycle**: parking clears client project grants; a studio member (enabled or parked) is excluded from client sign-in eligibility and client viewer lists/grants; adding a member clears previous client grants. A failed membership insert after creating an Auth identity cleans up the orphan identity and records `orphan_identity_kept` if cleanup fails.
+- **Security**: account email bodies reject control characters except newline at the database; owner-initiated account events are recorded against the target member with the owner as actor through the owner-only `studio_owner_record_security_event` RPC, so member histories and anomaly rule E work from real writes.
+- **Client flows**: `/client/[token]`, `/client/projects/[id]` and `/sourcing/share/[token]` show a temporary-unavailable view with retry instead of 404 on read errors (invalid/expired links still 404). Client self-service cancellation on `/booking/[token]` now asks for confirmation in a native dialog with focus return. Legacy `/preview?view=…` links resolve through aliases in `app/daybook/routes.ts`.
+- **Payment clarity**: the client-facing payment line is derived from non-void Finance ledger invoices (`studio_client_portal`, `studio_project_client_payment`); the manual project payment field is relabelled as an internal note and no longer drives the client page or preview.
+- **Dialog focus**: `/accounts` dialogs focus their heading on open and return focus to the trigger on close.
+- **New migration**: `20261230174000_accounts_fixes.sql`.
+- **Tests**: `tests/accounts.test.ts` (10 tests), `tests/accounts-db.test.ts` (10 PGlite tests, including park dual-role grants, control characters, target-scoped events and ledger payment), `tests/daybook-nav.test.ts` (7 tests incl. legacy aliases).

@@ -457,6 +457,10 @@
   font-size: 1.25rem;
 }
 
+.dialogHead h2:focus {
+  outline: none;
+}
+
 .dialogBody {
   padding: 16px 18px 20px;
   display: grid;

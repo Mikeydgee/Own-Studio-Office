@@ -82,13 +82,72 @@ export function normalizeRoute(route: Partial<DaybookRoute>): DaybookRoute {
   return { view, tab, item };
 }
 
+/**
+ * Older preview links used short view names and query keys such as `enquiry=`, `project=`, `name=` and `followup=`. Map them
+ * to the current view/tab/item route so shared sample links never fall back to Today.
+ */
+export const LEGACY_DAYBOOK_VIEWS: Record<string, { view: View; tab?: string }> = {
+  customer: { view: 'clients', tab: 'clients' },
+  customers: { view: 'clients', tab: 'clients' },
+  client: { view: 'clients', tab: 'clients' },
+  enquiries: { view: 'clients', tab: 'enquiries' },
+  enquiry: { view: 'clients', tab: 'enquiries' },
+  questions: { view: 'clients', tab: 'questions' },
+  question: { view: 'clients', tab: 'questions' },
+  'follow-ups': { view: 'clients', tab: 'follow-ups' },
+  'follow-up': { view: 'clients', tab: 'follow-ups' },
+  followups: { view: 'clients', tab: 'follow-ups' },
+  followup: { view: 'clients', tab: 'follow-ups' },
+  office: { view: 'work', tab: 'office' },
+  growth: { view: 'money', tab: 'growth' },
+  pipeline: { view: 'money', tab: 'growth' },
+  knowledge: { view: 'studio', tab: 'knowledge' },
+  templates: { view: 'studio', tab: 'templates' },
+  template: { view: 'studio', tab: 'templates' },
+  integrations: { view: 'studio', tab: 'integrations' },
+  'own-site': { view: 'studio', tab: 'own-site' },
+  site: { view: 'studio', tab: 'own-site' },
+  team: { view: 'studio', tab: 'team' },
+  security: { view: 'studio', tab: 'security' },
+  services: { view: 'studio', tab: 'services' },
+  search: { view: 'today' }
+};
+
+const LEGACY_PROJECT_ITEMS: Record<string, string> = { 'sample-residential': 'project-garden' };
+const LEGACY_CLIENT_NAMES: Record<string, string> = { 'alex sample': 'client-alex', 'sam sample': 'client-sam' };
+
+function cleanItem(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 && value.trim().length < 80 ? value.trim() : null;
+}
+
+function itemFromParams(params: Record<string, string | undefined>, view: View, tab: string, legacy: boolean): string | null {
+  const raw = cleanItem(params.item)
+    ?? (view === 'projects' ? cleanItem(params.project) : null)
+    ?? (tab === 'follow-ups' ? cleanItem(params.followup) ?? cleanItem(params['follow-up']) : null)
+    ?? (tab === 'questions' ? cleanItem(params.question) : null);
+  const name = legacy && tab === 'clients' ? cleanItem(params.name) : null;
+  if (name) {
+    const id = LEGACY_CLIENT_NAMES[name.toLowerCase()];
+    if (id) return id;
+  }
+  if (view === 'projects' && raw) {
+    const mapped = LEGACY_PROJECT_ITEMS[raw] ?? raw;
+    return mapped.startsWith('project-') ? mapped : null;
+  }
+  return raw;
+}
+
 export function parseDaybookRoute(params: Record<string, string | undefined>): DaybookRoute {
-  const view = typeof params.view === 'string' && DAYBOOK_VIEWS.includes(params.view as View) ? params.view as View : 'today';
+  const requested = typeof params.view === 'string' ? params.view.trim().toLowerCase() : '';
+  const direct = DAYBOOK_VIEWS.includes(requested as View) ? requested as View : null;
+  const legacy = LEGACY_DAYBOOK_VIEWS[requested];
+  const view = direct ?? legacy?.view ?? 'today';
   const tabs = DAYBOOK_TABS[view];
-  const tabParam = typeof params.tab === 'string' ? params.tab : undefined;
+  const tabParam = typeof params.tab === 'string' ? params.tab : legacy?.tab;
   const tab = tabs.some((entry) => entry.id === tabParam) ? tabParam! : defaultTabFor(view);
-  const itemParam = typeof params.item === 'string' ? params.item : undefined;
-  return normalizeRoute({ view, tab, item: itemParam ?? defaultItemFor(view, tab) });
+  const item = itemFromParams(params, view, tab, !direct && Boolean(legacy))
+    ?? defaultItemFor(view, tab);
+  return normalizeRoute({ view, tab, item });
 }
 
 export function parseDaybookSearch(search: string): DaybookRoute {

@@ -358,3 +358,174 @@ test('owner security events, client access summaries and the new event kinds sta
     await db.close();
   }
 });
+
+test('parking a member clears client grants and studio members cannot use client access', async () => {
+  const db = await install();
+  try {
+    const ownerSession = '66000000-0000-4000-8000-000000000001';
+    const staffSession = '66000000-0000-4000-8000-000000000002';
+    const clientSession = '66000000-0000-4000-8000-000000000003';
+    const staffSession2 = '66000000-0000-4000-8000-000000000004';
+    await db.query("insert into auth.sessions(id,user_id,aal) values ($1,$4,'aal2'),($2,$5,'aal2'),($3,$6,'aal2')",
+      [ownerSession, staffSession, clientSession, ids.owner, ids.staff, ids.client]);
+    await superuser(db);
+    await db.query("insert into studio_projects(id,title,project_type) values ($1,'Maple House','Residential')", [projectId]);
+    await db.query("insert into studio_client_views(project_id,title,published_at) values ($1,'Maple House', now())", [projectId]);
+    await db.query(`insert into studio_client_memberships(project_id,user_id,email,display_name,expires_at)
+      values ($1,$2,'staff@example.com','Sam Staff', now() + interval '30 days'),
+             ($1,$3,'client@example.com','Casey Client', now() + interval '30 days')`, [projectId, ids.staff, ids.client]);
+
+    // A studio member is not eligible for client sign-in or grants, even while enabled.
+    assert.equal((await db.query<{ allowed: boolean }>(
+      "select studio_client_access_request_allowed('staff@example.com') as allowed"
+    )).rows[0].allowed, false);
+    assert.equal((await db.query<{ allowed: boolean }>(
+      "select studio_client_access_request_allowed('client@example.com') as allowed"
+    )).rows[0].allowed, true);
+    await assume(db, 'authenticated', ids.client, 'aal2', clientSession);
+    assert.deepEqual((await db.query<{ project_id: string }>('select project_id from studio_client_viewer_list()')).rows,
+      [{ project_id: projectId }]);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2', ownerSession);
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_client_viewer_grant($1,'staff@example.com','Sam Staff', now() + interval '10 days') as ok", [projectId]
+    )).rows[0].ok, false);
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_owner_park_member($1,'Left the studio') as ok", [ids.staff]
+    )).rows[0].ok, true);
+    await superuser(db);
+    assert.deepEqual((await db.query('select * from studio_client_memberships where user_id = $1', [ids.staff])).rows, []);
+
+    await assume(db, 'authenticated', ids.owner, 'aal2', ownerSession);
+    assert.equal((await db.query<{ ok: boolean }>('select studio_owner_unpark_member($1) as ok', [ids.staff])).rows[0].ok, true);
+    await superuser(db);
+    // Restoring the member does not restore client grants, and a member never sees client projects.
+    assert.deepEqual((await db.query('select * from studio_client_memberships where user_id = $1', [ids.staff])).rows, []);
+    await db.query("insert into auth.sessions(id,user_id,aal) values ($1,$2,'aal2')", [staffSession2, ids.staff]);
+    await assume(db, 'authenticated', ids.staff, 'aal2', staffSession2);
+    assert.deepEqual((await db.query('select project_id from studio_client_viewer_list()')).rows, []);
+  } finally {
+    await db.close();
+  }
+});
+
+test('account email bodies reject control characters except newline', async () => {
+  const db = await install();
+  try {
+    const ownerSession = '67000000-0000-4000-8000-000000000001';
+    await db.query("insert into auth.sessions(id,user_id,aal) values ($1,$2,'aal2')", [ownerSession, ids.owner]);
+    await assume(db, 'authenticated', ids.owner, 'aal2', ownerSession);
+    const bad = await db.query<{ id: string | null }>(
+      "select studio_owner_queue_account_email($1,'access','Subject',$2,$3) as id",
+      [ids.staff, 'Hello\u0007there', '30000000-0000-4000-8000-000000000010']
+    );
+    assert.equal(bad.rows[0].id, null);
+    const badEscape = await db.query<{ id: string | null }>(
+      "select studio_owner_queue_account_email($1,'access','Subject',$2,$3) as id",
+      [ids.staff, 'Hello\u001b[31m', '30000000-0000-4000-8000-000000000011']
+    );
+    assert.equal(badEscape.rows[0].id, null);
+    const ok = await db.query<{ id: string | null }>(
+      "select studio_owner_queue_account_email($1,'access','Subject',$2,$3) as id",
+      [ids.staff, 'Line one\nLine two', '30000000-0000-4000-8000-000000000012']
+    );
+    assert.ok(ok.rows[0].id);
+    await assume(db, 'service_role');
+    const outbox = await db.query<{ body: string }>('select body from studio_outbox');
+    assert.deepEqual(outbox.rows, [{ body: 'Line one\nLine two' }]);
+    assert.equal((await db.query<{ count: number }>('select count(*)::int as count from studio_tasks')).rows[0].count, 1);
+  } finally {
+    await db.close();
+  }
+});
+
+test('owner account changes record events on the target member with the owner as actor', async () => {
+  const db = await install();
+  try {
+    const ownerSession = '68000000-0000-4000-8000-000000000001';
+    const staffSession = '68000000-0000-4000-8000-000000000002';
+    await db.query("insert into auth.sessions(id,user_id,aal) values ($1,$3,'aal2'),($2,$4,'aal2')",
+      [ownerSession, staffSession, ids.owner, ids.staff]);
+    await assume(db, 'authenticated', ids.owner, 'aal2', ownerSession);
+    const recorded = await db.query<{ ok: boolean }>(
+      "select studio_owner_record_security_event($1,'account_parked',$2::jsonb) as ok",
+      [ids.staff, JSON.stringify({ reason: 'Left the studio', role: 'staff', kind: 'member', secret: 'drop', target: 'ignored' })]
+    );
+    assert.equal(recorded.rows[0].ok, true);
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_owner_record_security_event($1,'made_up_event','{}'::jsonb) as ok", [ids.staff]
+    )).rows[0].ok, false);
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_owner_record_security_event('10000000-0000-4000-8000-000000000099','account_parked','{}'::jsonb) as ok"
+    )).rows[0].ok, false);
+
+    await superuser(db);
+    const stored = await db.query<{ user_id: string; actor_id: string; event: string; detail: Record<string, unknown> }>(
+      'select user_id, actor_id, event, detail from studio_security_events'
+    );
+    assert.equal(stored.rows.length, 1);
+    assert.equal(stored.rows[0].user_id, ids.staff);
+    assert.equal(stored.rows[0].actor_id, ids.owner);
+    assert.equal(stored.rows[0].event, 'account_parked');
+    assert.deepEqual(stored.rows[0].detail, { target: ids.staff, role: 'staff', kind: 'member', reason: 'Left the studio' });
+
+    await assume(db, 'authenticated', ids.staff, 'aal2', staffSession);
+    await assert.rejects(
+      db.query("select studio_owner_record_security_event($1,'account_parked','{}'::jsonb)", [ids.owner]), /not authorized/
+    );
+    await assume(db, 'anon');
+    await assert.rejects(
+      db.query("select studio_owner_record_security_event($1,'account_parked','{}'::jsonb)", [ids.staff]), /not authorized|permission denied/
+    );
+    await assume(db, 'authenticated', ids.owner, 'aal2', ownerSession);
+    const listed = await db.query<{ email: string; event: string; actor_id: string; user_id: string }>(
+      'select email, event, actor_id, user_id from studio_owner_security_events(10)'
+    );
+    assert.deepEqual(listed.rows, [{ email: 'staff@example.com', event: 'account_parked', actor_id: ids.owner, user_id: ids.staff }]);
+  } finally {
+    await db.close();
+  }
+});
+
+test('client portal payment status comes from non-void ledger invoices', async () => {
+  const db = await install();
+  try {
+    const ownerSession = '69000000-0000-4000-8000-000000000001';
+    const staffSession = '69000000-0000-4000-8000-000000000002';
+    const linkHash = 'd'.repeat(64);
+    await db.query("insert into auth.sessions(id,user_id,aal) values ($1,$3,'aal2'),($2,$4,'aal2')",
+      [ownerSession, staffSession, ids.owner, ids.staff]);
+    await superuser(db);
+    await db.query("insert into studio_projects(id,title,project_type,payment_status) values ($1,'Maple House','Residential','deposit_due')", [projectId]);
+    await db.query(`insert into studio_client_links(project_id, token_hash, next_step, expires_at)
+      values ($1,$2,'Review the samples', now() + interval '30 days')`, [projectId, linkHash]);
+    await db.query(`insert into studio_income(project_id, customer, kind, status, amount_pence, paid_pence, issued_on)
+      values ($1,'Casey Client','invoice','due',120000,0,current_date)`, [projectId]);
+    // A voided invoice never counts towards the client-facing payment line.
+    await db.query(`insert into studio_income(project_id, customer, kind, status, amount_pence, paid_pence, issued_on, voided_at, voided_by, void_reason)
+      values ($1,'Casey Client','invoice','void',50000,0,current_date, now(), $2, 'Duplicate')`, [projectId, ids.owner]);
+
+    await assume(db, 'service_role');
+    const status = async () => (await db.query<{ portal: { project: { payment_status: string } } }>(
+      'select * from studio_client_portal($1)', [linkHash]
+    )).rows[0].portal.project.payment_status;
+    assert.equal(await status(), 'payment_due');
+
+    await superuser(db);
+    await db.query("update studio_income set status='part_paid', paid_pence=30000 where project_id=$1 and status='due'", [projectId]);
+    await assume(db, 'service_role');
+    assert.equal(await status(), 'part_paid');
+
+    await superuser(db);
+    await db.query("update studio_income set status='paid', paid_pence=amount_pence, paid_on=issued_on where project_id=$1 and status='part_paid'", [projectId]);
+    await assume(db, 'service_role');
+    assert.equal(await status(), 'paid_in_full');
+
+    await assume(db, 'authenticated', ids.staff, 'aal2', staffSession);
+    assert.equal((await db.query<{ status: string }>('select studio_project_client_payment($1) as status', [projectId])).rows[0].status, 'paid_in_full');
+    await assume(db, 'anon');
+    await assert.rejects(db.query('select studio_project_client_payment($1)', [projectId]), /not authorized|permission denied/);
+  } finally {
+    await db.close();
+  }
+});

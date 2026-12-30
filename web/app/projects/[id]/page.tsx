@@ -252,12 +252,14 @@ export default async function ProjectDetail({ params, searchParams }: {
   const updateRows = (portalUpdates.data ?? []) as PortalUpdateRow[];
   const portalDecisionRows = (portalDecisions.data ?? []) as PortalDecisionRow[];
   const portalProject = record as unknown as PortalProject & Pick<Project, 'current_stage' | 'progress'>;
+  const clientPayment = await db.rpc('studio_project_client_payment', { p_project: id });
   const preview = clientLinkPreview({
     project: {
       title: portalProject.title, current_stage: portalProject.current_stage, progress: portalProject.progress,
       payment_status: portalProject.payment_status, signoff_status: portalProject.signoff_status
     },
     stageLabels: stages.map(([label]) => label),
+    paymentStatus: clientPayment.error ? null : (clientPayment.data as string | null) ?? 'not_set',
     nextStep: linkData?.next_step ?? null,
     updates: updateRows,
     decisions: portalDecisionRows

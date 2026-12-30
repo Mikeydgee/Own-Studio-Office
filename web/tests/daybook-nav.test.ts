@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildAppNav, looksLikeQuestion, primaryForActive, tabForActive } from '../app/daybook/app-nav.ts';
+import { daybookHref, parseDaybookRoute, parseDaybookSearch } from '../app/daybook/routes.ts';
 
 const OWNER_ALLOWED = new Set([
   'today', 'desk', 'home', 'robin', 'approvals', 'work', 'work-queue', 'queue', 'task', 'enquiries', 'enquiry',
@@ -102,4 +103,28 @@ test('questions open Robin first; plain words search records first', () => {
   assert.equal(looksLikeQuestion('Draft a follow-up'), true);
   assert.equal(looksLikeQuestion('Foundry sample'), false);
   assert.equal(looksLikeQuestion('  '), false);
+});
+
+test('legacy preview links resolve to the matching view, tab and item', () => {
+  assert.deepEqual(parseDaybookSearch('?view=customer&name=Alex%20Sample'), { view: 'clients', tab: 'clients', item: 'client-alex' });
+  assert.deepEqual(parseDaybookRoute({ view: 'enquiries', enquiry: 'sample-enquiry-home' }), { view: 'clients', tab: 'enquiries', item: null });
+  assert.deepEqual(parseDaybookRoute({ view: 'questions' }), { view: 'clients', tab: 'questions', item: 'question-garden' });
+  assert.equal(parseDaybookRoute({ view: 'follow-ups' }).tab, 'follow-ups');
+  assert.deepEqual(parseDaybookRoute({ view: 'follow-ups' }), { view: 'clients', tab: 'follow-ups', item: null });
+  assert.deepEqual(parseDaybookRoute({ view: 'office' }), { view: 'work', tab: 'office', item: null });
+  assert.deepEqual(parseDaybookRoute({ view: 'growth', anchor: 'pipeline' }), { view: 'money', tab: 'growth', item: null });
+  assert.deepEqual(parseDaybookRoute({ view: 'knowledge' }), { view: 'studio', tab: 'knowledge', item: null });
+  assert.deepEqual(parseDaybookRoute({ view: 'templates' }), { view: 'studio', tab: 'templates', item: null });
+  assert.deepEqual(parseDaybookRoute({ view: 'integrations' }), { view: 'studio', tab: 'integrations', item: null });
+  assert.deepEqual(parseDaybookRoute({ view: 'search', item: 'garden room' }), { view: 'today', tab: '', item: 'garden room' });
+  // `project=` maps old sample ids to the current project item and rejects unrelated text.
+  assert.equal(parseDaybookRoute({ view: 'projects', project: 'sample-residential' }).item, 'project-garden');
+  assert.equal(parseDaybookRoute({ view: 'projects', project: 'project-shop' }).item, 'project-shop');
+  assert.equal(parseDaybookRoute({ view: 'projects', project: 'not-a-project' }).item, 'project-garden');
+  // Current links still work and keep their shape.
+  assert.deepEqual(parseDaybookSearch('?view=clients&tab=clients'), { view: 'clients', tab: 'clients', item: 'client-alex' });
+  assert.deepEqual(parseDaybookSearch('?view=clients&tab=clients&item=client-sam'), { view: 'clients', tab: 'clients', item: 'client-sam' });
+  assert.equal(daybookHref({ view: 'clients', tab: 'clients', item: 'client-alex' }), '/preview?view=clients');
+  // Unknown views still fall back to Today.
+  assert.deepEqual(parseDaybookRoute({ view: 'nonsense' }), { view: 'today', tab: '', item: 'need-brief' });
 });

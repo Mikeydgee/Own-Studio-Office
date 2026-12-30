@@ -18,6 +18,32 @@ export function paymentLabel(value: unknown): string {
   return isPaymentStatus(value) ? paymentLabels[value] : paymentLabels.not_set;
 }
 
+/** Payment status shown to clients: derived from Finance ledger invoices in SQL. */
+export const ledgerPaymentStatuses = ['not_set', 'payment_due', 'part_paid', 'paid_in_full'] as const;
+export type LedgerPaymentStatus = (typeof ledgerPaymentStatuses)[number];
+export type PortalPaymentStatus = PaymentStatus | LedgerPaymentStatus;
+
+export const portalPaymentLabels: Record<PortalPaymentStatus, string> = {
+  ...paymentLabels,
+  payment_due: 'Invoices issued — payment due',
+  part_paid: 'Part paid'
+};
+
+export function isPortalPaymentStatus(value: unknown): value is PortalPaymentStatus {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(portalPaymentLabels, value);
+}
+
+export function portalPaymentLabel(value: unknown): string {
+  return isPortalPaymentStatus(value) ? portalPaymentLabels[value] : portalPaymentLabels.not_set;
+}
+
+/** Distinguish a read outage from an invalid or expired capability link. */
+export function portalOutcome(input: { error?: unknown; data?: unknown }): 'ok' | 'not-found' | 'unavailable' {
+  if (input.error) return 'unavailable';
+  if (input.data === null || input.data === undefined) return 'not-found';
+  return 'ok';
+}
+
 export const isPortalToken = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 
@@ -27,7 +53,7 @@ export const isUuid = (value: unknown): value is string =>
 export interface PortalProject {
   id: string;
   title: string;
-  payment_status: PaymentStatus;
+  payment_status: PortalPaymentStatus;
   signoff_status: 'pending' | 'signed' | null;
   open_snags: number | null;
   source_enquiry_id?: string | null;
@@ -69,7 +95,7 @@ export interface ClientPortalData {
     current_stage: number;
     progress: number;
     next_step: string;
-    payment_status: PaymentStatus;
+    payment_status: PortalPaymentStatus;
     signoff_status: 'pending' | 'signed' | null;
     can_sign: boolean;
     signoff_revision?: number;
@@ -160,7 +186,7 @@ export function safePortal(value: unknown): ClientPortalData | null {
       current_stage: stage,
       progress,
       next_step: nextStep,
-      payment_status: isPaymentStatus(p.payment_status) ? p.payment_status : 'not_set',
+      payment_status: isPortalPaymentStatus(p.payment_status) ? p.payment_status : 'not_set',
       signoff_status: signoff,
       can_sign: p.can_sign === true,
       ...(signoffRevision !== null ? { signoff_revision: signoffRevision } : {}),
@@ -260,6 +286,8 @@ export function clientLinkPreview(input: {
     payment_status: unknown; signoff_status: 'pending' | 'signed' | null;
   };
   stageLabels: readonly string[];
+  /** Ledger-derived payment status from the server; undefined keeps the legacy value for pure previews. */
+  paymentStatus?: unknown;
   nextStep: string | null | undefined;
   updates: { id?: string; title: string; note: string; image_url: string | null; visible: boolean; created_at: string }[];
   decisions: { id?: string; title: string; detail?: string | null; status: string; client_visible: boolean; needed_by: string | null }[];
@@ -292,7 +320,9 @@ export function clientLinkPreview(input: {
     stage: input.stageLabels[stageIndex] ?? 'In progress',
     progress: Math.min(100, Math.max(0, Math.trunc(input.project.progress))),
     nextStep: next || null,
-    payment: paymentLabel(input.project.payment_status),
+    payment: input.paymentStatus === undefined
+      ? portalPaymentLabel(input.project.payment_status)
+      : input.paymentStatus === null ? 'Payment status unavailable' : portalPaymentLabel(input.paymentStatus),
     signoff: signed ? 'Signed off — the client page thanks them and closes sign-off.'
       : pending ? 'Sign-off is open while the project is pending with no open snags.'
       : 'Sign-off is closed until the studio requests it.',

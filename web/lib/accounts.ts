@@ -225,9 +225,17 @@ export function urgentAlertCopy(input: { email: string; reason?: string | null }
 }
 
 export const ACCOUNT_PANELS = [
-  'add', 'permissions', 'email', 'alert', 'park', 'delete', 'grant', 'revoke', 'preview', 'link-preview', 'client-email'
+  'add', 'permissions', 'email', 'alert', 'park', 'delete', 'grant', 'revoke', 'preview', 'link-preview',
+  'client-email', 'account-security'
 ] as const;
 export type AccountPanel = (typeof ACCOUNT_PANELS)[number];
+
+const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A form request id rendered with the dialog; replays of the same form share it. */
+export function accountRequestId(value: unknown): string | null {
+  return typeof value === 'string' && requestIdPattern.test(value.trim()) ? value.trim().toLowerCase() : null;
+}
 
 export function parseAccountPanel(value: unknown): AccountPanel | null {
   return typeof value === 'string' && (ACCOUNT_PANELS as readonly string[]).includes(value)
@@ -492,7 +500,8 @@ export const accountNotices: Record<string, { text: string; error?: boolean }> =
   queued: { text: 'Email queued for approval and sending. The worker sends it; nothing was sent directly.' },
   'alert-queued': { text: 'Urgent alert queued for approval and sending. The worker sends it; nothing was sent directly.' },
   'email-invalid': { text: 'Check the recipient, subject (up to 160 characters) and message (up to 8,000 characters).', error: true },
-  parked: { text: 'Account parked. Every session for that account is signed out.' },
+  parked: { text: 'Account parked. Sessions ended, client project grants removed and sign-in disabled.' },
+  'park-reason': { text: 'Enter a reason between 3 and 300 characters for parking this account.', error: true },
   unparked: { text: 'Account restored. The member can sign in again.' },
   deleted: { text: 'Access deleted completely. Client grants, sessions and membership were removed.' },
   'deleted-kept': { text: 'Access deleted. The sign-in identity was kept because audit records refer to it.' },
@@ -501,6 +510,7 @@ export const accountNotices: Record<string, { text: string; error?: boolean }> =
   granted: { text: 'Client access granted. The client signs in at /client/sign-in with this email. No email was sent.' },
   'granted-new': { text: 'Client account created and access granted. The client signs in at /client/sign-in with this email. No email was sent.' },
   'grant-invalid': { text: 'Client access was not granted. Choose a published project, a valid email and a future expiry within one year.', error: true },
+  'grant-unavailable': { text: 'Client access was not granted because the project list could not be checked. Refresh and try again.', error: true },
   revoked: { text: 'Client access revoked.' },
   'revoke-invalid': { text: 'That client access could not be revoked.', error: true },
   'link-revoked': { text: 'Client link revoked. The old URL stops working.' },
