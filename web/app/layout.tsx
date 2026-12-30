@@ -1,9 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Suspense, type ReactNode } from 'react';
+import { preload } from 'react-dom';
 import './studio.css';
-import './business-loop.css';
-import './daybook/daybook.css';
-import './daybook/app.css';
 import './today/quiet-desk.css';
 import { NavigationLoader } from './navigation-loader';
 
@@ -30,6 +28,8 @@ export const viewport: Viewport = {
 };
 
 export default function Layout({ children }: { children: ReactNode }) {
+  // The display face carries the above-the-fold heading on /sign-in and /book.
+  preload('/cormorant-garamond.woff2', { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
   return <html lang="en-GB"><body>
     {/* No Suspense here: a streamed shell would turn not-found pages into HTTP 200. */}
     {children}

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import Script from 'next/script';
 import { emailCode, verifyCode } from '../auth-actions';
-import { AuthShell } from '../shell';
+import { AuthShell } from '../auth-shell';
 import { sampleEnabled } from '../../lib/web-security';
 import { studioAuthConfigured } from '../../lib/config';
 import { turnstileConfigured } from '../../lib/auth-throttle';

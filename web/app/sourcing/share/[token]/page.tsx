@@ -7,7 +7,7 @@ import {
   sourcingStatusTone, type SourcingItem
 } from '../../../../lib/sourcing';
 import { systemClient } from '../../../../lib/supabase';
-import { AuthShell } from '../../../shell';
+import { AuthShell } from '../../../auth-shell';
 import { decideSourcingItem } from './actions';
 import styles from '../../sourcing.module.css';
 

@@ -25,7 +25,7 @@ export interface BookingCalendarEvent {
 }
 
 export async function bookingBusy(
-  config: CalendarConfig, timeMin: string, timeMax: string, forceRefresh = false
+  config: CalendarConfig, timeMin: string, timeMax: string, forceRefresh = false, timeoutMs = 5000
 ): Promise<BusyWindow[]> {
   // The events-read and events-write scopes do not authorize Google FreeBusy.
   const token = await getToken(config.connector, tokenParams(config, [googleCalendarFreeBusyScope]), { forceRefresh });
@@ -37,7 +37,7 @@ export async function bookingBusy(
     }),
     cache: 'no-store',
     redirect: 'error',
-    signal: AbortSignal.timeout(5000)
+    signal: AbortSignal.timeout(timeoutMs)
   });
   if (!response.ok) throw new Error('Calendar availability unavailable');
   const body = await response.json() as {

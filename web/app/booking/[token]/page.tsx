@@ -6,7 +6,7 @@ import {
 import { loadBookingClosures } from '../../../lib/booking-closures';
 import { verifyBookingToken } from '../../../lib/booking-token';
 import { systemClient } from '../../../lib/supabase';
-import { AuthShell } from '../../shell';
+import { AuthShell } from '../../auth-shell';
 import { cancelClientBooking, requestClientReschedule } from './actions';
 
 export const dynamic = 'force-dynamic';

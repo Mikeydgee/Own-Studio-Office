@@ -7,7 +7,7 @@ import {
   portalNoticeIsError, portalNotices, safePortal, type ClientPortalData
 } from '../../../lib/client-portal';
 import { systemClient } from '../../../lib/supabase';
-import { AuthShell } from '../../shell';
+import { AuthShell } from '../../auth-shell';
 import { decidePortalDecision, signPortalProject } from './actions';
 
 export const dynamic = 'force-dynamic';

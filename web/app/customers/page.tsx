@@ -33,6 +33,12 @@ const timelineKinds = new Set<TimelineEvent['kind']>([
   'handover', 'task', 'note', 'decision', 'variation', 'other'
 ]);
 
+interface TimelineRow {
+  id: string; project_id: string | null; client_id: string | null; enquiry_id: string | null;
+  kind: string; source_ref: string; source_id: string; occurred_at: string; title: string;
+  summary: string | null; evidence: unknown; visibility: string; revision: number;
+}
+
 interface TimelinePanelData {
   enabled: boolean;
   projects: Array<{ id: string; title: string }>;
@@ -156,25 +162,21 @@ export default async function CustomerPage({ searchParams }: {
   const projectParam = typeof params.project === 'string' && uuidPattern.test(params.project) ? params.project : null;
   const askQuestion = typeof params.ask === 'string' ? params.ask.trim().slice(0, 500) : '';
 
-  const loadTimeline = async (projects: Array<{ id: string; title: string }>): Promise<TimelinePanelData> => {
+  const readTimelineRows = async (projectIds: string[]): Promise<{ rows: TimelineRow[]; error: boolean }> => {
+    if (!f08 || projectIds.length === 0) return { rows: [], error: false };
+    const result = await db.from('studio_timeline_event')
+      .select('id,project_id,client_id,enquiry_id,kind,source_ref,source_id,occurred_at,title,summary,evidence,visibility,revision')
+      .in('project_id', projectIds)
+      .order('occurred_at', { ascending: false }).order('id', { ascending: false }).limit(500);
+    return result.error ? { rows: [], error: true } : { rows: (result.data ?? []) as TimelineRow[], error: false };
+  };
+  const loadTimeline = (
+    projects: Array<{ id: string; title: string }>, rows: TimelineRow[], error: boolean
+  ): TimelinePanelData => {
     if (!f08) {
       return { enabled: false, projects: [], timeline: null, answer: null, question: askQuestion, selectedProjectId: null, error: false };
     }
     const projectIds = [...new Set(projects.map((project) => project.id).filter(Boolean))];
-    let rows: Array<{
-      id: string; project_id: string | null; client_id: string | null; enquiry_id: string | null;
-      kind: string; source_ref: string; source_id: string; occurred_at: string; title: string;
-      summary: string | null; evidence: unknown; visibility: string; revision: number;
-    }> = [];
-    let error = false;
-    if (projectIds.length > 0) {
-      const result = await db.from('studio_timeline_event')
-        .select('id,project_id,client_id,enquiry_id,kind,source_ref,source_id,occurred_at,title,summary,evidence,visibility,revision')
-        .in('project_id', projectIds)
-        .order('occurred_at', { ascending: false }).order('id', { ascending: false }).limit(500);
-      if (result.error) error = true;
-      else rows = (result.data ?? []) as typeof rows;
-    }
     const events: TimelineEvent[] = rows.flatMap((row) => {
       if (!row.project_id || !projectIds.includes(row.project_id)) return [];
       const evidence = row.evidence && typeof row.evidence === 'object' && !Array.isArray(row.evidence)
@@ -290,14 +292,16 @@ export default async function CustomerPage({ searchParams }: {
   };
 
   if (!name && !email) {
-    const [directory, savedClients] = await Promise.all([
+    // The timeline reads the project ids already loaded in the first wave, and
+    // runs alongside the directory reads instead of after them.
+    const timelineProjects = projectRows.map((project) => ({ id: project.id, title: project.title }));
+    const timelineProjectIds = [...new Set(timelineProjects.map((project) => project.id).filter(Boolean))];
+    const [directory, savedClients, timelineRead] = await Promise.all([
       readClientDirectory(db),
-      readSavedClients(db)
+      readSavedClients(db),
+      readTimelineRows(timelineProjectIds)
     ]);
-    const timelineProjects = f08
-      ? await db.from('studio_projects').select('id,title').order('updated_at', { ascending: false }).limit(200)
-      : null;
-    const timelineData = await loadTimeline((timelineProjects?.data ?? []) as Array<{ id: string; title: string }>);
+    const timelineData = loadTimeline(timelineProjects, timelineRead.rows, timelineRead.error);
     const searchResults = query ? searchCustomers(sourceInput, query) : [];
     const failedSources = Object.entries(sourceErrors).filter(([, failed]) => failed).map(([key]) => key)
       .map((key) => key === 'followups' ? 'follow-ups' : key);
@@ -348,7 +352,11 @@ export default async function CustomerPage({ searchParams }: {
     emails,
     notes: (notes.data ?? []) as CustomerNote[]
   }, today);
-  const timelineData = await loadTimeline(profile.projects.map((project) => ({ id: project.id, title: project.title })));
+  const profileTimelineProjects = profile.projects.map((project) => ({ id: project.id, title: project.title }));
+  const profileTimelineRead = await readTimelineRows([
+    ...new Set(profileTimelineProjects.map((project) => project.id).filter(Boolean))
+  ]);
+  const timelineData = loadTimeline(profileTimelineProjects, profileTimelineRead.rows, profileTimelineRead.error);
   const emailReady = outboundConfigured();
   const emailIssue = emailReady ? null : outboundProblem();
 
