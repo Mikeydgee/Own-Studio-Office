@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { emailUseCases, type EmailUseCase } from './email-template.ts';
+import { emailUseCases, isSystemBrandEntry, type EmailUseCase } from './email-template.ts';
 import { editableCopy } from './template-fields.ts';
 
 interface CatalogueEntry {
@@ -16,10 +16,8 @@ interface CatalogueEntry {
 // Account, security and Desk notices are written by the system at the moment
 // they are sent. They are not studio correspondence, so they stay reference
 // only and never enter the approved send library.
-const systemGroups = ['Account access', 'Security', 'Desk notifications'];
-
 export function isSystemEmail(entry: { group: string }) {
-  return systemGroups.includes(entry.group);
+  return isSystemBrandEntry(entry);
 }
 
 export function studioUseCase(entry: { title: string; area: string }): EmailUseCase {

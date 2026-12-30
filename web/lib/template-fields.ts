@@ -1,4 +1,4 @@
-import { mergeFields, normaliseMergeTokens, renderEmail } from './email-template.ts';
+import { mergeFields, normaliseMergeTokens, protectedMergeField, renderEmail } from './email-template.ts';
 
 export interface DocumentField {
   id: string;
@@ -33,7 +33,7 @@ export function editableCopy(source: string) {
   return source.split('\n\ninfo@own-id.co.uk')[0].trim();
 }
 
-export const protectedField = /(^|_)(password|passcode|otp|one_time_code|verification_code|reset_token|access_token|secret|two_factor_code)($|_)/;
+export const protectedField = protectedMergeField;
 
 export function fillCopy(source: string, values: Record<string, string>) {
   return renderEmail(normaliseMergeTokens(source), values);

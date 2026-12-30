@@ -3,13 +3,20 @@
 import Link from 'next/link';
 import { useActionState, useState } from 'react';
 import {
-  emailUseCases, hasInvalidMergeToken, mergeFieldLabel, mergeFields, suggestedMergeFields
+  emailUseCases, hasInvalidMergeToken, mergeFieldLabel, mergeFields, suggestedMergeFields, templatePreviewParts
 } from '../../../lib/email-template';
 import {
   fillCopy, missingFields, projectValues, protectedField, sharedRegion, type DocumentLayout, type ProjectContext
 } from '../../../lib/template-fields';
 import { createTemplate } from '../actions';
 import { issueTemplateDocument, type IssueState } from '../document-actions';
+import styles from '../templates.module.css';
+
+function PreviewText({ text, values }: { text: string; values: Record<string, string> }) {
+  return <>{templatePreviewParts(text, values).map((part, index) => part.missing
+    ? <mark key={index} className={styles.missingToken} title={`Missing ${mergeFieldLabel(part.token ?? '')}`}>{part.text}</mark>
+    : <span key={index}>{part.text}</span>)}</>;
+}
 
 interface Props {
   templateKey: string;
@@ -148,7 +155,10 @@ export function Composer({ templateKey, title, subject, body, today, projects, s
         </section>
         <section className="panel stack">
           <h2>Email preview</h2>
-          <strong>{heading}</strong><p className="prose">{rendered}</p>
+          <p className="eyebrow">Exact message</p>
+          <strong><PreviewText text={topic} values={values} /></strong>
+          <p className="prose"><PreviewText text={copy} values={values} /></p>
+          {missing.length > 0 && <p className="muted" role="status">Missing fields stay highlighted as placeholders until filled.</p>}
           {!security && !blocked && <button className="button secondary" disabled={invalid || !rendered.trim() || rendered.includes('{{') || heading.includes('{{')}
             onClick={async () => {
               try { await navigator.clipboard.writeText(rendered); setCopyNotice('Message copied.'); }
