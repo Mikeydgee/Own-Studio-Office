@@ -1,7 +1,7 @@
 'use client';
 
 import { Plus, Send, StickyNote, Users, ClipboardList, X } from 'lucide-react';
-import { useActionState, useEffect, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import { followupReasons } from '../../lib/followups';
 import { growthChannels } from '../../lib/growth';
 import { isQuickAddKind, quickAddConfirmations, quickAddKinds, type QuickAddKind } from '../../lib/quick-add';
@@ -35,29 +35,45 @@ export function QuickAdd({ owner, today }: { owner: boolean; today: string }) {
   const [kind, setKind] = useState<QuickAddKind>('task');
   const [context, setContext] = useState<Context>({});
   const [state, action, pending] = useActionState(quickAdd, {} as QuickAddState);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
 
   const openPanel = () => {
     setContext(readContext());
     setOpen(true);
   };
 
+  // Native <dialog>: showModal() puts the panel in the top layer and keeps
+  // keyboard focus inside. Closing restores focus to the Quick add trigger.
   useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const node = dialogRef.current;
+    if (!node) return;
+    if (open) {
+      returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : triggerRef.current;
+      if (!node.open) node.showModal();
+      const first = node.querySelector<HTMLElement>(
+        'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled])'
+      );
+      first?.focus();
+      return;
+    }
+    if (node.open) node.close();
+    const target = returnFocus.current;
+    returnFocus.current = null;
+    if (target?.isConnected) target.focus({ preventScroll: true });
   }, [open]);
 
   const kinds = quickAddKinds.filter((item) => owner || (item.kind !== 'lead' && item.kind !== 'followup'));
   const current = kinds.find((item) => item.kind === kind) ?? kinds[0];
 
   return <>
-    <button className="quick-add-trigger" type="button" onClick={openPanel} aria-haspopup="dialog">
+    <button ref={triggerRef} className="quick-add-trigger" type="button" onClick={openPanel} aria-haspopup="dialog">
       <Plus size={17} aria-hidden /> Quick add
     </button>
-    {open && <>
-      <div className="quick-add-backdrop" onClick={() => setOpen(false)} aria-hidden />
-      <section className="quick-add-panel" role="dialog" aria-modal="true" aria-label="Quick add">
+    <dialog ref={dialogRef} className="quick-add-panel" aria-label="Quick add"
+      onCancel={(event) => { event.preventDefault(); setOpen(false); }}>
+      {open && <>
         <header>
           <div><p className="eyebrow">Without leaving this page</p><h2>Quick add</h2></div>
           <button className="quiet" type="button" onClick={() => setOpen(false)} aria-label="Close quick add"><X size={17} /></button>
@@ -126,7 +142,7 @@ export function QuickAdd({ owner, today }: { owner: boolean; today: string }) {
 
           <button className="button" disabled={pending}>{pending ? 'Saving…' : current.action}</button>
         </form>
-      </section>
-    </>}
+      </>}
+    </dialog>
   </>;
 }

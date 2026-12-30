@@ -61,7 +61,7 @@
 }
 .summaryTile small {
   color: var(--soft);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -73,7 +73,7 @@
 }
 .summaryTile em {
   color: var(--soft);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   overflow-wrap: anywhere;
 }
@@ -185,7 +185,7 @@
 }
 .roomTag {
   color: var(--soft);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   overflow-wrap: anywhere;
@@ -251,7 +251,7 @@
   margin: 2px 0;
 }
 .chip {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.35;
   padding: 3px 6px;
   border-left: 2px solid currentColor;
@@ -268,7 +268,7 @@
 .flag {
   margin: 2px 0;
   padding: 4px 6px;
-  font-size: 10px;
+  font-size: 12px;
   border-left: 2px solid currentColor;
 }
 .flag[data-tone='failed'] {
@@ -311,10 +311,10 @@
 .cardActions :global(.button) {
   min-height: 32px;
   padding: 5px 10px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .cardActions :global(.text-link) {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* Buying view. */
@@ -372,7 +372,7 @@
 }
 .buyingList small {
   color: var(--soft);
-  font-size: 10px;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 .buyingAmount {
@@ -409,7 +409,7 @@
 .voidedList span,
 .voidedList small {
   color: var(--soft);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* Empty state actions. */
@@ -538,7 +538,7 @@
 .nextLabel {
   margin: 0 0 2px;
   color: var(--soft);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;
@@ -558,7 +558,7 @@
 }
 .facts dt {
   color: var(--soft);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -577,7 +577,7 @@
 .smallNote {
   margin: 0;
   color: var(--soft);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -673,7 +673,7 @@
 }
 .shareList small {
   color: var(--soft);
-  font-size: 11px;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 .linkBox {
@@ -778,7 +778,7 @@
   background: var(--plaster);
 }
 .decision label {
-  font-size: 11px;
+  font-size: 12px;
 }
 .decision input,
 .decision textarea {

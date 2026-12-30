@@ -206,7 +206,7 @@ a.stat:hover {
 
 .category {
   color: var(--accent);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -404,7 +404,7 @@ a.stat:hover {
 }
 
 .detailList dt {
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--soft);
