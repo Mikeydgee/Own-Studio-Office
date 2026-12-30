@@ -41,6 +41,7 @@ export function PublicAnswers({ answers, all, term, category, unavailable }: {
       </Link>
       <div className="answers-top-links">
         <span>{answers.length} {answers.length === 1 ? 'answer' : 'answers'}</span>
+        <Link href="/book">Book a visit</Link>
         <a href="https://www.own-id.co.uk/" target="_blank" rel="noreferrer">Studio website <ArrowUpRight size={13} aria-hidden /></a>
       </div>
     </header>
@@ -99,12 +100,15 @@ export function PublicAnswers({ answers, all, term, category, unavailable }: {
           <h2>Ask the studio directly.</h2>
           <p>Every project starts with a conversation. Tell us about your room, your timing and what you want the space to do.</p>
         </div>
-        <a className="button answers-footer-button" href="https://www.own-id.co.uk/" target="_blank" rel="noreferrer">
-          Visit the studio website <ArrowUpRight size={16} aria-hidden />
-        </a>
+        <div className="project-buttons">
+          <Link className="button answers-footer-button" href="/book">Book a visit</Link>
+          <a className="button secondary" href="https://www.own-id.co.uk/" target="_blank" rel="noreferrer">
+            Visit the studio website <ArrowUpRight size={16} aria-hidden />
+          </a>
+        </div>
       </footer>
 
-      <p className="answers-privacy">Own. Interior Design · Nottingham · This page shows approved answers only. Customer names, email addresses and private studio notes are never published.</p>
+      <p className="answers-privacy">Own. Interior Design · Nottingham · This page shows approved answers only. Customer names, email addresses and private studio notes are never published. See the <Link href="/privacy">privacy notice</Link>.</p>
     </main>
   </div>;
 }

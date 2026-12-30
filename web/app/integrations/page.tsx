@@ -28,6 +28,8 @@ import type { WebhookAttemptRow, WebhookDeliveryRow, WebhookEndpointRow } from '
 import type { ApiActivityRow, ApiTokenRow } from '../../lib/api-tokens';
 import type { InboundEventRow } from '../../lib/inbound-events';
 import { buildIntegrationCards, cardsForGroup, type PurposeGroup } from '../../lib/integrations-view';
+import { parseMeasurementSummary } from '../../lib/web-measurement';
+import { WebMeasurementPanel } from './web-measurement-panel';
 import './integrations.css';
 
 export const dynamic = 'force-dynamic';
@@ -102,7 +104,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
   const mailboxes = mailboxConfigFromEnv();
   const runs = () => db.from('studio_runs').select('started_at,status,last_error')
     .order('started_at', { ascending: false }).order('id', { ascending: false });
-  const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts, webhookDeliveries, apiTokens, apiActivity, inboundEvents, idempotencyReady, reconcileReady, syncCheckpoints, reminderCycles, recent, suppressions] = await Promise.all([
+  const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts, webhookDeliveries, apiTokens, apiActivity, inboundEvents, idempotencyReady, reconcileReady, syncCheckpoints, reminderCycles, recent, suppressions, webMeasurement] = await Promise.all([
     runs().limit(1).maybeSingle<WorkerRun>(),
     runs().neq('status', 'running').limit(1).maybeSingle<WorkerRun>(),
     runs().eq('status', 'failed').limit(1).maybeSingle<WorkerRun>(),
@@ -126,7 +128,8 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
       .order('approved_at', { ascending: false }).limit(6),
     db.from('studio_email_suppressions')
       .select('address,reason,detail,updated_at')
-      .order('updated_at', { ascending: false }).limit(20)
+      .order('updated_at', { ascending: false }).limit(20),
+    db.rpc('studio_web_measurement_summary', { p_days: 28 })
   ]);
 
   const healthUnavailable = Boolean(latest.error || completed.error || failure.error || sent.error);
@@ -137,6 +140,8 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
   const apiUnavailable = Boolean(apiTokens.error || apiActivity.error || inboundEvents.error || idempotencyReady.error || reconcileReady.error);
   const deliveryUnavailable = Boolean(recent.error);
   const suppressionUnavailable = Boolean(suppressions.error);
+  const measurementUnavailable = Boolean(webMeasurement.error);
+  const measurementSummary = measurementUnavailable ? null : parseMeasurementSummary(webMeasurement.data);
 
   const health: Health = {
     state: healthUnavailable ? 'unavailable' : workerState(latest.data, completed.data),
@@ -325,6 +330,8 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
     <section className="ix-group" id="group-records" aria-labelledby="group-records-title">
       <PurposeHeading group="records" />
       <div className="ix-stack">
+        <WebMeasurementPanel summary={measurementSummary} unavailable={measurementUnavailable || !measurementSummary} />
+
         <article className="panel integration ix-card" id="email-delivery" aria-labelledby="email-delivery-title">
           <div className="integration-head">
             <span className="status" data-status={deliveryCard.tone}>{deliveryCard.statusLabel}</span>

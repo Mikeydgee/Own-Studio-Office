@@ -31,11 +31,18 @@ const config: NextConfig = {
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         { key: 'X-Frame-Options', value: 'DENY' },
         { key: 'Referrer-Policy', value: 'no-referrer' },
-        { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), publickey-credentials-get=(self), publickey-credentials-create=(self)' },
         { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
         { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
         { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' }
+      ]
+    }, {
+      // Private workspace, account and capability routes stay out of search
+      // indexes. Public /book, /answers and /privacy set indexable metadata
+      // themselves and are listed in robots.txt and sitemap.xml.
+      source: '/((?!book$|answers$|privacy$|robots\\.txt$|sitemap\\.xml$).*)',
+      headers: [
+        { key: 'X-Robots-Tag', value: 'noindex, nofollow' }
       ]
     }];
   }
