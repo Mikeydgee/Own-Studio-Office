@@ -63,3 +63,18 @@ Resulting lane minimums (strict, with hosted/owner-only items still blocked):
 - **Blocked (not passed):** hosted restore drill, alert-path/uptime-monitor test, hosted
   preview/production credential separation, Vercel release settings, real provider round trips,
   hosted TTFB/CWV and browser/keyboard checks.
+
+## 4. Lead follow-up after this verification
+
+- **SR-01 fixed in `88dcd476`:** phone (≤680 px) 44×44 px rules now exist for
+  Growth and Templates `.closeButton` (`growth.module.css`, `templates.module.css`),
+  `.followup-secondary` (`studio.css`) and Brief `.figureAction`/`.miniButton`
+  (`brief.module.css`); handoffs close and notice bar were already covered.
+  Still source-verified only; no browser measurement.
+- **SR-03 open:** bundle budget still checks six routes; public token routes are
+  listed in `delivery-plan.md` C-04.
+- **SR-04 noted:** backend re-audit text stays as written at `6b9ef9e5`; final
+  branch has 169 migrations and `verify-release` shows only 29 owner-pending
+  `unapplied_migration`.
+- Final verification at `88dcd476`: build exit 0 with bundle budget pass; full
+  suite 993/993 pass (`/tmp/test3.log`).
