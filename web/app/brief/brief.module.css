@@ -89,3 +89,5 @@
   .watchActions{grid-column:2}
   .modal{padding:18px 16px 20px}
 }
+/* Phone tap target for brief action buttons. */
+@media(max-width:680px){.figureAction,.miniButton{min-height:44px;min-width:44px}}

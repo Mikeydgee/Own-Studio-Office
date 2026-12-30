@@ -1351,4 +1351,5 @@ a.feed-blocker:hover{background:var(--blush)}
   .notice-bar-actions .button,.notice-clear,button.quiet{min-height:44px}
   .notice-clear,button.quiet{padding-block:10px}
   .followup-close,.notice-clear,.notice-bar-actions .button,button.quiet{min-width:44px}
+  .followup-secondary{min-height:44px}
 }

@@ -648,3 +648,5 @@ a.tile:hover {
     grid-template-columns: 52px minmax(0, 1fr);
   }
 }
+/* Phone tap target for the dialog close button. */
+@media(max-width:680px){.closeButton{width:44px;height:44px}}
