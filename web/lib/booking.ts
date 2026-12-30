@@ -706,3 +706,15 @@ export function bookingExportOffer(input: {
     ? { available: true, reason: null, links }
     : { available: false, reason: 'The booking time is invalid. The calendar export is not available.', links: null };
 }
+
+/** Settle a slow dependency within a deadline. The timer never holds Node open. */
+export function raceTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out after ${ms} ms`)), ms);
+    timer.unref?.();
+  });
+  return Promise.race([work, deadline]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}

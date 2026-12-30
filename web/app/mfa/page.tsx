@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
-import { AuthShell } from '../shell';
+import { AuthShell } from '../auth-shell';
 import { signOut } from '../auth-actions';
 import { AuthenticatorForm } from './form';
 

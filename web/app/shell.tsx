@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { Suspense, type ReactNode } from 'react';
 import { londonToday } from '../lib/growth';
 import { sessionClient } from '../lib/supabase';
+import { tourPendingFor } from '../lib/access';
 import { QuickAdd } from './quick-add/view';
 import { RegisterStudioWorker } from './register-studio-worker';
 import { OwnerNoticeBar } from './notifications/notice-bar';
@@ -11,9 +12,10 @@ import { AppChrome } from './daybook/AppChrome';
 import { buildAppNav, primaryForActive, type DaybookPrimaryKey } from './daybook/app-nav';
 import type { RolloutSession } from '../lib/rollout/shared.ts';
 import { DESK_THEME_COOKIE, resolveDeskTheme, type DeskTheme } from './daybook/desk-theme';
-import { AuthFrame } from './auth-frame';
-
-export { Wordmark } from './auth-frame';
+// Workspace-only styles load with the signed-in shell, not on public/auth pages.
+import './business-loop.css';
+import './daybook/daybook.css';
+import './daybook/app.css';
 
 async function signedInAccount() {
   try {
@@ -23,17 +25,6 @@ async function signedInAccount() {
       uid: typeof data?.claims?.sub === 'string' ? data.claims.sub : undefined };
   } catch {
     return undefined;
-  }
-}
-
-async function tourPendingFor(uid: string) {
-  try {
-    const db = await sessionClient();
-    const { data, error } = await db.from('studio_members').select('tour_seen_at')
-      .eq('user_id', uid).eq('enabled', true).maybeSingle();
-    return !error && data != null && data.tour_seen_at == null;
-  } catch {
-    return false;
   }
 }
 
@@ -73,13 +64,8 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
     quickAdd={!preview && !inlineChat && !focusedQueue ? <QuickAdd owner={owner} today={londonToday()} /> : undefined}>
     {!preview && <RegisterStudioWorker />}
     {!preview && accountId && <Suspense fallback={null}><RememberWorkspace viewer={accountId} owner={owner} /></Suspense>}
-    {owner && !preview && <OwnerNoticeBar />}
+    {owner && !preview && <Suspense fallback={null}><OwnerNoticeBar /></Suspense>}
     {children}
   </AppChrome>;
-}
-
-export async function AuthShell({ layout = 'sheet', children }: { layout?: 'sheet' | 'page'; children: ReactNode }) {
-  const theme = resolveDeskTheme((await cookies()).get(DESK_THEME_COOKIE)?.value);
-  return <AuthFrame theme={theme} layout={layout}>{children}</AuthFrame>;
 }
 

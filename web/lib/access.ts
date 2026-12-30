@@ -1,11 +1,12 @@
 import 'server-only';
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { studioAuthConfigured } from './config';
 import { checkSessionActive } from './auth-session-gate.ts';
 import { recordAccessFailure } from './access-failures';
 import { recordSecurityEvent } from './security-events';
 import { recordSecurityFailure } from './security-alerts';
-import { recordSessionTouch } from './session-touch';
+import { scheduleSessionTouch } from './session-touch-schedule';
 import { sessionClient } from './supabase';
 
 export async function authSessionActive(db: Awaited<ReturnType<typeof sessionClient>>, sessionId: unknown) {
@@ -15,14 +16,34 @@ export async function authSessionActive(db: Awaited<ReturnType<typeof sessionCli
   });
 }
 
-export async function requireMember(requireMfa = true) {
-  if (!studioAuthConfigured()) redirect('/sign-in');
+/**
+ * One member read per request. `requireMember` and the workspace shell (tour
+ * state) both call this, so they share the same row and session check.
+ */
+const readMember = cache(async (uid: string) => {
   const db = await sessionClient();
-  const { data } = await db.auth.getClaims();
+  const { data, error } = await db.from('studio_members').select('role, enabled, tour_seen_at')
+    .eq('user_id', uid).maybeSingle();
+  return { db, member: error ? null : data };
+});
+
+/** True while a live, enabled member has not yet seen the first-login tour. */
+export async function tourPendingFor(uid: string) {
+  try {
+    const { member } = await readMember(uid);
+    return member != null && member.enabled === true && member.tour_seen_at == null;
+  } catch {
+    return false;
+  }
+}
+
+const memberSession = cache(async () => {
+  if (!studioAuthConfigured()) redirect('/sign-in');
+  const probe = await sessionClient();
+  const { data } = await probe.auth.getClaims();
   const claims = data?.claims;
   if (!claims?.sub) redirect('/sign-in');
-  const { data: member } = await db.from('studio_members').select('role, enabled')
-    .eq('user_id', claims.sub).maybeSingle();
+  const { db, member } = await readMember(claims.sub);
   if (!member || !member.enabled || !['owner', 'staff'].includes(member.role)) {
     await recordAccessFailure({
       email: typeof claims.email === 'string' ? claims.email : null,
@@ -36,7 +57,12 @@ export async function requireMember(requireMfa = true) {
   // an access token that is still inside its lifetime after another window
   // signed that session out. A missing claim or a failed check denies access.
   if (!(await authSessionActive(db, sessionId))) redirect('/sign-in?status=ended');
-  if (requireMfa && claims.aal !== 'aal2') redirect('/mfa');
-  if (sessionId) await recordSessionTouch(db);
   return { db, uid: claims.sub, sessionId, email: claims.email, owner: member.role === 'owner', aal: claims.aal };
+});
+
+export async function requireMember(requireMfa = true) {
+  const session = await memberSession();
+  if (requireMfa && session.aal !== 'aal2') redirect('/mfa');
+  if (session.sessionId) scheduleSessionTouch(session.db);
+  return session;
 }

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { AuthShell } from '../../shell';
+import { AuthShell } from '../../auth-shell';
 import { clientViewerSession } from './access';
 import { stableClientPath } from '../../../lib/client-viewer';
 import { leaveClientViewer } from '../sign-in/actions';

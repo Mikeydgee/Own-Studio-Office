@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Suspense } from 'react';
 import { ArrowRight, ArrowUpRight, Check } from 'lucide-react';
 import { requireMember } from '../../lib/access';
 import { modelConfigured, outboundConfigured } from '../../lib/config';
@@ -9,12 +10,12 @@ import { readWaitingCounts } from '../../lib/waiting';
 import { readBookingDiary } from '../../lib/booking-diary';
 import { BOOKING_KINDS, isBookingKind } from '../../lib/booking';
 import { systemClient } from '../../lib/supabase';
-import { readLatestTaskQuestions, type TaskQuestion } from '../../lib/task-questions';
+import { readLatestTaskQuestions } from '../../lib/task-questions';
 import { stages } from '../../lib/project';
 import { projectImageSrc } from '../../lib/project-image';
 import { TaskReview } from '../task-review';
 import { RefreshWorkspace } from '../refresh-workspace';
-import { loadTaskReviewData, TASK_FULL_SELECT, type TaskReviewData } from '../work/review-data';
+import { loadTaskReviewData, TASK_FULL_SELECT } from '../work/review-data';
 import { DeskLanding, type DeskItem, type DeskLane, type DeskTheme } from './DeskLanding';
 
 type Query = Record<string, string | string[] | undefined>;
@@ -72,6 +73,59 @@ interface NextItem {
 const dayFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'Europe/London' });
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' });
 const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/London' });
+
+type MemberDb = Awaited<ReturnType<typeof requireMember>>['db'];
+
+function SheetLoading({ index, total }: { index: number; total: number }) {
+  return <article className="dsk-sheet" id="today-sheet" tabIndex={-1} aria-label="Selected decision" aria-busy="true">
+    <dl className="dsk-titleblock">
+      <div><dt>Kind</dt><dd>Work decision</dd></div>
+      <div><dt>Sheet</dt><dd>{pad2(index + 1)} / {pad2(total)}</dd></div>
+    </dl>
+    <div className="dsk-queue-sheet">
+      <p className="dsk-kicker">Loading decision…</p>
+      <p className="dsk-detail">Reading the task and its context.</p>
+    </div>
+  </article>;
+}
+
+/** The selected work decision streams in after the rail and studio floor. */
+async function SelectedTaskSheet({ db, taskId, owner, uid, index, total }: {
+  db: MemberDb; taskId: string; owner: boolean; uid: string; index: number; total: number;
+}) {
+  const { data } = await db.from('studio_tasks').select(TASK_FULL_SELECT).eq('id', taskId).maybeSingle();
+  const task = (data ?? null) as Task | null;
+  if (!task) {
+    return <article className="dsk-sheet dsk-sheet--clear" id="today-sheet" tabIndex={-1} aria-label="Selected decision">
+      <p className="dsk-kicker">Decision unavailable</p>
+      <h2>This decision could not be loaded<span className="dsk-dot" aria-hidden="true">.</span></h2>
+      <p className="dsk-detail">Refresh the page to try again, or open the work queue to see every decision.</p>
+      <div className="dsk-action-row">
+        <Link className="dsk-btn dsk-btn--ghost" href="/work">Open the work queue <ArrowRight size={16} aria-hidden="true" /></Link>
+      </div>
+    </article>;
+  }
+  const [bundle, questions] = await Promise.all([
+    loadTaskReviewData(db, task, owner, {}),
+    readLatestTaskQuestions(db, [task.id])
+  ]);
+  return <article className="dsk-sheet" id="today-sheet" tabIndex={-1} aria-label="Selected decision">
+    <dl className="dsk-titleblock">
+      <div><dt>Kind</dt><dd>Work decision</dd></div>
+      <div><dt>Prepared by</dt><dd>{team[task.agent].name}</dd></div>
+      <div><dt>Due</dt><dd>{task.due_at ? ukDate.format(new Date(task.due_at)) : 'No date set'}</dd></div>
+      <div><dt>Sheet</dt><dd>{pad2(index + 1)} / {pad2(total)}</dd></div>
+    </dl>
+    {bundle.unavailable && <p role="alert" className="db-notice db-notice--alert">Some details for this decision could not be loaded. Refresh to try again.</p>}
+    <TaskReview
+      task={task} mail={bundle.mail} model={modelConfigured()} outbound={owner && outboundConfigured()}
+      owner={owner} history={bundle.history} viewer={uid} files={bundle.files} templates={bundle.templates}
+      handoffs={bundle.handoffs} handoffTasks={bundle.handoffTasks} mailboxes={bundle.mailboxes}
+      taskQuestion={questions.questions[task.id]} chatMessageId={bundle.chatMessageId} audit={bundle.audit}
+      taskHref={`/work?task=${task.id}#review`}
+    />
+  </article>;
+}
 
 function clockGreeting(now: Date) {
   const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Europe/London' }).format(now));
@@ -164,22 +218,6 @@ export async function TodayScreen({ params, deskTheme = 'evening' }: { params: Q
   const selectedQueueKey = selectedEntry && selectedEntry.kind !== 'work' ? selectedEntry.id.replace(/^queue-/, '') : null;
   const selectedQueue = selectedQueueKey ? deskQueues.find((queue) => queue.key === selectedQueueKey) ?? null : null;
 
-  let selectedTask: Task | null = null;
-  let reviewData: TaskReviewData | null = null;
-  let taskQuestion: TaskQuestion | undefined;
-  if (selectedTaskId) {
-    const { data } = await db.from('studio_tasks').select(TASK_FULL_SELECT).eq('id', selectedTaskId).maybeSingle();
-    selectedTask = (data ?? null) as Task | null;
-    if (selectedTask) {
-      const [bundle, questions] = await Promise.all([
-        loadTaskReviewData(db, selectedTask, owner, {}),
-        readLatestTaskQuestions(db, [selectedTask.id])
-      ]);
-      reviewData = bundle;
-      taskQuestion = questions.questions[selectedTask.id];
-    }
-  }
-
   const projects = (projectsResult.data ?? []) as TodayProject[];
   const floorProjects = projects.slice(0, 3);
   const stageFor = (project: TodayProject) => stages[Math.min(stages.length - 1, Math.max(0, Number(project.current_stage) || 0))]?.[0] ?? 'In progress';
@@ -230,7 +268,7 @@ export async function TodayScreen({ params, deskTheme = 'evening' }: { params: Q
       : { label: 'Needs you', value: String(needsCount) }
   ];
 
-  const unavailable = Boolean(openTasksResult.error || projectsResult.error || reviewData?.unavailable);
+  const unavailable = Boolean(openTasksResult.error || projectsResult.error);
   const dateLine = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' }).format(now);
   const greeting = clockGreeting(now);
   const heading = owner ? `${greeting}, John` : greeting;
@@ -260,22 +298,11 @@ export async function TodayScreen({ params, deskTheme = 'evening' }: { params: Q
     count: entry.count
   }));
 
-  const sheet = selectedTask && reviewData
-    ? <article className="dsk-sheet" id="today-sheet" tabIndex={-1} aria-label="Selected decision">
-      <dl className="dsk-titleblock">
-        <div><dt>Kind</dt><dd>Work decision</dd></div>
-        <div><dt>Prepared by</dt><dd>{team[selectedTask.agent].name}</dd></div>
-        <div><dt>Due</dt><dd>{selectedTask.due_at ? ukDate.format(new Date(selectedTask.due_at)) : 'No date set'}</dd></div>
-        <div><dt>Sheet</dt><dd>{pad2(selectedIndex + 1)} / {pad2(laneEntries.length)}</dd></div>
-      </dl>
-      <TaskReview
-        task={selectedTask} mail={reviewData.mail} model={modelConfigured()} outbound={owner && outboundConfigured()}
-        owner={owner} history={reviewData.history} viewer={uid} files={reviewData.files} templates={reviewData.templates}
-        handoffs={reviewData.handoffs} handoffTasks={reviewData.handoffTasks} mailboxes={reviewData.mailboxes}
-        taskQuestion={taskQuestion} chatMessageId={reviewData.chatMessageId} audit={reviewData.audit}
-        taskHref={`/work?task=${selectedTask.id}#review`}
-      />
-    </article>
+  const sheet = selectedTaskId
+    ? <Suspense fallback={<SheetLoading index={selectedIndex} total={laneEntries.length} />}>
+      <SelectedTaskSheet db={db} taskId={selectedTaskId} owner={owner} uid={uid}
+        index={selectedIndex} total={laneEntries.length} />
+    </Suspense>
     : selectedQueue
       ? <article className="dsk-sheet" id="today-sheet" tabIndex={-1} aria-label="Selected decision">
         <dl className="dsk-titleblock">

@@ -13,7 +13,7 @@ import {
 import { isUuid } from '../../../../lib/client-portal';
 import { londonToday } from '../../../../lib/growth';
 import { billingState } from '../../../../lib/project-workflow';
-import { AuthShell } from '../../../shell';
+import { AuthShell } from '../../../auth-shell';
 import { clientViewerSession } from '../access';
 import { leaveClientViewer } from '../../sign-in/actions';
 

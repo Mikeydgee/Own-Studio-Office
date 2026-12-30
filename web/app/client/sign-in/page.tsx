@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { turnstileConfigured } from '../../../lib/auth-throttle';
 import { clientViewerEnabled, clientViewerOtpEnabled, safeClientPath } from '../../../lib/client-viewer';
 import { studioAuthConfigured } from '../../../lib/config';
-import { AuthShell } from '../../shell';
+import { AuthShell } from '../../auth-shell';
 import { requestClientCode, verifyClientCode } from './actions';
 
 export const dynamic = 'force-dynamic';
