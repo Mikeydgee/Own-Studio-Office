@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { ensureTestSession } from './test-session.ts';
 import { PGlite } from '@electric-sql/pglite';
 
 const ids = {
@@ -52,6 +53,7 @@ async function install() {
 }
 
 async function assume(db: PGlite, role: 'authenticated' | 'anon' | 'service_role', sub?: string, aal?: string, sessionId?: string) {
+  if (role === 'authenticated' && sub && !sessionId) sessionId = (await ensureTestSession(db, sub)) ?? undefined;
   await db.exec(`set role ${role}`);
   await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal, session_id: sessionId })]);
 }

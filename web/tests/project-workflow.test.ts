@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { ensureTestSession } from './test-session.ts';
 import { PGlite } from '@electric-sql/pglite';
 import {
   assessClientTaskScope, billingGroupsFor, billingState, completionCodes, isItemComplete, plainBriefDraft, projectCheckSuggestions,
@@ -164,8 +165,9 @@ test('workflow RPCs advance stages, bill agreed groups once, queue client email 
     (await db.query<{ result: T }>(`select ${expression} as result`, params)).rows[0].result;
   const asUser = async (sub: string, aal: string, session?: string) => {
     await db.exec('reset role');
+    const sessionId = await ensureTestSession(db, sub, session);
     await db.query("select set_config('request.jwt.claims', $1, false)",
-      [JSON.stringify({ sub, aal, role: 'authenticated', ...(session ? { session_id: session } : {}) })]);
+      [JSON.stringify({ sub, aal, role: 'authenticated', session_id: sessionId })]);
     await db.exec('set role authenticated');
   };
   try {
