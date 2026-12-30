@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  campaignResults, campaignsEndingSoon, channelSummary, formatPounds, growthDate, growthFigures,
-  growthMoneyPence, keepInTouch, londonToday, lostReview, lostTheme, missedOpportunities,
-  nextOpportunities, shiftDate, socialPlan,
-  type Campaign, type Opportunity, type SocialPost
+  campaignFlags, campaignNextStep, campaignResults, campaignsEndingSoon, channelSummary,
+  enquiryWatch, filterOpenOpportunities, formatPounds, growthAttention, growthDate, growthDueLabel,
+  growthFigures, growthHref, growthLeadFilters, growthLeadFlags, growthLeadNextStep, growthMoneyPence,
+  growthStageMoves, keepInTouch, londonToday, lostReview, lostTheme, missedOpportunities,
+  nextOpportunities, parseGrowthLeadFilter, parseGrowthPanel, shiftDate, socialPlan, socialPostNextStep,
+  type Campaign, type Opportunity, type PipelineWatchRow, type SocialPost
 } from '../lib/growth.ts';
+import type { EnquirySummary } from '../lib/studio.ts';
 import { briefingLine, briefingReadsFailed, ownerBriefing, type BriefingCounts } from '../lib/briefing.ts';
 
 const base = {
@@ -228,4 +232,179 @@ test('the owner can reach both sign-off queues and due customers directly', () =
   assert.deepEqual(items.map(({ count, href }) => [count, href]), [
     [2, '/knowledge'], [1, '/templates'], [4, '/follow-ups#due']
   ]);
+});
+
+test('a lead due line is plain and exact across overdue, today and future dates', () => {
+  assert.equal(growthDueLabel(null, '2026-12-11'), 'No next date');
+  assert.equal(growthDueLabel('2026-12-11', '2026-12-11'), 'Due today');
+  assert.equal(growthDueLabel('2026-12-09', '2026-12-11'), 'Overdue by 2 days');
+  assert.equal(growthDueLabel('2026-12-10', '2026-12-11'), 'Overdue by 1 day');
+  assert.equal(growthDueLabel('2026-12-15', '2026-12-11'), 'Next 15 Dec');
+});
+
+test('lead flags name only missing fields and passed dates', () => {
+  const today = '2026-12-11';
+  const bare = lead({ id: 'bare' });
+  assert.deepEqual(growthLeadFlags(bare, today).map((flag) => flag.code),
+    ['no-next-step', 'no-next-date', 'stale-contact']);
+  const overdue = lead({ id: 'late', next_step: 'Call back', next_on: '2026-12-09', last_contact_on: '2026-12-01' });
+  assert.deepEqual(growthLeadFlags(overdue, today).map((flag) => [flag.code, flag.tone]), [['overdue', 'urgent']]);
+  const dueToday = lead({ id: 'today', next_step: 'Call back', next_on: today, last_contact_on: '2026-12-10' });
+  assert.deepEqual(growthLeadFlags(dueToday, today).map((flag) => flag.code), ['due-today']);
+  const quiet = lead({ id: 'quiet', next_step: 'Call back', next_on: '2026-12-20', last_contact_on: '2026-11-20' });
+  assert.deepEqual(growthLeadFlags(quiet, today).map((flag) => flag.code), ['stale-contact']);
+  const fromEnquiry = lead({ id: 'web', next_step: 'Call', next_on: '2026-12-20', last_contact_on: '2026-12-10', source_enquiry_id: 'e1' });
+  assert.deepEqual(growthLeadFlags(fromEnquiry, today).map((flag) => flag.code), ['from-enquiry']);
+  const wonNoLesson = lead({ id: 'won', stage: 'won', outcome_on: '2026-12-04' });
+  assert.deepEqual(growthLeadFlags(wonNoLesson, today).map((flag) => flag.code), ['lesson-missing']);
+  const lostWithLesson = lead({ id: 'lost', stage: 'lost', lesson: 'Our quote arrived late.' });
+  assert.deepEqual(growthLeadFlags(lostWithLesson, today), []);
+  const unknownCampaign = lead({ id: 'camp', campaign_id: 'missing' });
+  assert.ok(growthLeadFlags(unknownCampaign, today, [campaign('c1')]).some((flag) => flag.code === 'campaign-missing'));
+  assert.equal(growthLeadFlags(unknownCampaign, today, []).some((flag) => flag.code === 'campaign-missing'), false);
+});
+
+test('each lead has one short next step', () => {
+  assert.equal(growthLeadNextStep(lead({ stage: 'proposal' }), '2026-12-11').key, 'next-step');
+  assert.equal(growthLeadNextStep(lead({ next_step: 'Call', next_on: '2026-12-09', last_contact_on: '2026-12-01' }), '2026-12-11').key, 'follow-up');
+  assert.equal(growthLeadNextStep(lead({ next_step: 'Call', next_on: '2026-12-11', last_contact_on: '2026-12-01' }), '2026-12-11').key, 'follow-up');
+  assert.equal(growthLeadNextStep(lead({ next_step: 'Call', next_on: null, last_contact_on: '2026-12-10' }), '2026-12-11').key, 'next-date');
+  assert.equal(growthLeadNextStep(lead({ next_step: 'Call', next_on: '2026-12-20', last_contact_on: '2026-11-20' }), '2026-12-11').key, 'check-in');
+  assert.equal(growthLeadNextStep(lead({ next_step: 'Call', next_on: '2026-12-20', last_contact_on: '2026-12-10' }), '2026-12-11').key, 'wait');
+  assert.equal(growthLeadNextStep(lead({ stage: 'lost', lesson: null }), '2026-12-11').key, 'lesson');
+  assert.equal(growthLeadNextStep(lead({ stage: 'won', lesson: 'Good referral.' }), '2026-12-11').key, 'wait');
+});
+
+test('stage moves advance a lead and reopen closed work', () => {
+  assert.deepEqual(growthStageMoves(lead({ stage: 'new' })).map((move) => move.stage), ['scoping']);
+  assert.deepEqual(growthStageMoves(lead({ stage: 'scoping' })).map((move) => move.stage), ['proposal']);
+  assert.deepEqual(growthStageMoves(lead({ stage: 'proposal' })).map((move) => move.stage), ['won']);
+  assert.deepEqual(growthStageMoves(lead({ stage: 'won' })).map((move) => move.stage), ['scoping']);
+  assert.deepEqual(growthStageMoves(lead({ stage: 'lost' })).map((move) => move.stage), ['scoping']);
+});
+
+test('pipeline filters narrow open leads by attention and channel', () => {
+  const today = '2026-12-11';
+  const rows = [
+    lead({ id: 'overdue', channel: 'instagram', next_step: 'Call', next_on: '2026-12-09', last_contact_on: '2026-12-01' }),
+    lead({ id: 'due', channel: 'website', next_step: 'Send', next_on: '2026-12-14', last_contact_on: '2026-12-10' }),
+    lead({ id: 'missing', channel: 'instagram', last_contact_on: '2026-12-10' }),
+    lead({ id: 'stale', channel: 'website', next_step: 'Call', next_on: '2026-12-30', last_contact_on: '2026-11-01' }),
+    lead({ id: 'won', channel: 'website', stage: 'won', next_on: '2026-12-09', last_contact_on: '2026-12-01' })
+  ];
+  assert.deepEqual(filterOpenOpportunities(rows, 'all', today).map((row) => row.id), ['overdue', 'due', 'missing', 'stale']);
+  assert.deepEqual(filterOpenOpportunities(rows, 'due', today).map((row) => row.id), ['overdue', 'due']);
+  assert.deepEqual(filterOpenOpportunities(rows, 'overdue', today).map((row) => row.id), ['overdue']);
+  assert.deepEqual(filterOpenOpportunities(rows, 'no-next-step', today).map((row) => row.id), ['missing']);
+  assert.deepEqual(filterOpenOpportunities(rows, 'stale', today).map((row) => row.id), ['stale']);
+  assert.deepEqual(filterOpenOpportunities(rows, 'all', today, 'instagram').map((row) => row.id), ['overdue', 'missing']);
+  assert.deepEqual(filterOpenOpportunities(rows, 'stale', today, 'instagram'), []);
+  assert.equal(parseGrowthLeadFilter('overdue'), 'overdue');
+  assert.equal(parseGrowthLeadFilter('nonsense'), 'all');
+  assert.deepEqual(Object.keys(growthLeadFilters), ['all', 'due', 'overdue', 'no-next-step', 'stale']);
+});
+
+test('attention counts separate overdue, missing steps, stale contacts and lessons', () => {
+  const today = '2026-12-11';
+  const campaigns = [campaign('live-empty', { status: 'live' }), campaign('live-linked', { status: 'live' }), campaign('planned', { status: 'planned' })];
+  const rows = [
+    lead({ id: 'overdue', next_step: 'Call', next_on: '2026-12-10', last_contact_on: '2026-12-01' }),
+    lead({ id: 'dueToday', next_step: 'Call', next_on: today, last_contact_on: '2026-12-01' }),
+    lead({ id: 'missing', last_contact_on: '2026-11-01' }),
+    lead({ id: 'won', stage: 'won', campaign_id: 'live-linked', outcome_on: '2026-12-02' }),
+    lead({ id: 'lost', stage: 'lost', campaign_id: 'live-linked', outcome_on: '2026-12-03' })
+  ];
+  assert.deepEqual(growthAttention(rows, campaigns, today), {
+    overdue: 1, dueToday: 1, noNextStep: 1, staleContacts: 1,
+    missingLessons: 2, missingLessonsWon: 1, missingLessonsLost: 1,
+    leadlessLive: 1, endingSoon: 0
+  });
+});
+
+test('campaign flags and next steps say what is missing', () => {
+  const today = '2026-12-11';
+  const live = campaign('live', { status: 'live', budget_pence: 60_000 });
+  const empty = campaignResults([lead({ id: 'other' })], [live])[0];
+  assert.deepEqual(campaignFlags(live, empty, today).map((flag) => flag.code), ['leadless']);
+  assert.match(campaignNextStep(live, empty, today).text, /Link a lead/);
+  assert.deepEqual(campaignFlags(campaign('planned', { status: 'planned' }), empty, today).map((flag) => flag.code), ['planned', 'leadless']);
+  assert.match(campaignNextStep(campaign('planned', { status: 'planned' }), empty, today).text, /Set the campaign live/);
+  const ending = campaign('ending', { status: 'live', ends_on: '2026-12-18' });
+  const linked = campaignResults([lead({ id: 'a', campaign_id: 'ending', stage: 'proposal', value_pence: 100 })], [ending])[0];
+  assert.deepEqual(campaignFlags(ending, linked, today).map((flag) => flag.code), ['ending-soon']);
+  assert.equal(campaignFlags(ending, linked, today)[0].label, 'Ends in 7 days');
+  const ended = campaign('ended', { status: 'live', ends_on: '2026-12-01' });
+  const endedLinked = campaignResults([lead({ id: 'a', campaign_id: 'ended', stage: 'proposal', value_pence: 100 })], [ended])[0];
+  assert.deepEqual(campaignFlags(ended, endedLinked, today).map((flag) => flag.code), ['ended']);
+  assert.match(campaignNextStep(ended, endedLinked, today).text, /end date has passed/);
+  const done = campaign('done', { status: 'done' });
+  const doneResult = campaignResults([lead({ id: 'a', campaign_id: 'done', stage: 'proposal', value_pence: 100 })], [done])[0];
+  assert.deepEqual(campaignFlags(done, doneResult, today), []);
+  assert.match(campaignNextStep(done, doneResult, today).text, /what happened/);
+});
+
+test('social posts say what to do next without inventing reach', () => {
+  const post = (status: SocialPost['status'], planned_on: string, result_note: string | null = null): SocialPost => ({
+    id: 'p', channel: 'instagram', idea: 'Post', planned_on, status, campaign_id: null, result_note,
+    created_at: '2026-12-01T09:00:00Z', updated_at: '2026-12-01T09:00:00Z'
+  });
+  assert.match(socialPostNextStep(post('planned', '2026-12-10'), '2026-12-11').text, /Was due/);
+  assert.match(socialPostNextStep(post('planned', '2026-12-11'), '2026-12-11').text, /today/);
+  assert.match(socialPostNextStep(post('planned', '2026-12-20'), '2026-12-11').text, /Planned for/);
+  assert.match(socialPostNextStep(post('posted', '2026-12-01'), '2026-12-11').text, /Record what happened/);
+  assert.match(socialPostNextStep(post('posted', '2026-12-01', 'Three enquiries'), '2026-12-11').text, /result is recorded/);
+  assert.match(socialPostNextStep(post('skipped', '2026-12-01'), '2026-12-11').text, /Nothing more/);
+});
+
+test('growth URLs keep only whitelisted state', () => {
+  assert.equal(growthHref(), '/growth');
+  assert.equal(growthHref({ leads: 'all' }), '/growth');
+  assert.equal(growthHref({ leads: 'overdue', channel: 'instagram', lead: 'l1', panel: 'lead' }),
+    '/growth?leads=overdue&channel=instagram&lead=l1&panel=lead');
+  assert.equal(growthHref({ notice: 'lead-moved', campaign: 'c1', panel: 'campaign' }),
+    '/growth?notice=lead-moved&campaign=c1&panel=campaign');
+  assert.equal(parseGrowthPanel('lead'), 'lead');
+  assert.equal(parseGrowthPanel('drop-table'), null);
+  assert.equal(parseGrowthPanel(undefined), null);
+});
+
+test('enquiry watch names replies and quotes in plain days', () => {
+  const today = '2026-12-11';
+  const enquiries = [
+    { id: 'new', contact_name: 'New Person', reference: 'ENQ-1', received_at: '2026-12-08T10:00:00Z' },
+    { id: 'fresh', contact_name: 'Fresh', reference: 'ENQ-2', received_at: '2026-12-10T10:00:00Z' },
+    { id: 'quoted', contact_name: 'Quoted', reference: 'ENQ-3', received_at: '2026-11-20T10:00:00Z' },
+    { id: 'won', contact_name: 'Won', reference: 'ENQ-4', received_at: '2026-11-01T10:00:00Z' }
+  ] as unknown as EnquirySummary[];
+  const pipeline: PipelineWatchRow[] = [
+    { enquiry_id: 'quoted', status: 'quoted', status_changed_at: '2026-12-01T10:00:00Z', quote_pence: 1_500_000, quote_sent_on: '2026-12-01' },
+    { enquiry_id: 'won', status: 'won', status_changed_at: '2026-12-02T10:00:00Z', quote_pence: null, quote_sent_on: null }
+  ];
+  assert.deepEqual(enquiryWatch(enquiries, pipeline, today).map((row) => [row.id, row.reason, row.days, row.quotePence]), [
+    ['quoted', 'quote', 10, 1_500_000],
+    ['new', 'reply', 3, null]
+  ]);
+});
+
+test('the Growth page and dialogs keep URL state, clear errors and refresh', () => {
+  const page = readFileSync(new URL('../app/growth/page.tsx', import.meta.url), 'utf8');
+  const view = readFileSync(new URL('../app/growth/view.tsx', import.meta.url), 'utf8');
+  const dialog = readFileSync(new URL('../app/growth/dialog-shell.tsx', import.meta.url), 'utf8');
+  const actions = readFileSync(new URL('../app/growth/actions.ts', import.meta.url), 'utf8');
+  assert.match(page, /parseGrowthPanel\(params\.panel\)/);
+  assert.match(page, /parseGrowthLeadFilter\(params\.leads\)/);
+  assert.match(page, /isGrowthChannel\(params\.channel\)/);
+  assert.match(page, /errors\.pipeline|pipeline: Boolean\(pipeline\.error\)/);
+  assert.match(dialog, /showModal\(\)/);
+  assert.match(dialog, /aria-labelledby/);
+  assert.match(view, /aria-haspopup="dialog"/);
+  assert.match(view, /RefreshWorkspace/);
+  assert.match(view, /role=\{error \? 'alert' : 'status'\}/);
+  assert.match(view, /data-tone=\{flag\.tone\}/);
+  assert.match(actions, /export async function moveLeadStage/);
+  assert.match(actions, /export async function markLeadContacted/);
+  assert.match(actions, /export async function markLeadLost/);
+  assert.match(actions, /export async function setCampaignStatus/);
+  assert.match(actions, /revalidatePath\('\/brief'\)/);
+  assert.match(actions, /revalidatePath\('\/'\)/);
 });
