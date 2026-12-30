@@ -10,10 +10,12 @@ import { sendOwnerNudge } from '../../lib/owner-notifications';
 import { runOwnSiteScan } from '../../lib/site-scan';
 import { attachSitePull, authorizeSiteGitHub, checkSiteConnection, findSitePreview, getSitePull, openSiteDraft,
   refreshSitePreviews, sitePreviewMatches, siteReleaseConfig } from '../../lib/site-release';
-import { siteChecks, siteOrigin, type SiteCheck, type SiteSuggestion } from '../../lib/site-suggestions';
+import { siteChecks, siteOrigin, sitePageHref, siteReturnHref, type SiteCheck, type SiteSuggestion } from '../../lib/site-suggestions';
 import { systemClient } from '../../lib/supabase';
 
-function back(notice: string): never { redirect(`/own.site?notice=${notice}`); }
+function back(notice: string, form?: FormData): never {
+  redirect(form ? siteReturnHref(form.get('return'), notice) : sitePageHref({ notice }));
+}
 
 function notifyAfterPreviewCheck() {
   after(async () => { await sendOwnerNudge('site_preview').catch(() => false); });
@@ -27,7 +29,7 @@ async function owner() {
 
 function suggestionCode(form: FormData): SiteCheck {
   const code = form.get('code');
-  if (typeof code !== 'string' || !Object.hasOwn(siteChecks, code)) back('unavailable');
+  if (typeof code !== 'string' || !Object.hasOwn(siteChecks, code)) back('unavailable', form);
   return code as SiteCheck;
 }
 
@@ -35,58 +37,72 @@ async function readRequested(form: FormData, db: Awaited<ReturnType<typeof owner
   const code = suggestionCode(form);
   const { data, error } = await db.from('studio_site_suggestions').select('*').eq('code', code)
     .in('state', ['requested', 'previewing', 'ready', 'approved']).maybeSingle<SiteSuggestion>();
-  if (error || !data?.work_id) back('unavailable');
+  if (error || !data?.work_id) back('unavailable', form);
   return data;
 }
 
-export async function scanSite() {
-  await owner();
-  if (!workerConfigured()) back('unavailable');
-  back(await runOwnSiteScan().catch(() => 'scan-unavailable'));
+/** Store only a boolean, a time and a generic note. Never provider payloads or tokens. */
+async function rememberConnectionCheck(ok: boolean) {
+  await systemClient().from('studio_site_scan').update({
+    connection_checked_at: new Date().toISOString(),
+    connection_ok: ok,
+    connection_note: ok ? null : 'GitHub access or the matching Vercel project and domain could not be verified. Confirm the GitHub sign-in and Vercel settings, then check again.'
+  }).eq('id', true);
 }
 
-export async function connectSiteGitHub() {
+export async function scanSite(form?: FormData) {
+  await owner();
+  if (!workerConfigured()) back('unavailable', form);
+  const result = await runOwnSiteScan().catch(() => 'scan-unavailable');
+  back(result, form);
+}
+
+export async function connectSiteGitHub(form?: FormData) {
   const { uid } = await owner();
   const config = siteReleaseConfig();
-  if (!config) back('setup');
+  if (!config) back('setup', form);
   const url = await authorizeSiteGitHub(config, uid).catch(() => null);
-  if (!url) back('connection');
+  if (!url) back('connection', form);
   redirect(url);
 }
 
-export async function checkSiteGitHub() {
+export async function checkSiteGitHub(form?: FormData) {
   const { uid } = await owner();
   const config = siteReleaseConfig();
-  if (!config) back('setup');
+  if (!config) back('setup', form);
   const connected = await checkSiteConnection(config, uid).then(() => true, () => false);
-  back(connected ? 'connected' : 'connection');
+  await rememberConnectionCheck(connected).catch(() => undefined);
+  back(connected ? 'connected' : 'connection', form);
 }
 
 export async function triageSiteSuggestion(form: FormData) {
   const { uid, db } = await owner();
   const code = suggestionCode(form);
   const action = form.get('decision');
-  if (!workerConfigured()) back('unavailable');
+  if (!workerConfigured()) back('unavailable', form);
   const service = systemClient();
-  if (action === 'hold' || action === 'dismiss') {
-    const { error } = await service.from('studio_site_suggestions').update({ state: action === 'hold' ? 'held' : 'dismissed' })
-      .eq('code', code).in('state', ['new', 'held']);
-    back(error ? 'unavailable' : action === 'hold' ? 'held' : 'dismissed');
+  if (action === 'hold' || action === 'dismiss' || action === 'restore') {
+    const state = action === 'hold' ? 'held' : action === 'dismiss' ? 'dismissed' : 'new';
+    const from = action === 'restore' ? ['held'] : ['new', 'held'];
+    const { data: changed, error } = await service.from('studio_site_suggestions').update({ state })
+      .eq('code', code).in('state', from).select('code').maybeSingle();
+    if (error || !changed) back('unavailable', form);
+    back(action === 'hold' ? 'held' : action === 'dismiss' ? 'dismissed' : 'restored', form);
   }
-  if (action !== 'implement') back('unavailable');
+  if (action !== 'implement') back('unavailable', form);
   const check = siteChecks[code];
   const { data: work, error } = await service.rpc('studio_request_site_work', {
     suggestion: code, actor: uid, task_title: `own.site · ${check.title}`,
     task_detail: `Prepare an implementation brief for ${siteOrigin}. ${check.action} Define how to verify the change on a website preview. Record the evidence from the own.site suggestion and ask for any missing context. Production release requires an owner to test the preview and approve its commit.`
   });
-  if (error || !work) back('unavailable');
+  if (error || !work) back('unavailable', form);
   if (typeof work === 'string') startAgentWorkNow(work);
   const config = siteReleaseConfig();
-  if (!config) back('requested');
+  if (!config) back('requested', form);
   const { data: issue } = await db.from('studio_site_suggestions').select('*').eq('code', code).maybeSingle<SiteSuggestion>();
-  if (!issue) back('requested');
+  if (!issue) back('requested', form);
   const linked = await openSiteDraft(config, uid, issue).then((pull) => pull ? attachSitePull(config, issue, pull) : false).catch(() => false);
-  back(linked ? 'linked' : 'requested');
+  back(linked ? 'linked' : 'requested', form);
 }
 
 export async function linkSitePull(form: FormData) {
@@ -94,39 +110,39 @@ export async function linkSitePull(form: FormData) {
   const issue = await readRequested(form, db);
   const raw = form.get('pull_number');
   const number = typeof raw === 'string' && /^\d{1,9}$/.test(raw) ? Number(raw) : 0;
-  if (!number) back('pull');
+  if (!number) back('pull', form);
   const config = siteReleaseConfig();
-  if (!config) back('setup');
+  if (!config) back('setup', form);
   const linked = await getSitePull(config, uid, number).then((pull) => attachSitePull(config, issue, pull)).catch(() => false);
-  if (!linked) back('pull');
+  if (!linked) back('pull', form);
   await refreshSitePreviews().catch(() => undefined);
   notifyAfterPreviewCheck();
-  back('linked');
+  back('linked', form);
 }
 
 export async function prepareSitePreview(form: FormData) {
   const { uid, db } = await owner();
   const issue = await readRequested(form, db);
   const config = siteReleaseConfig();
-  if (!config || issue.state !== 'requested') back('setup');
+  if (!config || issue.state !== 'requested') back('setup', form);
   const linked = await openSiteDraft(config, uid, issue).then((pull) => pull ? attachSitePull(config, issue, pull) : false).catch(() => false);
-  back(linked ? 'linked' : 'requested');
+  back(linked ? 'linked' : 'requested', form);
 }
 
 export async function checkSitePreview(form: FormData) {
   const { uid, db } = await owner();
   const issue = await readRequested(form, db);
   const config = siteReleaseConfig();
-  if (!config || !issue.pull_number || !sitePreviewMatches(config, issue)) back('setup');
+  if (!config || !issue.pull_number || !sitePreviewMatches(config, issue)) back('setup', form);
   try {
     const pull = await getSitePull(config, uid, issue.pull_number);
     if (!await attachSitePull(config, issue, pull)) throw new Error('Suggestion changed');
     await refreshSitePreviews();
   } catch {
-    back('connection');
+    back('connection', form);
   }
   notifyAfterPreviewCheck();
-  back('checked');
+  back('checked', form);
 }
 
 export async function approveSitePreview(form: FormData) {
@@ -134,7 +150,7 @@ export async function approveSitePreview(form: FormData) {
   const issue = await readRequested(form, db);
   const config = siteReleaseConfig();
   if (!config || issue.state !== 'ready' || !issue.pull_number || !issue.preview_url || !sitePreviewMatches(config, issue) ||
-      form.get('tested') !== 'yes' || form.get('sha') !== issue.preview_sha) back('review');
+      form.get('tested') !== 'yes' || form.get('sha') !== issue.preview_sha) back('review', form);
   try {
     const pull = await getSitePull(config, uid, issue.pull_number);
     const head = pull.head;
@@ -155,9 +171,9 @@ export async function approveSitePreview(form: FormData) {
       body: `The owner approved the website change "${siteChecks[issue.code].title}".`
     });
   } catch {
-    back('review');
+    back('review', form);
   }
-  back('approved');
+  back('approved', form);
 }
 
 export async function openApprovedSitePull(form: FormData) {
@@ -165,12 +181,12 @@ export async function openApprovedSitePull(form: FormData) {
   const issue = await readRequested(form, db);
   const config = siteReleaseConfig();
   if (!config || issue.state !== 'approved' || !issue.pull_number || !sitePreviewMatches(config, issue) ||
-      form.get('sha') !== issue.preview_sha) back('review');
+      form.get('sha') !== issue.preview_sha) back('review', form);
   const pull = await getSitePull(config, uid, issue.pull_number).catch(() => null);
-  if (!pull) back('connection');
+  if (!pull) back('connection', form);
   if (pull.head.sha !== issue.preview_sha || pull.head.ref !== issue.preview_branch) {
     await attachSitePull(config, issue, pull).catch(() => false);
-    back('review');
+    back('review', form);
   }
   redirect(`https://github.com/${config.repo}/pull/${pull.number}`);
 }
