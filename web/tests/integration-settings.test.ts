@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createECDH } from 'node:crypto';
 import { test } from 'node:test';
-import { integrationSettings, integrationValues, resolveVariable, supabaseOrigin } from '../lib/integration-settings.ts';
+import { integrationSettings, integrationValues, resolveVariable, supabaseOrigin, variableScopes } from '../lib/integration-settings.ts';
 
 const ref = 'a'.repeat(20);
 
@@ -57,6 +57,16 @@ test('Vercel scope resolution preserves shared settings and protects provider-ma
   assert.equal(resolveVariable([...vars, { id: 'duplicate', key: url.key, target: ['production'] }], url).blocked, true);
   const smtp = integrationSettings.outbound[0];
   assert.equal(resolveVariable([{ id: 'managed-smtp', key: smtp.key, target: ['production'], configurationId: 'id' }], smtp).blocked, true);
+});
+
+test('shared Vercel variables name every environment they change', () => {
+  const [url] = integrationSettings.supabase;
+  const shared = { id: 'shared', key: url.key, target: ['preview', 'production', 'development'], customEnvironmentIds: ['custom-1'], type: 'plain' };
+  const resolved = resolveVariable([shared], url);
+  assert.equal(resolved.shared, true);
+  assert.deepEqual(resolved.sharedWith, ['development', 'preview', 'production', 'custom environments']);
+  assert.equal(resolveVariable([{ id: 'prod', key: url.key, target: ['production'] }], url).shared, false);
+  assert.deepEqual(variableScopes(undefined), []);
 });
 
 test('VAPID rotation validates a complete matching key pair', () => {

@@ -205,6 +205,14 @@ export interface VercelVariable {
   type?: string;
 }
 
+/** Environments a Vercel variable applies to, in a stable order. */
+export function variableScopes(item: VercelVariable | undefined): string[] {
+  if (!item) return [];
+  const scopes = [...new Set(item.target)].sort();
+  if (item.customEnvironmentIds?.length) scopes.push('custom environments');
+  return scopes;
+}
+
 export function resolveVariable(variables: VercelVariable[], field: SettingField) {
   const scoped = (key: string) => variables.filter((item) => item.key === key && item.target.includes('production') && !item.gitBranch);
   const canonical = scoped(field.key);
@@ -213,8 +221,9 @@ export function resolveVariable(variables: VercelVariable[], field: SettingField
   const key = useOverride ? field.override! : field.key;
   const matches = useOverride ? scoped(key) : canonical;
   const current = matches[0];
+  const sharedWith = variableScopes(current);
   return {
-    key, current, useOverride,
+    key, current, useOverride, sharedWith,
     blocked: matches.length > 1 || Boolean(current && managed(current)),
     shared: Boolean(current && (current.target.some((scope) => scope !== 'production') || current.customEnvironmentIds?.length)),
     saved: Boolean(current || canonical.length)
