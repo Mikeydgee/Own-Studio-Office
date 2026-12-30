@@ -1,11 +1,18 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useRef } from 'react';
+import Link from 'next/link';
 import type { BookingSlot, BookingState } from '../../lib/booking';
 import { createBooking } from './actions';
+import { trackBookingFormStart } from '../web-measure';
 
-export function BookingForm({ slots }: { slots: BookingSlot[] }) {
+export interface BookingSourceFields {
+  utmSource: string; utmMedium: string; utmCampaign: string; campaignCode: string;
+}
+
+export function BookingForm({ slots, source }: { slots: BookingSlot[]; source?: BookingSourceFields }) {
   const [state, action, pending] = useActionState(createBooking, {} as BookingState);
+  const started = useRef(false);
 
   if (state.ok) {
     return <section className="stack" aria-live="polite">
@@ -14,7 +21,8 @@ export function BookingForm({ slots }: { slots: BookingSlot[] }) {
     </section>;
   }
 
-  return <form action={action} className="stack">
+  return <form action={action} className="stack" data-measure="booking"
+    onInput={() => { if (!started.current) { started.current = true; trackBookingFormStart('book'); } }}>
     <div className="form-grid">
       <label>Your name<input name="name" required maxLength={120} autoComplete="name" /></label>
       <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>
@@ -30,7 +38,14 @@ export function BookingForm({ slots }: { slots: BookingSlot[] }) {
     </select></label>
     <label>What would you like to discuss?<textarea name="notes" maxLength={2000} rows={4} placeholder="Tell the studio about the space, the project or the visit." /></label>
     <label className="checkbox"><input name="consent" type="checkbox" value="yes" required /> I agree to be contacted about this booking.</label>
+    <p className="muted">We use your details only to arrange and confirm this visit. Read the <Link className="text-link" href="/privacy">privacy notice</Link>.</p>
     <input className="sr-only" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
+    {source && <>
+      <input type="hidden" name="utm_source" value={source.utmSource} />
+      <input type="hidden" name="utm_medium" value={source.utmMedium} />
+      <input type="hidden" name="utm_campaign" value={source.utmCampaign} />
+      <input type="hidden" name="campaign_code" value={source.campaignCode} />
+    </>}
     <button className="button" disabled={pending}>{pending ? 'Requesting…' : 'Request booking'}</button>
     {state.message && <p className="notice" role="alert">{state.message}</p>}
   </form>;

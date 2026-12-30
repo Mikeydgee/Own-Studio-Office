@@ -10,6 +10,7 @@ export function GrowthDialog({ id, titleId, eyebrow, title, meta, onClose, wide,
   onClose: () => void; wide?: boolean; children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     const node = ref.current;
@@ -18,6 +19,9 @@ export function GrowthDialog({ id, titleId, eyebrow, title, meta, onClose, wide,
     const previous = document.body.style.overflow;
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     document.body.style.overflow = 'hidden';
+    // Land on the dialog heading, not the Close button, so keyboard and screen
+    // reader users hear what opened first.
+    headingRef.current?.focus({ preventScroll: true });
     return () => {
       document.body.style.overflow = previous;
       if (node.open) node.close();
@@ -33,7 +37,7 @@ export function GrowthDialog({ id, titleId, eyebrow, title, meta, onClose, wide,
       <header className={styles.sheetHead}>
         <div className={styles.sheetHeading}>
           <p className="eyebrow">{eyebrow}</p>
-          <h2 id={titleId}>{title}</h2>
+          <h2 id={titleId} ref={headingRef} tabIndex={-1}>{title}</h2>
           {meta && <div className={styles.sheetMeta}>{meta}</div>}
         </div>
         <button type="button" className={styles.closeButton} onClick={onClose} aria-label="Close dialog">

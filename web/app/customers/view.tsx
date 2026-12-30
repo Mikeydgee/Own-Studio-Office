@@ -743,7 +743,7 @@ export function CustomerView({ profile, today, unavailable, emailNotice, searchP
           aria-haspopup="dialog">
           <Plus size={15} aria-hidden /> Quick actions
         </button>
-        <Link className="button secondary" href={`${searchPath}${searchPath.includes('?') ? '&' : '?'}q=${encodeURIComponent(profile.email || profile.name)}`}>
+        <Link className="button secondary" href={`${searchPath}${searchPath.includes('?') ? '&' : '?'}q=${encodeURIComponent(profile.name)}`}>
           <Search size={15} aria-hidden /> Search the Desk
         </Link>
       </div>
