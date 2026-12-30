@@ -2,8 +2,8 @@ import 'server-only';
 import { getToken, startAuthorization } from '@vercel/connect';
 import { vercelProductionOrigin } from './config';
 import { integrationSettings } from './integration-settings';
-import { canPrepareSitePatch, prepareSitePatch } from './site-patch';
-import { safePreviewUrl, siteChecks, type SiteSuggestion } from './site-suggestions';
+import { canPrepareSitePatch, prepareSitePatch, sitePatchFromSource } from './site-patch';
+import { safePreviewUrl, siteChecks, type SiteCheck, type SiteSuggestion } from './site-suggestions';
 import { systemClient } from './supabase';
 
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -119,6 +119,30 @@ export async function openSiteDraft(config: Config, uid: string, issue: SiteSugg
     title: suggestion.title, head: branch, base: config.branch, draft: true,
     body: `${suggestion.action}\n\nCheck a Vercel preview for this commit, then record the review in Own. Studio Desk before merging.`
   }), config, repo.id);
+}
+
+/**
+ * Read the website's current next.config.mjs from the verified branch and show
+ * the exact supported header edit before anything is created. Read-only.
+ */
+export async function previewSitePatch(config: Config, uid: string, code: SiteCheck) {
+  if (!canPrepareSitePatch(code)) return sitePatchFromSource(code, '');
+  try {
+    const { git, rootDirectory } = await website(config, uid);
+    if (rootDirectory && rootDirectory !== '.') {
+      return { ok: false as const, reason: 'The Vercel project root directory is not the repository root, so the Desk cannot read next.config.mjs for a preview.' };
+    }
+    const refPath = `/git/ref/heads/${config.branch.split('/').map(encodeURIComponent).join('/')}`;
+    const ref = await git<{ object: { sha: string } }>(refPath);
+    if (!shaPattern.test(ref.object.sha)) throw new Error('Invalid base commit');
+    const file = await git<{ type: string; size: number; sha: string; encoding: string; content: string }>(`/contents/next.config.mjs?ref=${ref.object.sha}`);
+    if (file.type !== 'file' || file.size > 80_000 || file.encoding !== 'base64') {
+      return { ok: false as const, reason: 'The website next.config.mjs could not be read from the verified branch. Check the file name and size, or prepare the header change by hand.' };
+    }
+    return sitePatchFromSource(code, Buffer.from(file.content, 'base64').toString('utf8'));
+  } catch {
+    return { ok: false as const, reason: 'The current website configuration could not be read from GitHub. Confirm the connection, or prepare the header change by hand.' };
+  }
 }
 
 export async function findSitePreview(config: Config, branch: string, sha: string) {
