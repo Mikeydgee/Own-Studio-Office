@@ -192,14 +192,14 @@ export function ReviewDialog({ question, draft, today, origin, notice, knowledge
     {knowledgeDown ? <section className={`${styles.gapBox} ${styles.gapInfo}`} aria-labelledby="review-gap-title">
       <h3 id="review-gap-title"><CircleAlert size={15} aria-hidden /> Approved Knowledge could not be loaded</h3>
       <p>Source details and the Knowledge gap check may be incomplete. Refresh the page to try again.</p>
-      <Link className="text-link" href="/knowledge#knowledge-approved">Open Knowledge <ArrowRight size={12} aria-hidden /></Link>
+      <Link className="text-link" href="/knowledge?panel=ask#knowledge-writer">Open Knowledge <ArrowRight size={12} aria-hidden /></Link>
     </section> : gap ? <section className={styles.gapBox} aria-labelledby="review-gap-title">
       <h3 id="review-gap-title"><BookOpen size={15} aria-hidden /> Approved Knowledge does not cover this question</h3>
       <p>{draft.pastSource
         ? 'Only an earlier approved answer matched. Add a Knowledge document so the team can reuse the answer with confidence.'
         : 'No approved Knowledge document matches. Write the answer yourself, or ask Iris to draft a document for your review.'}</p>
       <div className={styles.gapActions}>
-        <Link className="text-link" href="/knowledge#knowledge-approved">Open Knowledge <ArrowRight size={12} aria-hidden /></Link>
+        <Link className="text-link" href="/knowledge?panel=ask#knowledge-writer">Open Knowledge <ArrowRight size={12} aria-hidden /></Link>
         {preview
           ? <span className={styles.sampleNote}>Iris requests are turned off in the sample workspace.</span>
           : <form action={knowledgeAction} className={styles.inlineForm}>
