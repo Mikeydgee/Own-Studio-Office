@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 import { requireMember } from '../../lib/access';
@@ -8,7 +9,7 @@ import { sendApprovedMail } from '../../lib/approved-mail';
 import { outboundConfigured } from '../../lib/config';
 import {
   hasInvalidMergeToken, isEmailUseCase, maxMergeFields, maxMergeValue, mergeFields,
-  normaliseMergeTokens
+  normaliseMergeTokens, parseTemplateQuery, parseTemplateUseCase, type TemplateFormState
 } from '../../lib/email-template';
 import { protectedField } from '../../lib/template-fields';
 import { isEmail, isEnquiryId } from '../../lib/studio';
@@ -40,6 +41,55 @@ function cleanTemplate(form: FormData) {
   return { ...text, name, useCase };
 }
 
+/** Keep the current filter and land on the affected template card after a decision. */
+function resultUrl(notice: string, form: FormData, anchor?: string) {
+  const params = new URLSearchParams();
+  const useCase = parseTemplateUseCase(value(form, 'ret_use_case'));
+  const query = parseTemplateQuery(value(form, 'ret_q'));
+  if (useCase) params.set('use_case', useCase);
+  if (query) params.set('q', query);
+  params.set('notice', notice);
+  return `/templates?${params.toString()}${anchor ? `#${anchor}` : ''}`;
+}
+
+const formInvalid = 'Check the subject, message and change note. Use lowercase field names such as {{client_name}}, up to 20 fields. Sign-in fields are not allowed.';
+
+/**
+ * Save a new template or a proposed revision from an accessible dialog.
+ * On failure the dialog keeps its input and shows the reason inline.
+ */
+export async function submitTemplateAction(_previous: TemplateFormState, form: FormData): Promise<TemplateFormState> {
+  const intent = value(form, 'intent') === 'revise' ? 'revise' : 'create';
+  const { db } = await requireMember();
+
+  if (intent === 'revise') {
+    const id = value(form, 'template');
+    const clean = cleanText(form);
+    if (!isEnquiryId(id) || !clean) return { error: formInvalid };
+    const { data, error } = await db.rpc('studio_revise_email_template', {
+      tpl: id, tpl_subject: clean.subject, tpl_body: clean.body, tpl_note: clean.note
+    });
+    if (error) return { error: 'The revision could not be saved. Refresh and try again.' };
+    if (!data) {
+      return { error: 'A revision is already waiting for owner review, or this template can no longer be changed. Refresh and try again.' };
+    }
+    revalidatePath('/templates');
+    redirect(resultUrl('revised', form, `template-${id}`));
+  }
+
+  const clean = cleanTemplate(form);
+  if (!clean) return { error: `${formInvalid} A name and use case are also required.` };
+  const { data, error } = await db.rpc('studio_create_email_template', {
+    tpl_name: clean.name, tpl_use_case: clean.useCase, tpl_subject: clean.subject,
+    tpl_body: clean.body, tpl_note: clean.note
+  });
+  if (error) return { error: 'The template could not be saved. Refresh and try again.' };
+  if (!data || typeof data !== 'string') return { error: 'The template was not saved. Check the fields and try again.' };
+  revalidatePath('/templates');
+  redirect(resultUrl('created', form, `template-${data}`));
+}
+
+/** Compatibility entry point for the fill-in composer: save and redirect. */
 export async function createTemplate(form: FormData) {
   const { db } = await requireMember();
   const clean = cleanTemplate(form);
@@ -48,35 +98,34 @@ export async function createTemplate(form: FormData) {
     tpl_name: clean.name, tpl_use_case: clean.useCase, tpl_subject: clean.subject,
     tpl_body: clean.body, tpl_note: clean.note
   });
-  redirect(error || !data ? templatesUrl('failed') : templatesUrl('created'));
+  if (error || !data || typeof data !== 'string') redirect(templatesUrl('failed'));
+  revalidatePath('/templates');
+  redirect(resultUrl('created', form, `template-${data}`));
 }
 
-export async function reviseTemplate(form: FormData) {
-  const { db } = await requireMember();
-  const id = value(form, 'template');
-  const clean = cleanText(form);
-  if (!isEnquiryId(id) || !clean) redirect(templatesUrl('invalid'));
-  const { data, error } = await db.rpc('studio_revise_email_template', {
-    tpl: id, tpl_subject: clean.subject, tpl_body: clean.body, tpl_note: clean.note
-  });
-  redirect(error || !data ? templatesUrl('failed') : templatesUrl('revised'));
-}
-
-export async function reviewTemplate(form: FormData) {
+/**
+ * Approve or reject one waiting revision. Only the owner decides. A rejection
+ * needs a short reason so the author knows what to change.
+ */
+export async function reviewTemplateAction(_previous: TemplateFormState, form: FormData): Promise<TemplateFormState> {
   const { db, owner, uid } = await requireMember();
-  if (!owner) redirect(templatesUrl('denied'));
+  if (!owner) return { error: 'Only the studio owner can approve or reject templates.' };
   const id = value(form, 'template');
   const revision = Number(value(form, 'revision'));
   const decision = value(form, 'decision');
-  const note = value(form, 'note') || null;
-  if (!isEnquiryId(id) || !Number.isSafeInteger(revision) || revision < 1 ||
-      !['approve', 'reject'].includes(decision) || (note?.length ?? 0) > 800) {
-    redirect(templatesUrl('invalid'));
+  const note = value(form, 'note');
+  if (!isEnquiryId(id) || !Number.isSafeInteger(revision) || revision < 1 || !['approve', 'reject'].includes(decision)) {
+    return { error: 'That review request is not valid. Close this dialog and try again.' };
+  }
+  if (note.length > 800) return { error: 'Keep the review note under 800 characters.' };
+  if (decision === 'reject' && note.trim().length < 3) {
+    return { error: 'Add a short reason (at least 3 characters) so the author knows what to change.' };
   }
   const { data, error } = await db.rpc('studio_review_email_template', {
-    tpl: id, rev: revision, decision, note
+    tpl: id, rev: revision, decision, note: note.trim() || null
   });
-  if (error || !data) redirect(templatesUrl('failed'));
+  if (error) return { error: 'The decision could not be saved. Refresh and try again.' };
+  if (!data) return { error: 'That revision is no longer waiting for review. Refresh to see its current state.' };
   if (decision === 'approve') {
     const { data: tpl } = await systemClient().from('studio_email_templates')
       .select('name').eq('id', id).maybeSingle();
@@ -90,7 +139,10 @@ export async function reviewTemplate(form: FormData) {
       body: `The owner approved the email template "${name}" for sending.`
     });
   }
-  redirect(templatesUrl(decision === 'approve' ? 'approved' : 'rejected'));
+  revalidatePath('/templates');
+  revalidatePath('/');
+  revalidatePath('/work');
+  redirect(resultUrl(decision === 'approve' ? 'approved' : 'rejected', form, `template-${id}`));
 }
 
 // One source of truth: the 27 approved studio masters become approved rows, so
@@ -133,6 +185,8 @@ export async function importLibraryTemplates() {
     });
   }
   console.info('Studio Desk library imported', { actor: uid, imported, failed });
+  revalidatePath('/templates');
+  revalidatePath('/');
   redirect(`/templates?notice=imported&imported=${imported}${failed ? `&failed=${failed}` : ''}`);
 }
 
@@ -181,5 +235,6 @@ export async function queueTemplateEmail(form: FormData) {
       catch (failure) { console.error('Studio Desk immediate email send failed', failure); }
     });
   }
+  revalidatePath('/templates');
   redirect(error || !data ? `/?task=${task}&notice=failed#review` : `/?task=${task}&notice=approved#review`);
 }
