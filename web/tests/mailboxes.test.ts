@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  bareAddress, mailboxById, mailboxConfigFromEnv, mailboxForAgent, matchMailbox,
+  bareAddress, baseMailboxAddress, mailboxById, mailboxConfigFromEnv, mailboxForAgent, matchMailbox,
   parseMailboxConfig, senderIdentity, serializeMailboxConfig
 } from '../lib/mailboxes.ts';
 
@@ -29,6 +29,10 @@ test('mailbox routing accepts the documented two-inbox shape', () => {
   assert.equal(senderIdentity(mailboxes[0]), 'Own. Enquiries <enquiries@example.com>');
   assert.equal(bareAddress('Own. Enquiries <ENQUIRIES@EXAMPLE.COM>'), 'enquiries@example.com');
   assert.equal(matchMailbox(mailboxes, ['team@example.com'])?.id, 'team');
+  assert.equal(matchMailbox(mailboxes, ['Own. Team <TEAM+r-0a57088a-7688-413b-bdfa-5f18619dd3b8@example.com>'])?.id, 'team');
+  assert.equal(matchMailbox(mailboxes, ['unknown+r-0a57088a-7688-413b-bdfa-5f18619dd3b8@example.com']), null);
+  assert.equal(baseMailboxAddress('Own. Team <Team+r-token@EXAMPLE.COM>'), 'team@example.com');
+  assert.equal(baseMailboxAddress('team@example.com'), 'team@example.com');
   assert.equal(mailboxById(mailboxes, 'enquiries')?.purpose, 'enquiry');
   assert.equal(mailboxForAgent(mailboxes, 'angela')?.id, 'team');
   assert.equal(mailboxForAgent(mailboxes, 'angela', 'enquiries')?.id, 'team');

@@ -19,6 +19,11 @@ async function financeDatabase() {
     create schema storage;
     create table storage.buckets (id text primary key, name text not null, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     create table auth.users (id uuid primary key);
+    create table auth.sessions (
+      id uuid primary key, user_id uuid not null references auth.users(id) on delete cascade,
+      created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+      factor_id uuid, aal text, refreshed_at timestamptz, user_agent text, ip inet
+    );
     create function auth.jwt() returns jsonb language sql stable as $$
       select current_setting('request.jwt.claims', true)::jsonb
     $$;
@@ -26,6 +31,7 @@ async function financeDatabase() {
       select (auth.jwt()->>'sub')::uuid
     $$;
     grant usage on schema auth to anon, authenticated, service_role;
+    grant select on auth.sessions to service_role;
     insert into auth.users values ('${ids.owner}'), ('${ids.staff}'), ('${ids.staff2}');
   `);
   const directory = new URL('../supabase/migrations/', import.meta.url);

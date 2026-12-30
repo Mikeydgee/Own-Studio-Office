@@ -1,99 +1,54 @@
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
 import { requireMember } from '../lib/access';
-import { modelConfigured, outboundConfigured } from '../lib/config';
-import type { EmailTemplate } from '../lib/email-template';
-import type { BriefingCounts } from '../lib/briefing';
-import { londonToday, shiftDate } from '../lib/growth';
-import type { Mail, Task } from '../lib/studio';
-import type { Handoff } from '../lib/handoffs';
-import { mailboxConfigFromEnv } from '../lib/mailboxes';
-import { Dashboard, type DashboardParams } from './dashboard';
-import { RefreshWorkspace } from './refresh-workspace';
-import type { StudioEvent } from './task-history';
-import type { StudioFile } from '../lib/intake-files';
 import { Shell } from './shell';
+import { TodayScreen } from './today/TodayScreen';
+import { WorkScreen } from './work/WorkScreen';
+import { activityQueueState } from '../lib/work-activity-navigation';
+import { DESK_THEME_COOKIE, resolveDeskTheme } from './daybook/desk-theme';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Today({ searchParams }: { searchParams: Promise<DashboardParams> }) {
-  const { db, owner, uid } = await requireMember();
+type Query = Record<string, string | string[] | undefined>;
+
+/** Old links and server-action redirects that still address the work queue at "/". */
+const WORK_KEYS = ['view', 'task', 'filter', 'agent', 'page', 'new', 'notice', 'mail'] as const;
+
+/**
+ * Today at "/", and the old Work queue URLs. Server actions and bookmarks
+ * still use "/?task=…", "/?filter=…" and "/?view=queue"; those keep rendering
+ * the real queue and review so every existing redirect and anchor works.
+ */
+export default async function Home({ searchParams }: { searchParams: Promise<Query> }) {
+  const { owner, uid, email } = await requireMember();
   const params = await searchParams;
-  const mailboxes = mailboxConfigFromEnv();
-  const [tasks, selected, mail, complete, history, files, templates, handoffs] = await Promise.all([
-    db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,mailbox_id,created_at,project_id')
-      .neq('status', 'done').order('created_at', { ascending: false }).limit(100),
-    params.task && /^[\da-f-]{36}$/i.test(params.task)
-      ? db.from('studio_tasks').select('id,title,detail,lane,agent,status,due_at,result,draft_sections,source_ref,source_email,inbound_message_id,mailbox_id,reopen_reason,created_at,project_id').eq('id', params.task).maybeSingle()
-      : null,
-    owner && params.task && /^[\da-f-]{36}$/i.test(params.task)
-      ? db.from('studio_outbox').select('id,task_id,recipient,subject,body,status,mailbox_id,template_version,failure_reason,delivery_status,delivery_event_at').eq('task_id', params.task)
-      : null,
-    params.filter === 'done' ? db.from('studio_tasks').select('id,title,lane,agent,status,due_at').eq('status', 'done')
-      .order('closed_at', { ascending: false }).limit(100) : null,
-    params.task && /^[\da-f-]{36}$/i.test(params.task) ? db.from('studio_events').select('id,task_id,actor,action,at,detail')
-      .eq('task_id', params.task).order('at', { ascending: false }).limit(30) : null,
-    params.task && /^[\da-f-]{36}$/i.test(params.task) ? db.from('studio_files').select('id,name,media_type,bytes')
-      .eq('task_id', params.task).limit(5) : null,
-    owner && params.task && outboundConfigured() ? db.from('studio_email_templates')
-      .select('id,name,use_case,version,studio_email_template_revisions(revision,subject,body,status)')
-      .eq('status', 'approved').order('name').limit(50) : null,
-    params.task && /^[\da-f-]{36}$/i.test(params.task)
-      ? db.rpc('studio_task_handoffs', { target: params.task }) : null
-  ]);
-  const emailTemplates: EmailTemplate[] = ((templates?.data ?? []) as {
-    id: string; name: string; use_case: EmailTemplate['use_case']; version: number;
-    studio_email_template_revisions?: { revision: number; subject: string; body: string; status: string }[];
-  }[]).flatMap((template) => {
-    const revision = template.studio_email_template_revisions?.find((item) =>
-      item.revision === template.version && item.status === 'approved');
-    return revision ? [{ id: template.id, name: template.name, use_case: template.use_case,
-      version: template.version, subject: revision.subject, body: revision.body }] : [];
-  });
-  const selectedTask = selected?.data as Task | null | undefined;
-  const queue = (tasks.data ?? []) as Task[];
-  let briefing: BriefingCounts | null = null;
-  if (owner) {
-    const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
-    const [documentsWaiting, templatesWaiting, sitesWaiting, questionsWaiting, followupsDue, leads, campaignsLive, mailSent, workDone] = await Promise.all([
-      db.from('studio_documents').select('id', { count: 'exact', head: true }).eq('status', 'needs_review'),
-      db.from('studio_email_templates').select('id', { count: 'exact', head: true }).eq('status', 'needs_review'),
-      db.from('studio_site_suggestions').select('code', { count: 'exact', head: true }).in('state', ['new', 'held']),
-      db.from('studio_questions').select('id', { count: 'exact', head: true }).eq('status', 'waiting'),
-      db.from('studio_followups').select('id', { count: 'exact', head: true }).eq('status', 'open').lte('due_on', londonToday()),
-      db.from('studio_opportunities').select('value_pence,next_on').in('stage', ['new', 'scoping', 'proposal']).limit(200),
-      db.from('studio_campaigns').select('id', { count: 'exact', head: true }).eq('status', 'live'),
-      db.from('studio_outbox').select('id', { count: 'exact', head: true }).eq('status', 'sent').gte('sent_at', weekAgo),
-      db.from('studio_tasks').select('id', { count: 'exact', head: true }).eq('status', 'done').gte('closed_at', weekAgo)
-    ]);
-    const openLeads = (leads.data ?? []) as { value_pence: number | null; next_on: string | null }[];
-    const today = londonToday();
-    const review = queue.filter((task) => task.status === 'review');
-    briefing = {
-      reviewTasks: review.length,
-      reviewTitle: review[0]?.title ?? null,
-      pendingDocuments: documentsWaiting.count ?? 0,
-      pendingTemplates: templatesWaiting.count ?? 0,
-      waitingQuestions: questionsWaiting.count ?? 0,
-      dueFollowups: followupsDue.count ?? 0,
-      openOpportunities: openLeads.length,
-      openPipelinePence: openLeads.reduce((sum, lead) => sum + (lead.value_pence ?? 0), 0),
-      dueOpportunities: openLeads.filter((lead) => lead.next_on !== null && lead.next_on <= shiftDate(today, 7)).length,
-      liveCampaigns: campaignsLive.count ?? 0,
-      siteIdeas: sitesWaiting.count ?? 0,
-      sentThisWeek: mailSent.count ?? 0,
-      completedThisWeek: workDone.count ?? 0
-    };
+
+  // Chat links used to open a floating sheet on Today. Robin is now a page.
+  const chat = typeof params.chat === 'string' ? params.chat : null;
+  if (owner && chat && /^[\da-f-]{36}$/i.test(chat)) redirect(`/ask?chat=${encodeURIComponent(chat)}`);
+
+  // Studio activity moved off Today onto its own Work route; keep its filters.
+  if (params.view === 'activity') {
+    if (!owner) redirect('/work');
+    const state = activityQueueState(params);
+    const back = new URLSearchParams();
+    if (state.filter) back.set('filter', state.filter);
+    if (state.agent) back.set('agent', state.agent);
+    if (state.page > 1) back.set('page', String(state.page));
+    const search = back.toString();
+    redirect(`/work/activity${search ? `?${search}` : ''}`);
   }
-  if (selectedTask) {
-    const index = queue.findIndex((task) => task.id === selectedTask.id);
-    if (index === -1) queue.push(selectedTask);
-    else queue[index] = selectedTask;
+
+  const workMode = WORK_KEYS.some((key) => typeof params[key] === 'string');
+  if (workMode) {
+    return <Shell active="work-queue" owner={owner} email={email} viewer={uid} focusedQueue>
+      <WorkScreen params={params} />
+    </Shell>;
   }
-  return <Shell active="today" owner={owner}>
-    <RefreshWorkspace />
-    <Dashboard tasks={queue} complete={(complete?.data ?? []) as Task[]} history={(history?.data ?? []) as StudioEvent[]} viewer={uid}
-      files={(files?.data ?? []) as StudioFile[]} handoffs={(handoffs?.data ?? []) as Handoff[]}
-      mailboxes={mailboxes} mail={(mail?.data ?? []) as Mail[]} owner={owner} params={params} templates={emailTemplates} briefing={briefing}
-      model={modelConfigured()} outbound={owner && outboundConfigured()}
-      unavailable={Boolean(tasks.error || selected?.error || mail?.error || complete?.error || templates?.error)} />
+
+  // The landing page rides the Drafting Room theme: evening unless Day light was chosen.
+  const deskTheme = resolveDeskTheme((await cookies()).get(DESK_THEME_COOKIE)?.value);
+  return <Shell active="today" owner={owner} email={email} viewer={uid} deskTheme={deskTheme}>
+    <TodayScreen params={params} deskTheme={deskTheme} />
   </Shell>;
 }

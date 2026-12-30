@@ -1,4 +1,5 @@
 import { BookOpen, Check, FilePlus2, PenLine, Send, X } from 'lucide-react';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { documentKinds, documentStatuses, approvedBody, knowledgeDate, pendingRevision, revisionsFor, type DocumentRevision, type KnowledgeDocument } from '../../lib/knowledge';
 import { askDocumentationWriter, createDocument, reviewDocument, reviseDocument } from './actions';
 
@@ -17,10 +18,13 @@ const notices: Record<string, string> = {
   approved: 'Revision approved. Agents now use this version.',
   rejected: 'Revision rejected. The previous approved copy stays in use.',
   'writer-queued': 'The documentation writer has the job.',
+  waiting: 'This task is waiting on Robin Banks. Answer the question before starting documentation.',
   invalid: 'Check the required fields and their lengths.',
   failed: 'The change could not be saved. Refresh and try again.',
   denied: 'Only the studio owner can approve documents.'
 };
+
+const alertNotices = new Set(['invalid', 'failed', 'denied', 'waiting']);
 
 function WriterDraftCard({ draft }: { draft: WriterDraft }) {
   const body = draft.draft_sections?.draft || draft.result || '';
@@ -56,11 +60,12 @@ export function KnowledgeView({ documents, revisions, drafts, owner, viewer, not
 
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Company knowledge</p><h1>Knowledge<span className="period">.</span></h1>
+      <div><p className="eyebrow">Company knowledge</p><h1>Knowledge<span className="period" aria-hidden="true" /></h1>
         <p>Policy, terms and process notes that every agent can read.</p></div>
       <BookOpen size={22} strokeWidth={1.5} aria-hidden />
     </header>
-    {notice && Object.hasOwn(notices, notice) && <p role="status" className="notice">{notices[notice]}</p>}
+    <SectionTabs section="studio" active="knowledge" owner={owner} />
+    {notice && Object.hasOwn(notices, notice) && <p role={alertNotices.has(notice) ? 'alert' : 'status'} className="notice">{notices[notice]}</p>}
     {unavailable && <p role="alert" className="notice">Knowledge could not be loaded. Refresh to try again.</p>}
 
     <section className="panel" aria-labelledby="knowledge-rule">
@@ -103,7 +108,7 @@ export function KnowledgeView({ documents, revisions, drafts, owner, viewer, not
           const body = approvedBody(document, revisions);
           const history = revisionsFor(document.id, revisions);
           const pendingVersion = pendingRevision(document.id, revisions);
-          return <article className="panel integration" key={document.id}>
+          return <article className="panel integration" key={document.id} id={`knowledge-${document.id}`}>
             <div className="integration-head"><FilePlus2 size={19} strokeWidth={1.6} aria-hidden />
               <span className="status" data-status="done">{documentKinds[document.kind]}</span></div>
             <h3>{document.title}</h3>
@@ -147,15 +152,15 @@ export function KnowledgeView({ documents, revisions, drafts, owner, viewer, not
 
     <section className="panel" aria-labelledby="knowledge-writer">
       <h2 id="knowledge-writer">Documentation writer</h2>
-      <p>Iris writes the first draft. A document the team decides becomes a job for Iris, then a document for your review.</p>
+      <p>Pat Mabaq writes the first draft. A document the team decides becomes a job for Pat Mabaq, then a document for your review.</p>
       {drafts.length > 0 ? <div className="integrations-grid">{drafts.map((draft) => <WriterDraftCard key={draft.id} draft={draft} />)}</div>
         : <p className="muted">No open writing jobs.</p>}
       <details className="integration-settings">
-        <summary>Ask Iris for a document</summary>
+        <summary>Ask Pat Mabaq for a document</summary>
         <form className="stack" action={askDocumentationWriter}>
           <label>Title<input name="title" required maxLength={160} placeholder="How we handle a late drawing issue" /></label>
           <label>What the writer needs to know<textarea name="detail" required maxLength={8000} rows={6} placeholder="The decision, who made it, the steps, and any limits." /></label>
-          <button className="button secondary"><Send size={15} aria-hidden /> Send to Iris</button>
+          <button className="button secondary"><Send size={15} aria-hidden /> Send to Pat Mabaq</button>
         </form>
       </details>
     </section>

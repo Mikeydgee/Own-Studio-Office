@@ -3,9 +3,15 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
+import { startAgentWorkNow } from '../../lib/agent-wake';
 import { getEnquiry } from '../../lib/enquiries';
+import { enquiryIntakeFingerprint } from '../../lib/studio-operations';
+import { systemClient } from '../../lib/supabase';
 import { modelConfigured } from '../../lib/config';
 import { fields, isField, projectTypes, projectValue, type Field, type Project } from '../../lib/project';
+import { isWorkflowKey, workflowForProjectType } from '../../lib/project-workflow';
+import { ensureProjectWorkflow } from '../../lib/project-workflow-server';
+import { hasProjectPhotoFile, removeProjectPhoto, storeProjectPhoto } from '../../lib/project-image-server';
 import { isEnquiryId, studioDate } from '../../lib/studio';
 import { londonTime } from '../../lib/studio-time';
 import { decisionCostPence, decisionKinds, decisionOutcomes } from '../../lib/project-decisions';
@@ -28,69 +34,118 @@ function refreshProject(id: string) {
 
 /* --------------------------------------------------------------- New project */
 
-export interface NewProjectState {
-  error?: string;
-  values?: {
-    title: string; project_type: string; client_name: string; client_company: string;
-    source_brief: string; ask_supervisor: boolean;
-  };
-}
-
-const newProjectValues = (form: FormData): NonNullable<NewProjectState['values']> => ({
-  title: value(form, 'title'),
-  project_type: value(form, 'project_type'),
-  client_name: value(form, 'client_name'),
-  client_company: value(form, 'client_company'),
-  source_brief: value(form, 'source_brief'),
-  ask_supervisor: form.get('ask_supervisor') === 'yes'
-});
-
-/** Staff and owners create a project. Errors keep the typed values. */
-export async function createProject(_previous: NewProjectState | undefined, form: FormData): Promise<NewProjectState> {
-  const { db } = await requireMember();
-  const values = newProjectValues(form);
-  const { title, project_type, source_brief, client_name, client_company } = values;
+export async function createProject(form: FormData) {
+  const { db, uid } = await requireMember();
+  const title = value(form, 'title');
+  const project_type = value(form, 'project_type') as Project['project_type'];
+  const workflowRaw = value(form, 'workflow_key');
+  const workflow_key = isWorkflowKey(workflowRaw) ? workflowRaw : workflowForProjectType(project_type, null);
+  const pmAddon = form.get('pm_addon') === 'yes' && workflow_key !== 'project_management';
+  const source_brief = value(form, 'source_brief') || null;
   const enquiryId = value(form, 'enquiry');
-  if (!title || title.length > 160 || !projectTypes.includes(project_type as Project['project_type'])
-      || (source_brief?.length ?? 0) > 8000 || (client_name?.length ?? 0) > 160
-      || (client_company?.length ?? 0) > 160 || (enquiryId && !isEnquiryId(enquiryId))) {
-    return { error: 'Add a project title and type. Keep the brief under 8,000 characters and the names under 160 characters.', values };
+  const taskId = value(form, 'task');
+  const fromTask = taskId && isEnquiryId(taskId) ? taskId : null;
+  const client_name = value(form, 'client_name') || null;
+  const client_company = value(form, 'client_company') || null;
+  const location = value(form, 'location') || null;
+  const description = value(form, 'description') || null;
+  const formUrl = (notice: string) => fromTask ? `/projects/new?task=${fromTask}&notice=${notice}`
+    : isEnquiryId(enquiryId) ? `/projects/new?enquiry=${enquiryId}&notice=${notice}` : `/projects/new?notice=${notice}`;
+  if ((taskId && !fromTask) || !title || title.length > 160 || !projectTypes.includes(project_type) || (workflowRaw && !isWorkflowKey(workflowRaw)) || (source_brief?.length ?? 0) > 8000
+      || (client_name?.length ?? 0) > 160 || (client_company?.length ?? 0) > 160
+      || (location?.length ?? 0) > 200 || (description?.length ?? 0) > 2000 || (enquiryId && !isEnquiryId(enquiryId))) {
+    redirect(formUrl('invalid'));
   }
 
-  let enquiry;
+  let id: string;
   if (enquiryId) {
-    try { enquiry = await getEnquiry(enquiryId); } catch {
-      return { error: 'The source enquiry could not be read. Try again when the enquiry feed is available.', values };
+    const fromSource = `/projects/new?enquiry=${enquiryId}`;
+    const enquiry = await getEnquiry(enquiryId).catch(() => null);
+    if (!enquiry) redirect(`${fromSource}&notice=source`);
+    const fingerprint = enquiryIntakeFingerprint(enquiry);
+    if (value(form, 'source_fingerprint') !== fingerprint || value(form, 'confirm_source') !== 'yes') {
+      redirect(`${fromSource}&notice=source-changed`);
     }
-    if (!enquiry) return { error: 'The source enquiry could not be found. Check the reference and try again.', values };
+    const result = await systemClient().rpc('studio_create_verified_project', {
+      p_actor: uid, p_enquiry: enquiry.id, p_reference: enquiry.reference, p_fingerprint: fingerprint,
+      p_title: title, p_type: project_type, p_brief: source_brief, p_client: client_name, p_company: client_company
+    }).maybeSingle<{ project_id: string; created: boolean }>();
+    if (result.error || !result.data) redirect(`${fromSource}&notice=intake-held`);
+    if (!result.data.created) redirect(projectUrl(result.data.project_id, 'intake-existing'));
+    id = result.data.project_id;
+  } else {
+    const { data, error } = await db.from('studio_projects').insert({
+      title, project_type, source_brief, client_name, client_company, location, description
+    }).select('id').single();
+    if (error || !data) redirect(formUrl('failed'));
+    id = data.id;
   }
-  const { data, error } = await db.from('studio_projects').insert({
-    title, project_type, source_brief: source_brief || null, source_ref: enquiry?.reference ?? null, client_name, client_company
-  }).select('id').single();
-  if (error || !data) return { error: 'The project could not be saved. Refresh and try again.', values };
 
-  // Link the source enquiry when it already has a pipeline row. The reference
-  // is always saved, so Enquiries still finds the project by reference.
-  if (enquiry) {
-    try { await db.rpc('studio_set_project_enquiry', { project: data.id, enquiry: enquiry.id }); }
-    catch { /* best effort: the reference link still works when the enquiry has no pipeline row yet */ }
-  }
+  await ensureProjectWorkflow(db, { id, project_type, workflow_key }, { pmAddon });
 
   let notice = 'created';
-  if (source_brief && modelConfigured() && values.ask_supervisor) {
-    notice = await enqueue(db, data.id, title, project_type);
+  if (source_brief && modelConfigured() && value(form, 'ask_supervisor') === 'yes') {
+    notice = await enqueue(db, id, title, project_type);
   }
-  refreshProject(data.id);
-  redirect(projectUrl(data.id, notice));
+  const image = form.get('image');
+  if (hasProjectPhotoFile(image)) {
+    const uploaded = await storeProjectPhoto(id, image);
+    if (!uploaded.ok) {
+      notice = uploaded.reason === 'invalid' ? 'photo-invalid' : 'photo-failed';
+    } else {
+      const { error } = await db.from('studio_projects').update({ cover_image_path: uploaded.path }).eq('id', id);
+      if (error) {
+        await removeProjectPhoto(uploaded.path);
+        notice = 'photo-failed';
+      }
+    }
+  }
+  refreshProject(id);
+  redirect(projectUrl(id, notice));
+}
+
+/** Upload, replace or remove the single photo for a project. */
+export async function saveProjectImage(form: FormData) {
+  const { db } = await requireMember();
+  const id = projectId(form);
+  const { data: current, error } = await db.from('studio_projects')
+    .select('cover_image_path,version,signoff_status').eq('id', id).maybeSingle();
+  if (error || !current) redirect(projectUrl(id, error ? 'photo-failed' : 'invalid', '#edit-project'));
+  if (current.signoff_status === 'signed') redirect(projectUrl(id, 'photo-failed', '#edit-project'));
+  const existing = typeof current.cover_image_path === 'string' ? current.cover_image_path : null;
+
+  if (value(form, 'intent') === 'remove') {
+    const { data, error: updateError } = await db.from('studio_projects').update({ cover_image_path: null })
+      .eq('id', id).eq('version', revision(form)).select('id').maybeSingle();
+    if (updateError) redirect(projectUrl(id, 'photo-failed', '#edit-project'));
+    if (!data) redirect(projectUrl(id, 'changed', '#edit-project'));
+    await removeProjectPhoto(existing);
+    refreshProject(id);
+    redirect(projectUrl(id, 'photo-removed', '#edit-project'));
+  }
+
+  const uploaded = await storeProjectPhoto(id, form.get('image'));
+  if (!uploaded.ok) redirect(projectUrl(id, uploaded.reason === 'invalid' ? 'photo-invalid' : 'photo-failed', '#edit-project'));
+  const { data, error: updateError } = await db.from('studio_projects').update({ cover_image_path: uploaded.path })
+    .eq('id', id).eq('version', revision(form)).select('id').maybeSingle();
+  if (updateError || !data) {
+    await removeProjectPhoto(uploaded.path);
+    redirect(projectUrl(id, updateError ? 'photo-failed' : 'changed', '#edit-project'));
+  }
+  if (existing !== uploaded.path) await removeProjectPhoto(existing);
+  refreshProject(id);
+  redirect(projectUrl(id, 'photo-saved', '#edit-project'));
 }
 
 async function enqueue(db: Awaited<ReturnType<typeof requireMember>>['db'], id: string, title: string, type: string) {
-  const { error } = await db.from('studio_tasks').insert({
+  const { data, error } = await db.from('studio_tasks').insert({
     title: `Review brief: ${title}`.slice(0, 160), detail: 'Review the supplied project brief and propose evidence-backed facts.',
     lane: type === 'Residential' ? 'Home' : type, agent: 'meredith', project_id: id
-  });
+  }).select('id').single();
   if (error?.code === '23505') return 'already-queued';
-  return error ? 'queue-failed' : 'queued';
+  if (error || !data) return 'queue-failed';
+  startAgentWorkNow(data.id);
+  return 'queued';
 }
 
 export async function queueProjectReview(form: FormData) {
@@ -162,13 +217,7 @@ export async function saveProject(_previous: EditProjectState | undefined, form:
   const id = projectId(form);
   const values = editProjectValues(form);
   const { title, project_type, source_brief, renders_url, status, current_stage, progress, open_snags } = values;
-  const boundedInt = (input: string, max: number, optional = false) => {
-    if (!input && optional) return null;
-    if (!/^\d+$/.test(input)) return undefined;
-    const number = Number(input);
-    return number <= max ? number : undefined;
-  };
-  const stage = boundedInt(current_stage, 6);
+  const stage = boundedInt(current_stage, 31);
   const percent = boundedInt(progress, 100);
   const snags = boundedInt(open_snags, 10000, true);
   if (!title || title.length > 160 || !projectTypes.includes(project_type as Project['project_type'])
@@ -191,6 +240,13 @@ export async function saveProject(_previous: EditProjectState | undefined, form:
   if (!data) return { error: 'The project changed while you were editing. Refresh the page and try again.', values };
   refreshProject(id);
   redirect(projectUrl(id, 'saved'));
+}
+
+function boundedInt(input: string, max: number, optional = false) {
+  if (!input && optional) return null;
+  if (!/^\d+$/.test(input)) return undefined;
+  const number = Number(input);
+  return number <= max ? number : undefined;
 }
 
 /* ------------------------------------------------------------- Brief review */
@@ -250,7 +306,10 @@ const drawingIssueUrl = (id: string, notice: string) => `/projects/${id}?drawing
 
 export interface DrawingIssueState {
   error?: string;
-  values?: { drawing_ref: string; revision: string; issued_on: string; email_subject: string };
+  values?: {
+    drawing_ref: string; revision: string; issued_on: string; email_subject: string;
+    issue_purpose: string; survey_room: string; survey_checked: boolean;
+  };
 }
 
 export async function recordDrawingIssue(_previous: DrawingIssueState | undefined, form: FormData): Promise<DrawingIssueState> {
@@ -258,18 +317,38 @@ export async function recordDrawingIssue(_previous: DrawingIssueState | undefine
   const id = projectId(form);
   const values = {
     drawing_ref: value(form, 'drawing_ref'), revision: value(form, 'revision'),
-    issued_on: value(form, 'issued_on'), email_subject: value(form, 'email_subject')
+    issued_on: value(form, 'issued_on'), email_subject: value(form, 'email_subject'),
+    issue_purpose: value(form, 'issue_purpose') || 'general', survey_room: value(form, 'survey_room'),
+    survey_checked: form.get('survey_checked') === 'yes'
   };
-  const { drawing_ref, revision: rev, issued_on, email_subject } = values;
+  const { drawing_ref, revision: rev, issued_on, email_subject, issue_purpose, survey_room } = values;
+  if (!['general', 'concept', 'construction'].includes(issue_purpose)) {
+    return { error: 'Choose a valid issue purpose for the drawing.', values };
+  }
+  if (issue_purpose === 'construction' && (!survey_room || survey_room.length > 80 || !values.survey_checked)) {
+    return {
+      error: 'Construction issue was not recorded. Name its surveyed room, check the measurements for that room and tick the survey check first.',
+      values
+    };
+  }
   if (!drawing_ref || drawing_ref.length > 120 || !rev || rev.length > 32 ||
       !studioDate(issued_on) || issued_on > londonTime().date || email_subject.length > 180) {
     return { error: 'Add a drawing reference, revision and a date emailed on or before today (up to 120, 32 and 180 characters).', values };
   }
   const { data, error } = await db.from('studio_drawing_issues')
-    .insert({ project_id: id, drawing_ref, revision: rev, issued_on, email_subject: email_subject || null })
+    .insert({
+      project_id: id, drawing_ref, revision: rev, issued_on, email_subject: email_subject || null,
+      issue_purpose, survey_room: issue_purpose === 'construction' ? survey_room : null
+    })
     .select('id').single();
   if (error?.code === '23505') {
     return { error: 'This revision is already recorded for that drawing. An owner can mark an incorrect entry as recorded in error first.', values };
+  }
+  if (error?.code === '23514' && issue_purpose === 'construction') {
+    return {
+      error: 'Construction issue was not recorded. Check the surveyed room and its measurements for this room, and resolve any blocking assumptions first.',
+      values
+    };
   }
   if (error || !data) return { error: 'The drawing issue could not be saved. Refresh the project and try again.', values };
   refreshProject(id);

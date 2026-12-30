@@ -153,7 +153,7 @@ export interface ModelRequest {
 }
 
 export function buildModelRequest(
-  settings: ModelSettings, system: string, content: string, maxTokens: number
+  settings: ModelSettings, system: string, content: string, maxTokens: number, json = true
 ): ModelRequest {
   if (settings.format === 'anthropic') {
     return {
@@ -181,8 +181,10 @@ export function buildModelRequest(
       model: settings.model,
       [settings.maxTokensField]: maxTokens,
       messages: [{ role: 'system', content: system }, { role: 'user', content }],
+      // DeepSeek refuses json_object unless the prompt asks for JSON, so a plain
+      // text request (the connection test) leaves the format out.
       ...(settings.provider === 'deepseek'
-        ? { thinking: { type: 'disabled' }, response_format: { type: 'json_object' } }
+        ? { thinking: { type: 'disabled' }, ...(json ? { response_format: { type: 'json_object' } } : {}) }
         : {})
     }
   };
@@ -191,6 +193,12 @@ export function buildModelRequest(
 export interface ModelReply {
   text: string;
   usage?: { input: number; output: number };
+}
+
+/** The provider's own reason for a refused request, when its reply gives one. */
+export function modelErrorReason(data: unknown): string | null {
+  const message = record(record(data)?.error)?.message;
+  return typeof message === 'string' && message.trim() ? message.trim().slice(0, 300) : null;
 }
 
 function record(value: unknown): Record<string, unknown> | null {

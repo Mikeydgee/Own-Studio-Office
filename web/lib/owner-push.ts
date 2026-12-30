@@ -25,9 +25,17 @@ export async function sendOwnerPush() {
   }
   const [title, body] = ownerNoticeCopy(delivery.kind, delivery.payload);
   const topic = delivery.notice_id.replaceAll('-', '');
+  // Old task and enquiry notices carry their id in the event key, not the payload.
+  let eventKey: string | null = null;
+  if (['task_review', 'task_failed', 'outcome_failed', 'new_enquiry'].includes(delivery.kind)) {
+    const { data: notice } = await db.from('studio_notifications').select('event_key')
+      .eq('id', delivery.notice_id).maybeSingle();
+    eventKey = typeof notice?.event_key === 'string' ? notice.event_key : null;
+  }
+  const path = noticePath(delivery.kind, delivery.payload, eventKey);
   try {
     await sendNotification({ endpoint: delivery.endpoint, keys: { p256dh: delivery.p256dh, auth: delivery.auth } },
-      JSON.stringify({ title, body, tag: topic, path: noticePath(delivery.kind) }), {
+      JSON.stringify({ title, body, tag: topic, path }), {
         vapidDetails: { subject: process.env.STUDIO_VAPID_SUBJECT!, publicKey: process.env.STUDIO_VAPID_PUBLIC_KEY!, privateKey: process.env.STUDIO_VAPID_PRIVATE_KEY! },
         topic, TTL: 3600, timeout: 8000
       });

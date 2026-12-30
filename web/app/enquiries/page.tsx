@@ -2,13 +2,13 @@ import { Enquiries } from './view';
 import { requireMember } from '../../lib/access';
 import { outboundConfigured, outboundProblem } from '../../lib/config';
 import { enquiryFeedConfigured, getEnquiries, getEnquiry, type EnquiryFeedRow } from '../../lib/enquiries';
-import { syncEnquiryLeads } from '../../lib/enquiry-lead-sync';
 import {
   linkEnquiryProjects, parseEnquiryFilter,
   type EnquiryLeadLink, type EnquiryProgress, type EnquiryProjectLink, type ProjectReferenceRow
 } from '../../lib/enquiry-pipeline';
 import { londonToday } from '../../lib/growth';
 import type { QuoteDocumentRecord } from '../../lib/quote-document';
+import { featureVisible } from '../../lib/rollout/flags';
 import { isEnquiryId, type Enquiry } from '../../lib/studio';
 import { Shell } from '../shell';
 
@@ -19,9 +19,11 @@ const panels = ['pipeline', 'quote', 'proposal', 'send', 'lead'];
 export default async function EnquiryPage({ searchParams }: {
   searchParams: Promise<{ enquiry?: string; notice?: string; mail?: string; filter?: string; panel?: string }>;
 }) {
-  const { db, owner } = await requireMember();
+  const member = await requireMember();
+  const { db, owner, uid, aal } = member;
+  const actor = { uid, role: owner ? 'owner' as const : 'staff' as const, owner, enabled: true, aal: aal ?? null };
+  const flags = { F03: featureVisible('F03', actor), F09: featureVisible('F09', actor), F12: featureVisible('F12', actor) };
   const { enquiry, notice, mail, filter: rawFilter, panel: rawPanel } = await searchParams;
-  await syncEnquiryLeads();
   let rows: EnquiryFeedRow[] = [];
   let selected: Enquiry | null = null;
   let unavailable = false;
@@ -138,11 +140,34 @@ export default async function EnquiryPage({ searchParams }: {
     }
   }
 
+  const obligationsResult = ids.length
+    ? await db.from('studio_response_obligation').select('*').in('enquiry_id', ids)
+    : { data: [] as Record<string, unknown>[] };
+  const obligations = Object.fromEntries((obligationsResult.data ?? []).map((row: Record<string, unknown>) => [String(row.enquiry_id), row]));
+  const qualificationResult = selected
+    ? await db.from('studio_qualification').select('*').eq('enquiry_id', selected.id).order('updated_at', { ascending: false }).limit(1).maybeSingle()
+    : { data: null };
+  const proposalResult = selected
+    ? await db.from('studio_proposal_basis').select('*').eq('enquiry_id', selected.id).order('created_at', { ascending: false }).limit(5)
+    : { data: [] as Record<string, unknown>[] };
+  let briefRow: Record<string, unknown> | null = null;
+  if (selected) {
+    const { data: consultations } = await db.from('studio_consultation').select('id').eq('enquiry_id', selected.id);
+    const consultationIds = (consultations ?? []).map((row: { id: string }) => row.id);
+    if (consultationIds.length) {
+      const { data } = await db.from('studio_brief_revision').select('*').in('consultation_id', consultationIds)
+        .order('created_at', { ascending: false }).limit(1).maybeSingle();
+      briefRow = (data as Record<string, unknown> | null) ?? null;
+    }
+  }
+
   return <Shell active="enquiries" owner={owner}>
     <Enquiries rows={rows} selected={selected} configured={enquiryFeedConfigured()} unavailable={unavailable} requested={Boolean(enquiry)}
       owner={owner} notice={notice} pipelineError={pipelineError} countsError={countsError} documentsUnavailable={documentsUnavailable}
       linksError={linksError} progress={progress} counts={counts} documents={documents} projects={projects} leads={leads} skips={skips}
       outbound={outboundConfigured()} outboundIssue={outboundProblem() ?? undefined} mailNotice={mail}
-      today={londonToday()} filter={parseEnquiryFilter(rawFilter)} panel={rawPanel && panels.includes(rawPanel) ? rawPanel : undefined} />
+      today={londonToday()} filter={parseEnquiryFilter(rawFilter)} panel={rawPanel && panels.includes(rawPanel) ? rawPanel : undefined}
+      obligations={obligations} qualification={qualificationResult.data ?? null}
+      proposalBases={(proposalResult.data ?? []) as Record<string, unknown>[]} brief={briefRow} flags={flags} />
   </Shell>;
 }

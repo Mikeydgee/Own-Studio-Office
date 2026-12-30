@@ -48,18 +48,19 @@ export function HandoffForm({ task, owner, defaultPayload }: {
   const sender = team[task.agent].name;
   const reasonCheck = handoffReasonState(reason, needsReason);
   const payloadResult = payloadCheck(payload);
+  const hub = team.michael.name;
   const routeHint = recipient === ''
-    ? 'Michael is the default route. Choose any agent to continue.'
+    ? `${hub} is the default route. Choose any agent to continue.`
     : task.agent === 'michael'
-      ? 'From Michael: direct routing is allowed without an exception reason.'
+      ? `From ${hub}: direct routing is allowed without an exception reason.`
       : needsReason
-        ? `Direct to ${team[recipient as Agent]?.name ?? recipient}: record why this skips Michael. The reason is stored with the handoff.`
-        : 'Default route through Michael: no exception reason is needed.';
+        ? `Direct to ${team[recipient as Agent]?.name ?? recipient}: record why this skips ${hub}. The reason is stored with the handoff.`
+        : `Default route through ${hub}: no exception reason is needed.`;
   const canSubmit = reasonCheck.ok && payloadResult.ok;
 
   return <form action={action} className="stack handoff-form">
     <input type="hidden" name="source" value={task.id} />
-    <p className="handoff-field-hint">Send from {sender}. Michael is the default route. A direct handoff needs a recorded exception reason of 8 to 400 characters.</p>
+    <p className="handoff-field-hint">Send from {sender}. Robin Banks is the default route. A direct handoff needs a recorded exception reason of 8 to 400 characters.</p>
     <div className="form-grid">
       <label>To<select name="to" value={recipient} onChange={(event) => setRecipient(event.target.value)} required>
         <option value="" disabled>Choose an agent</option>

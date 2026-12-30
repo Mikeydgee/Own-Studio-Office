@@ -1,36 +1,51 @@
 import Link from 'next/link';
-import { ArrowRight, CalendarClock, Check, CircleAlert, Clock3, Inbox, Plus, Sparkles } from 'lucide-react';
-import { approveEmail, changeTask, createTask, deleteFinishedTask, modifyTask } from './studio-actions';
-import { retryMail } from './mail-actions';
-import { mailDeliveryLabel, mailRetryNoticeOk, mailRetryNotices } from '../lib/mail-retry';
-import { forwardDecision } from './knowledge/actions';
-import { TemplateEmailForm } from './template-email-form';
-import type { EmailTemplate } from '../lib/email-template';
+import { ArrowLeft, ArrowRight, CalendarClock, Check, CircleAlert, Clock3, Inbox, Plus, Sparkles } from 'lucide-react';
+import { mailRetryNoticeOk, mailRetryNotices } from '../lib/mail-retry';
 import { OwnerBriefing } from './owner-briefing';
 import type { BriefingCounts } from '../lib/briefing';
-import { isEnquiryId, lanes, team, ukDate, type Mail, type Task } from '../lib/studio';
+import { taskStatusLabel, team, type Mail, type Task, ukDate } from '../lib/studio';
 import type { Mailbox } from '../lib/mailboxes';
-import { TaskHistory, type StudioEvent } from './task-history';
-import { HandoffPanel } from './handoffs/panel';
-import type { Handoff } from '../lib/handoffs';
+import type { Handoff, HandoffMapTasks } from '../lib/handoffs';
+import { taskQuestionState, type TaskQuestion, type WaitingTaskQuestion } from '../lib/task-questions';
 import type { StudioFile } from '../lib/intake-files';
+import type { EmailTemplate } from '../lib/email-template';
+import type { StudioEvent } from './task-history';
+import type { TaskAuditPage } from './task-decision-history';
+import { TaskReview } from './task-review';
+import { WorkForm } from './work-form';
+import { StudioFeed } from './studio-feed';
+import type { StudioFeed as StudioFeedData } from '../lib/studio-feed';
+import { workActivityNavigation, workQueueFilters } from '../lib/work-activity-navigation';
+import './work-queue.css';
 
 const notices: Record<string, string> = {
   created: 'Work added to the queue.',
   updated: 'Task updated.',
-  approved: 'Email approved and queued for sending.',
+  approved: 'This exact email was approved and queued. Delivery is not confirmed yet.',
+  'approval-stale': 'The draft changed after you opened it. Review the latest version before approving.',
+  'approval-blocked': 'Review the missing facts or provisional assumptions before approving a client email.',
   duplicate: 'This task already has an approved email.',
   deleted: 'Finished task deleted.',
   failed: 'The change could not be saved. Refresh and try again.',
   denied: 'This action requires the studio owner and a configured integration.',
   invalid: 'Check the required fields and their lengths.',
-  'handoff-sent': 'Handoff sent. The next agent’s task is queued.'
+  'handoff-sent': 'Handoff sent. The next agent’s task is queued.',
+  'question-sent': 'Question sent to Robin Banks. The task is waiting for his answer.',
+  'question-answered': 'Answer sent back to the desk.',
+  'question-continued': 'Answer saved. A new draft is queued for review.',
+  'question-continue-refused': 'The task could not be restarted. Check its latest question and email history before trying again.',
+  'internal-sent': 'Internal message sent to the chat with Robin Banks.',
+  waiting: 'This task is waiting on Robin Banks. Answer the question before sending email.'
 };
 
-const statusLabel = { queued: 'In queue', running: 'In progress', review: 'Needs review', done: 'Complete', failed: 'Check needed' };
+const alertNotices = new Set([
+  'approval-stale', 'approval-blocked', 'duplicate', 'failed', 'denied', 'invalid', 'question-continue-refused', 'waiting'
+]);
+
 
 export interface DashboardParams {
   task?: string;
+  page?: string;
   view?: string;
   filter?: string;
   agent?: string;
@@ -41,222 +56,136 @@ export interface DashboardParams {
   lane?: string;
   notice?: string;
   mail?: string;
+  chat?: string;
+  history?: string;
 }
 
-function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates, handoffs, mailboxes }: {
-  task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean; owner: boolean;
-  history: StudioEvent[]; viewer?: string; files: StudioFile[]; templates: EmailTemplate[]; handoffs: Handoff[];
-  mailboxes: Mailbox[];
-}) {
-  const sendMailboxes = mailboxes.filter((mailbox) => mailbox.enabled && mailbox.send_agents.includes(task.agent));
-  const defaultMailbox = sendMailboxes.find((mailbox) => mailbox.id === task.mailbox_id)?.id ?? '';
-  const sentFrom = mail?.mailbox_id ? mailboxes.find((mailbox) => mailbox.id === mail.mailbox_id) : null;
-  return <section className="review panel" aria-labelledby="review-title" id="review">
-    <div className="panel-heading">
-      <div><p className="eyebrow">{task.lane} · {team[task.agent].name}</p><h2 id="review-title">{task.title}</h2></div>
-      <span className="status" data-status={task.status}>{statusLabel[task.status]}</span>
-    </div>
-    <div className="review-columns">
-      <div><h3>Original brief</h3>{task.source_ref && <p className="muted">Reference {task.source_ref}</p>}<p className="prose">{task.detail}</p></div>
-      <div><h3>Studio review</h3>{task.draft_sections ? <dl className="proposal-list">
-        <div><dt>Missing information</dt><dd>{task.draft_sections.missing.length ? <ul>{task.draft_sections.missing.map((item, index) => <li key={index}>{item}</li>)}</ul> : 'None identified'}</dd></div>
-        <div><dt>Summary</dt><dd className="prose">{task.draft_sections.summary}</dd></div>
-        <div><dt>Recommended next action</dt><dd className="prose">{task.draft_sections.nextAction}</dd></div>
-        {task.draft_sections.draft && <div><dt>Draft</dt><dd className="prose">{task.draft_sections.draft}</dd></div>}
-      </dl> : task.result ? <p className="prose">{task.result}</p> :
-        <p className="muted">{task.status === 'failed' ? 'Automatic drafting failed. Open the task for manual review.' : 'The draft will appear here when it is ready.'}</p>}</div>
-    </div>
-    {!preview && <div className="review-actions">
-      {files.length > 0 && <details className="mail" open>
-        <summary>Attachments</summary>
-        <ul>{files.map((file) => <li key={file.id}><a className="text-link" href={`/api/files/${file.id}`}>{file.name}</a>
-          {' '}<small className="muted">{Math.ceil(file.bytes / 1024)} KB</small></li>)}</ul>
-      </details>}
-      {task.project_id && <Link className="text-link" href={`/projects/${task.project_id}#supervisor`}>Open project review</Link>}
-      {task.reopen_reason && <p className="prose">Reopened · {task.reopen_reason}</p>}
-      {!preview && <HandoffPanel task={task} handoffs={handoffs} owner={owner} />}
-      {!task.project_id && task.status !== 'running' && mail?.status !== 'queued' && mail?.status !== 'sending' && <details className="mail">
-        <summary>{task.status === 'done' ? 'Reopen task' : 'Edit, reassign or reschedule'}</summary>
-        {task.status === 'done' ? <form className="stack" action={modifyTask}>
-          <input type="hidden" name="task" value={task.id} />
-          <label>Reason<input name="reason" required maxLength={400} /></label>
-          <button className="button secondary" name="operation" value="reopen">Reopen task</button>
-        </form> : <div className="stack">
-          <form className="stack" action={modifyTask}>
-            <input type="hidden" name="task" value={task.id} />
-            <label>Title<input name="title" required maxLength={160} defaultValue={task.title} /></label>
-            <label>Brief<textarea name="detail" required maxLength={8000} defaultValue={task.detail} rows={4} /></label>
-            <button className="button secondary" name="operation" value="edit">Save task details</button>
-          </form>
-          <form className="stack" action={modifyTask}>
-            <input type="hidden" name="task" value={task.id} />
-            <label>Assign to<select name="agent" defaultValue={task.agent}>{Object.entries(team).filter(([id]) => owner || id !== 'oscar')
-              .map(([id, person]) => <option key={id} value={id}>{person.name} · {person.role}</option>)}</select></label>
-            <button className="button secondary" name="operation" value="assign">Reassign task</button>
-          </form>
-          <form className="stack" action={modifyTask}>
-            <input type="hidden" name="task" value={task.id} />
-            <label>Review by<input name="due" type="date" defaultValue={task.due_at?.slice(0, 10)} /></label>
-            <button className="button secondary" name="operation" value="reschedule">Set review date</button>
-          </form>
-        </div>}
-      </details>}
-      {!task.project_id && (['queued', 'failed', 'review'].includes(task.status) && mail?.status !== 'queued' && mail?.status !== 'sending') && <form action={changeTask}>
-        <input type="hidden" name="task" value={task.id} />
-        <button className="button secondary" name="transition" value={task.status === 'review' ? 'close' : 'manual'}>
-          {task.status === 'review' ? 'Mark complete' : 'Review manually'}
-        </button>
-        {model && task.status === 'review' && (task.source_email || task.source_ref) && !task.result && !mail &&
-          <button className="button secondary" name="transition" value="draft">Ask for a draft</button>}
-      </form>}
-      {!preview && task.status === 'review' && task.agent !== 'iris' && <form action={forwardDecision}>
-        <input type="hidden" name="task" value={task.id} />
-        <button className="button secondary">Send to documentation writer</button>
-      </form>}
-      {mail ? <details className="mail" open={mail.status === 'attention'}>
-        <summary>Email {mail.status === 'attention' ? 'needs attention' : mail.status}</summary>
-        <p><strong>{mail.recipient}</strong> · {mail.subject}</p>
-        {sentFrom && <p className="muted">From {sentFrom.label} · {sentFrom.address}</p>}
-        <p className="prose">{mail.body}</p>
-        {mail.delivery_status && <p className="muted">Delivery: {mailDeliveryLabel(mail.delivery_status)}
-          {mail.delivery_event_at ? ` · ${ukDate.format(new Date(mail.delivery_event_at))}` : ''}</p>}
-        {mail.template_version ? <p className="muted">From an approved template, version {mail.template_version}.</p> : null}
-        {mail.status === 'attention' && <>
-          <p className="muted">{mail.failure_reason ?? 'Check the sending provider before trying again.'}</p>
-          <form action={retryMail}>
-            <input type="hidden" name="mail" value={mail.id} />
-            <input type="hidden" name="view" value="task" />
-            <input type="hidden" name="task" value={task.id} />
-            <button className="button secondary">Retry send</button>
-          </form>
-        </>}
-      </details> : outbound && task.status === 'review' && <>
-        <details className="mail">
-          <summary>Prepare an email</summary>
-          <form action={approveEmail} className="stack">
-            <input type="hidden" name="task" value={task.id} />
-            <label>Recipient<input name="recipient" type="email" required maxLength={254} defaultValue={task.source_email ?? ''} /></label>
-            <label>Subject<input name="subject" required maxLength={160} defaultValue={task.inbound_message_id && !/^re:/i.test(task.title) ? `Re: ${task.title}`.slice(0, 160) : task.title} /></label>
-            {task.inbound_message_id && <p className="muted">Sending to the original sender keeps this reply in their email thread.</p>}
-            {sendMailboxes.length > 0 && <label>Send from<select name="mailbox" defaultValue={defaultMailbox}>
-              {!task.mailbox_id && <option value="">Studio Desk default</option>}
-              {sendMailboxes.map((mailbox) => <option key={mailbox.id} value={mailbox.id}>{mailbox.label} · {mailbox.address}</option>)}
-            </select></label>}
-            <label>Message<textarea name="body" required maxLength={10000} rows={7} defaultValue={task.draft_sections?.draft} placeholder="Write the exact message to send" /></label>
-            <label className="checkbox"><input name="confirmed" type="checkbox" value="yes" required /> I approve this exact message and recipient.</label>
-            <button className="button">Approve and queue send</button>
-          </form>
-        </details>
-        {templates.length > 0 && <details className="mail">
-          <summary>Send from a template</summary>
-          <p className="muted">Fill the fields. The preview shows the exact subject and message. Only an owner can approve and queue it.</p>
-          <TemplateEmailForm task={task.id} defaultRecipient={task.source_email ?? ''} templates={templates} />
-        </details>}
-      </>}
-      <details className="mail"><summary>History</summary><TaskHistory events={history} viewer={viewer} /></details>
-      {owner && task.status === 'done' && <details className="mail">
-        <summary>Delete finished task</summary>
-        <form className="stack" action={deleteFinishedTask}>
-          <input type="hidden" name="task" value={task.id} />
-          <label className="checkbox"><input type="checkbox" name="confirm" value="delete" required /> Permanently delete this task and its stored email content.</label>
-          <button className="button secondary">Delete task</button>
-        </form>
-      </details>}
-    </div>}
-  </section>;
-}
-
-function WorkForm({ params, owner }: { params: DashboardParams; owner: boolean }) {
-  const lane = lanes.find((l) => l === params.lane) ?? 'eDesign';
-  const reference = typeof params.reference === 'string' ? params.reference.slice(0, 200) : '';
-  return <section className="panel work-form" id="new-task">
-    <div className="panel-heading"><div><p className="eyebrow">Studio work</p><h2>New task</h2></div></div>
-    <form className="stack" action={createTask}>
-      {isEnquiryId(params.enquiry) && <input type="hidden" name="enquiry" value={params.enquiry} />}
-      <label>Title<input name="title" required maxLength={160} placeholder="Review the brief for the main bedroom" /></label>
-      <div className="form-grid">
-        <label>Service<select name="lane" defaultValue={lane}>{lanes.map((item) => <option key={item}>{item}</option>)}</select></label>
-        <label>Assign to<select name="agent" defaultValue={params.assignee === 'pam' ? 'pam' : 'michael'}>
-          {Object.entries(team).filter(([id]) => owner || id !== 'oscar').map(([id, person]) =>
-            <option value={id} key={id}>{person.name} · {person.role}</option>)}
-        </select></label>
-        <label>Enquiry or work reference<input name="reference" maxLength={200} defaultValue={reference} /></label>
-        <label>Review by<input name="due" type="date" /></label>
-      </div>
-      <label>Brief<textarea name="detail" required maxLength={8000} rows={5} placeholder="Add the relevant brief, measurements or decisions." /></label>
-      <button className="button">Add to queue</button>
-    </form>
-  </section>;
-}
-
-export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer, files = [], templates = [], handoffs = [], mailboxes = [], briefing }: {
-  tasks: Task[]; complete?: Task[]; mail: Mail[]; params: DashboardParams; owner: boolean; model: boolean; outbound: boolean; preview?: boolean; unavailable?: boolean;
-  history?: StudioEvent[]; viewer?: string; files?: StudioFile[]; templates?: EmailTemplate[]; handoffs?: Handoff[]; mailboxes?: Mailbox[];
-  briefing?: BriefingCounts | null;
+export function Dashboard({ tasks, complete = [], mail, params, owner, model, outbound, preview, unavailable, history = [], viewer, files = [], templates = [], handoffs = [], handoffTasks = {}, mailboxes = [], briefing, taskQuestions = {}, waitingTaskQuestions = [], feed, feedUnavailable, chatMessageId, scopedQueue, scopedTotal, queuePage = 1, pageSize = 50, selectedTask, metricCounts, focusedQueue = false, audit }: {
+  tasks: Task[]; complete?: Task[]; mail: Mail[]; params: DashboardParams; owner: boolean; model: boolean; outbound: boolean; preview?: boolean; unavailable?: boolean; focusedQueue?: boolean;
+  history?: StudioEvent[]; audit?: TaskAuditPage; viewer?: string; files?: StudioFile[]; templates?: EmailTemplate[]; handoffs?: Handoff[]; handoffTasks?: HandoffMapTasks; mailboxes?: Mailbox[];
+  briefing?: BriefingCounts | null; taskQuestions?: Record<string, TaskQuestion>; waitingTaskQuestions?: WaitingTaskQuestion[];
+  selectedTask?: Task | null; metricCounts?: Record<'review' | 'due' | 'queue', number | null>;
+  scopedQueue?: Task[]; scopedTotal?: number | null; queuePage?: number; pageSize?: number;
+  feed?: StudioFeedData | null; feedUnavailable?: boolean; chatMessageId?: string | null;
 }) {
   const open = tasks.filter((t) => t.status !== 'done');
   const decisions = open.filter((t) => t.status === 'review' || t.status === 'failed');
   const due = open.filter((t) => t.due_at).sort((a, b) => a.due_at!.localeCompare(b.due_at!));
   const queued = open.filter((t) => t.status === 'queued' || t.status === 'running');
-  const selected = tasks.find((task) => task.id === params.task);
+  const selected = preview ? tasks.find((task) => task.id === params.task) : selectedTask;
   const root = preview ? '/preview' : '/';
   const filter = params.filter === 'review' || params.filter === 'due' || params.filter === 'queue' || params.filter === 'done' ? params.filter : 'all';
   const shown = filter === 'review' ? decisions : filter === 'due' ? due : filter === 'queue' ? queued : filter === 'done' ? complete : open;
-  const filtered = Object.hasOwn(team, params.agent ?? '') ? shown.filter((t) => t.agent === params.agent) : shown;
+  const agent = params.agent && Object.hasOwn(team, params.agent) && (owner || params.agent !== 'oscar') ? params.agent : undefined;
+  const filtered = scopedQueue ?? (agent ? shown.filter((t) => t.agent === agent) : shown);
+  const queueUrl = (nextFilter: string, nextAgent?: string, task?: string, nextPage = 1) => {
+    const query = new URLSearchParams(focusedQueue ? { view: 'queue', filter: nextFilter } : { filter: nextFilter });
+    if (nextAgent) query.set('agent', nextAgent);
+    if (nextPage > 1) query.set('page', String(nextPage));
+    if (task) query.set('task', task);
+    const hash = task ? '#review' : focusedQueue ? '' : '#work-queue';
+    return `${root}?${query.toString()}${hash}`;
+  };
+  const feedback = <>
+    {params.notice && Object.hasOwn(notices, params.notice) && <p role={alertNotices.has(params.notice) ? 'alert' : 'status'} className="notice">{notices[params.notice]}</p>}
+    {params.mail && mailRetryNotices[params.mail] && <p role={mailRetryNoticeOk(params.mail) ? 'status' : 'alert'} className="notice">{mailRetryNotices[params.mail]}</p>}
+    {unavailable && <p role="alert" className="notice">Studio records could not be loaded. Refresh to try again.</p>}
+  </>;
+  const review = selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} owner={owner}
+      history={history} viewer={viewer} files={files} templates={templates}
+      handoffs={handoffs} handoffTasks={handoffTasks} mailboxes={mailboxes} taskQuestion={taskQuestions[selected.id]}
+      chatMessageId={chatMessageId} audit={audit} taskHref={queueUrl(filter, agent, selected.id, queuePage)} />;
+  const workQueue = <section className="panel queue" id={focusedQueue ? undefined : 'work-queue'} aria-labelledby="work-title">
+    <div className="panel-heading"><div><p className="eyebrow">Studio work</p><h2 id="work-title">{focusedQueue ? 'Tasks' : 'Work queue'}</h2></div><Inbox size={19} strokeWidth={1.5} aria-hidden /></div>
+    <nav className="filters" aria-label="Filter tasks">
+      {Object.entries(workQueueFilters).map(([id, label]) =>
+        <Link key={id} href={queueUrl(id, agent)} aria-current={id === filter ? 'page' : undefined}>{label}</Link>)}
+    </nav>
+    {focusedQueue && <form className="queue-assignee" action={root}>
+      <input type="hidden" name="view" value="queue" />
+      <input type="hidden" name="filter" value={filter} />
+      <label>Assigned to<select name="agent" key={agent ?? 'all'} defaultValue={agent ?? ''}>
+        <option value="">All agents</option>
+        {Object.entries(team).filter(([id]) => owner || id !== 'oscar').map(([id, person]) =>
+          <option key={id} value={id}>{person.name}</option>)}
+      </select></label>
+      <button className="button secondary">Apply</button>
+    </form>}
+    {!focusedQueue && agent && <p className="muted">Showing {team[agent as keyof typeof team].name} · <Link className="text-link" href={queueUrl(filter)}>Show all agents</Link></p>}
+    {filtered.length ? <ul className="task-list">{filtered.map((t) => (
+      <li key={t.id}>
+        <Link className="task-row" href={queueUrl(filter, agent, t.id, queuePage)} prefetch={false}>
+          <div className="task-text"><small>{t.lane} · {team[t.agent].name}</small><strong>{t.title}</strong>
+            {taskQuestions[t.id] && <small className="task-question-chip" data-state={taskQuestions[t.id].status}>{taskQuestionState(taskQuestions[t.id])}</small>}
+            {t.due_at && <small>Review by {ukDate.format(new Date(t.due_at))}</small>}</div>
+          <span className="status" data-status={t.status}>{taskStatusLabel[t.status]}</span><ArrowRight size={15} aria-hidden />
+        </Link>
+      </li>
+    ))}</ul> : <p className="empty">{unavailable ? 'Records unavailable.' : 'Nothing in this view.'}</p>}
+    {scopedTotal != null && (queuePage > 1 || scopedTotal > pageSize) && <nav className="filters" aria-label="Work queue pages">
+      {queuePage > 1 && <Link href={queueUrl(filter, agent, undefined, queuePage - 1)}>Previous page</Link>}
+      <span>Page {queuePage} of {Math.max(1, Math.ceil(scopedTotal / pageSize))}</span>
+      {queuePage * pageSize < scopedTotal && <Link href={queueUrl(filter, agent, undefined, queuePage + 1)}>Next page</Link>}
+    </nav>}
+    {!preview && <div className="panel-heading">
+      <Link className="text-link" href="/handoffs">Handoff archive</Link>
+    </div>}
+  </section>;
+  if (focusedQueue) {
+    const taskRequested = typeof params.task === 'string';
+    const queueHref = queueUrl(filter, agent, undefined, queuePage);
+    const backLabel = filter !== 'all' || agent || queuePage > 1 ? 'Back to filtered queue' : 'Back to Work queue';
+    return <>
+      <header className="page-heading" id="work-queue">
+        <div><h1>Work queue</h1><p>{taskRequested ? 'Review this task.' : 'Find and review work across the studio.'}</p></div>
+        {taskRequested
+          ? <Link href={queueHref} className="button secondary"><ArrowLeft size={16} aria-hidden /> {backLabel}</Link>
+          : !preview && params.new !== '1' &&
+            <Link href={`${queueHref}&new=1#new-task`} className="button"><Plus size={16} aria-hidden /> New task</Link>}
+      </header>
+      {!preview && !taskRequested && params.new !== '1' &&
+        <p><Link className="text-link" href={workActivityNavigation({ filter, agent, page: queuePage }).activityHref}>Studio activity</Link></p>}
+      {feedback}
+      {taskRequested ? review || <p id="review" className="empty">{unavailable ? 'Task could not be loaded.' : 'This task is unavailable.'}</p>
+        : !preview && params.new === '1' ? <WorkForm params={params} owner={owner} /> : workQueue}
+    </>;
+  }
   const today = new Intl.DateTimeFormat('en-GB', {
     weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London'
   }).format(preview ? new Date('2026-12-11T10:00:00Z') : new Date());
   const metrics = [
-    { id: 'review', label: 'Needs a decision', count: decisions.length, icon: CircleAlert, note: decisions[0]?.title ?? 'Awaiting a studio decision' },
-    { id: 'due', label: 'Due next', count: due.length, icon: CalendarClock, note: due[0]?.due_at ? ukDate.format(new Date(due[0].due_at)) : 'No review deadlines' },
-    { id: 'queue', label: 'In the queue', count: queued.length, icon: Clock3, note: queued[0] ? team[queued[0].agent].role : 'No tasks in progress' }
+    { id: 'review', label: 'Needs a decision', count: decisions.length, icon: CircleAlert, note: decisions[0]?.title ?? 'View work decisions' },
+    { id: 'due', label: 'Due next', count: due.length, icon: CalendarClock, note: due[0]?.due_at ? ukDate.format(new Date(due[0].due_at)) : 'View review deadlines' },
+    { id: 'queue', label: 'In the queue', count: queued.length, icon: Clock3, note: queued[0] ? team[queued[0].agent].role : 'View tasks in progress' }
   ];
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">{today}</p><h1>Today<span className="period">.</span></h1><p>Decisions, deadlines and work across the studio.</p></div>
+      <div><p className="eyebrow">{today}</p><h1>Today<span className="period" aria-hidden="true" /></h1><p>Decisions, deadlines and work across the studio.</p></div>
       {!preview && <Link href="/?new=1#new-task" className="button"><Plus size={16} aria-hidden /> New task</Link>}
     </header>
-    {briefing && <OwnerBriefing counts={briefing} />}
-    {params.notice && Object.hasOwn(notices, params.notice) && <p role="status" className="notice">{notices[params.notice]}</p>}
-    {params.mail && mailRetryNotices[params.mail] && <p role={mailRetryNoticeOk(params.mail) ? 'status' : 'alert'} className="notice">{mailRetryNotices[params.mail]}</p>}
-    {unavailable && <p role="alert" className="notice">Studio records could not be loaded. Refresh to try again.</p>}
+    {briefing && <OwnerBriefing counts={briefing} waitingTaskQuestions={waitingTaskQuestions} tasks={tasks} root={root} />}
+    {feed && <StudioFeed initial={feed} unavailable={feedUnavailable} />}
+    {feedback}
     {!preview && params.new === '1' && <WorkForm params={params} owner={owner} />}
-    {selected && <TaskReview task={selected} mail={mail.find((m) => m.task_id === selected.id)} model={model} outbound={outbound} preview={preview} owner={owner}
-      history={history} viewer={viewer} files={files} templates={templates}
-      handoffs={handoffs} mailboxes={mailboxes} />}
+    {review}
     <div className="metrics">
       {metrics.map(({ id, label, count, icon: Icon, note }) =>
         <Link href={`${root}?filter=${id}#work-queue`} className="metric" key={id} data-tone={id}>
           <span className="metric-label"><Icon size={18} strokeWidth={1.6} aria-hidden /> {label} <ArrowRight size={15} className="metric-arrow" aria-hidden /></span>
-          <span className="metric-count">{unavailable ? '—' : count}</span>
+          <span className="metric-count">{metricCounts ? (metricCounts[id as keyof typeof metricCounts] ?? '—') : unavailable ? '—' : count}</span>
           <small>{note}</small>
         </Link>
       )}
     </div>
     <div className="dashboard-grid">
-      <section className="panel queue" id="work-queue" aria-labelledby="work-title">
-        <div className="panel-heading"><div><p className="eyebrow">Studio work</p><h2 id="work-title">Work queue</h2></div><Inbox size={19} strokeWidth={1.5} aria-hidden /></div>
-        <nav className="filters" aria-label="Filter tasks">
-          {[['all', 'All work'], ['review', 'Decisions'], ['due', 'Due next'], ['queue', 'In progress'], ['done', 'Complete']].map(([id, label]) =>
-            <Link key={id} href={`${root}?filter=${id}#work-queue`} aria-current={id === filter ? 'page' : undefined}>{label}</Link>)}
-        </nav>
-        {filtered.length ? <ul className="task-list">{filtered.map((t) => (
-          <li key={t.id}>
-            <Link className="task-row" href={`${root}?filter=${filter}&task=${t.id}#review`} prefetch={false}>
-              <div className="task-text"><small>{t.lane} · {team[t.agent].name}</small><strong>{t.title}</strong>
-                {t.due_at && <small>Review by {ukDate.format(new Date(t.due_at))}</small>}</div>
-              <span className="status" data-status={t.status}>{statusLabel[t.status]}</span><ArrowRight size={15} aria-hidden />
-            </Link>
-          </li>
-        ))}</ul> : <p className="empty">{unavailable ? 'Records unavailable.' : 'Nothing in this view.'}</p>}
-      </section>
+      {workQueue}
       <section className="panel team" aria-labelledby="team-title">
         <div className="panel-heading"><div><p className="eyebrow">Studio roles</p><h2 id="team-title">Your team</h2></div><Sparkles size={19} strokeWidth={1.5} aria-hidden /></div>
         <ul>{Object.entries(team).filter(([id]) => owner || id !== 'oscar').map(([id, p]) =>
-          <li key={id}><Link href={`${root}?agent=${id}#work-queue`}>
+          <li key={id}><Link href={queueUrl(filter, id)} aria-current={agent === id ? 'true' : undefined}>
             <span className="initial" aria-hidden>{p.name[0]}</span>
             <span><strong>{p.name}</strong><small>{p.role}</small></span>
-            {params.agent === id && <Check className="selected-agent" size={15} aria-hidden />}
+            {agent === id && <Check className="selected-agent" size={15} aria-hidden />}
           </Link></li>)}</ul>
       </section>
     </div>

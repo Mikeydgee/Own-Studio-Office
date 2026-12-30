@@ -6,6 +6,8 @@ import {
   followupSnoozeReturn, followupSnoozedText, followupStateOf, followupWhen, isFollowupId, isFollowupSnoozeDays,
   type Followup
 } from '../lib/followups.ts';
+import { writingContext, suggestedBody } from '../lib/followup-writing.ts';
+import { isEmail } from '../lib/studio.ts';
 import { briefingLine, ownerBriefing, type BriefingCounts } from '../lib/briefing.ts';
 
 const row = (over: Partial<Followup>): Followup => ({
@@ -212,4 +214,22 @@ test('snooze return dates and record links are accurate', () => {
   assert.deepEqual(followupRecordLink({ source: 'enquiry', source_id: '80000000-0000-4000-8000-000000000001' }, true),
     { href: '/preview?view=enquiries', label: 'Open the enquiry' });
   assert.equal(followupRecordLink({ source: 'manual', source_id: null }), null);
+});
+
+test('AI sees only the reason and filtered note and cannot replace the greeting or signature', () => {
+  const item = { ...row({}), detail: 'Kitchen plan a@example.com https://example.com' };
+  assert.deepEqual(JSON.parse(writingContext(item)), { reason: item.reason, note: 'Kitchen plan [omitted] [omitted]' });
+  const template = followupDraft(item).body;
+  const body = suggestedBody(template, 'How is the kitchen working for you?');
+  assert.ok(body?.startsWith('Hello Sample,'));
+  assert.ok(body?.includes('With best wishes,'));
+  assert.ok(body?.endsWith(template.slice(template.lastIndexOf('\n\n'))));
+  for (const bad of ['', 'www.example.com', 'foo@example.com', 'Hi\nBcc: somebody', '<script>', 'a'.repeat(801)])
+    assert.equal(suggestedBody(template, bad), null);
+});
+
+test('a single recipient cannot add mail headers or extra addresses', () => {
+  assert.equal(isEmail('hello+design@example.co.uk'), true);
+  for (const bad of ['a@example.com?bcc=other', 'a,b@example.com', 'a\u0000@example.com'])
+    assert.equal(isEmail(bad), false);
 });

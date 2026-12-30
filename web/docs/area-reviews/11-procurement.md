@@ -26,7 +26,7 @@ Existing helpers keep their behaviour and signatures. Added:
 - **One next step:** `sourcingNextStep` returns the single next step and its primary action for every state: voided, declined, installed, blocked decision (`Open decision` linking to `/projects/<id>#decision-<id>`), add details, review and approve / review sample, record order, record delivery date, mark delivered, mark installed. It also keeps the existing stage and date rules.
 - **Client-safe share preview:** `sourcingSharePreview` returns only `id, room, title, supplier, quantity, finish, status` for non-voided items, and `formatSourcingExpiry` formats the link expiry in Europe/London.
 
-### Database (`web/supabase/migrations/20261229110000_sourcing_order_decision_guard.sql`)
+### Database (`web/supabase/migrations/20261229120000_sourcing_order_decision_guard.sql`)
 
 - New trigger `studio_sourcing_decision_guard` calls `studio_private.sourcing_decision_guard()` before insert or update of `status`, `decision_id` or `project_id` on `studio_sourcing_items`. An item linked to a client decision can move to `ordered`, `delivered` or `installed` only while that decision is `approved` in the same project; otherwise the database raises `Record an approving outcome for the linked decision before ordering this item.`
 - Existing rows and unlinked items are unaffected. Staff update grants and the owner-only `studio_void_sourcing_item` function are unchanged. Trigger execute is revoked from public, anon and authenticated. `studio_sourcing_board` was not changed, so the client board still omits needed, expected, commitment, delivery, decision, order and void fields.
@@ -76,7 +76,7 @@ Existing helpers keep their behaviour and signatures. Added:
 ## 3. Files and migrations added/changed
 
 - `web/lib/sourcing.ts` — new pure helpers listed above.
-- `web/supabase/migrations/20261229110000_sourcing_order_decision_guard.sql` (new) — database trigger that blocks ordering/delivery/installation while a linked decision is not approved.
+- `web/supabase/migrations/20261229120000_sourcing_order_decision_guard.sql` (new) — database trigger that blocks ordering/delivery/installation while a linked decision is not approved.
 - `web/app/sourcing/page.tsx` — URL state, full decision read, split read errors, `RefreshWorkspace`.
 - `web/app/sourcing/view.tsx` — client board, clickable totals, single-next-step cards, buying view, empty/error states and dialog host.
 - `web/app/sourcing/dialog-shell.tsx` (new) — accessible native dialog shell.
@@ -123,4 +123,4 @@ In **Procurement and delivery scheduling**, after the existing paragraphs, add:
 
 > `/sourcing` groups the schedule by project and room and shows a buying view grouped by supplier. The four totals (open items, late, delivery not confirmed, committed value) name what they count and filter both views when clicked. Each item card carries one plain next step and the primary button for it: add missing details, review and approve or mark a sample ordered, record the order reference and commitment date, record a supplier delivery date, mark delivered, mark installed, or open the linked client decision. Missing supplier, price, needed date and finish are labelled. An item linked to a client decision can be ordered, delivered or installed only after that decision is approved; the database trigger `studio_sourcing_decision_guard` enforces this and the page explains the block. Owners manage the share link in an owner-only dialog with a preview of what the client sees, a replace or revoke confirmation, and a one-time copyable link shown once. Item details, editing, ordering, stage changes and voiding open in accessible, URL-backed dialogs (`?item=<id>&panel=…`) so closing keeps the filter and scroll position. A product page that cannot be read still saves the details typed by hand. The page refreshes every 60 seconds and when the tab becomes visible, and item changes also revalidate the project page.
 >
-> Apply [20261212900000_procurement.sql](supabase/migrations/20261212900000_procurement.sql) and then [20261229110000_sourcing_order_decision_guard.sql](supabase/migrations/20261229110000_sourcing_order_decision_guard.sql) after the finance migration. The second migration adds the linked-decision order guard.
+> Apply [20261212900000_procurement.sql](supabase/migrations/20261212900000_procurement.sql) and then [20261229120000_sourcing_order_decision_guard.sql](supabase/migrations/20261229120000_sourcing_order_decision_guard.sql) after the finance migration. The second migration adds the linked-decision order guard.

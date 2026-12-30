@@ -8,6 +8,7 @@ import {
   Mail, RefreshCw, X
 } from 'lucide-react';
 import { formatBookingDate } from '../../lib/booking';
+import { bookingMailEvidence, type BookingMailEvidence } from '../../lib/commercial';
 import {
   bookingMailRecordView, parseBookingMailEvent, repairActionLabel, repairWillDoText,
   type BookingCounts, type BookingDiaryGroup, type BookingDiaryItem, type BookingEmailPreview,
@@ -25,6 +26,29 @@ interface NoticeView {
   tone: 'status' | 'alert';
 }
 
+interface BookingEmailReceipt {
+  booking_id: string;
+  outbox_id: string;
+  mail_kind: string;
+  status: string;
+  provider_accepted: boolean;
+  sent_at: string | null;
+  delivery_status: string | null;
+  delivery_event_at: string | null;
+  approved_at: string;
+}
+
+const receiptKinds: Record<string, string> = {
+  confirmed: 'Confirmation', cancelled: 'Cancellation',
+  reschedule_accepted: 'Accepted reschedule', reschedule_declined: 'Declined reschedule'
+};
+
+const receiptEvidenceLabels: Record<BookingMailEvidence, string> = {
+  not_queued: 'No email queued', queued: 'Queued or sending', attention: 'Needs attention',
+  accepted: 'Provider accepted, delivery unverified', delivered: 'Provider reported delivery',
+  delayed: 'Provider reported a delay', bounced: 'Provider reported a bounce', complained: 'Provider reported a complaint'
+};
+
 interface BookingsViewProps {
   groups: BookingDiaryGroup[];
   counts: BookingCounts;
@@ -32,6 +56,8 @@ interface BookingsViewProps {
   total: number;
   mail: BookingMailRecord[];
   previews: Record<string, BookingPreviews>;
+  receipts: BookingEmailReceipt[];
+  receiptsUnavailable: boolean;
   owner: boolean;
   emailReady: boolean;
   unavailable: boolean;
@@ -222,7 +248,7 @@ function Card({ item, owner, onTrigger, hrefFor }: {
 }
 
 export function BookingsView({
-  groups, counts, syncPanel, total, mail, previews, owner, emailReady, unavailable, mailUnavailable, notice,
+  groups, counts, syncPanel, total, mail, previews, receipts, receiptsUnavailable, owner, emailReady, unavailable, mailUnavailable, notice,
   openBooking, openPanel
 }: BookingsViewProps) {
   const router = useRouter();
@@ -368,19 +394,22 @@ export function BookingsView({
       meta={openItem ? `${openItem.when} · ${openItem.kindLabel} · ${statusLabel(openItem.row.status)}` : null}
       onClose={closeDialog}>
       <DialogContent panel={activePanel} item={openItem} syncPanel={syncPanel} mail={mail}
-        mailUnavailable={mailUnavailable} previews={previews} owner={owner} emailReady={emailReady}
+        mailUnavailable={mailUnavailable} previews={previews} receipts={receipts} receiptsUnavailable={receiptsUnavailable}
+        owner={owner} emailReady={emailReady}
         notice={notice} hrefFor={hrefFor} onTrigger={remember} onClose={closeDialog} />
     </BookingDialog>}
   </>;
 }
 
-function DialogContent({ panel, item, syncPanel, mail, mailUnavailable, previews, owner, emailReady, notice, hrefFor, onTrigger, onClose }: {
+function DialogContent({ panel, item, syncPanel, mail, mailUnavailable, previews, receipts, receiptsUnavailable, owner, emailReady, notice, hrefFor, onTrigger, onClose }: {
   panel: BookingDialogPanel;
   item: BookingDiaryItem | null;
   syncPanel: BookingSyncPanel;
   mail: BookingMailRecord[];
   mailUnavailable: boolean;
   previews: Record<string, BookingPreviews>;
+  receipts: BookingEmailReceipt[];
+  receiptsUnavailable: boolean;
   owner: boolean;
   emailReady: boolean;
   notice: NoticeView | null;
@@ -653,6 +682,30 @@ function DialogContent({ panel, item, syncPanel, mail, mailUnavailable, previews
           </ul>
           : <p className="muted">No client email has been queued for this booking yet.</p>}
     </section>
+
+    {owner && <section>
+      <h3 className={styles.subHeading}>Booking email receipts</h3>
+      {receiptsUnavailable
+        ? <p className={styles.warn}>Email receipt could not be checked. Refresh to try again.</p>
+        : (() => {
+          const bookingReceipts = receipts.filter((receipt) => receipt.booking_id === row.id);
+          return bookingReceipts.length
+            ? <ul className={styles.mailHistory}>
+              {bookingReceipts.map((receipt) => {
+                const evidence = bookingMailEvidence({ ...receipt, provider_id: receipt.provider_accepted ? 'recorded' : null });
+                const at = evidence === 'accepted' ? receipt.sent_at : receipt.delivery_event_at;
+                return <li key={receipt.outbox_id}>
+                  <div className={styles.mailHistoryHead}>
+                    <strong>{receiptKinds[receipt.mail_kind] ?? 'Booking email'}</strong>
+                    <span>{receiptEvidenceLabels[evidence]}</span>
+                  </div>
+                  {at && <p className="muted"><time dateTime={at}>{formatBookingDate(at)}</time></p>}
+                </li>;
+              })}
+            </ul>
+            : <p className="muted">No booking email found for this entry.</p>;
+        })()}
+    </section>}
 
     {item.ownerAction && <footer className={styles.dialogActions}>
       {owner

@@ -50,7 +50,7 @@ export function ApiTokenSettings({ tokens, activity, events, unavailable, apiBas
     </header>
 
     {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply the booking API migrations through <code>20261212600000_delivery_redeliver.sql</code> and refresh.</p>}
-    {!apiBaseUrl && <p className="notice" role="status">No public Desk base URL is set. The API still works on the current host. Set <code>STUDIO_DESK_URL</code> to show copyable examples.</p>}
+    {!apiBaseUrl && <p className="notice notice--quiet" role="status">No public Desk base URL is set. The API still works on the current host. Set <code>STUDIO_DESK_URL</code> to show copyable examples.</p>}
 
     <details className="integration-settings api-docs">
       <summary>API version, routes, scopes and errors</summary>

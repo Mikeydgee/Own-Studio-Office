@@ -1,3 +1,4 @@
+import { SectionTabs } from '../daybook/SectionTabs';
 import { ownerNotificationConfigured } from '../../lib/owner-notifications';
 import { Bell, Database, Inbox, Mail, Sparkles, Timer } from 'lucide-react';
 import { inboundConfigured, linkConfigured, modelConfigured, outboundConfigured, studioAuthConfigured, workerConfigured } from '../../lib/config';
@@ -6,6 +7,7 @@ import { workerErrors, type workerState, type WorkerError } from '../../lib/work
 import { ownerPushConfigured } from '../../lib/owner-push';
 import type { SettingsStatus } from '../../lib/vercel-integration-settings';
 import { SettingsConnection, SettingsFields } from './settings-fields';
+import { TestModelForm } from './settings-form';
 import { ProviderConnection, ResendConnection, SupabaseConnection } from './provider-connections';
 import { CalendarConnection } from './calendar-connection';
 
@@ -22,8 +24,8 @@ interface Health {
   sentToday?: number;
 }
 
-export function Integrations({ preview, health, settings, supabaseNotice, resendNotice, calendarNotice, ownerUid, ownerEmail, outboundIssue, retryable = [], mailNotice }: {
-  preview?: boolean; health?: Health; settings?: SettingsStatus; supabaseNotice?: string; resendNotice?: string; calendarNotice?: string; ownerUid?: string; ownerEmail?: string;
+export function Integrations({ preview, health, settings, supabaseNotice, resendNotice, calendarNotice, ownerUid, ownerEmail, outboundIssue, retryable = [], mailNotice, owner = true }: {
+  preview?: boolean; owner?: boolean; health?: Health; settings?: SettingsStatus; supabaseNotice?: string; resendNotice?: string; calendarNotice?: string; ownerUid?: string; ownerEmail?: string;
   outboundIssue?: string; retryable?: import('../../lib/mail-retry').RetryableMail[]; mailNotice?: string;
 }) {
   const model = !preview ? resolveModelSettings(process.env) : null;
@@ -38,13 +40,14 @@ export function Integrations({ preview, health, settings, supabaseNotice, resend
     { group: 'outbound', label: 'Approved email', status: !preview && outboundConfigured(), icon: Mail, detail: 'Sends approved messages from the verified studio sender.' },
     { group: 'notices', label: 'Owner notifications', status: !preview && ownerNotificationConfigured(), icon: Bell, detail: 'Emails review and delivery decisions, worker alerts and a daily 8 am London summary.' },
     { group: 'push', label: 'Web push delivery', status: !preview && ownerPushConfigured(), icon: Bell, detail: 'Supplies VAPID credentials for notifications on opted-in devices.' },
-    { group: 'mem0', label: 'Mem0 credentials', status: Boolean(memoryKeySaved), icon: Database, detail: 'Stores credentials for agent memory. Mem0 keeps extracted facts and decisions, not documents.' }
+    { group: 'mem0', label: 'Mem0 credentials', status: Boolean(memoryKeySaved), icon: Database, detail: 'Stores shared facts from the chat and all agents, with the agent, area, subject and approval. Mem0 keeps no documents or small talk.' }
   ] as const;
   const scheduled = !preview && (process.env.CRON_SECRET?.length ?? 0) >= 32 && workerConfigured();
   const [workerLabel, workerStatus] = scheduled && health ? healthLabels[health.state] : ['Setup required', 'queued'];
   return <>
-    <header className="page-heading"><div><p className="eyebrow">Owner settings</p><h1>Integrations<span className="period">.</span></h1>
+    <header className="page-heading"><div><p className="eyebrow">Owner settings</p><h1>Integrations<span className="period" aria-hidden="true" /></h1>
       <p>Connection settings for the studio’s data, email and agents.</p></div></header>
+    {!preview && <SectionTabs section="studio" active="integrations" owner={owner} />}
     <SettingsConnection settings={settings} preview={preview} />
     <div className="integrations-grid">
       {entries.map(({ group, label, detail, icon: Icon, status }) => <section className="panel integration" key={group}>
@@ -55,6 +58,7 @@ export function Integrations({ preview, health, settings, supabaseNotice, resend
           ownerEmail={ownerEmail} ready={outboundConfigured()} problem={outboundIssue} retryable={retryable} mailNotice={mailNotice} />}
         {!preview && (group === 'mem0' || group === 'inbound' || group === 'model') && <ProviderConnection group={group} connected={status}
           name={group === 'model' && model ? `Open ${model.label} console` : undefined} href={group === 'model' ? model?.consoleUrl : undefined} />}
+        {!preview && group === 'model' && modelConfigured() && <TestModelForm />}
         <SettingsFields group={group} settings={settings} title={['supabase', 'mem0', 'outbound'].includes(group) ? 'Enter credentials manually' : undefined} />
       </section>)}
       {!preview && ownerUid && <CalendarConnection settings={settings} uid={ownerUid} notice={calendarNotice} />}

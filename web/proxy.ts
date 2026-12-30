@@ -10,7 +10,11 @@ function hostOf(value: string | null | undefined) {
 
 export async function proxy(request: NextRequest) {
   const nonce = randomBytes(16).toString('base64');
-  const policy = pagePolicy(nonce, process.env.NODE_ENV === 'development');
+  const { url: storageUrl, publishableKey } = studioSupabaseSettings();
+  let storageOrigin: string | undefined;
+  try { storageOrigin = storageUrl ? new URL(storageUrl).origin : undefined; } catch { storageOrigin = undefined; }
+  const turnstile = Boolean(process.env.TURNSTILE_SECRET_KEY || process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+  const policy = pagePolicy(nonce, process.env.NODE_ENV === 'development', storageOrigin, turnstile);
   const headers = new Headers(request.headers);
   headers.set('content-security-policy', policy);
   // A forwarder can send the internal host in x-forwarded-host while the
@@ -36,8 +40,12 @@ export async function proxy(request: NextRequest) {
     return response;
   };
   let response = next();
-  const { url, publishableKey: key } = studioSupabaseSettings();
-  if (!url || !key || request.nextUrl.pathname.startsWith('/client/')) return response;
+  const url = storageUrl;
+  const key = publishableKey;
+  const path = request.nextUrl.pathname;
+  // The legacy bearer-link portal has no login; refresh only the new client session routes.
+  const viewingClientSession = path === '/client/sign-in' || path === '/client/projects' || path.startsWith('/client/projects/');
+  if (!url || !key || (path.startsWith('/client/') && !viewingClientSession)) return response;
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll: () => request.cookies.getAll(),
@@ -55,4 +63,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ['/', '/sign-in', '/mfa', '/office', '/templates', '/templates/fill/:path*', '/enquiries', '/questions', '/follow-ups', '/answers', '/projects/:path*', '/sourcing', '/sourcing/:path*', '/book', '/bookings', '/bookings/:path*', '/booking/:path*', '/customers', '/own.site', '/integrations', '/preview', '/client/:path*'] };
+export const config = { matcher: ['/', '/sign-in', '/mfa', '/security', '/office', '/brief', '/finance', '/growth', '/growth/:path*', '/search', '/records/:path*', '/knowledge', '/handoffs', '/templates', '/templates/library', '/templates/fill/:path*', '/enquiries', '/questions', '/follow-ups', '/answers', '/projects/:path*', '/sourcing', '/sourcing/:path*', '/book', '/bookings', '/bookings/:path*', '/booking/:path*', '/customers', '/own.site', '/integrations', '/preview', '/client/:path*'] };

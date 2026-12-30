@@ -44,6 +44,10 @@ test('model settings resolve for every provider family, including the legacy Ant
   const deepseekRequest = buildModelRequest(deepseek, 'system', 'content', 900);
   assert.deepEqual(deepseekRequest.body.thinking, { type: 'disabled' });
   assert.deepEqual(deepseekRequest.body.response_format, { type: 'json_object' });
+  // The connection test asks for plain text, which DeepSeek accepts without the word "json".
+  const deepseekTest = buildModelRequest(deepseek, 'Reply with the single word OK.', 'Connection test.', 16, false);
+  assert.equal(Object.hasOwn(deepseekTest.body, 'response_format'), false);
+  assert.deepEqual(deepseekTest.body.thinking, { type: 'disabled' });
 
   const legacy = resolveModelSettings({ ANTHROPIC_API_KEY: 'sk-ant-test-1234', ANTHROPIC_MODEL: 'claude-test' });
   assert.ok(legacy);

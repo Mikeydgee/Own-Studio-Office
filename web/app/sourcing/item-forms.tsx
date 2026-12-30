@@ -14,6 +14,7 @@ function Hidden({ item, filter, focus }: { item: SourcingItem; filter: string; f
   return <>
     <input type="hidden" name="item" value={item.id} />
     <input type="hidden" name="project" value={item.project_id} />
+    <input type="hidden" name="revision" value={item.terms_revision ?? ''} />
     <input type="hidden" name="filter" value={filter} />
     <input type="hidden" name="focus" value={focus ?? ''} />
   </>;
@@ -77,6 +78,7 @@ export function EditForm({ item, decisions, decisionsUnavailable, today, filter,
 }) {
   const [state, action, pending] = useActionState(updateSourcingItem, empty);
   const entered = state.values ?? {};
+  const committed = ['ordered', 'delivered', 'installed'].includes(item.status);
   const initial = {
     room: item.room,
     title: item.title,
@@ -114,8 +116,9 @@ export function EditForm({ item, decisions, decisionsUnavailable, today, filter,
       <label>Price in pounds<input name="price" inputMode="decimal" maxLength={20} defaultValue={value('price')}
         autoFocus={focusField === 'price'} placeholder="1250.00 · blank to confirm" /></label>
       <label>Lead time<input name="lead_time" maxLength={120} defaultValue={value('lead_time')} placeholder="6 weeks" /></label>
-      <label>Quantity<input name="quantity" type="number" min={1} max={9999} defaultValue={value('quantity')} /></label>
-      <label>Finish or sample<input name="finish" maxLength={200} defaultValue={value('finish')}
+      <label>Quantity<input name="quantity" type="number" min={1} max={9999} readOnly={committed}
+        defaultValue={value('quantity')} /></label>
+      <label>Finish or sample<input name="finish" maxLength={200} defaultValue={value('finish')} readOnly={committed}
         placeholder="Natural oak, sample approved" /></label>
       <label>Needed on site<input name="needed_on" type="date" defaultValue={value('needed_on')}
         autoFocus={focusField === 'needed'} /></label>
@@ -130,6 +133,9 @@ export function EditForm({ item, decisions, decisionsUnavailable, today, filter,
       </option>)}
       {item.decision_id && !currentKnown && <option value={item.decision_id}>Current linked decision (status unavailable)</option>}
     </select></label>
+    {committed && <p className={styles.smallNote}>
+      Order details are locked. Ask the owner to void and replace the item if the quantity or finish changed.
+    </p>}
     <p className={styles.smallNote}>
       A blank price shows as “Price to confirm”. Leave delivery confirmed blank until the supplier confirms it.
       An item can be ordered only when its linked client decision is approved.

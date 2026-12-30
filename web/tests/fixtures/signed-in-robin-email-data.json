@@ -1,0 +1,13 @@
+{
+  "replyId": "92000000-0000-4000-8000-000000000001",
+  "clientId": "92000000-0000-4000-8000-000000000002",
+  "clientName": "Leslie Fixture",
+  "oldEmail": "original-portal@example.test",
+  "newEmail": "updated-portal@example.test",
+  "projectId": "92000000-0000-4000-8000-000000000003",
+  "projectTitle": "Fixture oak lounge",
+  "secondProjectId": "92000000-0000-4000-8000-000000000004",
+  "secondProjectTitle": "Fixture sample library",
+  "otherProjectId": "92000000-0000-4000-8000-000000000005",
+  "otherProjectTitle": "Unrelated fixture scheme"
+}

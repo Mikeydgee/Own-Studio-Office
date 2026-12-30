@@ -8,15 +8,19 @@ import {
 import {
   ArrowRight, Check, Clock3, Mail, MailCheck, Moon, RefreshCw, Sparkles, UserRound, X
 } from 'lucide-react';
-import {
-  dueGroups, followupAutomaticNext, followupBuckets, followupContactedText, followupDate, followupDraft,
-  followupDueText, followupFigures, followupMessageText, followupNextStep, followupOrigin, followupQuoteLabel,
-  followupReasonWhy, followupReasons, followupRecordLink, followupSnoozeReturn, followupSnoozedText,
-  followupStateOf, followupWhen, isFollowupId, type Followup, type FollowupState
-} from '../../lib/followups';
+import { isEmail } from '../../lib/studio';
+import { SectionTabs } from '../daybook/SectionTabs';
+import { promisePageSize } from '../../lib/promise-inbox';
 import { customerHref } from '../../lib/customer';
 import {
-  closeFollowup, markContacted, queueFollowupMessage, snoozeFollowup, type FollowupMessageState
+  dueGroups, followupAutomaticNext, followupBuckets, followupContactedText, followupDate, followupDraft,
+  followupDueText, followupDeliveryPending, followupFigures, followupMessageText, followupNextStep, followupOrigin,
+  followupQuoteLabel, followupReasonWhy, followupReasons, followupRecordLink, followupSnoozeReturn,
+  followupSnoozedText, followupStateOf, followupWhen, isFollowupId, type Followup, type FollowupState
+} from '../../lib/followups';
+import {
+  closeFollowup, markContacted, planAftercareAction, queueFollowupMessage, recordReferralAction, snoozeFollowup,
+  suggestFollowup, type FollowupMessageState
 } from './actions';
 import styles from './followups.module.css';
 
@@ -26,8 +30,17 @@ const notices: Record<string, { text: string; alert?: boolean }> = {
   'message-failed': { text: 'That message could not be queued. Check the email address and try again.', alert: true },
   snoozed: { text: 'Snoozed. They will come back to the due list on the date you chose.' },
   closed: { text: 'Closed. They have left the due list and will not come back.' },
-  invalid: { text: 'That change could not be made. Check the details and try again.', alert: true },
-  failed: { text: 'That change could not be saved. Refresh and try again.', alert: true }
+  invalid: { text: 'Check the email address, subject and message. The approval box is required.', alert: true },
+  failed: { text: 'That change could not be saved. Refresh and try again.', alert: true },
+  'aftercare-saved': { text: 'Aftercare plan saved. One active cycle is kept per project.' },
+  'aftercare-failed': { text: 'The aftercare plan could not be saved.', alert: true },
+  'aftercare-invalid': { text: 'Check the project, revision and handover or completion date.', alert: true },
+  'referral-saved': { text: 'Referral link recorded with permission evidence.' },
+  'referral-denied': { text: 'A referral needs both contact permission and an approved policy.', alert: true },
+  'referral-invalid': { text: 'Check the project, enquiry and permission reference.', alert: true },
+  'referral-failed': { text: 'The referral link could not be saved.', alert: true },
+  'feature-off': { text: 'That feature is not enabled for this session.', alert: true },
+  denied: { text: 'Only the studio owner can approve outreach.', alert: true }
 };
 
 const stateLabels: Record<FollowupState, string> = {
@@ -66,6 +79,10 @@ function stateWhy(item: Followup, state: FollowupState) {
   if (state === 'snoozed') return 'Hidden until the date you chose, then it comes back to the due list.';
   if (state === 'closed') return 'This thread is finished. It stays here for your records.';
   return followupReasonWhy[item.reason];
+}
+
+function mailtoHref(email: string) {
+  return `mailto:${encodeURIComponent(email).replace('%40', '@')}`;
 }
 
 function Notice({ notice, sample }: { notice?: string; sample?: boolean }) {
@@ -121,6 +138,7 @@ function FollowupCard({ item, today, state, preview, onOpen }: {
   const nextStep = followupNextStep(item, state, today);
   const autoNext = followupAutomaticNext(item, state);
   const canAct = state !== 'closed' && state !== 'contacted';
+  const canMessage = canAct && !followupDeliveryPending(item);
   const open = (panel: Panel) => (event: ReactMouseEvent<HTMLButtonElement>) => onOpen(item, panel, event.currentTarget);
 
   return <article className={`followup-card ${styles.card}`} id={`followup-${item.id}`} data-state={state}
@@ -144,7 +162,7 @@ function FollowupCard({ item, today, state, preview, onOpen }: {
       </div>
       <div className="followup-meta">
         <span>Added {addedText}</span>
-        {item.customer_email && <a href={`mailto:${item.customer_email}`}><Mail size={12} aria-hidden /> {item.customer_email}</a>}
+        {item.customer_email && isEmail(item.customer_email) && <a href={mailtoHref(item.customer_email)}><Mail size={12} aria-hidden /> {item.customer_email}</a>}
         {record && <Link href={record.href} prefetch={false}>{record.label} <ArrowRight size={12} aria-hidden /></Link>}
         <Link href="/templates#templates-library" prefetch={false}>Email templates <ArrowRight size={12} aria-hidden /></Link>
       </div>
@@ -160,7 +178,7 @@ function FollowupCard({ item, today, state, preview, onOpen }: {
           <MailCheck size={15} aria-hidden /> Mark as contacted
         </button>
       </form>}
-      {canAct && <button type="button" className={`button secondary ${styles.actionButton}`} onClick={open('message')}
+      {canMessage && <button type="button" className={`button secondary ${styles.actionButton}`} onClick={open('message')}
         aria-haspopup="dialog" aria-label={`Write a message to ${item.customer_name}`}>
         <Mail size={14} aria-hidden /> Write a message
       </button>}
@@ -182,17 +200,42 @@ function FollowupCard({ item, today, state, preview, onOpen }: {
   </article>;
 }
 
-function MessageDialog({ item, sample, emailReady, emailIssue, onClose, onSwitch }: {
-  item: Followup; sample?: boolean; emailReady: boolean; emailIssue?: string | null;
+function MessageDialog({ item, sample, emailReady, emailIssue, ai, onClose, onSwitch }: {
+  item: Followup; sample?: boolean; emailReady: boolean; emailIssue?: string | null; ai?: boolean;
   onClose: () => void; onSwitch: (panel: Panel) => void;
 }) {
   const [state, action, pending] = useActionState(queueFollowupMessage, {} as FollowupMessageState);
   const draft = followupDraft(item);
   const entered = state.values;
   const blocked = !sample && !emailReady;
+  const [body, setBody] = useState(entered?.body ?? draft.body);
+  const [confirmed, setConfirmed] = useState(false);
+  const [aiPending, setAiPending] = useState(false);
+  const [aiFailed, setAiFailed] = useState(false);
+  const [aiProposal, setAiProposal] = useState<string | null>(null);
+  const [previous, setPrevious] = useState<string | null>(null);
+
+  async function suggest() {
+    setAiPending(true);
+    setAiFailed(false);
+    setAiProposal(null);
+    try {
+      const result = await suggestFollowup(item.id);
+      setAiProposal(result);
+      setAiFailed(!result);
+    } catch {
+      setAiFailed(true);
+    } finally {
+      setAiPending(false);
+    }
+  }
 
   return <Dialog eyebrow={item.customer_name} title="Write a message" titleId="followup-message-title" onClose={onClose} wide>
-    <form key={entered ? JSON.stringify(entered) : 'initial'} action={action} className={`stack ${styles.form}`}>
+    <form key={entered ? JSON.stringify(entered) : 'initial'} action={action} className={`stack ${styles.form}`}
+      onChange={(event) => {
+        const target = event.target as unknown as HTMLInputElement | HTMLTextAreaElement;
+        if (target.name !== 'confirmed') setConfirmed(false);
+      }}>
       <input type="hidden" name="followup" value={item.id} />
       {blocked && <div className={styles.warning} role="status">
         <strong>Email is not configured, so this message cannot be queued from the Desk yet.</strong>
@@ -207,13 +250,36 @@ function MessageDialog({ item, sample, emailReady, emailIssue, onClose, onSwitch
         <label>To<input name="recipient" type="email" required maxLength={254} defaultValue={entered?.recipient ?? item.customer_email ?? ''} placeholder="name@example.com" /></label>
         <label>Subject<input name="subject" required maxLength={160} defaultValue={entered?.subject ?? draft.subject} /></label>
       </div>
-      <label>Message<textarea name="body" required maxLength={10000} rows={9} defaultValue={entered?.body ?? draft.body} /></label>
+      <label>Message<textarea name="body" required maxLength={10000} rows={9} value={body} onChange={(event) => setBody(event.target.value)} /></label>
+      {ai && !blocked && <div className="stack">
+        <small>AI uses the saved follow-up note. Check it for private details first.</small>
+        <button type="button" className="button secondary" disabled={aiPending} onClick={suggest}>
+          {aiPending ? 'Writing…' : 'Suggest a personal reply'}
+        </button>
+        <div role="status">{aiFailed && 'AI unavailable. Your message is unchanged.'}</div>
+        {aiProposal && <div className="stack">
+          <strong>AI suggestion · check the details before using</strong>
+          <p className="followup-suggestion">{aiProposal}</p>
+          <button type="button" className="button secondary" onClick={() => {
+            setPrevious(body);
+            setBody(aiProposal);
+            setConfirmed(false);
+            setAiProposal(null);
+          }}>Use this message</button>
+        </div>}
+        {previous !== null && <button type="button" className="quiet" onClick={() => {
+          setBody(previous);
+          setPrevious(null);
+          setConfirmed(false);
+        }}>Restore previous message</button>}
+      </div>}
       {state.error && <p className={styles.formError} role="alert">{state.error}</p>}
       <p className={styles.ruleNote}>
         A suggested draft is ready for you to edit. The customer gets exactly what you approve. Nothing sends directly:
         the message goes to the approved email queue and the worker sends it on its next run.
       </p>
-      {!blocked && <label className="checkbox"><input name="confirmed" type="checkbox" value="yes" required /> I approve this exact message and recipient.</label>}
+      {!blocked && <label className="checkbox"><input name="confirmed" type="checkbox" value="yes" required checked={confirmed}
+        onChange={(event) => setConfirmed(event.target.checked)} /> I approve this exact message and recipient.</label>}
       <div className={styles.formActions}>
         <button className="button" disabled={pending || blocked}>
           <MailCheck size={15} aria-hidden /> {pending ? 'Queueing…' : 'Add to the approved email queue'}
@@ -221,7 +287,7 @@ function MessageDialog({ item, sample, emailReady, emailIssue, onClose, onSwitch
         {!blocked && <button type="button" className="button secondary" onClick={() => onSwitch('preview')}>Back to details</button>}
         <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
       </div>
-      {!blocked && <small className={styles.smallNote}>After queueing, {item.customer_name} moves to Recently contacted. The suggestion is a starting point; edit any wording you need.</small>}
+      {!blocked && <small className={styles.smallNote}>After queueing, {item.customer_name} moves to Recently contacted. Check progress under Delivery pending if it is not confirmed as sent yet. Edit any wording you need first.</small>}
     </form>
   </Dialog>;
 }
@@ -281,6 +347,7 @@ function PreviewDialog({ item, today, state, preview, onClose, onSwitch }: {
   const record = followupRecordLink(item, preview);
   const message = followupMessageText(item);
   const canAct = state !== 'closed' && state !== 'contacted';
+  const canMessage = canAct && !followupDeliveryPending(item);
 
   return <Dialog eyebrow={`${followupReasons[item.reason]} · ${stateLabels[state]}`} title={item.customer_name}
     titleId="followup-preview-title" onClose={onClose} wide>
@@ -305,7 +372,9 @@ function PreviewDialog({ item, today, state, preview, onClose, onSwitch }: {
         {item.last_contact_on && <div><dt>Last contacted</dt><dd>{followupDate(item.last_contact_on)}</dd></div>}
         {item.snoozed_until && <div><dt>Snoozed until</dt><dd>{followupDate(item.snoozed_until)}</dd></div>}
         {item.closed_on && <div><dt>Closed</dt><dd>{followupDate(item.closed_on)}</dd></div>}
-        <div><dt>Email</dt><dd>{item.customer_email ? <a href={`mailto:${item.customer_email}`}>{item.customer_email}</a> : 'No email on record'}</dd></div>
+        <div><dt>Email</dt><dd>{item.customer_email
+          ? isEmail(item.customer_email) ? <a href={mailtoHref(item.customer_email)}>{item.customer_email}</a> : item.customer_email
+          : 'No email on record'}</dd></div>
       </dl>
 
       {message && <p className="followup-message-state" data-state={item.message_status ?? 'none'}>
@@ -330,7 +399,7 @@ function PreviewDialog({ item, today, state, preview, onClose, onSwitch }: {
       </div>
 
       <div className={styles.formActions}>
-        {canAct && <button type="button" className="button" onClick={() => onSwitch('message')}><Mail size={14} aria-hidden /> Write a message</button>}
+        {canMessage && <button type="button" className="button" onClick={() => onSwitch('message')}><Mail size={14} aria-hidden /> Write a message</button>}
         {canAct && <button type="button" className="button secondary" onClick={() => onSwitch('snooze')}><Moon size={13} aria-hidden /> Snooze</button>}
         {state !== 'closed' && <button type="button" className="button secondary" onClick={() => onSwitch('close')}>
           <Check size={14} aria-hidden /> {state === 'contacted' ? 'Close thread' : 'Close follow-up'}
@@ -347,9 +416,13 @@ function PreviewDialog({ item, today, state, preview, onClose, onSwitch }: {
   </Dialog>;
 }
 
-export function FollowupsView({ rows, today, notice, unavailable, sample, emailReady = true, emailIssue }: {
+export function FollowupsView({ rows, today, notice, unavailable, sample, emailReady = true, emailIssue, aiReady = false,
+  heldMail, dueTotal, duePage = 1, owner, flags, obligations = [], aftercareCycles = [], referrals = [] }: {
   rows: Followup[]; today: string; notice?: string; unavailable?: boolean; sample?: boolean;
-  emailReady?: boolean; emailIssue?: string | null;
+  emailReady?: boolean; emailIssue?: string | null; aiReady?: boolean;
+  heldMail?: number | null; dueTotal?: number | null; duePage?: number; owner?: boolean;
+  flags?: { F03: boolean; F26: boolean }; obligations?: Record<string, unknown>[];
+  aftercareCycles?: Record<string, unknown>[]; referrals?: Record<string, unknown>[];
 }) {
   const searchParams = useSearchParams();
   const requestedId = searchParams.get('followup');
@@ -410,14 +483,16 @@ export function FollowupsView({ rows, today, notice, unavailable, sample, emailR
   const buckets = followupBuckets(rows, today);
   const figures = followupFigures(rows, today);
   const groups = dueGroups(buckets.due);
+  const overdue = buckets.due.filter((item) => item.due_on < today).length;
   const recent = showAllContacted ? buckets.contacted : buckets.contacted.slice(0, 6);
-  const isEmpty = !unavailable && rows.length === 0;
-  const figure = (value: number) => unavailable ? '—' : String(value);
+  const pending = rows.filter(followupDeliveryPending);
+  const knownDue = dueTotal === undefined ? figures.due : dueTotal;
+  const isEmpty = !unavailable && rows.length === 0 && (knownDue ?? 0) === 0;
 
   const dialog = openRow && openPanel
     ? openPanel === 'message'
       ? <MessageDialog key={`message-${openRow.id}`} item={openRow} sample={sample}
-        emailReady={emailReady} emailIssue={emailIssue}
+        emailReady={emailReady} emailIssue={emailIssue} ai={aiReady}
         onClose={() => closeDialog(openRow)} onSwitch={(panel) => switchPanel(openRow, panel)} />
       : openPanel === 'snooze'
         ? <SnoozeDialog key={`snooze-${openRow.id}`} item={openRow} today={today}
@@ -434,7 +509,7 @@ export function FollowupsView({ rows, today, notice, unavailable, sample, emailR
     <header className="page-heading followup-heading">
       <div>
         <p className="eyebrow">Customer care</p>
-        <h1>Follow-ups<span className="period">.</span></h1>
+        <h1>Follow-ups<span className="period" aria-hidden="true" /></h1>
         <p className={styles.intro}>
           Everyone who needs a word from you. Each card says why the person is here and the one next step.
           Automatic entries name their rule so a six-week check-in never looks like a review ask.
@@ -446,6 +521,60 @@ export function FollowupsView({ rows, today, notice, unavailable, sample, emailR
         </Link>
       </div>
     </header>
+    {!sample && <SectionTabs section="clients" active="follow-ups" owner={Boolean(owner)} />}
+
+    {!sample && <>
+      <section className="panel followup-panel" id="response-due" aria-labelledby="response-due-title">
+        <div className="panel-heading"><div><p className="eyebrow">F03 · First response</p><h2 id="response-due-title">Response deadlines</h2></div>
+          <Link href="/enquiries" className="button secondary">Open enquiries</Link></div>
+        {!flags?.F03 ? <p className="muted">F03 response obligations are not enabled.</p>
+          : obligations.length ? <ul className="project-activity">{obligations.map((row) => <li key={String(row.enquiry_id)}>
+            <Link className="text-link" href={`/enquiries?enquiry=${String(row.enquiry_id)}#response-panel`}>{String(row.enquiry_id).slice(0, 8)}</Link>
+            {' · '}due {row.due_at ? new Date(String(row.due_at)).toLocaleString('en-GB', { timeZone: 'Europe/London' }) : 'manual triage'}
+            {' · '}<span className="status" data-status={row.state === 'responded' ? 'done' : row.state === 'breached' ? 'failed' : 'attention'}>{String(row.state)}</span>
+            {row.urgent ? ' · urgent (after 16:00)' : ''}
+          </li>)}</ul> : <p className="muted">No open response obligations. New leads get a London 09:00–17:00 deadline; arrivals outside hours are due 10:00 the next working day.</p>}
+      </section>
+
+      <section className="panel followup-panel" id="aftercare" aria-labelledby="aftercare-title">
+        <div className="panel-heading"><div><p className="eyebrow">F26 · Aftercare</p><h2 id="aftercare-title">Aftercare, feedback and referrals</h2></div></div>
+        {!flags?.F26 ? <p className="muted">F26 aftercare is not enabled.</p> : <>
+          {aftercareCycles.length > 0 ? <ul className="project-activity">{aftercareCycles.map((row) => <li key={String(row.id)}>
+            Project {String(row.project_id).slice(0, 8)} · {String(row.state)} · anchor {String(row.anchor_on ?? '—')} · next check {String(row.next_check ?? '—')}
+            {row.suspension_reason ? ` · ${String(row.suspension_reason)}` : ''}
+          </li>)}</ul> : <p className="muted">No aftercare cycles yet. A six-week check-in and eight-week feedback invitation are planned from the accepted handover, or verified completion for legacy projects.</p>}
+          <details className="growth-edit"><summary>Plan aftercare cycle</summary>
+            <form action={planAftercareAction} className="stack">
+              <div className="form-grid">
+                <label>Project ID<input name="project" required placeholder="UUID" /></label>
+                <label>Handover revision<input name="revision" type="number" min="0" defaultValue="1" required /></label>
+              </div>
+              <label className="checkbox"><input type="checkbox" name="opt_out" value="yes" /> Client opted out</label>
+              <label className="checkbox"><input type="checkbox" name="contact_permission" value="yes" /> Contact permission recorded</label>
+              <label className="checkbox"><input type="checkbox" name="referral_policy" value="yes" /> Referral policy approved</label>
+              <label className="checkbox"><input type="checkbox" name="contact_checked" value="yes" /> Fresh contact check completed</label>
+              <p className="muted">Open snags or complaints pause invitations and create internal service tasks first. A client reply stops the chase.</p>
+              <button className="button secondary">Plan aftercare</button>
+            </form>
+          </details>
+          {owner && <details className="growth-edit"><summary>Record permission-qualified referral</summary>
+            <form action={recordReferralAction} className="stack">
+              <div className="form-grid">
+                <label>Origin project ID<input name="origin_project" required placeholder="UUID" /></label>
+                <label>New enquiry ID<input name="enquiry" required placeholder="UUID" /></label>
+              </div>
+              <label>Permission reference<input name="permission_ref" required maxLength={200} placeholder="Signed permission or email reference" /></label>
+              <label className="checkbox"><input type="checkbox" name="contact_permission" value="yes" /> Client gave contact permission</label>
+              <label className="checkbox"><input type="checkbox" name="policy_allowed" value="yes" /> Referral policy approved</label>
+              <button className="button secondary">Record referral</button>
+            </form>
+          </details>}
+          {referrals.length > 0 && <ul className="project-activity">{referrals.map((row) => <li key={String(row.id)}>
+            Referral from {String(row.origin_project).slice(0, 8)} to {String(row.enquiry_id ?? 'new lead').slice(0, 8)} · permission {String(row.permission_ref)}
+          </li>)}</ul>}
+        </>}
+      </section>
+    </>}
 
     <Notice notice={notice} sample={sample} />
     {missingRequested && <p className="notice" role="status">
@@ -470,32 +599,49 @@ export function FollowupsView({ rows, today, notice, unavailable, sample, emailR
         </section>
         : <>
           <dl className="growth-figures followup-figures">
-            <div className="growth-figure" data-tone={figures.due ? 'lost' : undefined}>
-              <dt>Waiting on you</dt>
-              <dd>{figure(figures.due)}</dd>
-              <small>{figures.due ? 'A short message today keeps them close' : 'Nobody is waiting on you'}</small>
+            <div className="growth-figure" data-tone={knownDue ? 'lost' : undefined}>
+              <dt>{knownDue ? <a href="#due">Waiting on you</a> : 'Waiting on you'}</dt>
+              <dd>{knownDue ?? 'Unavailable'}</dd>
+              <small>{knownDue === null ? 'Due count could not be verified'
+                : knownDue ? `${overdue} overdue · ${figures.due - overdue} due today on this page`
+                  : 'No follow-ups recorded as due'}</small>
             </div>
             <div className="growth-figure">
-              <dt>Waiting on a reply</dt>
-              <dd>{figure(figures.reply)}</dd>
+              <dt>{figures.reply ? <a href="#reply">Waiting on a reply</a> : 'Waiting on a reply'}</dt>
+              <dd>{figures.reply}</dd>
               <small>Customers with an open question</small>
             </div>
             <div className="growth-figure">
-              <dt>Check-ins due</dt>
-              <dd>{figure(figures.checkIn)}</dd>
+              <dt>{figures.checkIn ? <a href="#check_in">Check-ins due</a> : 'Check-ins due'}</dt>
+              <dd>{figures.checkIn}</dd>
               <small>Past work that deserves a friendly call</small>
             </div>
             <div className="growth-figure">
-              <dt>Review asks</dt>
-              <dd>{figure(figures.referral)}</dd>
+              <dt>{figures.referral ? <a href="#referral">Review asks</a> : 'Review asks'}</dt>
+              <dd>{figures.referral}</dd>
               <small>Separate asks, eight weeks after a finished project</small>
             </div>
             <div className="growth-figure">
-              <dt>Went quiet</dt>
-              <dd>{figure(figures.quiet)}</dd>
+              <dt>{figures.quiet ? <a href="#quiet">Went quiet</a> : 'Went quiet'}</dt>
+              <dd>{figures.quiet}</dd>
               <small>Asked once, then stopped replying</small>
             </div>
           </dl>
+
+          {(heldMail !== undefined || pending.length > 0) && <section className="panel followup-panel" id="exceptions" aria-labelledby="promise-exceptions-title">
+            <div className="panel-heading">
+              <div><p className="eyebrow">Client promises</p><h2 id="promise-exceptions-title">Delivery pending or needs attention</h2></div>
+              <Link href="/integrations" className="button secondary">Check email delivery</Link>
+            </div>
+            <div className="followup-panel-body">
+              {heldMail === null ? <p role="alert">Email delivery status could not be checked.</p>
+                : heldMail !== undefined && <p>{heldMail} client email{heldMail === 1 ? '' : 's'} need{heldMail === 1 ? 's' : ''} a delivery check.</p>}
+              {pending.length > 0 && <ul className="project-activity">{pending.map((item) => <li key={item.id}>
+                <Link className="text-link" href={customerHref(item.customer_name, item.customer_email, sample)}>{item.customer_name}</Link>
+                {' · '}{item.message_status === 'attention' ? 'Message needs attention' : 'Queued, not confirmed as sent'}
+              </li>)}</ul>}
+            </div>
+          </section>}
 
           <section className="panel followup-panel" id="due" aria-labelledby="followup-due-title">
             <div className="panel-heading">
@@ -504,12 +650,12 @@ export function FollowupsView({ rows, today, notice, unavailable, sample, emailR
                 <h2 id="followup-due-title">People waiting on you</h2>
                 <p className={styles.sectionNote}>Grouped by why they are here. Each card shows the one next step and what happens without you.</p>
               </div>
-              <span className="followup-count-pill">{figures.due}</span>
+              <span className="followup-count-pill">{knownDue ?? 'Unavailable'}</span>
             </div>
             <div className="followup-panel-body">
               {buckets.due.length
                 ? <div className="followup-groups">{groups.map((group) => group.items.length ? (
-                  <section className="followup-group" key={group.reason}>
+                  <section className="followup-group" id={group.reason} key={group.reason}>
                     <header>
                       <div><h3>{group.label}</h3><p>{group.why}</p></div>
                       <span>{group.items.length}</span>
@@ -518,7 +664,14 @@ export function FollowupsView({ rows, today, notice, unavailable, sample, emailR
                       <FollowupCard key={item.id} item={item} today={today} state="due" preview={sample} onOpen={openDialog} />)}</div>
                   </section>
                 ) : null)}</div>
-                : <Empty title="Nothing is due today.">Every customer has been contacted. New follow-ups will appear here when they need you.</Empty>}
+                : <Empty title={duePage > 1 ? 'Nothing on this page.' : 'No recorded follow-ups are due.'}>
+                  {duePage > 1 ? 'Try the previous page.' : 'New follow-ups will appear here when they need you.'}
+                </Empty>}
+              {(duePage > 1 || (knownDue ?? 0) > duePage * promisePageSize) && <nav className="project-buttons" aria-label="Due follow-up pages">
+                {duePage > 1 && <Link href={`/follow-ups?page=${duePage - 1}#due`} className="button secondary">Previous page</Link>}
+                <span className="muted">Page {duePage}</span>
+                {(knownDue ?? 0) > duePage * promisePageSize && <Link href={`/follow-ups?page=${duePage + 1}#due`} className="button secondary">Next page</Link>}
+              </nav>}
             </div>
           </section>
 

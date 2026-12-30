@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
@@ -11,6 +12,7 @@ import {
   buildOfficeDesks, officeOverview, type OfficeDeskView, type OfficeItemView, type OfficeTask, type OfficeWork
 } from '../../lib/office';
 import { ukDate, type Agent } from '../../lib/studio';
+import { StudioFloor } from './floor';
 import { NewTaskForm } from './new-task-form';
 import './office.css';
 
@@ -91,7 +93,7 @@ function DeskCard({ desk, todayHref, onOpen }: {
         {workloadText(desk)}
       </span>
     </div>
-    <button type="button" className="office-open" id={`office-open-${desk.agent}`} aria-haspopup="dialog"
+    <button type="button" className="office-desk-open" id={`office-open-${desk.agent}`} aria-haspopup="dialog"
       onClick={() => onOpen(desk.agent)}>
       Open desk{desk.openTasks > 1 ? ` · ${desk.openTasks} open` : ''}
     </button>
@@ -115,6 +117,11 @@ export function OfficeView({ work, openTasks, owner, now, preview, unavailable, 
     [work, openTasks, owner, now, unavailable]
   );
   const overview = useMemo(() => officeOverview(deskList), [deskList]);
+  const open = deskList.reduce((total, desk) => total + desk.openTasks, 0);
+  const waiting = deskList.reduce(
+    (total, desk) => total + desk.items.filter((item) => item.state === 'review').length,
+    0
+  );
 
   const deskParam = searchParams.get('desk');
   const openDesk = deskParam ? deskList.find((desk) => desk.agent === deskParam) ?? null : null;
@@ -202,19 +209,25 @@ export function OfficeView({ work, openTasks, owner, now, preview, unavailable, 
   return <>
     <header className="page-heading office-heading">
       <div>
-        <p className="eyebrow">Studio floor</p>
-        <h1>Office<span className="period">.</span></h1>
-        <p>See who’s working on what, what each desk waits on and the next step.</p>
+        <h1>Office<span className="period" aria-hidden="true" /></h1>
+        <p>See who’s working on what across Own. Interior Design.</p>
       </div>
-      <nav className="office-quick-links" aria-label="Office shortcuts">
-        <Link className="button secondary" href={root}><CalendarDays size={15} aria-hidden /> Today</Link>
-        <Link className="button secondary" href={preview ? '/preview?view=projects' : '/projects'}>
-          <BriefcaseBusiness size={15} aria-hidden /> Projects
-        </Link>
-        {!preview && <Link className="button secondary" href="/handoffs"><GitBranch size={15} aria-hidden /> Handoffs</Link>}
-      </nav>
+      <div className="office-heading-actions">
+        {!unavailable && <p className="office-open" data-waiting={waiting > 0}>
+          <span className="office-open-dot" aria-hidden="true" />
+          {open ? `${open} open ${open === 1 ? 'task' : 'tasks'}` : 'The studio is clear'}
+          {waiting > 0 && <strong>{waiting} ready for you</strong>}
+        </p>}
+        <nav className="office-quick-links" aria-label="Office shortcuts">
+          <Link className="button secondary" href={root}><CalendarDays size={15} aria-hidden /> Today</Link>
+          <Link className="button secondary" href={preview ? '/preview' : '/projects'}>
+            <BriefcaseBusiness size={15} aria-hidden /> Projects
+          </Link>
+          {!preview && <Link className="button secondary" href="/handoffs"><GitBranch size={15} aria-hidden /> Handoffs</Link>}
+        </nav>
+      </div>
     </header>
-
+    {!preview && <SectionTabs section="work" active="office" owner={owner} />}
     {unavailable && <p className="notice" role="alert">The Desk couldn’t load current work. Try refreshing the page.</p>}
     {!unavailable && partial && <p className="notice" role="status">
       Some Office details could not be loaded. Counts or time estimates may be incomplete. Refresh to try again.
@@ -269,6 +282,13 @@ export function OfficeView({ work, openTasks, owner, now, preview, unavailable, 
         {preview
           ? <small>Sample data</small>
           : !unavailable && <small>Updated <time dateTime={now.toISOString()}>{studioClock.format(now)}</time> UK time</small>}
+      </header>
+      <StudioFloor work={work} owner={owner} now={now} preview={preview} unavailable={unavailable} />
+    </section>
+    <section className="office-detail" aria-labelledby="office-detail-title">
+      <header className="office-detail-head">
+        <h2 id="office-detail-title">Desk details</h2>
+        <p>Every open task, its owner and the review deadline.</p>
       </header>
       <ul className="office-plan" data-finance={owner}>
         {deskList.map((desk) =>

@@ -17,7 +17,7 @@ Branch: `improvement/studio-desk-areas` (one improvement branch, one worktree an
 | 8 | Follow-ups | `/follow-ups` | [08-follow-ups.md](08-follow-ups.md) | `improvement/08-follow-ups` | None |
 | 9 | Projects | `/projects`, `/projects/[id]`, `/projects/decisions`, `/client/[token]` | [09-projects.md](09-projects.md) | `improvement/09-projects` | None |
 | 10 | Finance | `/finance` and the project costs panel | [10-finance.md](10-finance.md) | `improvement/10-finance` | `20261229100000_expense_receipt_link.sql` |
-| 11 | Procurement | `/sourcing` and the public share link | [11-procurement.md](11-procurement.md) | `improvement/11-procurement` | `20261229110000_sourcing_order_decision_guard.sql` |
+| 11 | Procurement | `/sourcing` and the public share link | [11-procurement.md](11-procurement.md) | `improvement/11-procurement` | `20261229120000_sourcing_order_decision_guard.sql` |
 
 Each note records the audit findings, the changes and new ideas, shared-file edits, the exact checks run, what could not be checked, and the `web/README.md` wording now applied.
 
@@ -44,7 +44,7 @@ Each note records the audit findings, the changes and new ideas, shared-file edi
 Apply in numeric order after the existing migrations (latest before this work: `20261213100000_mailboxes.sql`):
 
 1. `20261229100000_expense_receipt_link.sql` — adds `studio_expense_set_receipt` so an owner or the submitting member can add or fix an HTTPS receipt link on their own non-voided expense. Invoice dates, payment and void stay owner-only.
-2. `20261229110000_sourcing_order_decision_guard.sql` — adds the `studio_sourcing_decision_guard` trigger that blocks ordering, delivering or installing an item until its linked client decision is approved.
+2. `20261229120000_sourcing_order_decision_guard.sql` — adds the `studio_sourcing_decision_guard` trigger that blocks ordering, delivering or installing an item until its linked client decision is approved.
 
 ## Verification on the combined branch
 

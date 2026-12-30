@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { notFound } from 'next/navigation';
-import { stages } from '../../../lib/project';
+import { workflowTemplate } from '../../../lib/project-workflow';
 import { workerConfigured } from '../../../lib/config';
 import {
-  canClientSign, isPortalToken, paymentLabel, portalImagePath, portalNoticeIsError, portalNotices,
-  safePortal, type ClientPortalData
+  canClientSign, isPortalToken, paymentLabel, portalDocumentPath, portalImagePath,
+  portalNoticeIsError, portalNotices, safePortal, type ClientPortalData
 } from '../../../lib/client-portal';
 import { systemClient } from '../../../lib/supabase';
 import { AuthShell } from '../../shell';
@@ -42,18 +42,18 @@ export default async function ClientStatus({ params, searchParams }: {
   const portal: ClientPortalData | null = safePortal(data.portal);
   if (!portal) notFound();
 
-  const stage = stages[portal.project.current_stage]?.[0] ?? 'In progress';
+  const stage = workflowTemplate('interior_design').stages[portal.project.current_stage]?.title ?? 'In progress';
   const message = typeof notice === 'string' ? portalNotices[notice] : undefined;
   const signed = portal.project.signoff_status === 'signed';
 
-  return <AuthShell>
+  return <AuthShell layout="page">
     <div className="portal-page">
       <header className="portal-head">
         <p className="eyebrow">Own. Interior Design · Project update</p>
         <h1>{portal.project.title}</h1>
         <p className="muted">{stage} · {portal.project.progress}% complete</p>
-        <div aria-hidden style={{ height: 8, background: '#e8e1d7', borderRadius: 999, overflow: 'hidden', margin: '14px 0 18px' }}>
-          <span style={{ display: 'block', height: '100%', width: `${portal.project.progress}%`, background: '#8b6f4e' }} />
+        <div className="portal-progress" aria-hidden="true">
+          <span style={{ width: `${portal.project.progress}%` }} />
         </div>
         <p className="prose">{portal.project.next_step}</p>
         {message && <p className="notice" role={portalNoticeIsError(notice) ? 'alert' : 'status'}>{message}</p>}
@@ -64,16 +64,17 @@ export default async function ClientStatus({ params, searchParams }: {
           <div><p className="eyebrow">Final approval</p><h2 id="sign-off-title">Sign off the project</h2></div>
         </div>
         {signed
-          ? <p className="prose">This project is signed off. Thank you. The studio will be in touch about handover.</p>
-          : canClientSign(portal.project)
+          ? <p className="prose">This project was signed off{portal.project.completed_on ? ` on ${dateText(portal.project.completed_on)}` : ''}. Thank you. The studio will be in touch about handover.</p>
+          : portal.project.signoff_revision != null && canClientSign(portal.project)
             ? <form action={signPortalProject} className="stack">
                 <input type="hidden" name="token" value={token} />
+                <input type="hidden" name="revision" value={portal.project.signoff_revision} />
                 <p className="prose">Please check the final details. Signing confirms that you approve the completed work and the handover.</p>
                 <label>Your name<input name="name" required maxLength={120} autoComplete="name" /></label>
                 <label className="checkbox"><input type="checkbox" name="confirm" value="yes" required /> I confirm that I approve the completed project.</label>
                 <button className="button">Sign off this project</button>
               </form>
-            : <p className="muted">The studio will open sign-off when the final details are complete.</p>}
+            : <p className="muted">The studio will open sign-off after confirming there are no open snags.</p>}
       </section>
 
       <section className="panel" aria-labelledby="updates-title">
@@ -81,16 +82,32 @@ export default async function ClientStatus({ params, searchParams }: {
           <div><p className="eyebrow">Progress</p><h2 id="updates-title">Project updates</h2></div>
         </div>
         {portal.updates.length > 0 ? <div className="stack">
-          {portal.updates.map((update) => <article className="stack" key={update.id} style={{ borderTop: '1px solid #e8e1d7', paddingTop: 16 }}>
+          {portal.updates.map((update) => <article className="stack portal-item" key={update.id}>
             <div>
-              <h3 style={{ marginBottom: 4 }}>{update.title}</h3>
-              <p className="muted" style={{ margin: 0 }}>{dateText(update.created_at)}</p>
+              <h3>{update.title}</h3>
+              <p className="muted">{dateText(update.created_at)}</p>
             </div>
-            {update.image_url && <img src={portalImagePath(token, update.id)} alt={update.title}
-              loading="lazy" style={{ width: '100%', height: 'auto', borderRadius: 10, display: 'block' }} />}
+            {update.image_url && <img className="portal-image" src={portalImagePath(token, update.id)} alt={update.title}
+              loading="lazy" />}
             <p className="prose">{update.note}</p>
           </article>)}
         </div> : <p className="muted">No updates have been shared yet.</p>}
+      </section>
+
+      <section className="panel" id="documents" aria-labelledby="documents-title">
+        <div className="panel-heading">
+          <div><p className="eyebrow">Your documents</p><h2 id="documents-title">Issued copies</h2></div>
+        </div>
+        {portal.documents.length > 0 ? <ul className="enquiry-list">
+          {portal.documents.map((document) => <li key={document.id}>
+            <a className="enquiry-row" href={portalDocumentPath(token, document.id)}>
+              <div><small>{document.number} · Version {document.version}</small><strong>{document.title}</strong></div>
+              <div><small>Issued</small><strong>{dateText(document.issued_on)}</strong></div>
+              {document.sent_at && <div><small>Sent</small><strong>{dateText(document.sent_at)}</strong></div>}
+              <span className="text-link">Open PDF</span>
+            </a>
+          </li>)}
+        </ul> : <p className="muted">No document has been issued to you yet.</p>}
       </section>
 
       <section className="panel" id="decisions" aria-labelledby="decisions-title">
@@ -98,9 +115,9 @@ export default async function ClientStatus({ params, searchParams }: {
           <div><p className="eyebrow">Your decisions</p><h2 id="decisions-title">Decisions waiting for you</h2></div>
         </div>
         {portal.decisions.length > 0 ? <div className="stack">
-          {portal.decisions.map((decision) => <div className="stack" key={decision.id} style={{ borderTop: '1px solid #e8e1d7', paddingTop: 16 }}>
-            <h3 style={{ marginBottom: 4 }}>{decision.title}</h3>
-            {decision.needed_by && <p className="muted" style={{ margin: 0 }}>Needed by {dateText(decision.needed_by)}</p>}
+          {portal.decisions.map((decision) => <div className="stack portal-item" key={decision.id}>
+            <h3>{decision.title}</h3>
+            {decision.needed_by && <p className="muted">Needed by {dateText(decision.needed_by)}</p>}
             <p className="prose">{decision.detail}</p>
             <form action={decidePortalDecision} className="stack">
               <input type="hidden" name="token" value={token} />

@@ -1,21 +1,25 @@
 import catalogue from '../../brand/emails/catalogue.json';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { Check, FilePlus2, Mail, X } from 'lucide-react';
 import {
   approvedTemplateRevision, emailDate, emailTemplateStatuses, emailUseCases, mergeFieldLabel,
   mergeFields, pendingTemplateRevision, suggestedMergeFields, templateRevisions,
   type EmailTemplateRecord, type EmailTemplateRevision
 } from '../../lib/email-template';
-import { createTemplate, reviewTemplate, reviseTemplate } from './actions';
+import { createTemplate, importLibraryTemplates, reviewTemplate, reviseTemplate } from './actions';
 
 const notices: Record<string, string> = {
   created: 'Template saved as needs review. It cannot send until the owner approves it.',
   revised: 'Revision saved as needs review. The approved copy stays available to send.',
   approved: 'Template approved. It is now available when sending from a task.',
+  imported: 'Studio library imported. The new emails are approved and can send from a task.',
   rejected: 'Revision rejected. The previous approved copy stays available to send.',
   invalid: 'Check the required fields, the field names and their lengths.',
   failed: 'The change could not be saved. Refresh and try again.',
   denied: 'Only the studio owner can approve templates.'
 };
+
+const alertNotices = new Set(['invalid', 'failed', 'denied']);
 
 function TemplateForm({ template, subject = '', body = '' }: {
   template?: EmailTemplateRecord; subject?: string; body?: string;
@@ -50,11 +54,12 @@ export function TemplatesView({ templates, revisions, owner, viewer, notice, una
 
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Studio communication</p><h1>Email templates<span className="period">.</span></h1>
+      <div><p className="eyebrow">Studio communication</p><h1>Email templates<span className="period" aria-hidden="true" /></h1>
         <p>Reusable email text by use case. Fill the fields, approve the exact message and send from a task.</p></div>
       <Mail size={22} strokeWidth={1.5} aria-hidden />
     </header>
-    {notice && Object.hasOwn(notices, notice) && <p role="status" className="notice">{notices[notice]}</p>}
+    <SectionTabs section="studio" active="templates" owner={owner} />
+    {notice && Object.hasOwn(notices, notice) && <p role={alertNotices.has(notice) ? 'alert' : 'status'} className="notice">{notices[notice]}</p>}
     {unavailable && <p role="alert" className="notice">Templates could not be loaded. Refresh to try again.</p>}
 
     <section className="panel" aria-labelledby="templates-rule">
@@ -69,7 +74,11 @@ export function TemplatesView({ templates, revisions, owner, viewer, notice, una
 
     {owner && <details className="panel brand-library">
       <summary>Own. template library · 48 emails and 27 PDF masters</summary>
-      <p className="muted">Open Email to see placeholders or Fill in to enter values. Samples show example wording.</p>
+      <p className="muted">Approved studio library. Open Email to see placeholders or Fill in to enter values. Samples show example wording. Re-approve a master after you edit it.</p>
+      <form className="stack" action={importLibraryTemplates}>
+        <p className="muted">Import the 27 studio emails so they appear in the approved list and can send from a task. The 21 account, security and Desk notices are system messages; they stay here as reference.</p>
+        <button className="button secondary">Import the 27 studio emails</button>
+      </form>
       {Object.values(catalogue).map((entry) => <div key={entry.key}>
         <a href={`/templates/fill/${entry.key}`}>{entry.id} · {entry.title} — Fill in</a>
         <a href={`/templates/library?key=${entry.key}`} target="_blank" rel="noreferrer" aria-label={`View ${entry.title} email placeholders`}>Email</a>

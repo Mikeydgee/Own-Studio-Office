@@ -24,6 +24,9 @@ const clay = '0.612 0.369 0.188';
 const margin = 44;
 const contentWidth = pageWidth - margin * 2;
 const bottom = 190;
+// A continuation page starts lower than the first page, because it repeats the
+// studio line and the "Quote continued" note.
+const itemPageRoom = 680 - bottom;
 
 /** Only the characters in the WinAnsi text set are used. Everything else is
  * replaced, so the PDF never contains a byte the base font cannot show. */
@@ -131,6 +134,15 @@ class Sheet {
   }
 }
 
+/** Quote money keeps the pence, so a line of £2,400.50 is not shown as £2,401.
+ * Whole pounds keep the short form the studio already uses. */
+const penceFormat = new Intl.NumberFormat('en-GB', {
+  style: 'currency', currency: 'GBP', minimumFractionDigits: 2, maximumFractionDigits: 2
+});
+function quoteAmount(value: number) {
+  return value % 100 === 0 ? formatPounds(value) : penceFormat.format(value / 100);
+}
+
 function dateText(value: string) {
   const date = new Date(`${value.slice(0, 10)}T12:00:00Z`);
   if (!Number.isFinite(date.getTime())) return value;
@@ -187,13 +199,18 @@ export function buildQuotePdf(input: QuotePdfInput): Uint8Array {
   sheet.line(30);
   for (const item of input.items) {
     const lines = wrap(item.description, 10, contentWidth - 130);
-    sheet.need(26);
-    sheet.right(rightEdge - 10, sheet.y, formatPounds(item.amount_pence), 10);
-    for (const line of lines) {
-      sheet.need(14);
+    // Measure the whole item first, so the amount and its description start on
+    // the same page. Only an item taller than a fresh page may continue, and
+    // then the amount stays with its first line.
+    const height = lines.length * 14 + 17;
+    if (height <= itemPageRoom) sheet.need(height);
+    else sheet.need(26);
+    sheet.right(rightEdge - 10, sheet.y, quoteAmount(item.amount_pence), 10);
+    lines.forEach((line, index) => {
+      if (index > 0) sheet.need(14);
       sheet.text(margin + 10, sheet.y, line, 10);
       sheet.line();
-    }
+    });
     sheet.rule(sheet.y + 4);
     sheet.line(13);
   }
@@ -201,7 +218,7 @@ export function buildQuotePdf(input: QuotePdfInput): Uint8Array {
   sheet.line(9);
   sheet.band(sheet.y - 12, 34, '0.929 0.910 0.878');
   sheet.text(margin + 10, sheet.y, 'Total', 11, true);
-  sheet.right(rightEdge - 10, sheet.y, formatPounds(input.totalPence), 12, true);
+  sheet.right(rightEdge - 10, sheet.y, quoteAmount(input.totalPence), 12, true);
 
   // Terms and footer stay at the foot of the last page.
   sheet.y = 152;

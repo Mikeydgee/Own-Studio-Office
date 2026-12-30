@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
+import { SectionTabs } from '../daybook/SectionTabs';
 import {
   AlertTriangle, ArrowRight, CalendarDays, Check, CircleAlert, Download, ExternalLink, Plus, ReceiptText, RefreshCw, X
 } from 'lucide-react';
@@ -12,9 +13,45 @@ import {
   type Expense, type ExpenseDialogPanel, type ExpenseFlag, type ExpenseSummary, type ExpenseTotalBuckets,
   type ExpenseTotalKey
 } from '../../lib/finance';
+import {
+  canApplyCredit, formatIncomePounds, incomeCash, incomeDate, incomeKinds, incomeStatuses, type Income, type IncomeSummary, type ProjectMargin
+} from '../../lib/income';
 import { markExpenseInvoiced, markExpensePaid, setExpenseReceipt, submitExpense, voidExpense } from './actions';
+import { applyIncomeCredit, invoiceAcceptedQuote, reconcileIncomePayment, recordIncomePayment, recordIncomeRefund, submitIncome, voidIncome } from './income-actions';
 import { emptyExpenseFormValues, type ExpenseFormState } from './form-state';
 import styles from './finance.module.css';
+
+const notices: Record<string, string> = {
+  saved: 'Expense saved. The owner can see it in the ledger.',
+  invoiced: 'The invoice date is saved.',
+  paid: 'The payment is recorded.',
+  voided: 'The expense is voided. The row stays in the ledger for the audit trail.',
+  invalid: 'Check the supplier, reference, date, amount and VAT.',
+  denied: 'Only an owner can settle or void an expense.',
+  changed: 'That expense changed. Refresh and try again.',
+  'income-saved': 'Income saved. It now appears in the income list.',
+  'income-paid': 'Payment recorded against the ledger.',
+  'income-refunded': 'Refund recorded against the original receipt. This did not send money.',
+  'income-invoiced': 'Invoice recorded from the accepted quote version. Nothing was sent.',
+  'variation-order-linked': 'Accepted variation and existing supplier order linked. No new order was placed.',
+  'variation-order-invalid': 'Could not link the evidence. Check the accepted revision, owner permission and recorded order.',
+  'milestone-plan-saved': 'Agreed milestone schedule recorded. No invoice was created.',
+  'milestone-invoice-saved': 'Milestone invoice recorded. Nothing was sent and no money moved.',
+  'milestone-invalid': 'Milestone evidence could not be recorded. Check dates, exact quote total, existing schedule and unique invoice reference.',
+  'supplier-substitution-recorded': 'Substitution linked. Existing approval and invoice evidence is unchanged.',
+  'supplier-substitution-invalid': 'Substitution could not be linked. Check the approved replacement and original order.',
+  'income-quote-invalid': 'Could not record the invoice. Check the accepted version, dates, unique invoice reference and evidence.',
+  'income-voided': 'Income voided. The row stays in the ledger for the audit trail.',
+  'income-invalid': 'Check the customer, dates, amount and reference.',
+  'income-changed': 'That income could not be updated. Check the remaining balance and dates, then try again.',
+  'income-reconciled': 'Historical payment dated from evidence. The overall balance is unchanged.',
+  'income-credited': 'Credit applied to the invoice. No cash receipt was recorded.',
+  'income-credit-invalid': 'Credit could not be applied. Check the invoice, dates and available balances.'
+};
+
+const goodNotice = (notice?: string) => notice === 'saved' || notice === 'invoiced' || notice === 'paid'
+  || notice === 'voided' || notice === 'income-saved' || notice === 'income-paid' || notice === 'income-voided'
+  || notice === 'income-reconciled' || notice === 'income-credited' || notice === 'income-refunded' || notice === 'income-invoiced' || notice === 'supplier-substitution-recorded' || notice === 'milestone-plan-saved' || notice === 'milestone-invoice-saved' || notice === 'variation-order-linked';
 
 interface ProjectOption { id: string; title: string }
 interface SourcingOption { id: string; project_id: string; title: string; status: string }
@@ -683,8 +720,176 @@ function ExpensePanelDialog({ expense, peers, panel, owner, today, filters, proj
   </FinanceDialog>;
 }
 
+function IncomeRow({ row, projects, creditTargets, today }: {
+  row: Income; projects: Map<string, string>; creditTargets: Income[]; today: string;
+}) {
+  const projectName = row.project_id ? projects.get(row.project_id) : null;
+  const voided = Boolean(row.voided_at) || row.status === 'void';
+  const remaining = row.amount_pence - row.paid_pence;
+  const isCredit = row.kind === 'credit_note';
+  const creditNeedsReview = isCredit && row.paid_pence > row.credit_pence;
+  const overdue = !voided && !isCredit && remaining > 0 && row.due_on !== null && row.due_on < today;
+  const creditStatus = creditNeedsReview ? 'Review legacy entry' : remaining <= 0 ? 'Applied' : 'Available';
+  const movements = [...row.movements].sort((a, b) => a.effective_on.localeCompare(b.effective_on) || a.id.localeCompare(b.id));
+  const refundable = movements.filter((entry) => (entry.kind === 'payment' || entry.kind === 'reconciled_payment')
+    && entry.amount_pence > movements.reduce((total, candidate) =>
+      total + (candidate.reverses_id === entry.id ? candidate.amount_pence : 0), 0));
+  const tone = voided ? 'failed' : row.status === 'paid' ? 'done' : 'review';
+
+  return <li className={styles.row} data-voided={voided} id={`income-${row.id}`}>
+    <div className={styles.rowMain}>
+      <div className={styles.rowTop}>
+        <span className="status" data-status={tone}>{voided ? 'Void' : isCredit ? creditStatus : row.status === 'paid' && row.credit_pence > 0 ? 'Settled' : incomeStatuses[row.status]}</span>
+        <span className={styles.category}>{incomeKinds[row.kind]}</span>
+        {overdue && <span className="status" data-status="attention">Overdue</span>}
+      </div>
+      <div className={styles.headline}>
+        <h3>{row.customer}</h3>
+        <strong>{formatIncomePounds(row.amount_pence)}</strong>
+      </div>
+      <p className={styles.reference}>
+        {row.reference ?? 'No reference'} · issued {incomeDate(row.issued_on)}
+        {row.due_on ? ` · due ${incomeDate(row.due_on)}` : ''}
+      </p>
+      <p className={styles.meta}>
+        {row.project_id ? <Link href={`/projects/${row.project_id}`}>{projectName ?? 'Project'}</Link> : 'No project'}
+        {' · '}{isCredit ? 'Applied ' : 'Received '}{formatIncomePounds(isCredit ? row.credit_pence : incomeCash(row))}
+        {!isCredit && row.credit_pence > 0 && <> · Credit applied {formatIncomePounds(row.credit_pence)}</>}
+        {!voided && remaining > 0 && !creditNeedsReview && <> · {isCredit ? 'Available ' : 'Outstanding '}{formatIncomePounds(remaining)}</>}
+      </p>
+      {row.accepted_quote_version && <p className={styles.meta}>From quote v{row.accepted_quote_version}{row.accepted_milestone_sequence ? ` · milestone ${row.accepted_milestone_sequence}` : ''} · acceptance recorded for {incomeDate(row.accepted_on ?? null)}</p>}
+      {creditNeedsReview && !voided && <p className={styles.notes}>
+        This credit note has a historical settlement that needs review against the original paperwork.
+      </p>}
+      {movements.length > 0 && <details>
+        <summary>Payment, refund and credit history ({movements.length})</summary>
+        <ul>{movements.map((entry) => <li key={entry.id}>
+          {incomeDate(entry.effective_on)} · {entry.kind === 'credit' ? 'Credit applied' : entry.kind === 'refund' ? 'Refund' : 'Payment'} {formatIncomePounds(entry.amount_pence)}
+          {entry.evidence && <> · Evidence: {entry.evidence}</>}
+        </li>)}</ul>
+      </details>}
+      {row.notes && <p className={styles.notes}>{row.notes}</p>}
+      {voided && <p className={styles.links}>Voided {incomeDate(row.voided_at?.slice(0, 10) ?? null)}: {row.void_reason}</p>}
+    </div>
+
+    {!voided && <div className={styles.actions}>
+      {!isCredit && remaining > 0 && <form className={styles.actionForm} action={recordIncomePayment}>
+        <input type="hidden" name="income" value={row.id} />
+        <input type="hidden" name="version" value={row.version} />
+        <input type="hidden" name="project" value={row.project_id ?? ''} />
+        <label>Payment amount<input name="amount" inputMode="decimal" required maxLength={20}
+          defaultValue={(remaining / 100).toFixed(2)} /></label>
+        <label>Paid on<input name="paid_on" type="date" required defaultValue={today}
+          min={row.issued_on} max={today} /></label>
+        <label>Receipt reference<input name="evidence" required maxLength={160} placeholder="Provider or statement reference, not bank details" /></label>
+        <button className="button">Record payment</button>
+      </form>}
+
+      {refundable.length > 0 && <details className={styles.void}>
+        <summary>Record an actual refund</summary>
+        <form className={styles.actionForm} action={recordIncomeRefund}>
+          <input type="hidden" name="income" value={row.id} />
+          <input type="hidden" name="version" value={row.version} />
+          <input type="hidden" name="project" value={row.project_id ?? ''} />
+          <p>This records a refund already made elsewhere. It does not send money.</p>
+          <label>Original payment<select name="original" required defaultValue="">
+            <option value="" disabled>Choose the original payment</option>
+            {refundable.map((entry) => <option key={entry.id} value={entry.id}>
+              {incomeDate(entry.effective_on)} · {formatIncomePounds(entry.amount_pence)} {entry.evidence ?? ''}
+            </option>)}
+          </select></label>
+          <label>Refund amount<input name="amount" inputMode="decimal" required maxLength={20} /></label>
+          <label>Refund date<input name="paid_on" type="date" min={row.issued_on} max={today} required /></label>
+          <label>Refund reference<input name="evidence" required maxLength={160} /></label>
+          <button className="button secondary">Record refund</button>
+        </form>
+      </details>}
+
+      {row.undated_pence > 0 && <details className={styles.void}>
+        <summary>Reconcile {formatIncomePounds(row.undated_pence)} in undated payments</summary>
+        <form className={styles.actionForm} action={reconcileIncomePayment}>
+          <input type="hidden" name="income" value={row.id} />
+          <input type="hidden" name="version" value={row.version} />
+          <input type="hidden" name="project" value={row.project_id ?? ''} />
+          <p>Date one payment only when you have evidence. This does not record new money.</p>
+          <label>Amount<input name="amount" inputMode="decimal" required maxLength={20} /></label>
+          <label>Payment date<input name="paid_on" type="date" min={row.issued_on} max={today} required /></label>
+          <label>Evidence reference<input name="evidence" required maxLength={160} placeholder="Bank statement or receipt reference" /></label>
+          <button className="button secondary">Save evidence and date</button>
+        </form>
+      </details>}
+
+      {creditTargets.length > 0 && <form className={styles.actionForm} action={applyIncomeCredit}>
+        <input type="hidden" name="income" value={row.id} />
+        <input type="hidden" name="version" value={row.version} />
+        <input type="hidden" name="project" value={row.project_id ?? ''} />
+        <label>Invoice<select name="invoice" defaultValue="" required>
+          <option value="" disabled>Choose the invoice</option>
+          {creditTargets.map((invoice) => <option key={invoice.id} value={invoice.id}>
+            {invoice.reference ?? invoice.customer} · {incomeDate(invoice.issued_on)} · {formatIncomePounds(invoice.amount_pence - invoice.paid_pence)} outstanding
+          </option>)}
+        </select></label>
+        <label>Credit amount<input name="amount" inputMode="decimal" required maxLength={20} /></label>
+        <label>Applied on<input name="applied_on" type="date" min={row.issued_on} max={today} defaultValue={today} required /></label>
+        <button className="button secondary">Apply credit</button>
+      </form>}
+
+      {row.paid_pence === 0 && movements.length === 0 && <details className={styles.void}>
+        <summary>Void this row</summary>
+        <form className={styles.actionForm} action={voidIncome}>
+          <input type="hidden" name="income" value={row.id} />
+          <input type="hidden" name="version" value={row.version} />
+          <input type="hidden" name="project" value={row.project_id ?? ''} />
+          <label>Reason<input name="reason" required maxLength={500} placeholder="Raised in error" /></label>
+          <button className="button secondary">Void income</button>
+        </form>
+      </details>}
+    </div>}
+  </li>;
+}
+
+function IncomeForm({ projects, today, project }: {
+  projects: ProjectOption[]; today: string; project?: string;
+}) {
+  return <details className={styles.add} id="income-add">
+    <summary className={styles.addSummary}><Plus size={16} aria-hidden /> Add invoice, receipt or credit note</summary>
+    <form className={`stack ${styles.addForm}`} action={submitIncome}>
+      <div className="form-grid">
+        <label>Customer<input name="customer" required maxLength={160} placeholder="Customer or company" /></label>
+        <label>Project<select name="project" defaultValue={project ?? ''}>
+          <option value="">No project</option>
+          {projects.map((option) => <option value={option.id} key={option.id}>{option.title}</option>)}
+        </select></label>
+      </div>
+      <div className="form-grid">
+        <label>Kind<select name="kind" defaultValue="invoice">
+          {Object.entries(incomeKinds).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+        </select></label>
+        <label>Reference<input name="reference" maxLength={40} placeholder="INV-1042" /></label>
+      </div>
+      <div className="form-grid">
+        <label>Amount in pounds<input name="amount" inputMode="decimal" required maxLength={20}
+          placeholder="2400.00" /></label>
+        <label>Issued on<input name="issued_on" type="date" required defaultValue={today} max={today} /></label>
+      </div>
+      <div className="form-grid">
+        <label>Due on<input name="due_on" type="date" /></label>
+        <label>Notes<input name="notes" maxLength={500} placeholder="What the invoice covers" /></label>
+      </div>
+      <p className={styles.hint}>Record instalments against the invoice rather than adding a second receipt. Apply credit notes to their invoice; credits are not cash.</p>
+      <button className="button"><ReceiptText size={15} aria-hidden /> Save income</button>
+    </form>
+  </details>;
+}
+
 export interface FinanceViewProps {
   expenses: Expense[];
+  income: Income[];
+  incomeFigures: IncomeSummary | null;
+  margins: ProjectMargin[];
+  quotes?: { id: string; version: number; total_pence: number; sent_on: string; valid_until: string }[];
+  quotesUnavailable?: boolean;
+  incomeUnavailable?: boolean;
   projects: ProjectOption[];
   sourcing: SourcingOption[];
   decisions: DecisionOption[];
@@ -710,14 +915,16 @@ export interface FinanceViewProps {
 
 export function FinanceView({
   expenses, projects, sourcing, decisions, owner, today, from, to, project, evidence,
-  duplicateIds, summary, totals, totalKey, openExpense, peers, panel, add, notFound, notice, unavailable, linksUnavailable
+  duplicateIds, summary, totals, totalKey, openExpense, peers, panel, add, notFound, notice, unavailable, linksUnavailable,
+  income, incomeFigures, margins, quotes = [], quotesUnavailable, incomeUnavailable
 }: FinanceViewProps) {
   const router = useRouter();
   const filters: FinanceFilters = { from, to, project, evidence };
   const closeDialog = () => router.push(financeHref(filters, {}), { scroll: false });
   const duplicateSet = new Set(duplicateIds);
   const projectNames = new Map(projects.map((option) => [option.id, option.title]));
-  const banner = noticeCopy(notice, owner);
+  const banner = noticeCopy(notice, owner) ?? (notice && notices[notice]
+    ? { text: notices[notice], alert: !goodNotice(notice) } : null);
   const csvParams = new URLSearchParams({ from, to });
   if (project) csvParams.set('project', project);
   const csvHref = `/finance/export?${csvParams.toString()}`;
@@ -762,8 +969,8 @@ export function FinanceView({
   return <>
     <header className="page-heading">
       <div>
-        <p className="eyebrow">{owner ? 'Finance' : 'Expenses'}</p>
-        <h1>{owner ? 'Studio ledger' : 'Expenses'}<span className="period">.</span></h1>
+        <p className="eyebrow">Finance</p>
+        <h1>{owner ? 'Studio ledger' : 'Expenses'}<span className="period" aria-hidden="true" /></h1>
         <p>{owner
           ? 'See what is committed, invoiced and paid across every project.'
           : 'Submit a receipt or a commitment. You see only the expenses you submitted; the studio owner sees the full ledger.'}</p>
@@ -779,6 +986,7 @@ export function FinanceView({
         </Link>}
       </div>
     </header>
+    <SectionTabs section="money" active="finance" owner={owner} />
 
     {unavailable
       ? <p className="notice" role="alert">
@@ -876,6 +1084,100 @@ export function FinanceView({
           dialog keeps this range and scroll position. Voided rows stay visible for the audit trail.
         </p>}
       </>}
+
+    {owner && incomeUnavailable && <p className="notice" role="alert">
+      Income could not be loaded, so income totals, invoices and margins are hidden. Refresh to try again.
+    </p>}
+
+    {owner && !incomeUnavailable && <>
+    {owner && incomeFigures && <section className={styles.summary} aria-label="Income totals">
+      <div className={styles.metric}>
+        <span>Invoiced</span>
+        <strong>{formatIncomePounds(incomeFigures.invoicedPence)}</strong>
+        <small>{formatIncomePounds(incomeFigures.creditsIssuedPence)} in credit notes issued separately</small>
+      </div>
+      <div className={styles.metric} data-tone="done">
+        <span>Net cash received</span>
+        <strong>{formatIncomePounds(incomeFigures.receivedPence)}</strong>
+        <small>Recorded cash receipts less refunds in this period</small>
+      </div>
+      <div className={styles.metric} data-tone="review">
+        <span>Outstanding</span>
+        <strong>{formatIncomePounds(incomeFigures.outstandingPence)}</strong>
+        <small>{incomeFigures.openCount} open {incomeFigures.openCount === 1 ? 'row' : 'rows'} · {formatIncomePounds(incomeFigures.creditsAppliedPence)} credit applied this period</small>
+      </div>
+      <div className={styles.metric} data-tone={incomeFigures.overdueCount ? 'review' : 'done'}>
+        <span>Overdue</span>
+        <strong>{incomeFigures.overdueCount}</strong>
+        <small>Past the due date</small>
+      </div>
+    </section>}
+
+    {owner && <section className="panel">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Income</p><h2>What customers owe</h2></div>
+        <ReceiptText size={18} aria-hidden />
+      </div>
+      <IncomeForm projects={projects} today={today} project={project} />
+      {project && quotesUnavailable && <p role="alert">Quote versions could not be loaded.</p>}
+      {project && quotes.length > 0 && <details className={styles.add}>
+        <summary>Record invoice from an accepted quote</summary>
+        <form className={styles.actionForm} action={invoiceAcceptedQuote}>
+          <input type="hidden" name="project" value={project} />
+          <p>Check the accepted terms and version. This records an invoice today, visible to authorised contacts for this project. It does not send it or charge the client.</p>
+          <label>Accepted quote<select name="quote" required defaultValue="">
+            <option value="" disabled>Select the exact version</option>
+            {quotes.map((q) => <option key={q.id} value={q.id}>v{q.version} · {formatIncomePounds(q.total_pence)} · valid to {incomeDate(q.valid_until)}</option>)}
+          </select></label>
+          <label>Client acceptance date<input type="date" name="accepted_on" max={today} required /></label>
+          <label>Acceptance evidence<input name="evidence" maxLength={160} required placeholder="For example, signed document reference" /></label>
+          <label>Invoice reference<input name="reference" maxLength={40} required /></label>
+          <label>Payment due<input type="date" name="due_on" min={today} /></label>
+          <button className="button secondary">Record invoice</button>
+        </form>
+      </details>}
+      <p className={styles.summaryNote}>
+        Invoiced and received follow the selected period. Outstanding includes charges from any date and deducts applied credits.
+        {incomeFigures && incomeFigures.undatedPence > 0 && <> {formatIncomePounds(incomeFigures.undatedPence)} in historical receipts still need dates.
+          They count towards all-time cash but not any period until reconciled.</>}
+      </p>
+    </section>}
+
+    {owner && <section className="panel" id="income">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Income</p><h2>Invoices, receipts and credits</h2></div>
+        <span className="status">{income.length} {income.length === 1 ? 'row' : 'rows'}</span>
+      </div>
+      {income.length === 0
+        ? <div className="empty">
+          <h2>No income in this view.</h2>
+          <p>Add the first invoice above, or clear the project filter.</p>
+        </div>
+        : <ul className={styles.ledger}>
+          {income.map((row) => <IncomeRow key={row.id} row={row} projects={projectNames} today={today}
+            creditTargets={row.kind === 'credit_note' ? income.filter((invoice) => canApplyCredit(row, invoice)) : []} />)}
+        </ul>}
+    </section>}
+
+    {owner && project && margins.length > 0 && <section className="panel" aria-label="Project margin">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Project margin</p><h2>{projectNames.get(project) ?? 'Project'}</h2></div>
+      </div>
+      <ul className={styles.ledger}>
+        {margins.map((row) => <li className={styles.row} key={row.projectId}>
+          <div className={styles.rowMain}>
+            <div className={styles.headline}>
+              <h3>All-time cash received minus paid spend</h3>
+              <strong>{formatIncomePounds(row.marginPence)}</strong>
+            </div>
+            <p className={styles.meta}>
+              Received {formatIncomePounds(row.receivedPence)} · Paid spend {formatIncomePounds(row.spentPence)}
+            </p>
+          </div>
+        </li>)}
+      </ul>
+    </section>}
+    </>}
     {dialog}
   </>;
 }

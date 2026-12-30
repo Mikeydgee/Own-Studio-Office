@@ -25,7 +25,8 @@ export const questionNotices: Record<string, { text: string; alert?: boolean }> 
     text: 'Asked Iris to draft a Knowledge document for this gap. It will wait for your review in Knowledge.'
   },
   invalid: {
-    text: 'Check the question, the answer and the email subject. Public wording cannot contain an email address.'
+    text: 'Check the question, the answer and the email subject. Public wording cannot contain an email address.',
+    alert: true
   },
   failed: {
     text: 'That change could not be saved. Refresh and try again.',

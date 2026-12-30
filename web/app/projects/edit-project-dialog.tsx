@@ -3,7 +3,7 @@
 import { useActionState } from 'react';
 import { Pencil } from 'lucide-react';
 import {
-  fields, isDateField, isListField, projectTypes, stages, type Field, type Project, type ProjectPanelState
+  fields, isDateField, isListField, projectTypes, type Field, type Project, type ProjectPanelState
 } from '../../lib/project';
 import { saveProject, type EditProjectState } from './actions';
 import { ProjectDialog } from './dialog';
@@ -37,9 +37,7 @@ function EditForm({ project, onCancel }: { project: Project; onCancel: () => voi
       <label>Status<select name="status" defaultValue={text('status', project.status)}>
         <option value="active">Active</option><option value="paused">Paused</option>
       </select></label>
-      <label>Current stage<select name="current_stage" defaultValue={text('current_stage', String(project.current_stage))}>
-        {stages.map(([title], index) => <option value={index} key={title}>{index + 1} · {title}</option>)}
-      </select></label>
+      <input type="hidden" name="current_stage" value={project.current_stage} />
       <label>Progress (%)<input name="progress" type="number" min={0} max={100} defaultValue={text('progress', String(project.progress))} required /></label>
       <label>Open snags<input name="open_snags" type="number" min={0} max={10000} defaultValue={text('open_snags', project.open_snags === null ? '' : String(project.open_snags))} placeholder="Not confirmed" /></label>
     </div>
@@ -70,7 +68,7 @@ export function EditProjectDialog({ project, initialPanel }: {
       <Pencil size={14} aria-hidden /> Edit project
     </button>
     {open?.panel === 'project-edit' && <ProjectDialog titleId="edit-project-dialog-title" eyebrow="Project details" title="Edit project details" wide
-      meta={<span>Stages, progress, snags and confirmed facts. Saving keeps existing decisions and updates the overview.</span>} onClose={close}>
+      meta={<span>Progress, snags and confirmed facts. Stages follow the project workflow. Saving keeps existing decisions and updates the overview.</span>} onClose={close}>
       <EditForm project={project} onCancel={close} />
     </ProjectDialog>}
   </>;

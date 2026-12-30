@@ -1,13 +1,25 @@
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, CircleAlert, Clock3, Info } from 'lucide-react';
+import { SectionTabs } from '../../daybook/SectionTabs';
 import { requireMember } from '../../../lib/access';
+import { featureVisible } from '../../../lib/rollout/flags';
 import { projectPanelHref, showProjectDate } from '../../../lib/project';
 import { decisionGuidance, decisionKinds, decisionSummary } from '../../../lib/project-decisions';
 import { londonTime } from '../../../lib/studio-time';
 import { Shell } from '../../shell';
 import styles from '../projects.module.css';
+import { confirmScopeSignalFromRegister } from './actions';
 
 export const dynamic = 'force-dynamic';
+
+const scopeNotices: Record<string, string> = {
+  'scope-confirmed': 'Scope classification and hold confirmed by John.',
+  denied: 'Only John can confirm a scope hold.',
+  disabled: 'F14 is not enabled for this user.',
+  invalid: 'Check the scope signal fields.',
+  failed: 'The scope signal could not be saved.'
+};
+const scopeAlertNotices = new Set(['disabled', 'denied', 'invalid', 'failed']);
 const pageSize = 30;
 
 type Row = {
@@ -32,12 +44,12 @@ const filters: { key: Filter; label: string }[] = [
 ];
 
 export default async function DecisionsPage({ searchParams }: {
-  searchParams: Promise<{ page?: string; filter?: string }>
+  searchParams: Promise<{ page?: string; filter?: string; notice?: string }>
 }) {
-  const { db, owner } = await requireMember();
-  const params = await searchParams;
-  const number = params.page && /^\d{1,6}$/.test(params.page) ? Number(params.page) : 0;
-  const filter: Filter = params.filter === 'blocking' || params.filter === 'overdue' ? params.filter : 'all';
+  const { db, owner, uid, aal } = await requireMember();
+  const { page, filter: rawFilter, notice } = await searchParams;
+  const number = page && /^\d{1,6}$/.test(page) ? Number(page) : 0;
+  const filter: Filter = rawFilter === 'blocking' || rawFilter === 'overdue' ? rawFilter : 'all';
   const today = londonTime().date;
   const { data, error } = await db.from('studio_project_decisions')
     .select('id,title,kind,needed_by,blocks_work,cost_impact_pence,programme_days,status,project_id,project:studio_projects!inner(title)')
@@ -60,15 +72,25 @@ export default async function DecisionsPage({ searchParams }: {
     const search = query.toString();
     return `/projects/decisions${search ? `?${search}` : ''}`;
   };
+  const scopeEnabled = featureVisible('F14', { uid, role: owner ? 'owner' : 'staff', owner, enabled: true, aal }, process.env);
+  const scopeResult = scopeEnabled ? await db.from('studio_scope_signal')
+    .select('id,project_id,source_ref,disposition,proposed_delta,hold_work,estimated_impact_pence,revision,created_at')
+    .order('created_at', { ascending: false }).limit(50) : null;
+  const scopeSignals = (scopeResult?.data ?? []) as Record<string, unknown>[];
+  const scopeProjectIds = [...new Set(scopeSignals.map((signal) => String(signal.project_id)).filter(Boolean))];
+  const scopeProjectsResult = scopeProjectIds.length
+    ? await db.from('studio_projects').select('id,title').in('id', scopeProjectIds) : null;
+  const scopeProjects = new Map(((scopeProjectsResult?.data ?? []) as { id: string; title: string }[]).map((project) => [project.id, project.title]));
 
   return <Shell active="projects" owner={owner}>
     <header className="page-heading">
       <div>
         <Link className="text-link project-return" href="/projects"><ArrowLeft size={15} aria-hidden /> Projects</Link>
-        <h1>Open decisions<span className="period">.</span></h1>
+        <h1>Open decisions<span className="period" aria-hidden="true">.</span></h1>
         <p>Design choices and scope changes still awaiting an outcome. Blockers come first.</p>
       </div>
     </header>
+    <SectionTabs section="projects" active="decisions" owner={owner} />
 
     <section className="panel" aria-label="Open decisions across projects">
       <div className="panel-heading">
@@ -141,5 +163,33 @@ export default async function DecisionsPage({ searchParams }: {
           {filter !== 'all' && <Link className="text-link" href="/projects/decisions">Show all open decisions</Link>}
         </div>}
     </section>
+
+    {scopeEnabled && <section className="panel" aria-label="Scope signals">
+      <div className="panel-heading"><h2>Scope signals</h2><span className="status">{scopeSignals.length}</span></div>
+      {notice && scopeNotices[notice] && <p className="notice" role={scopeAlertNotices.has(notice) ? 'alert' : 'status'}>{scopeNotices[notice]}</p>}
+      {scopeResult?.error ? <p role="alert">Scope signals are unavailable.</p> : null}
+      {scopeSignals.length === 0 ? <p className="empty">No scope signals are recorded.</p>
+        : <ul className="enquiry-list">{scopeSignals.map((signal) => <li key={String(signal.id)}>
+          <div className="enquiry-row">
+            <div><small>{String(signal.disposition)} · v{String(signal.revision ?? 1)}</small><strong>{String(signal.source_ref)}</strong></div>
+            <div><small>Project</small><strong>{scopeProjects.get(String(signal.project_id)) ?? String(signal.project_id).slice(0, 8)}</strong></div>
+            <div><small>Hold work</small><strong>{signal.hold_work ? 'Yes' : 'No'}</strong></div>
+            <div><small>Impact</small><strong>{signal.estimated_impact_pence === null || signal.estimated_impact_pence === undefined ? '—' : `£${(Number(signal.estimated_impact_pence) / 100).toFixed(2)}`}</strong></div>
+          </div>
+          {owner && <form className="stack" action={confirmScopeSignalFromRegister}>
+            <input type="hidden" name="signal" value={String(signal.id)} />
+            <div className="form-grid">
+              <label>Classification<select name="disposition" defaultValue={String(signal.disposition)}>
+                <option value="in_scope">In scope</option><option value="possible_extra">Possible extra</option>
+                <option value="unclear">Unclear</option><option value="dismissed">Dismissed</option>
+                <option value="scope_change">Scope change</option><option value="non_chargeable">Non-chargeable</option>
+              </select></label>
+              <label className="checkbox"><input type="checkbox" name="hold_work" value="yes" defaultChecked={Boolean(signal.hold_work)} /> Hold work</label>
+            </div>
+            <button className="button secondary">Confirm classification</button>
+          </form>}
+          <Link className="text-link" href={`/projects/${String(signal.project_id)}#scope`}>Open project scope</Link>
+        </li>)}</ul>}
+    </section>}
   </Shell>;
 }

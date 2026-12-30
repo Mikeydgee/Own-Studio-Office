@@ -20,6 +20,8 @@ type DrawingIssue = {
   issued_on: string;
   email_subject: string | null;
   voided_at: string | null;
+  issue_purpose?: 'general' | 'concept' | 'construction';
+  survey_room?: string | null;
 };
 
 const notices = {
@@ -27,20 +29,28 @@ const notices = {
   voided: 'Drawing issue marked as recorded in error. Staff can record the corrected revision.',
   duplicate: 'This revision is already recorded for that drawing. An owner can mark an incorrect entry before you record it again.',
   invalid: 'Enter a drawing reference, revision and a date on or before today.',
-  failed: 'The drawing issue could not be saved. Refresh the project and try again.'
+  failed: 'The drawing issue could not be saved. Refresh the project and try again.',
+  'survey-required': 'Construction issue was not recorded. Name its surveyed room, check the measurements for that room and resolve any blocking assumptions first.'
 };
 
 function RecordForm({ project, today, onCancel }: { project: string; today: string; onCancel: () => void }) {
   const [state, action, pending] = useActionState(recordDrawingIssue, {} as DrawingIssueState);
   const entered = state.values;
+  const purpose = entered?.issue_purpose ?? 'general';
   return <form action={action} className="stack">
-    <p className="prose">Log the revision after you email the DWG to the client. Decisions can then point to the exact issue.</p>
+    <p className="prose">Log the revision after you email the DWG. Before sending anything for construction, check the <Link href={`/projects/${project}/operations#survey`}>project survey</Link>. This log never sends a file.</p>
     <input type="hidden" name="project" value={project} />
     <label>Drawing reference or DWG filename<input name="drawing_ref" maxLength={120} defaultValue={entered?.drawing_ref ?? ''} required autoFocus /></label>
     <div className="form-grid">
       <label>Revision<input name="revision" maxLength={32} defaultValue={entered?.revision ?? ''} required /></label>
       <label>Date emailed<input name="issued_on" type="date" defaultValue={entered?.issued_on ?? today} max={today} required /></label>
     </div>
+    <label>Issue purpose<select name="issue_purpose" defaultValue={purpose}>
+      <option value="general">General record</option><option value="concept">Concept only</option>
+      <option value="construction">For construction</option>
+    </select></label>
+    <label>Survey room (construction only)<input name="survey_room" maxLength={80} defaultValue={entered?.survey_room ?? ''} placeholder="Use the room name in the survey record" /></label>
+    <label className="checkbox"><input type="checkbox" name="survey_checked" value="yes" defaultChecked={entered?.survey_checked === true} /> For construction: I checked this drawing against the required survey measurements for the named room.</label>
     <label>Email subject (optional)<input name="email_subject" maxLength={180} defaultValue={entered?.email_subject ?? ''} /></label>
     {state.error && <p className="notice" role="alert">{state.error}</p>}
     <div className={styles.formActions}>
@@ -84,6 +94,8 @@ export function DrawingIssues({ project, issues, owner, notice, page, initialPan
             </div>
             <p className={styles.metaLine}>
               <time dateTime={issue.issued_on}>{issue.voided_at ? 'Entered date' : 'Emailed'} {showProjectDate(issue.issued_on)}</time>
+              {issue.issue_purpose === 'concept' && <span>Concept only</span>}
+              {issue.issue_purpose === 'construction' && <span>Construction · {issue.survey_room} · survey evidence retained</span>}
               {issue.email_subject && <span>Subject: {issue.email_subject}</span>}
             </p>
             {!issue.voided_at && <div className={styles.cardActions}>
@@ -92,8 +104,8 @@ export function DrawingIssues({ project, issues, owner, notice, page, initialPan
             </div>}
           </li>)}
         </ul> : <div className={styles.empty}>
-          <p>No drawing issues recorded yet. After emailing a DWG to the client, record the reference, revision and sent date.</p>
-          <button type="button" className="button" onClick={() => openPanel('drawing-new', { hash: 'drawing-issues' })}><Plus size={15} aria-hidden /> Record the first issue</button>
+          <p>{page ? 'There are no drawing issues on this page.' : 'No drawing issues recorded yet. After emailing a DWG to the client, record the reference, revision and sent date.'}</p>
+          {page === 0 && <button type="button" className="button" onClick={() => openPanel('drawing-new', { hash: 'drawing-issues' })}><Plus size={15} aria-hidden /> Record the first issue</button>}
         </div>}
       {issues !== null && (page > 0 || issues.length > drawingPageSize) && <nav className="project-buttons" aria-label="Drawing issue pages">
         {page > 0 && <Link className="text-link" href={pageUrl(page - 1)}>Newer issues</Link>}

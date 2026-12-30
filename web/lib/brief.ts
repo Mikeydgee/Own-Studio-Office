@@ -11,6 +11,7 @@ import {
 import { siteChecks } from './site-suggestions.ts';
 import { team, type EnquirySummary } from './studio.ts';
 import type { Followup, FollowupMessageStatus } from './followups.ts';
+import { emptyWaiting, readWaitingCounts } from './waiting.ts';
 
 export interface BriefWindow {
   from: string;
@@ -198,6 +199,19 @@ export function weekWindow(today = londonToday()): BriefWindow {
 
 export const isLondonMonday = (today = londonToday()) => asDate(today).getUTCDay() === 1;
 
+/** One limit and one stage list for the open pipeline, used by Today and the brief. */
+export const pipelineLimit = 300;
+export const openPipelineStages: OpportunityStage[] = ['new', 'scoping', 'proposal'];
+
+/**
+ * The week bounds both screens filter by. The start is the first second of a
+ * London calendar day, so a clock change cannot move it by an hour.
+ */
+export function weekWindowIso(today = londonToday()) {
+  const window = weekWindow(today);
+  return { window, fromIso: `${window.from}T00:00:00Z` };
+}
+
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 export function briefFocus(counts: {
@@ -363,8 +377,7 @@ function enquiryStatusLabel(status: string | null | undefined) {
 export async function loadWeeklyBrief(
   db: SupabaseClient, today = londonToday(), options: BriefLoadOptions = {}
 ): Promise<WeeklyBrief> {
-  const window = weekWindow(today);
-  const fromIso = `${window.from}T00:00:00Z`;
+  const { window, fromIso } = weekWindowIso(today);
   const feedConfigured = options.feedConfigured ?? Boolean(process.env.OWN_SOURCE_DATABASE_URL?.trim());
 
   let feed: EnquirySummary[] = [];
@@ -382,12 +395,16 @@ export async function loadWeeklyBrief(
     }
   }
 
+  const canReadWaitingCounts = typeof (db as { rpc?: unknown }).rpc === 'function';
   const [
-    questionsWaiting, questionsAnswered, questionsEmailed,
+    waitingCounts, questionsWaiting, questionsAnswered, questionsEmailed,
     followupsDue, followupsContacted, followupsAhead,
-    pipeline, opportunities, campaigns, siteIdeas,
+    pipeline, openOpportunities, outcomeOpportunities, campaigns, siteIdeas,
     completed, emailsSent
   ] = await Promise.all([
+    canReadWaitingCounts
+      ? readWaitingCounts(db)
+      : Promise.resolve({ counts: emptyWaiting, error: false }),
     db.from('studio_questions').select(questionSelect)
       .eq('status', 'waiting').order('created_at', { ascending: true }).limit(200),
     db.from('studio_questions').select(questionSelect)
@@ -407,8 +424,13 @@ export async function loadWeeklyBrief(
       .order('due_on', { ascending: true }).limit(300),
     db.from('studio_enquiries').select('enquiry_id,status').limit(1000),
     db.from('studio_opportunities')
-      .select('id,name,channel,stage,value_pence,contact_name,next_on,next_step,lesson,outcome_on,updated_at')
-      .order('updated_at', { ascending: false }).limit(300),
+      .select('id,name,channel,stage,value_pence,next_on,next_step,lesson,outcome_on,updated_at')
+      .in('stage', openPipelineStages)
+      .order('updated_at', { ascending: false }).limit(pipelineLimit),
+    db.from('studio_opportunities')
+      .select('id,name,channel,stage,value_pence,next_on,next_step,lesson,outcome_on,updated_at')
+      .in('stage', ['won', 'lost']).gte('outcome_on', window.from).lte('outcome_on', window.to)
+      .order('updated_at', { ascending: false }).limit(pipelineLimit),
     db.from('studio_campaigns').select('id,name,goal,channel,status,starts_on,ends_on')
       .eq('status', 'live').order('starts_on', { ascending: true }).limit(100),
     db.from('studio_site_suggestions').select('code,evidence,state,last_seen_at')
@@ -422,21 +444,23 @@ export async function loadWeeklyBrief(
       .order('sent_at', { ascending: false }).limit(200)
   ]);
 
-  const keyed: [BriefDataKey, { error: unknown }][] = [
-    ['questionsWaiting', questionsWaiting],
-    ['questionsAnswered', questionsAnswered],
-    ['questionsEmailed', questionsEmailed],
-    ['followupsDue', followupsDue],
-    ['followupsContacted', followupsContacted],
-    ['followupsAhead', followupsAhead],
-    ['pipeline', pipeline],
-    ['opportunities', opportunities],
-    ['campaigns', campaigns],
-    ['siteIdeas', siteIdeas],
-    ['completed', completed],
-    ['emailsSent', emailsSent]
+  const waitingCountsFailed = canReadWaitingCounts && waitingCounts.error;
+  const opportunityFailed = Boolean(openOpportunities.error || outcomeOpportunities.error);
+  const keyed: [BriefDataKey, boolean][] = [
+    ['questionsWaiting', waitingCountsFailed || Boolean(questionsWaiting.error)],
+    ['questionsAnswered', Boolean(questionsAnswered.error)],
+    ['questionsEmailed', Boolean(questionsEmailed.error)],
+    ['followupsDue', waitingCountsFailed || Boolean(followupsDue.error)],
+    ['followupsContacted', Boolean(followupsContacted.error)],
+    ['followupsAhead', Boolean(followupsAhead.error)],
+    ['pipeline', Boolean(pipeline.error)],
+    ['opportunities', opportunityFailed],
+    ['campaigns', Boolean(campaigns.error)],
+    ['siteIdeas', Boolean(siteIdeas.error)],
+    ['completed', Boolean(completed.error)],
+    ['emailsSent', Boolean(emailsSent.error)]
   ];
-  const unavailableKeys = keyed.filter(([, result]) => Boolean(result.error)).map(([key]) => key);
+  const unavailableKeys = [...new Set(keyed.filter(([, failed]) => failed).map(([key]) => key))];
   const unavailable = unavailableKeys.length > 0;
 
   // Enquiries: the website feed tells us what arrived; the pipeline table tells
@@ -479,22 +503,23 @@ export async function loadWeeklyBrief(
   const followupsAheadList = ((followupsAhead.data ?? []) as Followup[]).map(toFollowup)
     .sort((a, b) => a.due_on.localeCompare(b.due_on));
 
-  const rows = (opportunities.data ?? []) as Opportunity[];
-  const won: BriefWin[] = rows.filter((row) => row.stage === 'won' && row.outcome_on
+  const openRows = (openOpportunities.data ?? []) as Opportunity[];
+  const outcomeRows = (outcomeOpportunities.data ?? []) as Opportunity[];
+  const won: BriefWin[] = outcomeRows.filter((row) => row.stage === 'won' && row.outcome_on
     && row.outcome_on >= window.from && row.outcome_on <= window.to)
     .sort((a, b) => (b.outcome_on ?? '').localeCompare(a.outcome_on ?? ''))
     .map((row) => ({
       id: row.id, name: row.name, valuePence: row.value_pence ?? 0,
       channel: row.channel, lesson: row.lesson
     }));
-  const lost: BriefMiss[] = rows.filter((row) => row.stage === 'lost' && row.outcome_on
+  const lost: BriefMiss[] = outcomeRows.filter((row) => row.stage === 'lost' && row.outcome_on
     && row.outcome_on >= window.from && row.outcome_on <= window.to)
     .sort((a, b) => (b.outcome_on ?? '').localeCompare(a.outcome_on ?? ''))
     .map((row) => ({
       id: row.id, name: row.name, valuePence: row.value_pence ?? 0,
       channel: row.channel, lesson: row.lesson
     }));
-  const openLeadsList: BriefOpenLead[] = rows.filter((row) => isOpenStage(row.stage))
+  const openLeadsList: BriefOpenLead[] = openRows.filter((row) => isOpenStage(row.stage))
     .map((row) => ({
       id: row.id, name: row.name, stage: row.stage, channel: row.channel,
       valuePence: row.value_pence ?? null, next_on: row.next_on,
@@ -536,9 +561,14 @@ export async function loadWeeklyBrief(
     followup_id: row.followup_id ?? null, quote_document_id: row.quote_document_id ?? null
   })).sort((a, b) => (b.sent_at ?? '').localeCompare(a.sent_at ?? ''));
 
+  const waiting = waitingCounts.counts;
+  const questionsWaitingCount = canReadWaitingCounts && !waitingCounts.error
+    ? waiting.questions : waitingQuestions.length;
+  const followupsDueCount = canReadWaitingCounts && !waitingCounts.error
+    ? waiting.followups : dueFollowups.length;
   const focus = briefFocus({
-    questionsWaiting: waitingQuestions.length,
-    followupsDue: dueFollowups.length,
+    questionsWaiting: questionsWaitingCount,
+    followupsDue: followupsDueCount,
     enquiries: waitingEnquiries.length,
     lost: lost.length
   });
@@ -549,13 +579,13 @@ export async function loadWeeklyBrief(
     enquiriesWaiting: waitingEnquiries.length,
     waitingEnquiries,
     newEnquiries,
-    questionsWaiting: waitingQuestions.length,
+    questionsWaiting: questionsWaitingCount,
     questionsAnswered: answeredQuestions.length,
     questionsEmailed: emailedQuestions.length,
     waitingQuestions,
     answeredQuestions,
     emailedQuestions,
-    followupsDue: dueFollowups.length,
+    followupsDue: followupsDueCount,
     followupsContacted: contactedFollowups.length,
     followupsAhead: followupsAheadList.length,
     dueFollowups,
@@ -589,7 +619,7 @@ export async function loadWeeklyBrief(
  * The Monday owner email. It queues one notice for this week. The existing
  * notification worker sends it, so there is no second sending path.
  */
-export async function queueWeeklyBriefEmail(today = londonToday()) {
+export async function queueWeeklyBriefEmail(today = londonToday(), strict = false) {
   try {
     if (!isLondonMonday(today)) return false;
     const [{ systemClient }, { workerConfigured }] = await Promise.all([
@@ -599,14 +629,16 @@ export async function queueWeeklyBriefEmail(today = londonToday()) {
     if (!workerConfigured()) return false;
     const db = systemClient();
     const brief = await loadWeeklyBrief(db, today);
-    if (brief.unavailable) return false;
+    if (brief.unavailable) throw new Error('Weekly briefing reads unavailable');
     const { error } = await db.from('studio_notifications').insert({
       event_key: `brief:${brief.window.weekStart}`,
       kind: 'weekly_brief',
       payload: briefPayload(brief)
     });
+    if (error && error.code !== '23505') throw new Error('Weekly briefing could not be queued');
     return !error;
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return false;
   }
 }

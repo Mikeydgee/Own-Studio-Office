@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 380 380" role="img" aria-labelledby="own-title">
+<title id="own-title">Loading OWN Studio Desk</title>
+<style>
+.plan{opacity:.9}
+@media (prefers-reduced-motion: no-preference){
+.draft{animation:own-draft 1.6s cubic-bezier(.65,0,.25,1) -0.8s infinite}
+@keyframes own-draft{0%{stroke-dashoffset:114;animation-timing-function:cubic-bezier(0.22,0.78,0.24,1)}23%{stroke-dashoffset:0}50%{stroke-dashoffset:0}73%{stroke-dashoffset:-345}74%{stroke-dashoffset:345}93%{stroke-dashoffset:135}100%{stroke-dashoffset:114}}
+.plan{animation:own-plan 1.6s cubic-bezier(.65,0,.25,1) -0.8s infinite}
+@keyframes own-plan{0%{opacity:0.68}16%{opacity:0.9}50%{opacity:0.9}71%{opacity:0}74%{opacity:0}91%{opacity:0.65}100%{opacity:0.68}}
+.draw{animation:own-draw 1.6s cubic-bezier(.65,0,.25,1) -0.8s infinite}
+@keyframes own-draw{0%{stroke-dashoffset:580}32%{stroke-dashoffset:120}38%{stroke-dashoffset:120}49%{stroke-dashoffset:0}61%{stroke-dashoffset:0}100%{stroke-dashoffset:-580}}
+.ink{animation:own-ink 1.6s cubic-bezier(.65,0,.25,1) -0.8s infinite}
+@keyframes own-ink{0%{opacity:0}1%{opacity:0}6%{opacity:1}92%{opacity:1}98%{opacity:0}100%{opacity:0}}
+.pulse{animation:own-pulse 1.6s cubic-bezier(.65,0,.25,1) -0.8s infinite}
+@keyframes own-pulse{0%{transform:scale(1)}13.5%{transform:scale(1.23)}31.5%{transform:scale(1)}65%{transform:scale(1)}78.5%{transform:scale(0.79)}92%{transform:scale(1)}100%{transform:scale(1)}}
+.turn{animation:own-turn 1.6s cubic-bezier(.65,0,.25,1) -0.8s infinite}
+@keyframes own-turn{0%{transform:rotate(0deg)}31.5%{transform:rotate(90deg)}65%{transform:rotate(90deg)}92%{transform:rotate(180deg)}100%{transform:rotate(180deg)}}
+}
+</style>
+
+<g transform="translate(190 190)">
+<g class="plan"><path d="M-172 -118.5H172M-172 118.5H172M-118.5 -172V172M118.5 -172V172" fill="none" stroke="#c08a5e" stroke-width="3.6" stroke-dasharray="345 350" class="draft"/></g>
+<g class="ink"><g transform="rotate(34.2)"><circle r="90.35" fill="none" stroke="white" stroke-width="56.1" stroke-dasharray="580 590" class="draw"/></g></g>
+<g class="turn"><g class="pulse"><rect x="-27" y="-27" width="54" height="54" fill="#9c5e30"/></g></g>
+</g>
+</svg>

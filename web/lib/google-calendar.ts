@@ -5,6 +5,7 @@ import { googleConnectorUid, studioCalendarId } from './integration-settings.ts'
 import { isEnquiryId, studioDate } from './studio.ts';
 
 const scope = 'https://www.googleapis.com/auth/calendar.events.owned.readonly';
+export const googleCalendarFreeBusyScope = 'https://www.googleapis.com/auth/calendar.events.freebusy';
 const displayLimit = 8;
 
 export function googleCalendarConfig() {
@@ -23,7 +24,7 @@ function readScope(config: CalendarConnection): ConnectTokenParams {
 }
 
 export async function authorizeGoogleCalendar(config: CalendarConnection) {
-  const { url } = await startAuthorization(config.connector, readScope(config), {
+  const { url } = await startAuthorization(config.connector, { ...readScope(config), scopes: [scope, googleCalendarFreeBusyScope] }, {
     callbackUrl: config.callbackUrl, expiresInMs: 15 * 60_000
   });
   const consent = new URL(url);

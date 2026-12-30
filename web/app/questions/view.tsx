@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { SectionTabs } from '../daybook/SectionTabs';
 import {
   ArrowRight, BookOpen, Check, CircleHelp, ExternalLink, Globe2, Inbox, Mail, MailCheck,
   MessageCircle, Plus, Send, ShieldAlert, ShieldCheck, Sparkles
@@ -49,10 +50,10 @@ function replyTone(status: string) {
   return 'muted';
 }
 
-export function QuestionsView({ questions, drafts, today, notice, origin, unavailable, knowledgeUnavailable, openQuestion, addOpen }: {
+export function QuestionsView({ questions, drafts, today, notice, origin, unavailable, knowledgeUnavailable, openQuestion, addOpen, owner = false }: {
   questions: StudioQuestion[]; drafts: Record<string, AnswerDraft>; today: string; notice?: string;
   origin: 'questions' | 'preview'; unavailable?: boolean; knowledgeUnavailable?: boolean;
-  openQuestion?: string; addOpen?: boolean;
+  openQuestion?: string; addOpen?: boolean; owner?: boolean;
 }) {
   const preview = origin === 'preview';
   const [openId, setOpenId] = useState<string | null>(openQuestion ?? null);
@@ -121,7 +122,7 @@ export function QuestionsView({ questions, drafts, today, notice, origin, unavai
     <header className="page-heading questions-heading">
       <div>
         <p className="eyebrow">Owner only · Customer care</p>
-        <h1>Questions<span className="period">.</span></h1>
+        <h1>Questions<span className="period" aria-hidden="true" /></h1>
         <p>Every question a customer has asked, in one place. Suggested replies use only approved Knowledge and earlier approved answers. You check the wording and privacy, then publish. When the customer left an email address, the exact same answer goes into the approved email queue.</p>
       </div>
       <div className={`project-buttons ${styles.headActions}`}>
@@ -133,6 +134,7 @@ export function QuestionsView({ questions, drafts, today, notice, origin, unavai
         </button>
       </div>
     </header>
+    {origin !== 'preview' && <SectionTabs section="clients" active="questions" owner={owner} />}
 
     <QuestionNotice notice={notice} sample={preview} />
     {unavailable && <p role="alert" className={`notice ${styles.notice}`}>

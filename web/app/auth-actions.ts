@@ -1,16 +1,32 @@
 'use server';
 
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../lib/access';
+import { clientAddress, takeAuthAttempt, turnstileConfigured, verifyTurnstile } from '../lib/auth-throttle';
 import { studioAuthConfigured } from '../lib/config';
 import { isEmail } from '../lib/studio';
 import { sessionClient } from '../lib/supabase';
+
+async function guard(action: 'emailRequest' | 'emailVerify', form: FormData) {
+  const incoming = await headers();
+  const ip = clientAddress((name) => incoming.get(name));
+  const client = await sessionClient();
+  if (turnstileConfigured()) {
+    const token = String(form.get('cf-turnstile-response') ?? '');
+    if (!(await verifyTurnstile(process.env.TURNSTILE_SECRET_KEY!, token, ip))) return { ip, client, rejected: 'turnstile' as const };
+  }
+  const outcome = await takeAuthAttempt(client, action, ip);
+  if (outcome === 'limited') return { ip, client, rejected: 'limited' as const };
+  return { ip, client, rejected: null };
+}
 
 export async function emailCode(form: FormData) {
   if (!studioAuthConfigured()) redirect('/sign-in');
   const email = String(form.get('email') ?? '').trim().toLowerCase();
   if (!isEmail(email)) redirect('/sign-in?status=email');
-  const client = await sessionClient();
+  const { client, rejected } = await guard('emailRequest', form);
+  if (rejected) redirect(rejected === 'limited' ? '/sign-in?status=limited' : '/sign-in?status=challenge');
   await client.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
   redirect('/sign-in?status=sent');
 }
@@ -20,7 +36,8 @@ export async function verifyCode(form: FormData) {
   const email = String(form.get('email') ?? '').trim().toLowerCase();
   const token = String(form.get('token') ?? '').trim();
   if (!isEmail(email) || !/^\d{6,10}$/.test(token)) redirect('/sign-in?status=code');
-  const client = await sessionClient();
+  const { client, rejected } = await guard('emailVerify', form);
+  if (rejected) redirect(rejected === 'limited' ? '/sign-in?status=limited' : '/sign-in?status=challenge');
   const { error } = await client.auth.verifyOtp({ email, token, type: 'email' });
   if (error) redirect('/sign-in?status=code');
   redirect('/');
@@ -53,3 +70,4 @@ export async function signOut() {
   if (studioAuthConfigured()) await (await sessionClient()).auth.signOut({ scope: 'local' });
   redirect('/sign-in');
 }
+

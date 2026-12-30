@@ -1,7 +1,21 @@
 import { studioDate } from './studio.ts';
 import { decisionGuidance, decisionImpact, type DecisionTone, type ProjectDecision } from './project-decisions.ts';
+import { isEstablishedProjectQuote, isProvisionalProjectText } from './studio-project-context.ts';
 
 export const projectTypes = ['Residential', 'Commercial', 'eDesign'] as const;
+
+/** Suggested form default only; the studio still chooses the project type. */
+export function projectTypeFromEnquiry(label: string | null | undefined): Project['project_type'] | '' {
+  const type = (label ?? '').normalize('NFKC').replace(/[_\s\u2010-\u2015-]+/gu, ' ').trim();
+  // Keep whole service words: the final 'e' in 'home design' is not eDesign.
+  const suggestions = [
+    ['eDesign', /\be ?design\b/iu],
+    ['Residential', /\b(?:residential|homes?)\b/iu],
+    ['Commercial', /\b(?:commercial|retail|hospitality|workplace|office)\b/iu]
+  ] as const;
+  const matches = suggestions.filter(([, service]) => service.test(type));
+  return matches.length === 1 ? matches[0][0] : '';
+}
 export const stages = [
   ['Discovery', 'Brief, site survey and programme'],
   ['Concept', 'Moodboards and spatial concept'],
@@ -27,12 +41,16 @@ export interface Project {
   client_company: string | null;
   team: string[];
   current_stage: number;
+  workflow_key?: string | null;
+  brief_summary?: string | null;
   progress: number;
   status: 'active' | 'paused' | 'completed';
   open_snags: number | null;
   renders_url: string | null;
+  cover_image_path?: string | null;
   signoff_status: 'pending' | 'signed' | null;
   signoff_note: string | null;
+  completed_on?: string | null;
   source_ref: string | null;
   source_enquiry_id?: string | null;
   source_brief: string | null;
@@ -100,12 +118,15 @@ export function projectValue(field: Field, raw: string): string | string[] | nul
   return text.length <= fields[field].max ? text : undefined;
 }
 
+const spaced = (value: string) => value.replace(/\s+/g, ' ').trim();
+
 function supportsDate(value: string, evidence: string) {
   if (!studioDate(value)) return false;
   const date = new Date(`${value}T12:00:00Z`);
   const [year, month, day] = value.split('-');
+  const shortYear = year.slice(-2);
   const formats = [value, shortDate.format(date), longDate.format(date), `${day}/${month}/${year}`,
-    `${Number(day)}/${Number(month)}/${year}`];
+    `${Number(day)}/${Number(month)}/${year}`, `${day}/${month}/${shortYear}`, `${Number(day)}/${Number(month)}/${shortYear}`];
   return formats.some((format) => evidence.toLowerCase().includes(format.toLowerCase()));
 }
 
@@ -116,14 +137,16 @@ export function verifiedProposal(raw: unknown, project: Pick<Project, Field | 's
     if (!isField(key) || hasValue(project[key]) || !candidate || typeof candidate !== 'object') continue;
     const { value, evidence } = candidate as { value?: unknown; evidence?: unknown };
     if (typeof evidence !== 'string' || evidence.length < 2 || evidence.length > 2400
-      || !project.source_brief.includes(evidence)) continue;
+      || !isEstablishedProjectQuote(project.source_brief, evidence)) continue;
+    // A quote may wrap across lines, so compare values and lists with single spaces.
+    const quote = spaced(evidence);
     if (isListField(key) && Array.isArray(value) && value.length > 0 &&
       value.length <= 24 && value.every((item) => typeof item === 'string' && item.trim() === item &&
-        item.length > 0 && item.length <= fields[key].max && evidence.includes(item))) {
+        item.length > 0 && item.length <= fields[key].max && !isProvisionalProjectText(item) && quote.includes(spaced(item)))) {
       const list = [...new Set(value as string[])];
       if (new TextEncoder().encode(list.join('\n')).length <= 3000) proposal[key] = { value: list, evidence };
     } else if (!isListField(key) && typeof value === 'string' && value.trim() === value && value.length > 0 &&
-      value.length <= fields[key].max && (isDateField(key) ? supportsDate(value, evidence) : evidence.includes(value))) {
+      value.length <= fields[key].max && !isProvisionalProjectText(value) && (isDateField(key) ? supportsDate(value, quote) : quote.includes(spaced(value)))) {
       proposal[key] = { value, evidence };
     }
   }

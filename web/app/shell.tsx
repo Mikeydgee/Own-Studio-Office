@@ -1,75 +1,85 @@
-import Image from 'next/image';
-import Link from 'next/link';
-import { ArrowUpRight, BookOpen, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, PackageSearch, ReceiptText, Search, Send, TrendingUp, Users } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { cookies } from 'next/headers';
+import { Suspense, type ReactNode } from 'react';
 import { londonToday } from '../lib/growth';
-import { signOut } from './auth-actions';
+import { sessionClient } from '../lib/supabase';
 import { QuickAdd } from './quick-add/view';
 import { RegisterStudioWorker } from './register-studio-worker';
-import { SearchShortcut } from './search-shortcut';
+import { OwnerNoticeBar } from './notifications/notice-bar';
+import { RememberWorkspace } from './workspace-return';
+import { navigationFor } from '../lib/navigation';
+import { AppChrome } from './daybook/AppChrome';
+import { buildAppNav, primaryForActive, type DaybookPrimaryKey } from './daybook/app-nav';
+import type { RolloutSession } from '../lib/rollout/shared.ts';
+import { DESK_THEME_COOKIE, resolveDeskTheme, type DeskTheme } from './daybook/desk-theme';
+import { AuthFrame } from './auth-frame';
 
-export function Wordmark() {
-  return <div className="brand">
-    <Image src="/wordmark.png" alt="Own." width={76} height={19} priority />
-    <span>Studio Desk</span>
-  </div>;
+export { Wordmark } from './auth-frame';
+
+async function signedInAccount() {
+  try {
+    const db = await sessionClient();
+    const { data } = await db.auth.getClaims();
+    return { email: typeof data?.claims?.email === 'string' ? data.claims.email : undefined,
+      uid: typeof data?.claims?.sub === 'string' ? data.claims.sub : undefined };
+  } catch {
+    return undefined;
+  }
 }
 
-export function Shell({ active, owner, preview, children }: {
-  active: 'today' | 'brief' | 'office' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations'; owner: boolean; preview?: boolean; children: ReactNode;
+async function tourPendingFor(uid: string) {
+  try {
+    const db = await sessionClient();
+    const { data, error } = await db.from('studio_members').select('tour_seen_at')
+      .eq('user_id', uid).eq('enabled', true).maybeSingle();
+    return !error && data != null && data.tour_seen_at == null;
+  } catch {
+    return false;
+  }
+}
+
+const ACTIVE_ROUTE_IDS: Record<string, string> = {
+  desk: 'today', today: 'today', brief: 'today', approvals: 'approvals', 'work-queue': 'work',
+  office: 'office', handoffs: 'work', projects: 'projects', capacity: 'capacity', customers: 'customers',
+  enquiries: 'enquiries', questions: 'questions', 'follow-ups': 'follow-ups', bookings: 'bookings',
+  finance: 'finance', sourcing: 'sourcing', growth: 'growth', knowledge: 'knowledge', templates: 'templates',
+  team: 'team', 'own-site': 'own-site', integrations: 'integrations', 'studio-ai': 'studio-ai',
+  'studio-services': 'studio-services', security: 'security', studio: 'studio', search: 'today'
+};
+
+/**
+ * The signed-in workspace shell. Every real page passes an `active` key and
+ * receives the Daybook chrome around its own server-rendered content.
+ */
+export async function Shell({ active, owner, preview, email, viewer, inlineChat = false, focusedQueue = false, returnKey, deskTheme, children }: {
+  active: 'desk' | 'work-queue' | 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security' | 'approvals' | 'studio-ai' | 'studio-services' | 'capacity' | 'studio' | 'ask'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; focusedQueue?: boolean; returnKey?: string; deskTheme?: DeskTheme; children: ReactNode;
 }) {
-  const items = [
-    { key: 'today', label: 'Today', icon: CalendarDays, path: preview ? '/preview' : '/' },
-    ...(owner ? [{ key: 'brief' as const, label: 'Studio brief', icon: FileText, path: preview ? '/preview?view=brief' : '/brief' }] : []),
-    { key: 'office', label: 'Office', icon: LayoutGrid, path: preview ? '/preview?view=office' : '/office' },
-    ...(!preview ? [{ key: 'handoffs' as const, label: 'Handoffs', icon: GitBranch, path: '/handoffs' }] : []),
-    ...(!preview ? [{ key: 'bookings' as const, label: 'Bookings', icon: CalendarClock, path: '/bookings' }] : []),
-    { key: 'enquiries', label: 'Enquiries', icon: Inbox, path: preview ? '/preview?view=enquiries' : '/enquiries' },
-    ...(owner ? [{ key: 'questions' as const, label: 'Questions', icon: MessageCircleQuestion, path: preview ? '/preview?view=questions' : '/questions' }] : []),
-    ...(owner ? [{ key: 'follow-ups' as const, label: 'Follow-ups', icon: Send, path: preview ? '/preview?view=follow-ups' : '/follow-ups' }] : []),
-    { key: 'projects', label: 'Projects', icon: BriefcaseBusiness, path: preview ? '/preview?view=projects' : '/projects' },
-    ...(!preview ? [{ key: 'finance' as const, label: owner ? 'Finance' : 'Expenses', icon: ReceiptText, path: '/finance' }] : []),
-    ...(!preview ? [{ key: 'sourcing' as const, label: 'Procurement', icon: PackageSearch, path: '/sourcing' }] : []),
-    ...(owner ? [{ key: 'growth' as const, label: 'Growth', icon: TrendingUp, path: preview ? '/preview?view=growth' : '/growth' }] : []),
-    ...(owner ? [{ key: 'customers' as const, label: 'Customers', icon: Users, path: preview ? '/preview?view=customer' : '/customers' }] : []),
-    ...(!preview ? [{ key: 'knowledge' as const, label: 'Knowledge', icon: BookOpen, path: '/knowledge' }] : []),
-    ...(!preview ? [{ key: 'templates' as const, label: 'Templates', icon: Mail, path: '/templates' }] : []),
-    ...(owner && !preview ? [{ key: 'own-site', label: 'own.site', icon: Globe, path: '/own.site' }] : []),
-    ...(owner ? [{ key: 'integrations', label: 'Integrations', icon: Plug, path: preview ? '/preview?view=integrations' : '/integrations' }] : [])
-  ];
-  return <div className="shell">
+  const account = !preview && (!email || !viewer) ? await signedInAccount() : undefined;
+  const accountEmail = email ?? account?.email;
+  const accountId = viewer ?? account?.uid;
+  const role = owner ? 'owner' as const : 'staff' as const;
+  const session: RolloutSession = { uid: accountId ?? 'preview', role, enabled: true, aal: 'aal2' };
+  const navSession = preview ? null : navigationFor(session, ACTIVE_ROUTE_IDS[active] ?? 'today', returnKey ?? null, { env: process.env });
+  const allowed = preview ? null : navSession?.ok
+    ? new Set(navSession.destinations.flatMap((destination) => destination.children).flatMap((child) => child.routeIds))
+    : null;
+  const nav = buildAppNav({ owner, allowed });
+  const activePrimary: DaybookPrimaryKey | null = preview ? null : primaryForActive(active);
+  // Every signed-in page follows the same Day light / Evening cookie as Today.
+  const theme: DeskTheme = deskTheme ?? resolveDeskTheme((await cookies()).get(DESK_THEME_COOKIE)?.value);
+  // New members see the first-login tour once; existing members keep their workspace as it is.
+  const tourPending = !preview && accountId ? await tourPendingFor(accountId) : false;
+
+  return <AppChrome nav={nav} activePrimary={activePrimary} accountEmail={accountEmail} deskTheme={theme} tourPending={tourPending}
+    quickAdd={!preview && !inlineChat && !focusedQueue ? <QuickAdd owner={owner} today={londonToday()} /> : undefined}>
     {!preview && <RegisterStudioWorker />}
-    <SearchShortcut preview={preview} />
-    {!preview && <QuickAdd owner={owner} today={londonToday()} />}
-    <a className="skip-link" href="#main">Skip to workspace</a>
-    <aside className="sidebar">
-      <Link className="brand-link" href={preview ? '/preview' : '/'} aria-label="Own. Studio Desk home"><Wordmark /></Link>
-      <form className="sidebar-search" action={preview ? '/preview' : '/search'} method="get" role="search">
-        {preview && <input type="hidden" name="view" value="search" />}
-        <Search size={15} aria-hidden />
-        <input name="q" type="search" maxLength={80} placeholder="Search the Desk" aria-label="Search the Desk" />
-      </form>
-      <nav aria-label="Workspace">
-        {items.map(({ key, label, icon: Icon, path }) =>
-          <Link className="nav-link" aria-current={active === key ? 'page' : undefined} key={key} href={path}>
-            <Icon aria-hidden size={17} strokeWidth={1.65} /><span>{label}</span>
-          </Link>)}
-      </nav>
-      <div className="sidebar-footer">
-        <p>Own. Interior Design</p>
-        <a href="https://www.own-id.co.uk/" target="_blank" rel="noreferrer">Studio website <ArrowUpRight size={13} aria-hidden /></a>
-        {preview ? <span className="preview-label">Sample workspace</span> : <form action={signOut}>
-          <button className="quiet sign-out"><LogOut size={15} aria-hidden /> Sign out</button>
-        </form>}
-      </div>
-    </aside>
-    <main id="main" className="workspace" tabIndex={-1}>{children}</main>
-  </div>;
+    {!preview && accountId && <Suspense fallback={null}><RememberWorkspace viewer={accountId} owner={owner} /></Suspense>}
+    {owner && !preview && <OwnerNoticeBar />}
+    {children}
+  </AppChrome>;
 }
 
-export function AuthShell({ children }: { children: ReactNode }) {
-  return <main className="auth-shell">
-    <div className="auth-brand"><Wordmark /><p>Own. Interior Design</p></div>
-    <div className="auth-content">{children}</div>
-  </main>;
+export async function AuthShell({ layout = 'sheet', children }: { layout?: 'sheet' | 'page'; children: ReactNode }) {
+  const theme = resolveDeskTheme((await cookies()).get(DESK_THEME_COOKIE)?.value);
+  return <AuthFrame theme={theme} layout={layout}>{children}</AuthFrame>;
 }
+

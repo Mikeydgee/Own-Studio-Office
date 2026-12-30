@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { SectionTabs } from '../daybook/SectionTabs';
 import {
   ArrowRight, ArrowUpRight, CalendarDays, Check, CircleAlert, Globe2, Inbox,
   Mail, MailCheck, MessageCircleQuestion, PenLine, Send, Sparkles, Target, TrendingUp, Trophy, X
@@ -873,7 +874,7 @@ export function BriefView({ brief, focusStep, notice, emailReady, emailPreview =
     <header className="page-heading brief-heading">
       <div>
         <p className="eyebrow">Owner brief · {brief.window.label}</p>
-        <h1>Your studio,<br />this week<span className="period">.</span></h1>
+        <h1>Your studio,<br />this week<span className="period" aria-hidden="true" /></h1>
         <p>The last seven days, the week ahead, and the one thing to do next.</p>
       </div>
       <div className="brief-actions">
@@ -890,6 +891,7 @@ export function BriefView({ brief, focusStep, notice, emailReady, emailPreview =
         </div>
       </div>
     </header>
+    <SectionTabs section="today" active="brief" owner />
 
     {noticeItem && <p className="notice brief-notice" role={noticeItem.alert ? 'alert' : 'status'}>{noticeItem.text}</p>}
     {brief.unavailable && <p className="notice" role="alert">

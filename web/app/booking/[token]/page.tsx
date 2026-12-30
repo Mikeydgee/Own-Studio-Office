@@ -11,9 +11,9 @@ import { cancelClientBooking, requestClientReschedule } from './actions';
 export const dynamic = 'force-dynamic';
 
 function InvalidLink({ unavailable = false }: { unavailable?: boolean }) {
-  return <AuthShell>
+  return <AuthShell layout="page">
     <p className="eyebrow">Own. Interior Design</p>
-    <h1>{unavailable ? 'Not available' : 'This link is not valid'}<span className="period">.</span></h1>
+    <h1>{unavailable ? 'Not available' : 'This link is not valid'}<span className="period" aria-hidden="true" /></h1>
     {unavailable
       ? <p className="prose">The booking could not be loaded right now. Please try again in a moment.</p>
       : <p className="prose">The link may have expired, or the booking may have been cancelled. Email <a className="text-link" href="mailto:desk@ownsupport.co.uk">desk@ownsupport.co.uk</a> and the studio will help.</p>}
@@ -55,9 +55,9 @@ export default async function BookingManagePage({ params, searchParams }: {
     const cancellation = notice === 'cancelled'
       ? clientCancelNotice(calendar, email)
       : null;
-    return <AuthShell>
+    return <AuthShell layout="page">
       <p className="eyebrow">Your booking</p>
-      <h1>This booking is cancelled<span className="period">.</span></h1>
+      <h1>This booking is cancelled<span className="period" aria-hidden="true" /></h1>
       <p className="prose">{booking.name}, your {label.toLowerCase()} on {when} (Europe/London) is cancelled.</p>
       {cancellation && <p className="notice" role={cancellation.tone}>{cancellation.text}</p>}
       {notice === 'already-cancelled' && <p className="notice" role="status">
@@ -85,9 +85,9 @@ export default async function BookingManagePage({ params, searchParams }: {
   const requestNotice = notice ? rescheduleNotices[notice] : null;
   const statusLabel = booking.status === 'confirmed' ? 'Confirmed' : 'Waiting for the studio';
 
-  return <AuthShell>
+  return <AuthShell layout="page">
     <p className="eyebrow">Your booking</p>
-    <h1>Hello {booking.name}<span className="period">.</span></h1>
+    <h1>Hello {booking.name}<span className="period" aria-hidden="true" /></h1>
     <p className="prose"><strong>{when}</strong> · Europe/London<br />{label}</p>
     <p><span className="status" data-status={booking.status === 'confirmed' ? 'done' : 'attention'}>{statusLabel}</span></p>
 

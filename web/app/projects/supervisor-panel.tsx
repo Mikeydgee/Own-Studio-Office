@@ -60,12 +60,12 @@ export function SupervisorPanel({ project, review, model, owner, preview, initia
   return <section className="panel project-card" id="supervisor" aria-labelledby="supervisor-title">
     <div className="panel-heading">
       <div><p className="eyebrow">Project Supervisor</p><h2 id="supervisor-title">Brief and facts</h2></div>
-      <span className="status">Meredith</span>
+      <span className="status">Holly Daze</span>
     </div>
     <div className={`project-card-body ${styles.stack}`}>
       {project.source_ref && <p className={styles.metaLine}><span>Source enquiry {project.source_ref}</span></p>}
       {review?.status === 'queued' || review?.status === 'running'
-        ? <p className="muted">Meredith is reading the brief. Proposed facts appear here for confirmation.</p> : null}
+        ? <p className="muted">Holly Daze is reading the brief. Proposed facts appear here for confirmation.</p> : null}
       {review?.status === 'failed' && <p className="project-warning">The brief review failed. You can queue it again.</p>}
       {review?.status === 'review' && <>
         <h3>Details found in the brief</h3>
@@ -89,8 +89,8 @@ export function SupervisorPanel({ project, review, model, owner, preview, initia
       {!preview && canQueue && <form action={queueProjectReview} className={styles.inlineForm}>
         <input type="hidden" name="project" value={project.id} />
         <input type="hidden" name="version" value={project.version} />
-        <button className="button secondary"><ClipboardList size={15} aria-hidden /> Review brief with Meredith</button>
-        {!proposal && <span className="muted">Meredith reads the original brief and proposes only details backed by a passage.</span>}
+        <button className="button secondary"><ClipboardList size={15} aria-hidden /> Review brief with Holly Daze</button>
+        {!proposal && <span className="muted">Holly Daze reads the original brief and proposes only details backed by a passage.</span>}
       </form>}
       {!preview && !model && project.source_brief && !isSigned && <p className="muted">Connect the model in Integrations to run an automated brief review.</p>}
       {!isSigned && <div className={styles.promptList}>

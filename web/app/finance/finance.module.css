@@ -34,7 +34,8 @@
 }
 
 .metric[data-tone='done'] {
-  background: #e5eadf;
+  background: var(--db-olive-bg, #e5eadf);
+  border-color: var(--db-olive-line, #c3cbb4);
 }
 
 .metric > span:first-child {
@@ -577,7 +578,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #7f4427;
+  color: var(--db-link, #7f4427);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -774,3 +775,106 @@
     gap: 6px;
   }
 }
+
+/* Income ledger controls carried over from production. */
+.add summary.addSummary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 22px;
+  min-height: 54px;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+
+.add summary.addSummary::-webkit-details-marker {
+  display: none;
+}
+
+.add[open] summary.addSummary {
+  border-bottom: 1px solid var(--rule);
+}
+
+.add .addForm {
+  padding: 20px 22px 22px;
+}
+
+.meta {
+  color: var(--soft);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.meta a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  min-height: 22px;
+  font-size: 12px;
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--db-link, #7f4427);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.actions {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding-left: 18px;
+  border-left: 1px solid var(--rule);
+}
+
+.actionForm {
+  display: grid;
+  gap: 6px;
+}
+
+.actionForm label {
+  display: grid;
+  gap: 4px;
+  color: var(--soft);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.actionForm input,
+.actionForm select {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 1px solid var(--stone);
+  background: var(--paper);
+  font-size: 12px;
+}
+
+.void {
+  border-top: 1px solid var(--rule);
+  padding-top: 9px;
+}
+
+.void summary {
+  cursor: pointer;
+  min-height: 28px;
+  color: var(--soft);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.void .actionForm {
+  margin-top: 8px;
+}
+

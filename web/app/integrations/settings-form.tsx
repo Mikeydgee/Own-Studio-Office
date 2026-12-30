@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, type ReactNode } from 'react';
-import { connectVercelSettings, deployIntegrationSettings, saveIntegrationSettings } from './settings-actions';
+import { connectVercelSettings, deployIntegrationSettings, saveIntegrationSettings, testAgentModel } from './settings-actions';
 
 export function ConnectVercelForm({ needsTeam }: { needsTeam: boolean }) {
   const [state, action, pending] = useActionState(connectVercelSettings, {});
@@ -33,6 +33,14 @@ export function SettingsForm({ group, disabled, shared, title = 'Configure', chi
       </ul>}
     </form>
   </details>;
+}
+
+export function TestModelForm() {
+  const [state, action, pending] = useActionState(testAgentModel, {});
+  return <form action={action} className="stack">
+    <button className="button secondary" disabled={pending}>{pending ? 'Testing…' : 'Test AI model'}</button>
+    {state.message && <p role={state.error ? 'alert' : 'status'} className={state.error ? 'notice' : 'muted'}>{state.message}</p>}
+  </form>;
 }
 
 export function DeploySettingsForm() {

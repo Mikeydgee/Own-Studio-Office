@@ -4,27 +4,13 @@ import { useActionState } from 'react';
 import type { BookingSlot, BookingState } from '../../lib/booking';
 import { createBooking } from './actions';
 
-function downloadInvite(ics: string) {
-  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'own-studio-booking.ics';
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
 export function BookingForm({ slots }: { slots: BookingSlot[] }) {
   const [state, action, pending] = useActionState(createBooking, {} as BookingState);
 
   if (state.ok) {
     return <section className="stack" aria-live="polite">
       <p className="notice" role="status">{state.message}</p>
-      {state.when && <p><strong>{state.when}</strong> · Europe/London</p>}
-      {state.ics && <div className="project-buttons">
-        <button className="button secondary" type="button" onClick={() => state.ics && downloadInvite(state.ics)}>Download invite</button>
-        <a className="button secondary" href="/book">Book another time</a>
-      </div>}
+      {state.when && <p>Requested time: <strong>{state.when}</strong> · Europe/London</p>}
     </section>;
   }
 

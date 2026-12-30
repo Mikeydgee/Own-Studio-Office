@@ -7,6 +7,7 @@ import { decisionKinds, decisionOutcomes, decisionGuidance, type DrawingReferenc
 import { showProjectDate, type ProjectPanelState } from '../../lib/project';
 import { londonTime } from '../../lib/studio-time';
 import { resolveProjectDecision, saveProjectDecision, type DecisionState, type OutcomeState } from './actions';
+import { projectDecisionHistoryHref } from './project-context-data';
 import { ProjectDialog } from './dialog';
 import { useProjectPanel } from './panel-state';
 import styles from './projects.module.css';
@@ -29,7 +30,7 @@ const notices: Record<string, string> = {
 
 function DecisionFields({ project, drawings, decision, preferred, draftId, onCancel }: {
   project: string; drawings: DrawingReference[]; decision?: ProjectDecision;
-  preferred?: DrawingReference | null; draftId: string; onCancel: () => void;
+  preferred?: DrawingReference | null; draftId?: string; onCancel?: () => void;
 }) {
   const [state, action, pending] = useActionState(saveProjectDecision, {} as DecisionState);
   const entered = state.values;
@@ -42,7 +43,7 @@ function DecisionFields({ project, drawings, decision, preferred, draftId, onCan
   const blocks = entered ? entered.blocks_work : decision?.blocks_work ?? false;
   return <form action={action} className="stack">
     <input type="hidden" name="project" value={project} />
-    <input type="hidden" name="decision_id" value={decision?.id ?? draftId} />
+    <input type="hidden" name="decision_id" value={decision?.id ?? draftId ?? ''} />
     {decision && <><input type="hidden" name="operation" value="edit" /><input type="hidden" name="version" value={decision.version} /></>}
     <label>Title<input name="title" maxLength={160} defaultValue={entered?.title ?? decision?.title} required autoFocus /></label>
     <div className="form-grid">
@@ -65,13 +66,13 @@ function DecisionFields({ project, drawings, decision, preferred, draftId, onCan
     {state.error && <p className="notice" role="alert">{state.error}</p>}
     <div className={styles.formActions}>
       <button className="button" disabled={pending}>{pending ? 'Saving…' : decision ? 'Save changes' : 'Add decision'}</button>
-      <button type="button" className="button secondary" onClick={onCancel} disabled={pending}>Cancel</button>
+      {onCancel && <button type="button" className="button secondary" onClick={onCancel} disabled={pending}>Cancel</button>}
     </div>
   </form>;
 }
 
 function OutcomeForm({ project, id, version, today, title, onCancel }: {
-  project: string; id: string; version: number; today: string; title: string; onCancel: () => void;
+  project: string; id: string; version: number; today: string; title: string; onCancel?: () => void;
 }) {
   const [state, action, pending] = useActionState(resolveProjectDecision, {} as OutcomeState);
   const entered = state.values;
@@ -93,21 +94,25 @@ function OutcomeForm({ project, id, version, today, title, onCancel }: {
     {state.error && <p className="notice" role="alert">{state.error}</p>}
     <div className={styles.formActions}>
       <button className="button" disabled={pending}>{pending ? 'Recording…' : 'Record outcome'}</button>
-      <button type="button" className="button secondary" onClick={onCancel} disabled={pending}>Cancel</button>
+      {onCancel && <button type="button" className="button secondary" onClick={onCancel} disabled={pending}>Cancel</button>}
     </div>
   </form>;
 }
 
-export function DecisionRegister({ project, entries, drawings, preferred, owner, notice, page, today: todayProp, draftId, initialPanel, focus }: {
+export function DecisionRegister({ project, entries, drawings, preferred, owner, notice, page, today: todayProp, draftId, initialPanel, focus, focused, focusRequested }: {
   project: string; entries: ProjectDecision[] | null; drawings: DrawingReference[]; preferred: DrawingReference | null;
-  owner: boolean; notice?: string; page: number; today?: string; draftId: string; initialPanel?: ProjectPanelState | null;
-  focus?: ProjectDecision | null;
+  owner: boolean; notice?: string; page: number; today?: string; draftId?: string; initialPanel?: ProjectPanelState | null;
+  focus?: ProjectDecision | null; focused?: ProjectDecision | null; focusRequested?: boolean;
 }) {
   const today = todayProp ?? londonTime().date;
   const { open, openPanel, close } = useProjectPanel(project, PANELS, initialPanel);
   const pageUrl = (number: number) => `/projects/${project}?decisions=${number}#decisions`;
+  const visibleEntries = entries?.slice(0, decisionPageSize) ?? [];
+  const focusEntry = focused ?? focus ?? null;
+  const orderedEntries = focusEntry && !visibleEntries.some(({ id }) => id === focusEntry.id)
+    ? [focusEntry, ...visibleEntries] : visibleEntries;
   const selected = open?.decision
-    ? entries?.find((entry) => entry.id === open.decision) ?? (focus && focus.id === open.decision ? focus : null)
+    ? entries?.find((entry) => entry.id === open.decision) ?? (focusEntry && focusEntry.id === open.decision ? focusEntry : null)
     : null;
 
   return <section className="panel project-card" id="decisions" aria-labelledby="decisions-title">
@@ -121,12 +126,18 @@ export function DecisionRegister({ project, entries, drawings, preferred, owner,
       {notice && Object.hasOwn(notices, notice) && <p className="notice" role={['created', 'saved', 'closed', 'duplicate'].includes(notice) ? 'status' : 'alert'}>
         {notices[notice as keyof typeof notices]}
       </p>}
+      {focusRequested && !focusEntry && <p role="status">That decision record could not be opened for this project.</p>}
       {entries === null ? <p role="status" className="notice">The decisions register is unavailable. Refresh the project and try again.</p>
-        : entries.length ? <ul className={styles.cardList} aria-label="Project decisions">
-          {entries.slice(0, decisionPageSize).map((entry) => {
+        : orderedEntries.length ? <ul className={styles.cardList} aria-label="Project decisions">
+          {orderedEntries.map((entry) => {
             const guidance = decisionGuidance(entry, today, owner);
             const overdue = guidance.overdue;
+            const isFocused = focusEntry?.id === entry.id;
             return <li key={entry.id} id={`decision-${entry.id}`} className={styles.card} data-tone={guidance.tone}>
+              {isFocused && <Link className="text-link" href={entry.status === 'open'
+                ? `/projects/${project}#decisions` : projectDecisionHistoryHref(project)}>
+                {entry.status === 'open' ? 'Back to open decisions' : 'Back to decision history'}
+              </Link>}
               <div className={styles.cardHead}>
                 <div className={styles.cardTitle}>
                   <small className="eyebrow">{decisionKinds[entry.kind]}</small>
@@ -157,8 +168,8 @@ export function DecisionRegister({ project, entries, drawings, preferred, owner,
             </li>;
           })}
         </ul> : <div className={styles.empty}>
-          <p>No project decisions recorded yet. Add a design decision or scope change so its evidence stays traceable.</p>
-          <button type="button" className="button" onClick={() => openPanel('decision-new', { hash: 'decisions' })}><Plus size={15} aria-hidden /> Add the first decision</button>
+          <p>{page > 0 ? 'There are no decisions on this page.' : 'No project decisions recorded yet. Add a design decision or scope change so its evidence stays traceable.'}</p>
+          {page === 0 && <button type="button" className="button" onClick={() => openPanel('decision-new', { hash: 'decisions' })}><Plus size={15} aria-hidden /> Add the first decision</button>}
         </div>}
       {entries !== null && (page > 0 || entries.length > decisionPageSize) && <nav className="project-buttons" aria-label="Decision pages">
         {page > 0 && <Link className="text-link" href={pageUrl(page - 1)}>Previous decisions</Link>}

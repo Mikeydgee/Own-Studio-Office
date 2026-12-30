@@ -1,0 +1,103 @@
+# Delivery Plan — Own. Studio Desk Production Local Audit (`2026-12-17-production-local`)
+
+**Target:** production branch `own/followup-release`, local HEAD `b22f525b0d5ca2f8ff93e8cbc3f8e708d0b93d0c`; live/promoted SHA `bc8ac733e9d063d6d4c99c39a21646018b1fec18`.  
+**Production URL:** https://own-studio-desk.vercel.app/  
+**Report:** [REPORT.md](REPORT.md) · **Contract:** [contract.md](contract.md) · **Local runbook:** [local-verification.md](local-verification.md)  
+**Mode:** Plan only. No migration, deploy, promotion, email, spend, customer contact or code fix was made by this audit.
+
+**How to use:** Work top to bottom. Each item has an owner, effort, dependency and acceptance check. Do not mark an item done until its acceptance check passes in the stated environment. Production data, env, permissions, deployment or money changes need explicit owner approval first.
+
+---
+
+## 0. Human-only release gates (cannot be cleared by automation or this audit)
+
+| Done | Gate | Who must act | Exact action | Closes when |
+| --- | --- | --- | --- | --- |
+| [ ] | A — Production migrations | Owner + DB admin | Approve migration window; back up production Supabase; verify production migration history read-only; apply the eight `20261219000000`–`20261219070000_rollout_*.sql` migrations in order; after confirming success copy their hashes from manifest `migrations` to `appliedMigrations` (command in [local-verification.md §6 Gate A](local-verification.md)); run `cd web && npm run db:check` and focused release tests | Production history shows all 8 applied; manifest has 137/137 applied hashes and no waiver; local DB check passes |
+| [ ] | B — Independent sign-off | Release lead John + independent reviewer (not John) | Review evidence and staging; set `signOff.reviewer` to the real reviewer name, `signOff.status` to `approved`, and `signOff.approvedAt` to the real ISO timestamp | Sign-off approved with valid timestamp and independent reviewer |
+| [ ] | C — Promotion hold + deployment record | Owner + Vercel/GitHub admin | Do **not** promote `dpl_DiBWucUZ4GRyHZh4WPnxPpG9skrs`; after A/B rebuild a fresh candidate from approved commit; verify staging with approved flag stage; configure Vercel Deployment Checks/branch rules; set Vercel production branch to `own/followup-release`; with explicit owner approval clear `promotionHold`, update `promotionDecision`, promote, then update `liveSha`/deployment records | Gate exits 0; Vercel production alias serves the new approved READY/PROMOTED deployment; manifest records match; release gate is enforced on promotion |
+
+**Do not clear `promotionHold` before Gates A and B pass.** The staged candidate was built with old live flags and is not safe to promote.
+
+---
+
+## 1. Fix now — before any rollout promotion; target this week
+
+| Done | ID | Finding | Owner | Effort | Dependencies / approval | Action | Acceptance check |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [ ] | REL-01 | P1 — rollout migrations/sign-off/schema readiness (held; human-gated) | Owner + release lead John + reviewer + DB admin | M | Owner approval; production DB access; backup | Complete Gate A and Gate B; keep flags `off` and hold true until then; verify staging `/api/cron` and F15/F24/F27 with rollout tables and approved flags | All eight migration hashes applied; sign-off approved; staging `/api/cron` 200 and rollout pages load real rows; gate passes only after clearing hold |
+| [ ] | REL-02 | P1/P2 residual — deployment enforcement not verified; repo/CI gate fixed and fail-closed | Repo/Vercel admin | S/M | Admin rights | Keep release gate + browser checks required; configure Vercel Deployment Checks or protected production environment and GitHub branch rules; do not allow direct deploys to bypass checks | A failed gate or browser check blocks production promotion; a direct deploy cannot bypass the checks |
+| [ ] | REL-03 | P2 — Vercel production branch/live record drift | Owner + Vercel admin | S | Vercel settings + promotion approval | Align Vercel production branch with `own/followup-release`; do not promote stale `dpl_DiBWuc`; after rebuild/promotion update manifest `liveSha`, `parentDeployment`, `candidateDeployment` and decision | Vercel production branch equals deployed ref; production alias resolves to approved deployment; manifest live SHA matches |
+| [ ] | MNY-01 | P1 — accepted fees never reach F15 margin or F28 attribution | Owner/backend | M | Owner confirms accepted-fee definition | Replace impossible `accepted`/`won` quote-status filters with shared mapping from non-void `studio_income.accepted_quote_id`/`accepted_on` and/or accepted proposal basis; add loader tests | Fixture accepted quote shows non-zero net fee in `/finance?view=margin` and `/growth?view=results`; regression test fails old loader and passes new loader |
+| [ ] | MNY-02 | P2 — F15 treats gross quote total as net revenue | Owner/finance + backend | S/M | Owner confirms VAT treatment | Read net + VAT from `studio_proposal_basis` or add explicit VAT fields; convert gross to net before `forecastMargin`; add VAT-inclusive loader test | £1,200 gross at 20% VAT yields £1,000 revenue and correct margin; quote and proposal agree; snapshot stores net |
+| [ ] | MNY-03 | P1 — F24 month-end close always fails on `YYYY-MM` | Backend | S | Normal deploy gate | Normalize `${period}-01` for date lookup/insert (or store month as text); check lookup error; add PGlite-backed action test | Submitting `2026-12` creates `studio_reconciliation_run` + exceptions, redirects `notice=reconciled`; repeat is idempotent; test passes |
+| [ ] | WFL-01 | P1 — F06 approvals record only; source unchanged; stale source accepted | Backend + owner | M | Owner confirms approval semantics | Implement transactional source-specific transitions keyed by `subject_ref` + revision (release/queue email, update task/document/variation/sourcing status); reload source and reject stale confirmation; exclude decided items or show outcome; expose staff prepare; if record-only intended, relabel as non-binding note | Approving a task or email draft advances source, removes from pending; editing source invalidates old confirm; replay returns same receipt |
+| [ ] | WFL-02 | P1 — F03 response deadlines never advance on cron | Backend | M | Normal deploy gate | Add cron pass reading open/acknowledged obligations, re-run `upsertResponse` with current time/existing row, persist state/notifications, queue one alert per threshold; optional read-time overdue display | Frozen-clock test: open past-due obligation becomes `breached` on next cron; one alert per threshold; `/follow-ups` shows breached |
+| [ ] | WFL-03 | P2 — `/book` offers Christmas Day and Boxing Day substitute slots | Frontend/backend + owner | S | Owner confirms closure dates | Use England & Wales holiday calendar in `bookingSlots`, `slotIsAllowed`, API availability and client booking page; allow configured exceptions | With `now = 2026-12-17`, no 2026-12-25 or 2026-12-28 slots in bookingSlots, `/book` HTML or `/booking/[token]`; focused test covers holidays |
+| [ ] | WFL-04 | P2 — F16 variation impact unwired; currently mitigated because flag off | Product + backend/frontend | M/L | Owner decision: wire or retire | Decide: keep `STUDIO_F16_MODE` off and document as unreleased; or add owner/staff project action/panel applying accepted variation once, writing `studio_variation_impact`, feeding F15 margin | Either F16 off/absent everywhere, or variation apply persists once, replay idempotent and margin reflects it; route/action tests pass |
+| [ ] | OPS-02 | P2 — rollout cron swallows errors and mislabels failures as `followups` | Backend | S/M | Normal deploy gate | Check every `{data, error}`, throw/return structured failure, add distinct `rollout` WorkerError label, record counts/errors, add injected-error tests | Injected error yields `ok:false`, `failures` includes `rollout`, `studio_runs.last_error` records it; missing rollout table makes cron 500/503 |
+| [ ] | SEC-01 | P2 — preview shares production Supabase/Resend/mailbox credentials | Owner/DevOps | S/M | Approval to change Vercel env targets and rotate exposed keys | Scope production Supabase URL/secret and live Resend key to Production only; set preview to staging/test or remove preview secrets/disable preview deploys; rotate any exposed key; update README env matrix | Vercel env listing shows production creds Production-only; preview smoke uses staging or fails closed |
+| [ ] | SEC-03 | P2 — MFA verification has no app-level throttle | Backend/security | S | Normal deploy gate | Add hashed `mfaVerify`/`mfaEnroll` throttle buckets keyed by user + IP before provider calls; optional Turnstile; generic error and failure recording; document provider limits | Repeated failed `verifyFactor` calls hit throttle before provider; valid code under limit succeeds; buckets contain no raw user/IP |
+
+---
+
+## 2. Next release — target 2–4 weeks
+
+| Done | IDs | Finding | Owner | Action | Acceptance check |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | MNY-04 | F24 reconciliation loader omits accepted quotes, balances, ledger movements and source health | Backend | Load complete context and health flags; pass to `reconcileMonth`; add loader/PGlite tests | Fixture accepted quote without invoice flags `quote_missing_invoice`; failed source makes run provisional; tests cover each error |
+| [ ] | MNY-05 | Capability portal payment label can contradict ledger viewer | Owner/backend | Derive from ledger or show dated manual note with source reference; align quote wording; add projection test | Full payment shows settled/paid and zero outstanding in both client views; manual field cannot contradict or is clearly dated note |
+| [ ] | OPS-01 | Cron pagination/seeding stops at first page and resets cursor | Backend | Keyset pagination loop; deterministic anti-join/cursor seeding; persist cursor only on success | 250-row fixture processed once; cap-exceeding fixtures create all eligible rows |
+| [ ] | OPS-03 | Rollout loaders hide failed/truncated reads as empty/all-clear | Backend/frontend | Shared `{data,error}` helper; unavailable/incomplete states; paginate or flag cap overflow; loader error tests | Missing tables show unavailable; true empty still shows when tables present and empty; repeated errors flagged |
+| [ ] | OPS-04 | Missing web backup/restore, retention and incident runbooks | Owner/operations | Document RPO/RTO, Supabase backup/PITR restore drill, Vercel rollback/flag-off steps, incident owner/escalation, per-table retention; test alert path | Dated staging restore drill passes; runbooks name owner/window/last test; synthetic security alert follows path |
+| [ ] | OPS-05 | Vercel Hobby/commercial-use plan and scheduler risk | Owner/Vercel | Move to commercial plan or sign risk exception; configure uptime monitor on `/api/health`; document cadence/region latency | Commercial plan or signed exception; monitor test alert within 15 min; cadence doc merged |
+| [ ] | SEC-02 | Shared RLS gate omits active-session check; app fails open on RPC error | Security/backend | Add `studio_auth_session_active()` to shared RLS gate or sensitive policies/RPCs; make `authSessionActive` fail closed on error/missing claim; confirm token lifetime | Local DB test refuses deleted-session token on owner table/RPC; unit tests fail closed; normal MFA/session journeys pass |
+| [ ] | SEC-04 | Public booking has no abuse limit | Backend/owner | Turnstile + hashed IP/email throttle before writes; cap bookings/calendar events; generic blocked message | Repeated one-IP submissions bounded, no calendar call past cap; failed challenge creates no rows; normal booking succeeds |
+| [ ] | SEC-05 | Image proxy DNS-rebinding/TOCTOU risk | Backend/security | Pin validated IP or egress proxy; block NAT64/6to4/mapped/private ranges; allowlist image hosts if practical | Mocked DNS shows pinned fetch; rebinding refused; range tests pass; public image renders |
+| [ ] | PERF-01 | `/book` TTFB above proposed budget; awaits availability before HTML | Web/backend | Parallel bookings/calendar reads; stream shell via Suspense/loading; phase timing spans; timeout on token; short cache of external busy windows | Stub phases overlap; TTFB ≤500 ms with 300+300 ms stubs; hung calendar warns and renders form; clash recheck passes |
+| [ ] | PERF-02 | Owner chat JS/CSS ships on public `/book` and `/sign-in` (reconfirmed in HEAD build) | Web/UI | Split `AuthShell`; lazy-load chat panel/chat; split workspace/chat CSS; keep chat owner-only | Public pages/manifests have no chat chunk/CSS; chat still loads/polls; public transfer drops ≥21 KB |
+| [ ] | PERF-03 | Owner pages repeat auth/session and eager chat/work-context reads | Web/backend | Request-cache `requireMember`; combine session/touch; lazy-load chat history/work context; keep fail-closed auth | Trace shows one auth/session check; chat data absent on initial load; revoked/MFA still redirects |
+| [ ] | PERF-04 | `/` home executes four serial DB stages | Backend | Merge independent briefing/waiting reads; two-wave task/handoff IDs; consider home RPC; add spans | Query-counter shows ≤2 DB waves; existing tests pass; TTFB telemetry tracked |
+| [ ] | PERF-05 | Cron per-row loops risk 90 s limit | Backend | Set-based RPCs/bulk upserts; deadline budget with deferrals; metrics/alerts; keep leases/idempotency | Loop-limit fixture ≤15 round trips and <45 s staging; timeout test leaves work claimable; metrics visible |
+| [ ] | MEA-01 | No analytics/RUM/funnel or performance budgets | Owner/web/privacy + growth | Add privacy-safe analytics/Speed Insights or beacon; scrub token paths and PII; define budgets/alerts; CI bundle budget | Analytics loads; synthetic booking appears; tokens/PII absent from events; SLO doc/alerts verified; CI fails on agreed regression |
+| [ ] | GRW-01 | `/book` captures no source/UTM/campaign and no Growth lead; F28 consultations 0 | Growth/backend | Capture first-touch source/referrer/campaign code; create/link Growth lead with RLS; pass booking→enquiry relation to F28 | Synthetic `/book?utm_source=instagram&utm_campaign=winter` creates attributable lead and one consultation; no PII in URLs |
+| [ ] | GRW-02 | F27 content loader empty; no clear Growth links | Growth/backend | Load approved facts/quotes/awards/cleared assets/review states; show missing-input checklist; add links to content/results views | Completed project with approved fact/quote/asset produces case study; owner links visible; results owner-only |
+| [ ] | GRW-03 | `/book` inherits private metadata; lacks booking details/OG/privacy link | Growth/design/developer + privacy | Route-level metadata/OG/canonical with owner crawl decision; add consultation vs site visit, 60-min duration, fee basis, location/format, response expectation, privacy link and website link | `/book` HTML has approved booking metadata, visit details and privacy link; private routes stay noindex; mobile check passes |
+| [ ] | UI-01 | Client share panels lack body padding | Frontend/design | Add padded panel-body wrapper and `.portal-page`/`.portal-head` rhythm | 390/1440px screenshots show ≥18px panel padding on client token, signed-in client and sourcing share routes |
+| [ ] | UI-02 | Sign-in loses email on verify/retry | Frontend/auth | Carry email in short-lived cookie/session, read-only display + use-another-email, preserve on invalid retry | Both sign-in pages keep email through verify/retry at 390px |
+| [ ] | UI-03 | Quick add/feed/document dialogs lack focus trap/restore | Frontend | Shared dialog primitive: focus entry, trap Tab, inert background, Escape close, restore focus | Keyboard test passes for all three dialogs at 390/1440px |
+| [ ] | UI-04 | Client RPC error shown as 404 | Frontend/client routes | Render temporary-unavailable state with retry/contact on RPC error; keep not-found for invalid/revoked only | Error fixture shows unavailable, invalid token still 404 |
+| [ ] | UI-05 | Cancel booking/revoke links lack confirmation | Frontend | Inline confirmation naming affected booking/link, destructive final style, focus handling | First click reveals confirm; cancel leaves state; confirm executes; focus returns |
+| [ ] | UI-06 | `.text-link` touch targets about 23px | Frontend | Minimum 44px phone hit height/padding; separate adjacent links | Computed hit height ≥44px (or 24px with spacing) at 390px |
+| [ ] | UI-07 | MFA setup swap loses focus/announcement | Frontend | Focus code input or setup key on reveal; polite live region; copy action | Keyboard-only activation focuses code input; screen reader hears ready status |
+| [ ] | UI-09 | Growth/social tables hide columns/overflow on phones | Frontend | Horizontal scroll wrapper or stacked cards; remove column hiding | 320/390px document scrollWidth ≤ innerWidth; all columns reachable; 1440px unchanged |
+
+---
+
+## 3. Later — polish / planned
+
+| Done | ID | Finding | Owner | Action | Acceptance check |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | UI-08 | Passkey Remove `aria-expanded` always false | Frontend | Bind expanded state and `aria-controls` to confirm region | Expanded true while confirm open, false after cancel; `aria-controls` resolves |
+| [ ] | UI-10 | State/reason chips render at 10px | Frontend | Raise four chip classes to 12px; audit other meaningful labels; document decorative micro-labels | Computed state/reason label size ≥12px on follow-ups, questions, task panels and handoff map |
+| [ ] | Optional | F16 variation impact product buildout | Product/backend | Only if owner wants variation impact instead of retirement: wire route/action, schema writes and margin/capacity feed | Owner decision recorded; tests and acceptance in WFL-04 pass |
+
+---
+
+## 4. Growth shortlist reference
+
+Do not start paid spend, publishing, customer-list upload or lead contact without explicit owner approval. Full table with metrics, guardrails and test/stop rules: [growth lane §4](lanes/growth-advertising.md) and [REPORT.md §7](REPORT.md). Order: (1) fix/measure `/book`, (2) trustworthy attribution, (3) approved service/pricing policy, (4) aftercare/feedback/referral loop, (5) capped local paid experiment only after 1–2.
+
+---
+
+## 5. Verification log
+
+| Step | Who | Evidence to record | Result |
+| --- | --- | --- | --- |
+| Local build, e2e, typecheck, focused release tests and release gate | Release lead / local runner | Commands and output in [local-verification.md](local-verification.md) | **Done:** build passed; 26 public + 32 signed-in e2e passed; 25 focused tests passed; gate stops only at human gates |
+| Gate A migrations + hashes | Owner/DB admin | Read-only history output, backup reference, applied migration list, manifest diff, `npm run db:check` output | Open |
+| Gate B independent sign-off | Release lead + independent reviewer | Reviewer name, approval timestamp, review notes | Open |
+| Gate C rebuild, staging checks, promotion | Owner + Vercel/GitHub admin | Fresh deployment ID, staging smoke output, Vercel branch/check settings, manifest `promotionDecision`/`liveSha`, gate exit 0 | Open |
+| Post-promotion verification | Release owner | `/api/cron` 200; F15/F24/F27 real rows; key journeys checked at 390/1440px; rollback deployment recorded | Open |
+
+**No production change, migration, deploy or promotion was made by this audit.**

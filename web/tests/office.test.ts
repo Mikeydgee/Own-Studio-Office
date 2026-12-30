@@ -163,7 +163,7 @@ test('office desks order open work by priority and hide finance work from staff'
   assert.equal(michael.state, 'idle');
   assert.equal(michael.stateLabel, 'Idle');
   assert.equal(michael.statusLine, 'No open work');
-  assert.equal(michael.nextStep, 'Add a task for Michael if this role should pick something up.');
+  assert.equal(michael.nextStep, 'Add a task for Robin Banks if this role should pick something up.');
   assert.deepEqual(michael.items, []);
 
   const staffDesks = buildOfficeDesks({ work, openTasks: list, owner: false, now });
@@ -180,9 +180,9 @@ test('office desks order open work by priority and hide finance work from staff'
     ['meredith', 'Draft delayed — check the draft worker'],
     ['oscar', 'Finance work is owner-only and needs a decision']
   ]);
-  assert.deepEqual(ownerOverview.overdueReviews, [{ agent: 'pam', name: 'Pam', count: 1 }]);
-  assert.deepEqual(ownerOverview.delayedDrafts, [{ agent: 'meredith', name: 'Meredith', count: 1 }]);
-  assert.deepEqual(ownerOverview.overloaded, [{ agent: 'meredith', name: 'Meredith', count: 5 }]);
+  assert.deepEqual(ownerOverview.overdueReviews, [{ agent: 'pam', name: 'Ella Vator', count: 1 }]);
+  assert.deepEqual(ownerOverview.delayedDrafts, [{ agent: 'meredith', name: 'Holly Daze', count: 1 }]);
+  assert.deepEqual(ownerOverview.overloaded, [{ agent: 'meredith', name: 'Holly Daze', count: 5 }]);
   assert.deepEqual(ownerOverview.idle.map((item) => item.agent), ['michael', 'nick', 'iris', 'angela']);
 
   const staffOverview = officeOverview(staffDesks);

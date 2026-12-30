@@ -36,7 +36,7 @@ export function PublicAnswers({ answers, all, term, category, unavailable }: {
   return <div className="answers-page">
     <header className="answers-top">
       <Link href="/answers" className="answers-brand" aria-label="Own. questions and answers">
-        <Image src="/wordmark.png" alt="Own." width={76} height={19} priority />
+        <Image src="/own-light.png" alt="Own. Interior Design" width={1200} height={406} sizes="(max-width: 680px) 100px, 128px" priority />
         <span>Studio help</span>
       </Link>
       <div className="answers-top-links">
@@ -48,7 +48,7 @@ export function PublicAnswers({ answers, all, term, category, unavailable }: {
     <section className="answers-hero" aria-labelledby="answers-title">
       <div className="answers-hero-inner">
         <p className="eyebrow">Own. Interior Design</p>
-        <h1 id="answers-title">Your questions,<br /><em>answered.</em></h1>
+        <h1 id="answers-title">Your questions,<br /><em>answered<span className="period" aria-hidden="true" /></em></h1>
         <p className="answers-lede">How the studio works, what things cost, how long a room takes and what happens after handover. Real answers to real questions from our clients.</p>
         <form className="answers-search" action="/answers" method="get" role="search">
           {active && <input type="hidden" name="category" value={active} />}

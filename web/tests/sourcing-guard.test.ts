@@ -19,6 +19,11 @@ async function sourcingDatabase() {
     create schema storage;
     create table storage.buckets (id text primary key, name text not null, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     create table auth.users (id uuid primary key);
+    create table auth.sessions (
+      id uuid primary key, user_id uuid not null references auth.users(id) on delete cascade,
+      created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+      factor_id uuid, aal text, refreshed_at timestamptz, user_agent text, ip inet
+    );
     create function auth.jwt() returns jsonb language sql stable as $$
       select current_setting('request.jwt.claims', true)::jsonb
     $$;
@@ -26,6 +31,7 @@ async function sourcingDatabase() {
       select (auth.jwt()->>'sub')::uuid
     $$;
     grant usage on schema auth to anon, authenticated, service_role;
+    grant select on auth.sessions to service_role;
     insert into auth.users values ('${ids.owner}'), ('${ids.staff}');
   `);
   const directory = new URL('../supabase/migrations/', import.meta.url);
@@ -65,25 +71,31 @@ test('a linked client decision must be approved before an item can be ordered or
        values ($1, 'Walnut upcharge', 'Add walnut throughout', 'scope_change', 'declined', 'Client declined the upcharge', '2026-12-01', now()) returning id`,
       [project]
     )).rows[0].id;
-    const linked = (await db.query<{ id: string }>(
-      "insert into studio_sourcing_items(project_id, room, title, url, status, decision_id) values ($1, 'Living room', 'Oak chair', 'https://example.com/chair', 'approved', $2) returning id",
-      [project, openDecision]
+    const addItem = async (room: string, title: string, url: string, decisionId: string | null) => (await db.query<{ id: string }>(
+      `insert into studio_sourcing_items(project_id, room, title, url, supplier, price_pence, status, decision_id)
+       values ($1, $2, $3, $4, 'Supplier', 12000, 'proposed', $5) returning id`,
+      [project, room, title, url, decisionId]
     )).rows[0].id;
-    const declinedLinked = (await db.query<{ id: string }>(
-      "insert into studio_sourcing_items(project_id, room, title, url, status, decision_id) values ($1, 'Dining room', 'Walnut table', 'https://example.com/table', 'approved', $2) returning id",
-      [project, declinedDecision]
-    )).rows[0].id;
-    const free = (await db.query<{ id: string }>(
-      "insert into studio_sourcing_items(project_id, room, title, url, status) values ($1, 'Hall', 'Linen lamp', 'https://example.com/lamp', 'approved') returning id",
-      [project]
-    )).rows[0].id;
+    const linked = await addItem('Living room', 'Oak chair', 'https://example.com/chair', openDecision);
+    const declinedLinked = await addItem('Dining room', 'Walnut table', 'https://example.com/table', declinedDecision);
+    const free = await addItem('Hall', 'Linen lamp', 'https://example.com/lamp', null);
 
     await assume(db, 'authenticated', ids.staff);
-    // Staff still edit details and approve an item while the decision is open.
-    assert.equal((await db.query(
-      "update studio_sourcing_items set finish='Natural oak', quantity=2 where id=$1 returning id", [linked]
-    )).rows.length, 1);
-    // Ordering with an open linked decision is refused by the database.
+    // Staff still edit details while the decision is open. A terms change makes a new revision.
+    const edited = await db.query<{ terms_revision: number }>(
+      "update studio_sourcing_items set finish='Natural oak', quantity=2 where id=$1 returning terms_revision", [linked]
+    );
+    assert.equal(edited.rows.length, 1);
+    const linkedRevision = edited.rows[0].terms_revision;
+    const decide = async (item: string, revision: number) => (await db.query<{ ok: boolean }>(
+      'select studio_sourcing_studio_decide($1::uuid, $2::uuid, $3, $4) as ok',
+      [project, item, revision, 'approved']
+    )).rows[0].ok;
+    assert.equal(await decide(linked, linkedRevision), true);
+    assert.equal(await decide(declinedLinked, 1), true);
+    assert.equal(await decide(free, 1), true);
+
+    // Ordering with an open or declined linked client decision is refused by the database.
     await assert.rejects(() => db.query(
       "update studio_sourcing_items set status='ordered', committed_on='2026-12-01', order_ref='PO-1' where id=$1", [linked]
     ), /approving outcome for the linked decision/);

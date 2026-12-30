@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useActionState, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Clock3, X } from 'lucide-react';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { customerHref } from '../../lib/customer';
 import { formatPounds, growthDate } from '../../lib/growth';
 import { enquiryLane, ukDate, type Enquiry, type EnquirySummary } from '../../lib/studio';
@@ -17,11 +18,14 @@ import {
   quoteFileName, quoteSendState, type QuoteDocumentRecord
 } from '../../lib/quote-document';
 import { mailDeliveryLabel, mailRetryNoticeOk, mailRetryNotices } from '../../lib/mail-retry';
-import { createQuoteDocument, recordEnquiryQuote, sendQuoteDocument, skipEnquiryLead, updateEnquiry } from './actions';
+import { compileProposal, createQuoteDocument, decideProposal, recordEnquiryQuote, recordResponseObligation, runQualification, sendQuoteDocument, skipEnquiryLead, updateEnquiry } from './actions';
+import { formatPence } from '../../lib/rollout/shared';
 import { retryMail } from '../mail-actions';
 import styles from './enquiries.module.css';
 
 type FeedRow = EnquirySummary & { brief?: string | null };
+type RolloutFlags = { F03: boolean; F09: boolean; F12: boolean };
+const asArray = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 
 const panelKeys = ['pipeline', 'quote', 'proposal', 'send', 'lead'] as const;
 type PanelKey = typeof panelKeys[number];
@@ -49,7 +53,22 @@ const notices: Record<string, { text: string; alert?: boolean }> = {
   'quote-queued': { text: 'Version queued for sending. It sends after the worker takes it.' },
   'quote-send-duplicate': { text: 'This version is already queued.', alert: true },
   'quote-send-invalid': { text: 'Check the recipient, subject, message and approval box.', alert: true },
-  'quote-send-failed': { text: 'The message could not be queued. Try again.', alert: true }
+  'quote-send-failed': { text: 'The message could not be queued. Try again.', alert: true },
+  'response-saved': { text: 'Response obligation updated.' },
+  'response-evidence': { text: 'Add evidence of the response before stopping the clock.', alert: true },
+  'response-failed': { text: 'The response obligation could not be saved.', alert: true },
+  'qualification-saved': { text: 'Qualification saved. The SLA is unchanged.' },
+  'qualification-failed': { text: 'Qualification could not be saved.', alert: true },
+  'proposal-saved': { text: 'Proposal basis compiled. Owner approval is required before issue.' },
+  'proposal-blocked': { text: 'The proposal is blocked. Check the approved brief, policy, VAT and fee lines.', alert: true },
+  'proposal-brief-missing': { text: 'No consultation brief exists for this enquiry yet.', alert: true },
+  'proposal-policy-missing': { text: 'No approved service policy exists yet.', alert: true },
+  'proposal-lines-missing': { text: 'Add a fee line or record a quote amount first.', alert: true },
+  'proposal-failed': { text: 'The proposal basis could not be saved.', alert: true },
+  'proposal-decided': { text: 'Proposal decision saved.' },
+  'proposal-decision-failed': { text: 'The proposal decision could not be saved. Acceptance needs evidence.', alert: true },
+  'proposal-missing': { text: 'That proposal basis was not found.', alert: true },
+  'feature-off': { text: 'That feature is not enabled for this session.', alert: true }
 };
 
 function asPanel(value: string | null | undefined): PanelKey | '' {
@@ -272,13 +291,16 @@ function LeadModal({ enquiry, filter, onClose }: { enquiry: Enquiry; filter: Enq
 export function Enquiries({
   rows, selected, configured, unavailable, requested, preview, owner, notice, pipelineError, countsError,
   documentsUnavailable, linksError, progress = {}, counts = {}, documents = [], projects = {}, leads = {}, skips = {},
-  outbound = false, outboundIssue, mailNotice, today = new Date().toISOString().slice(0, 10), filter: initialFilter, panel: initialPanel
+  outbound = false, outboundIssue, mailNotice, today = new Date().toISOString().slice(0, 10), filter: initialFilter, panel: initialPanel,
+  obligations = {}, qualification = null, proposalBases = [], brief = null, flags
 }: {
   rows: FeedRow[]; selected?: Enquiry | null; configured: boolean; unavailable?: boolean; requested?: boolean; preview?: boolean;
   owner?: boolean; notice?: string; pipelineError?: boolean; countsError?: boolean; documentsUnavailable?: boolean; linksError?: boolean;
   progress?: Record<string, EnquiryProgress>; counts?: Record<string, number>; documents?: QuoteDocumentRecord[];
   projects?: Record<string, EnquiryProjectLink>; leads?: Record<string, EnquiryLeadLink>; skips?: Record<string, string | null>;
   outbound?: boolean; outboundIssue?: string; mailNotice?: string; today?: string; filter?: EnquiryFilter; panel?: string;
+  obligations?: Record<string, Record<string, unknown>>; qualification?: Record<string, unknown> | null;
+  proposalBases?: Record<string, unknown>[]; brief?: Record<string, unknown> | null; flags?: RolloutFlags;
 }) {
   const router = useRouter();
   const isOwner = Boolean(owner);
@@ -394,6 +416,7 @@ export function Enquiries({
     filter === 'all' || enquiryFilterOf(statusFor(row.enquiry.id)) === filter);
 
   const selectedProgress = selected ? progress[selected.id] : undefined;
+  const selectedObligation = selected ? obligations[selected.id] ?? null : null;
   const selectedDocs = selected && isOwner ? documentsByEnquiry[selected.id] ?? [] : [];
   const selectedLatest = newestQuoteDocument(selectedDocs);
   const selectedSendState = selected ? quoteSendState(selectedLatest, Boolean(outbound)) : 'no-document';
@@ -469,7 +492,7 @@ export function Enquiries({
     <header className="page-heading">
       <div>
         <p className="eyebrow">Own. Interior Design</p>
-        <h1>Enquiries<span className="period">.</span></h1>
+        <h1>Enquiries<span className="period" aria-hidden="true" /></h1>
         <p>Website submissions, contact details and studio briefs.</p>
       </div>
       <div className={styles.headStats} aria-label="Enquiry summary">
@@ -478,6 +501,7 @@ export function Enquiries({
         {!pipelineError && <span><strong>{filterCounts.active}</strong> active</span>}
       </div>
     </header>
+    {!preview && <SectionTabs section="clients" active="enquiries" owner={Boolean(owner)} />}
 
     {!selected && <NoticeStack notice={notice} mailNotice={mailNotice} pipelineError={pipelineError}
       countsError={countsError} documentsUnavailable={isOwner && documentsUnavailable} linksError={linksError} />}
@@ -714,6 +738,91 @@ export function Enquiries({
               </div>
             </div>
           </section>}
+
+          {!preview && <div className="rollout-panels">
+            <section className="panel" id="response-panel" aria-labelledby="response-title">
+              <div className="panel-heading"><div><p className="eyebrow">F03 · First response</p><h2 id="response-title">Response obligation</h2></div>
+                {selectedObligation && <span className="status" data-status={selectedObligation.state === 'responded' ? 'done' : selectedObligation.state === 'breached' ? 'failed' : 'attention'}>{String(selectedObligation.state)}</span>}</div>
+              {!flags?.F03 ? <p className="muted">F03 response obligations are not enabled.</p> : <>
+                {selectedObligation ? <dl className="project-facts">
+                  <div><dt>Received</dt><dd>{String(selectedObligation.received_at ?? '—')}</dd></div>
+                  <div><dt>Due</dt><dd>{String(selectedObligation.due_at ?? '—')}</dd></div>
+                  <div><dt>Urgent</dt><dd>{selectedObligation.urgent ? 'Yes — after 16:00' : 'No'}</dd></div>
+                  <div><dt>State</dt><dd>{String(selectedObligation.state)}</dd></div>
+                </dl> : <p className="muted">No response obligation yet. London working hours are 09:00–17:00. Leads arriving outside hours are due 10:00 the next working day; 12 leads at 10:00 all get the same-day deadline.</p>}
+                <form action={recordResponseObligation} className="stack">
+                  <input type="hidden" name="enquiry" value={selected.id} />
+                  {!selectedObligation && <button className="button" name="action" value="create">Create response obligation</button>}
+                  {selectedObligation && <>
+                    <div className="project-buttons">
+                      <button className="button secondary" name="action" value="acknowledge">Acknowledge</button>
+                      <button className="button secondary" name="action" value="exclude">Exclude as spam</button>
+                    </div>
+                    <label>Response evidence<input name="evidence_ref" maxLength={200} placeholder="Call note, sent email reference or message ID" /></label>
+                    <button className="button" name="action" value="respond">Record first response</button>
+                  </>}
+                </form>
+                <p className="muted"><Link href="/follow-ups#due">Open the due list</Link></p>
+              </>}
+            </section>
+
+            <section className="panel" id="qualification-panel" aria-labelledby="qualification-title">
+              <div className="panel-heading"><div><p className="eyebrow">F09 · Qualification</p><h2 id="qualification-title">Lead fit and gaps</h2></div>
+                {qualification && <span className="status" data-status={qualification.fit === 'match' ? 'done' : qualification.fit === 'conflict' ? 'failed' : 'attention'}>{String(qualification.fit)}</span>}</div>
+              {!flags?.F09 ? <p className="muted">F09 qualification is not enabled.</p> : <>
+                {qualification ? <>
+                  <p><strong>{String(qualification.recommendation ?? 'manual_review')}</strong> · {String(qualification.fit)}</p>
+                  {asArray(qualification.missing_keys).length > 0 && <p className="muted">Missing: {asArray(qualification.missing_keys).join(', ')}</p>}
+                  {asArray(qualification.reasons).length > 0 && <p className="muted">Reasons: {asArray(qualification.reasons).join(', ')}</p>}
+                  {qualification.override_reason ? <p className="notice">Owner override: {String(qualification.override_reason)}</p> : null}
+                  <details><summary>Extracted facts and evidence</summary><pre className="muted">{JSON.stringify(qualification.facts ?? [], null, 2)}</pre></details>
+                </> : <p className="muted">No qualification has been run. Staff can prepare; John resolves exceptions. Leads are never auto-rejected.</p>}
+                <form action={runQualification} className="stack">
+                  <input type="hidden" name="enquiry" value={selected.id} />
+                  <label>Extra notes for this check<textarea name="notes" rows={2} maxLength={2000} placeholder="Optional context from a call or email" /></label>
+                  {isOwner && <div className="form-grid">
+                    <label>Owner override<select name="override_fit" defaultValue="match"><option value="match">Match</option><option value="clarification">Clarification</option><option value="conflict">Conflict</option><option value="manual">Manual</option></select></label>
+                    <label>Override reason<input name="override_reason" maxLength={400} placeholder="Why the fit is changed" /></label>
+                  </div>}
+                  <button className="button secondary">Run qualification</button>
+                </form>
+              </>}
+            </section>
+
+            <section className="panel" id="proposal-panel" aria-labelledby="proposal-title">
+              <div className="panel-heading"><div><p className="eyebrow">F12 · Proposal and fee pack</p><h2 id="proposal-title">Proposal basis</h2></div></div>
+              {!flags?.F12 ? <p className="muted">F12 proposal compilation is not enabled.</p> : <>
+                {brief ? <p className="muted">Brief v{String(brief.version)} · {brief.approved_by ? 'approved' : 'awaiting owner approval'}</p>
+                  : <p className="muted">No consultation brief found. Capture and approve a brief in Bookings first.</p>}
+                {proposalBases.length > 0 ? <ul className="quote-document-list">{proposalBases.map((row) => <li key={String(row.id)}>
+                  <div><strong>Version {String(row.quote_version)} · {formatPence(Number(row.total_pence ?? 0))}</strong>
+                    <small>{String(row.state)} · PDF proof {String(row.pdf_hash ?? '').slice(0, 12)}</small></div>
+                  {isOwner && <form action={decideProposal} className="stack">
+                    <input type="hidden" name="proposal" value={String(row.id)} />
+                    <input type="hidden" name="enquiry" value={selected.id} />
+                    <label>Decision evidence<input name="evidence_ref" maxLength={300} placeholder="Client acceptance email or note reference" /></label>
+                    <div className="project-buttons">
+                      <button className="button secondary" name="decision" value="queued">Approve to issue</button>
+                      <button className="button secondary" name="decision" value="accepted">Record acceptance</button>
+                      <button className="button secondary" name="decision" value="declined">Record decline</button>
+                    </div>
+                  </form>}
+                </li>)}</ul> : <p className="muted">No proposal basis compiled yet.</p>}
+                <details className="growth-edit"><summary>Compile proposal from approved brief</summary>
+                  <form action={compileProposal} className="stack">
+                    <input type="hidden" name="enquiry" value={selected.id} />
+                    <label>Fee line description<input name="fee_description" maxLength={160} defaultValue={`Design services${selected.enquiry_type ? ` — ${selected.enquiry_type}` : ''}`} /></label>
+                    <div className="form-grid">
+                      <label>Quantity<input name="fee_quantity" inputMode="decimal" defaultValue="1" /></label>
+                      <label>Unit price (£)<input name="fee_unit_price" inputMode="decimal" placeholder="125.00" /></label>
+                    </div>
+                    <p className="muted">The approved service policy supplies VAT and minimum rules. A stale brief or missing policy blocks issue.</p>
+                    <button className="button secondary">Compile proposal</button>
+                  </form>
+                </details>
+              </>}
+            </section>
+          </div>}
         </div>
       </div>
     </DrawerShell>}

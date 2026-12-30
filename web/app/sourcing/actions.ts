@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
+import { formRevision } from '../../lib/record-revision';
 import {
   canAdvanceSourcing, canLinkSourcingDecision, isSourcingDate, isSourcingStatus, parseSourcingFilter,
   priceToPence, sourcingToday, type SourcingFilter, type SourcingPanel, type SourcingStatus
@@ -139,18 +140,17 @@ export async function setSourcingDecision(form: FormData) {
   const item = text(form, 'item');
   const project = text(form, 'project');
   const decision = text(form, 'decision');
+  const revision = formRevision(form.get('revision'));
   const filter = parseSourcingFilter(form.get('filter'));
   const focusText = text(form, 'focus');
   const focus = isEnquiryId(focusText) ? focusText : undefined;
-  if (!isEnquiryId(item) || !isEnquiryId(project) || !['approved', 'declined'].includes(decision)) {
+  if (!isEnquiryId(item) || !isEnquiryId(project) || revision === null || !['approved', 'declined'].includes(decision)) {
     redirect(sourcingUrl({ project: focus, filter, notice: 'invalid' }));
   }
-  const { data, error } = await db.from('studio_sourcing_items').update({
-    status: decision, decided_at: new Date().toISOString(), decided_by_name: 'Studio team',
-    updated_at: new Date().toISOString()
-  }).eq('id', item).eq('project_id', project).in('status', ['proposed', 'sample_ordered'])
-    .is('voided_at', null).select('id');
-  if (error || !data?.length) {
+  const { data, error } = await db.rpc('studio_sourcing_studio_decide', {
+    project, item, expected_revision: revision, decision
+  });
+  if (error || !data) {
     redirect(sourcingUrl({ project: focus, filter, item, panel: 'details', notice: 'invalid' }));
   }
   refresh(project);
@@ -163,6 +163,7 @@ export async function orderSourcingItem(_: SourcingFormState, form: FormData): P
   const item = entered.item;
   const project = entered.project;
   const order = entered.order_ref;
+  const revision = formRevision(form.get('revision'));
   const today = sourcingToday();
   const committedOn = entered.committed_on || today;
   const expectedOn = entered.expected_on;
@@ -172,6 +173,7 @@ export async function orderSourcingItem(_: SourcingFormState, form: FormData): P
   if (!isEnquiryId(item) || !isEnquiryId(project) || !order || order.length > 120) {
     return { error: 'Add an order reference before you mark this item as ordered.', values: entered };
   }
+  if (revision === null) return { error: 'Review the current item details before ordering.', values: entered };
   if (!isSourcingDate(committedOn) || committedOn > today) {
     return { error: 'Enter a valid commitment date that is not in the future.', values: entered };
   }
@@ -212,6 +214,7 @@ export async function orderSourcingItem(_: SourcingFormState, form: FormData): P
     status: 'ordered', order_ref: order, committed_on: committedOn,
     expected_on: expectedOn || null, updated_at: new Date().toISOString()
   }).eq('id', item).eq('project_id', project).eq('status', 'approved')
+    .eq('terms_revision', revision).eq('decision_revision', revision)
     .is('voided_at', null).select('id');
   if (error || !data?.length) {
     return { error: 'That item is not ready to order. Refresh and try again.', values: entered };
@@ -228,6 +231,7 @@ export async function updateSourcingItem(_: SourcingFormState, form: FormData): 
   ]);
   const item = entered.item;
   const project = entered.project;
+  const revision = formRevision(form.get('revision'));
   const filter = parseSourcingFilter(entered.filter);
   const focus = isEnquiryId(entered.focus) ? entered.focus : undefined;
   const room = entered.room;
@@ -258,6 +262,7 @@ export async function updateSourcingItem(_: SourcingFormState, form: FormData): 
   if (finish.length > 200) {
     return { error: 'The finish or sample is too long.', values: entered };
   }
+  if (revision === null) return { error: 'Refresh the item before editing its details.', values: entered };
   const price = priceInput ? priceToPence(priceInput, 'GBP') : null;
   if (priceInput && price === null) {
     return { error: 'Enter the price in pounds, for example 1250.00, or leave it blank to confirm later.', values: entered };
@@ -313,9 +318,11 @@ export async function updateSourcingItem(_: SourcingFormState, form: FormData): 
     delivery_confirmed_on: deliveryConfirmedOn || null,
     decision_id: decisionId || null,
     updated_at: new Date().toISOString()
-  }).eq('id', item).eq('project_id', project).is('voided_at', null).select('id');
+  }).eq('id', item).eq('project_id', project).eq('terms_revision', revision).is('voided_at', null).select('id');
   if (error || !data?.length) {
-    return { error: 'The schedule details could not be saved. Refresh and try again.', values: entered };
+    return { error: error?.code === '23514'
+      ? 'These changes could not be saved. To change the quantity or finish of an ordered item, ask the owner to void it and add a replacement.'
+      : 'The schedule details could not be saved. Refresh and try again.', values: entered };
   }
   refresh(project);
   redirect(sourcingUrl({ project: focus, filter, item, panel: 'details', notice: 'details' }));
@@ -326,10 +333,11 @@ export async function advanceSourcingItem(form: FormData) {
   const item = text(form, 'item');
   const project = text(form, 'project');
   const next = text(form, 'next');
+  const revision = formRevision(form.get('revision'));
   const filter = parseSourcingFilter(form.get('filter'));
   const focusText = text(form, 'focus');
   const focus = isEnquiryId(focusText) ? focusText : undefined;
-  if (!isEnquiryId(item) || !isEnquiryId(project) || !isSourcingStatus(next) ||
+  if (revision === null || !isEnquiryId(item) || !isEnquiryId(project) || !isSourcingStatus(next) ||
       !['sample_ordered', 'delivered', 'installed'].includes(next)) {
     redirect(sourcingUrl({ project: focus, filter, notice: 'invalid' }));
   }
@@ -344,7 +352,7 @@ export async function advanceSourcingItem(form: FormData) {
   const { data, error: updateError } = await db.from('studio_sourcing_items').update({
     status: next, updated_at: new Date().toISOString()
   }).eq('id', item).eq('project_id', project).eq('status', current.status)
-    .is('voided_at', null).select('id');
+    .eq('terms_revision', revision).is('voided_at', null).select('id');
   if (updateError || !data?.length) {
     redirect(sourcingUrl({ project: focus, filter, item, panel: 'details', notice: 'invalid' }));
   }

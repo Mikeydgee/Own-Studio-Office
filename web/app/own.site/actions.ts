@@ -3,6 +3,8 @@
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 import { requireMember } from '../../lib/access';
+import { startAgentWorkNow } from '../../lib/agent-wake';
+import { recordApproval } from '../../lib/approval-memory';
 import { workerConfigured } from '../../lib/config';
 import { sendOwnerNudge } from '../../lib/owner-notifications';
 import { runOwnSiteScan } from '../../lib/site-scan';
@@ -78,6 +80,7 @@ export async function triageSiteSuggestion(form: FormData) {
     task_detail: `Prepare an implementation brief for ${siteOrigin}. ${check.action} Define how to verify the change on a website preview. Record the evidence from the own.site suggestion and ask for any missing context. Production release requires an owner to test the preview and approve its commit.`
   });
   if (error || !work) back('unavailable');
+  if (typeof work === 'string') startAgentWorkNow(work);
   const config = siteReleaseConfig();
   if (!config) back('requested');
   const { data: issue } = await db.from('studio_site_suggestions').select('*').eq('code', code).maybeSingle<SiteSuggestion>();
@@ -143,6 +146,14 @@ export async function approveSitePreview(form: FormData) {
     const { data, error } = await systemClient().from('studio_site_suggestions').update({ state: 'approved', approved_at: new Date().toISOString(), approved_by: uid })
       .eq('code', issue.code).eq('state', 'ready').eq('preview_sha', head.sha).eq('preview_url', issue.preview_url).select('code').maybeSingle();
     if (error || !data) throw new Error('Could not approve this preview');
+    await recordApproval({
+      ownerId: uid,
+      agent: 'nick',
+      area: 'automation',
+      subject: siteChecks[issue.code].title,
+      subjectId: issue.task_id,
+      body: `The owner approved the website change "${siteChecks[issue.code].title}".`
+    });
   } catch {
     back('review');
   }

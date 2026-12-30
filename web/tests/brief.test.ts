@@ -406,7 +406,7 @@ test('the brief loads exact records behind every count and keeps counts equal to
   assert.equal(brief.completed, 2);
   assert.equal(brief.completed, brief.completedTasks.length);
   assert.equal(brief.completedTasks[0].id, 't-1');
-  assert.equal(brief.completedTasks[0].agent_name, 'Pam');
+  assert.equal(brief.completedTasks[0].agent_name, 'Ella Vator');
   assert.equal(brief.emailsSent, 2);
   assert.equal(brief.emailsSent, brief.sentEmails.length);
   assert.equal(brief.sentEmails[0].id, 'm-2');

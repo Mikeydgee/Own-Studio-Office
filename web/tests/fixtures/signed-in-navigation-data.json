@@ -1,0 +1,15 @@
+{
+  "taskId": "91000000-0000-4000-8000-000000000001",
+  "otherTaskId": "91000000-0000-4000-8000-000000000002",
+  "taskTitle": "Check fixture oak finish",
+  "taskOutcome": "Task reassigned",
+  "handoffSubject": "Fixture samples passed to project review",
+  "otherTaskOutcome": "Other fixture task sent back",
+  "openDecisionId": "91000000-0000-4000-8000-000000000003",
+  "historyDecisionId": "91000000-0000-4000-8000-000000000004",
+  "otherDecisionId": "91000000-0000-4000-8000-000000000005",
+  "openTitle": "Confirm fixture handle finish",
+  "historyTitle": "Existing fixture cabinet finish",
+  "historyEvidence": "Signed fixture material sample card · Rev 02",
+  "otherHistoryTitle": "Other project fixture cabinet finish"
+}

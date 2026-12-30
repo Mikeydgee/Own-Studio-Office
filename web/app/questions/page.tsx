@@ -27,7 +27,7 @@ export default async function Questions({ searchParams }: {
 
   return <Shell active="questions" owner>
     <QuestionsView questions={board.questions} drafts={drafts} today={londonToday()} notice={notice}
-      unavailable={board.unavailable} origin="questions" knowledgeUnavailable={knowledge.unavailable}
+      unavailable={board.unavailable} origin="questions" owner={owner} knowledgeUnavailable={knowledge.unavailable}
       openQuestion={uuid(question) ?? undefined} addOpen={add === '1'} />
   </Shell>;
 }

@@ -4,20 +4,27 @@ import {
   isFinanceDate, possibleDuplicateIds, type Expense, type ExpenseDialogPanel, type ExpenseTotalBuckets, type ExpenseTotalKey
 } from '../../lib/finance';
 import { londonToday } from '../../lib/growth';
+import { incomeMovementDelta, incomeSummary, projectMargin, type Income } from '../../lib/income';
 import { isEnquiryId } from '../../lib/studio';
 import { Shell } from '../shell';
 import { FinanceView } from './view';
+import { CommercialTrace } from './commercial-trace';
+import { Milestones } from './milestones';
+import { FinanceRolloutPage, isFinanceRolloutView } from './rollout-page';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Finance({ searchParams }: {
   searchParams: Promise<{
     notice?: string; from?: string; to?: string; project?: string; evidence?: string; add?: string;
-    expense?: string; panel?: string; total?: string;
+    expense?: string; panel?: string; total?: string; view?: string; period?: string; cutoff?: string;
   }>;
 }) {
-  const { db, owner } = await requireMember();
   const params = await searchParams;
+  if (isFinanceRolloutView(params.view)) {
+    return <FinanceRolloutPage view={params.view} params={params} />;
+  }
+  const { db, owner } = await requireMember();
   const today = londonToday();
   const monthStart = `${today.slice(0, 8)}01`;
   const from = isFinanceDate(params.from ?? '') ? params.from! : monthStart;
@@ -32,10 +39,24 @@ export default async function Finance({ searchParams }: {
   const rangeOpen = params.panel === 'range';
   const add = params.add === '1' || params.panel === 'add';
 
+  const pageSize = 250;
+  const readExpenses = async () => {
+    const rows: Expense[] = [];
+    for (let offset = 0; ; offset += pageSize) {
+      let query = db.from('studio_expenses')
+        .select('id,project_id,sourcing_item_id,decision_id,supplier,reference,category,document_date,amount_pence,vat_pence,status,paid_on,receipt_url,notes,submitted_by,created_at,updated_at,version,voided_at,voided_by,void_reason')
+        .order('document_date', { ascending: false }).order('created_at', { ascending: false }).order('id')
+        .range(offset, offset + pageSize - 1);
+      if (project) query = query.eq('project_id', project);
+      const { data, error } = await query;
+      if (error || !data) return { rows: [], unavailable: true };
+      rows.push(...data as Expense[]);
+      if (data.length < pageSize) return { rows, unavailable: false };
+    }
+  };
+
   const [expenses, projects, sourcing, decisions] = await Promise.all([
-    db.from('studio_expenses')
-      .select('id,project_id,sourcing_item_id,decision_id,supplier,reference,category,document_date,amount_pence,vat_pence,status,paid_on,receipt_url,notes,submitted_by,created_at,updated_at,version,voided_at,voided_by,void_reason')
-      .order('document_date', { ascending: false }).order('created_at', { ascending: false }).limit(2000),
+    readExpenses(),
     db.from('studio_projects').select('id,title').order('title').limit(500),
     db.from('studio_sourcing_items').select('id,project_id,title,status')
       .in('status', ['approved', 'ordered']).is('voided_at', null).order('title').limit(500),
@@ -43,15 +64,54 @@ export default async function Finance({ searchParams }: {
       .eq('status', 'approved').order('title').limit(500)
   ]);
 
-  const unavailable = Boolean(expenses.error);
+  const selectedProject = owner && project
+    ? await db.from('studio_projects').select('source_enquiry_id').eq('id', project).maybeSingle() : null;
+  const quoteOptions = selectedProject?.data?.source_enquiry_id
+    ? await db.from('studio_quote_documents').select('id,version,total_pence,sent_on,valid_until')
+      .eq('enquiry_id', selectedProject.data.source_enquiry_id).eq('status', 'sent').order('version', { ascending: false }).limit(50)
+    : null;
+  const incomeRows: Income[] = [];
+  let incomeUnavailable = false;
+  if (owner) {
+    // PostgREST may cap a single response. Fetch stable pages before calculating
+    // totals, and filter by project at the database rather than after the cap.
+    for (let offset = 0; ; offset += pageSize) {
+      let query = db.from('studio_income')
+        .select(`id,project_id,customer,reference,kind,status,amount_pence,paid_pence,credit_pence,undated_pence,
+          issued_on,due_on,paid_on,notes,created_by,created_at,updated_at,version,voided_at,voided_by,void_reason,accepted_quote_id,accepted_quote_version,accepted_milestone_sequence,accepted_on,
+          movements:studio_income_movements!studio_income_movements_income_id_fkey(id,kind,amount_pence,effective_on,evidence,reverses_id)`)
+        .order('issued_on', { ascending: false }).order('created_at', { ascending: false }).order('id')
+        .range(offset, offset + pageSize - 1);
+      if (project) query = query.eq('project_id', project);
+      const { data, error } = await query;
+      if (error || !data) {
+        incomeUnavailable = true;
+        break;
+      }
+      const page = data as Income[];
+      // Never show a plausible period number if nested results were truncated
+      // or a settlement changed while reading the ledger.
+      if (page.some((row) => row.kind !== 'credit_note' &&
+        row.movements.reduce((sum, event) => sum + incomeMovementDelta(event), 0) !== row.paid_pence - row.undated_pence)) {
+        incomeUnavailable = true;
+        break;
+      }
+      incomeRows.push(...page);
+      if (data.length < pageSize) break;
+    }
+  }
+
+  const unavailable = expenses.unavailable;
   const linksUnavailable = Boolean(projects.error || sourcing.error || decisions.error);
-  const allRows = (expenses.data ?? []) as Expense[];
+  const allRows = expenses.rows;
+  const incomeFigures = owner && !incomeUnavailable ? incomeSummary(incomeRows, start, end, today) : null;
+  const margins = owner && !incomeUnavailable && !expenses.unavailable ? projectMargin(incomeRows, allRows, project) : [];
   const periodRows = allRows.filter((row) => row.document_date >= start && row.document_date <= end
     && (!project || row.project_id === project));
   const rows = filterExpenses(periodRows, { evidence });
   const duplicateIds = [...possibleDuplicateIds(allRows)];
   const summaryRows = project ? allRows.filter((row) => row.project_id === project) : allRows;
-  const summary = owner && !unavailable ? {
+  const summary = owner && !expenses.unavailable ? {
     ...expenseSummary(summaryRows, start, end),
     evidenceCount: periodRows.filter((row) => !row.voided_at && row.status !== 'committed' && !row.receipt_url).length
   } : null;
@@ -84,9 +144,18 @@ export default async function Finance({ searchParams }: {
       panel={panel}
       add={add}
       notFound={notFound}
+      income={incomeUnavailable ? [] : incomeRows}
+      incomeFigures={incomeFigures}
+      margins={margins}
+      quotes={quoteOptions?.data ?? []}
+      quotesUnavailable={Boolean(quoteOptions?.error || selectedProject?.error)}
+      incomeUnavailable={incomeUnavailable}
       notice={params.notice}
       unavailable={unavailable}
       linksUnavailable={linksUnavailable}
     />
+    {owner && project && !incomeUnavailable && <Milestones project={project} today={today}
+      quotes={quoteOptions?.data ?? []} invoices={incomeRows.map((row) => ({ ...row, accepted_quote_id: row.accepted_quote_id ?? null }))} />}
+    {owner && project && <CommercialTrace project={project} cashMargin={margins.find((row) => row.projectId === project)?.marginPence ?? null} />}
   </Shell>;
 }

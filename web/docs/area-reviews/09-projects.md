@@ -69,7 +69,7 @@ Routes: `/projects`, `/projects/new`, `/projects/[id]`, `/projects/decisions`, a
 - `web/app/projects/client-link-form.tsx` — rewritten link manager with preview and revoke confirmation.
 - `web/app/projects/portal-forms.tsx` — rewritten client portal panel with dialogs.
 - `web/app/projects/panel-state.ts`, `dialog.tsx`, `projects.module.css` (new) — URL-driven panel hook, accessible dialog shell and scoped styles.
-- `web/app/projects/new-project-form.tsx` (new) and `web/app/projects/new/page.tsx` — client new-project form with enquiry review card and prefills.
+- `web/app/projects/new/page.tsx` — new-project route with enquiry review card and prefills. The branch's `new-project-form.tsx` was dropped when merging production: production's `NewProjectForm` in `views.tsx` already owns task facts, workflow, photo and verified enquiry intake, and now also carries the enquiry review card and title prefill.
 - `web/app/projects/page.tsx` — loads open decision signals for the project list.
 - `web/app/projects/decisions/page.tsx` — detailed, filterable open decisions view.
 - `web/tests/projects.test.ts` (new) — 12 tests for decision impact/guidance/summary, attention ordering and links, preview links, stages, sign-off steps, project links, panel URL parsing and client link preview sanitising.

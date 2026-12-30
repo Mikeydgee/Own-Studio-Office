@@ -28,7 +28,7 @@ const emailPattern = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
 const dateOnly = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
 
-/** A task defaults to today, Studio lane and Angela, and is due at 5pm. */
+/** A task defaults to today, Studio lane and Thai Poe, and is due at 5pm. */
 export function quickAddTask(input: { title: string; detail: string; dueOn: string }, today: string) {
   const title = clean(input.title).slice(0, 160);
   if (!title) return null;
