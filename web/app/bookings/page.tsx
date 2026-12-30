@@ -8,7 +8,7 @@ import {
   buildBookingDiary, parseBookingMailEvent, parseBookingRescheduleTask,
   type BookingDiaryRow, type BookingMailRecord, type BookingPreviews
 } from '../../lib/booking-diary';
-import { bookingManageUrl, requestOrigin } from '../../lib/booking-server';
+import { bookingPreviewManageUrl, requestOrigin } from '../../lib/booking-server';
 import { featureVisible } from '../../lib/rollout/flags';
 import { systemClient } from '../../lib/supabase';
 import { SectionTabs } from '../daybook/SectionTabs';
@@ -102,10 +102,7 @@ function outcomeNotice(notice?: string, calendar?: string, email?: string) {
   return null;
 }
 
-interface BookingDbRow extends BookingDiaryRow {
-  manage_token: string | null;
-  manage_token_expires_at: string | null;
-}
+type BookingDbRow = BookingDiaryRow;
 
 interface OutboxRow {
   task_id: string;
@@ -139,7 +136,7 @@ function countParam(value?: string) {
   return Number.isFinite(number) && number >= 0 ? Math.trunc(number) : 0;
 }
 
-const bookingColumns = 'id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,task_id,requested_starts_at,reschedule_status,reschedule_request_id,cancelled_via,calendar_cleanup_status,calendar_move_status,calendar_sync_reason,calendar_sync_at,calendar_move_at,calendar_sync_attempt_at,manage_token,manage_token_expires_at' as const;
+const bookingColumns = 'id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,task_id,requested_starts_at,reschedule_status,reschedule_request_id,cancelled_via,calendar_cleanup_status,calendar_move_status,calendar_sync_reason,calendar_sync_at,calendar_move_at,calendar_sync_attempt_at' as const;
 
 const dialogPanels: readonly BookingDialogPanel[] = ['details', 'confirm', 'cancel', 'accept', 'decline', 'repair'];
 
@@ -220,19 +217,21 @@ export default async function BookingsPage({ searchParams }: {
   const now = Date.now();
   const diary = buildBookingDiary(rows, mail, { now, emailReady, mailUnavailable, rescheduleTasks, owner });
 
-  // Exact email previews are prepared for the owner only. The manage token is
-  // generated here for bookings that can queue an email next, so the preview
-  // matches the message the action will queue.
+  // Exact email previews are prepared for the owner only. A fresh manage token
+  // is generated for the preview without touching the database; the approved
+  // action stores its hash and queues the exact link that was previewed.
   const previews: Record<string, BookingPreviews> = {};
   if (owner) {
     const origin = await requestOrigin();
     for (const row of rows) {
       const rescheduleRequested = row.status !== 'cancelled' && row.reschedule_status === 'requested'
         && Boolean(row.requested_starts_at);
-      const manageUrl = (row.status === 'pending' || rescheduleRequested) && origin
-        ? await bookingManageUrl(row, origin)
+      const previewLink = (row.status === 'pending' || rescheduleRequested) && origin
+        ? bookingPreviewManageUrl(origin)
         : null;
+      const manageUrl = previewLink?.url ?? null;
       const preview: BookingPreviews = {};
+      if (previewLink) preview.manage_token = previewLink.token;
       if (row.status !== 'cancelled') preview.cancel = bookingCancellationPreview(row);
       if (row.status === 'pending') preview.confirm = bookingConfirmationPreview(row, manageUrl);
       if (rescheduleRequested && row.requested_starts_at) {

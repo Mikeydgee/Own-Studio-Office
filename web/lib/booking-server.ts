@@ -1,7 +1,7 @@
 import 'server-only';
 import { headers } from 'next/headers';
-import { bookingManagePath } from './booking-token.ts';
-import { ensureBookingManageToken, type BookingWorkflowRow } from './booking-workflow.ts';
+import { bookingManagePath, newBookingToken } from './booking-token.ts';
+import { ensureBookingManageToken, issueBookingManageToken, type BookingWorkflowRow } from './booking-workflow.ts';
 
 function configuredOrigin() {
   const value = process.env.STUDIO_DESK_URL?.trim();
@@ -38,14 +38,25 @@ export async function requestOrigin() {
   return `${proto === 'https' ? 'https' : 'http'}://${host}`;
 }
 
-/** A secure client manage link for this booking, creating a token only when needed. */
+/**
+ * A client manage link for a preview. It does not touch the database. The raw
+ * token travels with the approved form so the queued email carries the exact
+ * link that was approved.
+ */
+export function bookingPreviewManageUrl(origin: string, token = newBookingToken()) {
+  const path = bookingManagePath(token);
+  return path ? { url: `${origin}${path}`, token } : null;
+}
+
+/** A secure client manage link for this booking, storing the approved token when supplied. */
 export async function bookingManageUrl(
   row: Pick<BookingWorkflowRow, 'id' | 'manage_token' | 'manage_token_expires_at'>,
-  origin?: string | null
+  origin?: string | null,
+  rawToken?: string | null
 ) {
   const resolved = origin ?? await requestOrigin();
   if (!resolved) return null;
-  const token = await ensureBookingManageToken(row);
+  const token = rawToken ? await issueBookingManageToken(row.id, rawToken) : await ensureBookingManageToken(row);
   if (!token) return null;
   const path = bookingManagePath(token);
   return path ? `${resolved}${path}` : null;

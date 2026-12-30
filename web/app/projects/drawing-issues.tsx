@@ -8,9 +8,9 @@ import { londonTime } from '../../lib/studio-time';
 import { recordDrawingIssue, voidDrawingIssue, type DrawingIssueState } from './actions';
 import { ProjectDialog } from './dialog';
 import { useProjectPanel } from './panel-state';
+import { drawingPageSize } from './project-limits';
 import styles from './projects.module.css';
 
-export const drawingPageSize = 15;
 const PANELS = ['drawing-new', 'drawing-void'] as const;
 
 type DrawingIssue = {

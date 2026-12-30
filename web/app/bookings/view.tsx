@@ -469,6 +469,7 @@ function DialogContent({ panel, item, syncPanel, mail, mailUnavailable, previews
     return <form action={updateBooking} className="stack">
       <input type="hidden" name="booking" value={row.id} />
       <input type="hidden" name="operation" value="confirm" />
+      <input type="hidden" name="manage_token" value={preview.manage_token ?? ''} />
       <p>Confirm <strong>{row.name}</strong> for <strong>{item.when}</strong>. The studio calendar event is created if it is missing and Google Calendar is connected. The calendar and email outcomes are reported separately.</p>
       <EmailBlock preview={confirmPreview} emailReady={emailReady} owner={owner} />
       {willQueue && confirmPreview && <ApprovalCheckbox preview={confirmPreview} />}
@@ -492,6 +493,7 @@ function DialogContent({ panel, item, syncPanel, mail, mailUnavailable, previews
     return <form action={updateBooking} className="stack">
       <input type="hidden" name="booking" value={row.id} />
       <input type="hidden" name="operation" value="cancel" />
+      <input type="hidden" name="manage_token" value={preview.manage_token ?? ''} />
       <p className={styles.warnBox} role="note">
         <strong>This cannot be undone.</strong> The booking is marked cancelled. Its Google Calendar event is removed when one is recorded and the calendar is connected. A second cancel sends no second email.
       </p>
@@ -520,6 +522,7 @@ function DialogContent({ panel, item, syncPanel, mail, mailUnavailable, previews
       <input type="hidden" name="booking" value={row.id} />
       <input type="hidden" name="decision" value={panel} />
       <input type="hidden" name="requested" value={row.requested_starts_at ?? ''} />
+      <input type="hidden" name="manage_token" value={preview.manage_token ?? ''} />
       {panel === 'accept'
         ? <p>Move this booking from <strong>{item.when}</strong> to <strong>{item.requestedWhen}</strong>. The calendar event is moved (or created if missing), the reschedule task closes, and the calendar and email outcomes are reported separately.</p>
         : <p>Keep the original time, <strong>{item.when}</strong>. The calendar event is not changed, the reschedule task closes, and the reschedule reply email is handled separately from the calendar.</p>}

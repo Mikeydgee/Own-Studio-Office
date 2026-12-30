@@ -9,7 +9,7 @@ import { isEnquiryId } from '../../../../../../lib/studio';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const WORKFLOW_FIELDS = 'id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,created_at,cancelled_via,calendar_sync_at,calendar_move_at,manage_token,manage_token_expires_at';
+const WORKFLOW_FIELDS = 'id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,created_at,cancelled_via,calendar_sync_at,calendar_move_at';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return withBookingApi(request, 'bookings:reschedule', async ({ db, ownerId }) => {

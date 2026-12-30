@@ -425,14 +425,37 @@ export function FollowupsView({ rows, today, notice, unavailable, sample, emailR
   aftercareCycles?: Record<string, unknown>[]; referrals?: Record<string, unknown>[];
 }) {
   const searchParams = useSearchParams();
-  const requestedId = searchParams.get('followup');
-  const requestedPanel = panelOf(searchParams.get('panel'));
+  const paramId = searchParams.get('followup');
+  const paramPanel = panelOf(searchParams.get('panel'));
+  const [openState, setOpenState] = useState<{ id: string | null; panel: Panel }>(() => ({
+    id: paramId && isFollowupId(paramId) ? paramId : null, panel: paramPanel
+  }));
+  const requestedId = openState.id;
+  const requestedPanel = openState.panel;
   const openRow = requestedId && isFollowupId(requestedId) ? rows.find((row) => row.id === requestedId) ?? null : null;
   const openPanel: Panel | null = openRow ? panelAllowed(openRow, requestedPanel, today) : null;
   const openIsClosed = Boolean(openRow && openRow.status === 'closed');
   const missingRequested = Boolean(requestedId && isFollowupId(requestedId) && !openRow);
   const triggerRef = useRef<HTMLElement | null>(null);
   const pushedRef = useRef(false);
+
+  // Keep the open dialog in step with browser Back/Forward, Next links and deep links.
+  useEffect(() => {
+    const sync = () => {
+      const url = new URL(window.location.href);
+      const id = url.searchParams.get('followup');
+      setOpenState({ id: id && isFollowupId(id) ? id : null, panel: panelOf(url.searchParams.get('panel')) });
+    };
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
+
+  useEffect(() => {
+    setOpenState((current) => {
+      const nextId = paramId && isFollowupId(paramId) ? paramId : null;
+      return current.id === nextId && current.panel === paramPanel ? current : { id: nextId, panel: paramPanel };
+    });
+  }, [paramId, paramPanel]);
   const [showAllContacted, setShowAllContacted] = useState(false);
   const [closedOpen, setClosedOpen] = useState(() => notice === 'closed' || openIsClosed);
 
@@ -460,16 +483,21 @@ export function FollowupsView({ rows, today, notice, unavailable, sample, emailR
   const openDialog = (item: Followup, panel: Panel, trigger?: HTMLElement | null) => {
     if (trigger) triggerRef.current = trigger;
     pushedRef.current = true;
-    writeUrl(item.id, panelAllowed(item, panel, today), 'push');
+    const allowed = panelAllowed(item, panel, today);
+    writeUrl(item.id, allowed, 'push');
+    setOpenState({ id: item.id, panel: allowed });
   };
 
   const switchPanel = (item: Followup, panel: Panel) => {
-    writeUrl(item.id, panelAllowed(item, panel, today), 'replace');
+    const allowed = panelAllowed(item, panel, today);
+    writeUrl(item.id, allowed, 'replace');
+    setOpenState({ id: item.id, panel: allowed });
   };
 
   const closeDialog = (item: Followup) => {
     const closeByBack = pushedRef.current && Boolean(window.history.state?.followupDialog);
     pushedRef.current = false;
+    setOpenState({ id: null, panel: 'preview' });
     if (closeByBack) window.history.back();
     else writeUrl(null, null, 'replace');
     const target = triggerRef.current;

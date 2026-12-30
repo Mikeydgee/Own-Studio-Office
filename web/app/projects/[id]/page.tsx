@@ -21,8 +21,9 @@ import { Shell } from '../../shell';
 import { RefreshWorkspace } from '../../refresh-workspace';
 import { ProjectOverview } from '../views';
 import { ClientPortalPanel, type PortalDecisionRow, type PortalUpdateRow } from '../portal-forms';
-import { DrawingIssues, drawingPageSize } from '../drawing-issues';
-import { DecisionRegister, decisionPageSize } from '../decision-register';
+import { DrawingIssues } from '../drawing-issues';
+import { DecisionRegister } from '../decision-register';
+import { decisionPageSize, drawingPageSize } from '../project-limits';
 import { IssuedDocuments, type IssuedDelivery, type IssuedRow } from '../issued-documents';
 import {
   ProjectCostsAndOrders, ProjectDecisionHistory, ProjectStatusOverview, decisionHistorySize, projectCostListSize,

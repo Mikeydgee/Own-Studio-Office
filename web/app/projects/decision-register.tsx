@@ -10,9 +10,9 @@ import { resolveProjectDecision, saveProjectDecision, type DecisionState, type O
 import { projectDecisionHistoryHref } from './project-context-data';
 import { ProjectDialog } from './dialog';
 import { useProjectPanel } from './panel-state';
+import { decisionPageSize } from './project-limits';
 import styles from './projects.module.css';
 
-export const decisionPageSize = 15;
 const PANELS = ['decision-new', 'decision-edit', 'decision-outcome'] as const;
 
 const notices: Record<string, string> = {

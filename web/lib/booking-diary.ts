@@ -662,6 +662,8 @@ export interface BookingPreviews {
   cancel?: BookingEmailPreview;
   accept?: BookingEmailPreview;
   decline?: BookingEmailPreview;
+  /** Raw token for the previewed manage link; the approved action stores its hash. */
+  manage_token?: string;
 }
 
 const columns = 'id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,task_id,requested_starts_at,reschedule_status,cancelled_via,calendar_cleanup_status,calendar_move_status,calendar_sync_reason,calendar_sync_at,calendar_move_at,calendar_sync_attempt_at';
