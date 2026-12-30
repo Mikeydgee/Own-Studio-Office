@@ -43,7 +43,7 @@ const ACTIVE_ROUTE_IDS: Record<string, string> = {
   enquiries: 'enquiries', questions: 'questions', 'follow-ups': 'follow-ups', bookings: 'bookings',
   finance: 'finance', sourcing: 'sourcing', growth: 'growth', knowledge: 'knowledge', templates: 'templates',
   team: 'team', 'own-site': 'own-site', integrations: 'integrations', 'studio-ai': 'studio-ai',
-  'studio-services': 'studio-services', security: 'security', studio: 'studio', search: 'today'
+  'studio-services': 'studio-services', security: 'security', accounts: 'accounts', studio: 'studio', search: 'today'
 };
 
 /**
@@ -51,7 +51,7 @@ const ACTIVE_ROUTE_IDS: Record<string, string> = {
  * receives the Daybook chrome around its own server-rendered content.
  */
 export async function Shell({ active, owner, preview, email, viewer, inlineChat = false, focusedQueue = false, returnKey, deskTheme, children }: {
-  active: 'desk' | 'work-queue' | 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security' | 'approvals' | 'studio-ai' | 'studio-services' | 'capacity' | 'studio' | 'ask'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; focusedQueue?: boolean; returnKey?: string; deskTheme?: DeskTheme; children: ReactNode;
+  active: 'desk' | 'work-queue' | 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security' | 'accounts' | 'approvals' | 'studio-ai' | 'studio-services' | 'capacity' | 'studio' | 'ask'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; focusedQueue?: boolean; returnKey?: string; deskTheme?: DeskTheme; children: ReactNode;
 }) {
   const account = !preview && (!email || !viewer) ? await signedInAccount() : undefined;
   const accountEmail = email ?? account?.email;

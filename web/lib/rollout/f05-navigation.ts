@@ -94,6 +94,7 @@ export const navigationChildren: NavChild[] = [
   child('results', 'Results', '/growth?view=results', 'growth', 'owner', ['results', 'attribution'], 'Review results'),
   child('own-site', 'own.site', '/own.site', 'growth', 'owner', ['own-site', 'site'], 'Review website'),
   child('team', 'Team', '/team', 'studio', 'owner', ['team'], 'Open team'),
+  child('accounts', 'Accounts', '/accounts', 'studio', 'staff', ['accounts'], 'Manage accounts'),
   child('templates', 'Templates', '/templates', 'studio', 'staff', ['templates', 'template'], 'Open template'),
   child('knowledge', 'Knowledge', '/knowledge', 'studio', 'staff', ['knowledge', 'documents'], 'Open knowledge'),
   child('office', 'Office', '/office', 'studio', 'staff', ['office'], 'Open office'),
@@ -116,7 +117,7 @@ const destinationMeta: Array<{ key: DestinationKey; label: string; href: string;
 const allowedReturnPrefixes = [
   '/', '/preview', '/approvals', '/enquiries', '/customers', '/questions', '/bookings', '/follow-ups',
   '/projects', '/sourcing', '/finance', '/growth', '/studio', '/knowledge', '/templates', '/integrations',
-  '/security', '/team', '/own.site', '/office', '/brief', '/search', '/records'
+  '/security', '/team', '/accounts', '/own.site', '/office', '/brief', '/search', '/records'
 ];
 
 function parseReturnTarget(value: unknown, options: { env?: Record<string, string | undefined>; now?: Date }): { target?: { path: string; search: string; hash: string; page: number | null; focus: string | null }; reason?: string } {
