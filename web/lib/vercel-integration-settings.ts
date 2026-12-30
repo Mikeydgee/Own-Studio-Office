@@ -11,6 +11,8 @@ export interface FieldStatus {
   shared: boolean;
   blocked: boolean;
   override: boolean;
+  /** Vercel environments this variable applies to, e.g. ['preview', 'production']. */
+  sharedWith: string[];
 }
 
 export type SettingsStatus =
@@ -84,8 +86,8 @@ export async function readSettingsStatus(): Promise<SettingsStatus> {
     if (!active) return { state: 'old-deployment' };
     const variables = await loadVariables(context);
     return { state: 'ready', canDeploy: active.canRedeploy, fields: Object.fromEntries(fields.map((field) => {
-      const { saved, shared, blocked, useOverride } = resolveVariable(variables, field);
-      return [field.key, { saved, shared, blocked, override: useOverride }];
+      const { saved, shared, blocked, useOverride, sharedWith } = resolveVariable(variables, field);
+      return [field.key, { saved, shared, blocked, override: useOverride, sharedWith }];
     })) };
   } catch {
     return { state: 'unavailable', ...connect };
