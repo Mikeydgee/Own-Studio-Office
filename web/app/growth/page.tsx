@@ -7,6 +7,7 @@ import {
   type Campaign, type GrowthReviewRecord, type Opportunity, type PipelineWatchRow, type SocialPost
 } from '../../lib/growth';
 import { isEnquiryId } from '../../lib/studio';
+import { featureVisible } from '../../lib/rollout/flags';
 import { Shell } from '../shell';
 import { GrowthView } from './view';
 import { GrowthRolloutPage, isGrowthRolloutView } from './rollout-page';
@@ -24,8 +25,11 @@ export default async function Growth({ searchParams }: {
   if (isGrowthRolloutView(params.view)) {
     return <GrowthRolloutPage view={params.view} params={params} />;
   }
-  const { db, owner } = await requireMember();
+  const { db, owner, uid, aal } = await requireMember();
   if (!owner) redirect('/?notice=denied');
+  const actor = { uid, role: 'owner' as const, enabled: true, aal: aal ?? null };
+  const contentVisible = featureVisible('F27', actor, process.env);
+  const resultsVisible = featureVisible('F28', actor, process.env);
   const { notice } = params;
   const today = londonToday();
   const feed = getEnquiries()
@@ -75,6 +79,8 @@ export default async function Growth({ searchParams }: {
         panel: parseGrowthPanel(params.panel)
       }}
       owner={owner}
+      contentVisible={contentVisible}
+      resultsVisible={resultsVisible}
     />
   </Shell>;
 }

@@ -1177,12 +1177,14 @@ const campaignDialogPanels = new Set<GrowthPanel>(['campaign', 'edit-campaign'])
 
 export function GrowthView({
   opportunities, campaigns, socialPosts = [], reviewFocus = null, watch = [],
-  feedConfigured = true, notice, today, preview, owner = true, errors = {}, filter = 'all', channel = '', open = {}
+  feedConfigured = true, notice, today, preview, owner = true, errors = {}, filter = 'all', channel = '', open = {},
+  contentVisible = false, resultsVisible = false
 }: {
   opportunities: Opportunity[]; campaigns: Campaign[]; socialPosts?: SocialPost[]; owner?: boolean;
   reviewFocus?: GrowthReviewRecord | null; watch?: EnquiryWatch[]; feedConfigured?: boolean;
   notice?: string; today: string; preview?: boolean; errors?: GrowthErrors;
   filter?: GrowthLeadFilter; channel?: GrowthChannel | ''; open?: GrowthOpenState;
+  contentVisible?: boolean; resultsVisible?: boolean;
 }) {
   const router = useRouter();
   const readOnly = Boolean(preview) || !owner;
@@ -1213,6 +1215,8 @@ export function GrowthView({
         <p>Leads, campaigns and what the studio has learned. Add a lead when someone shows interest, then record what happened.</p>
       </div>
       {!readOnly && <div className={styles.pageActions}>
+        {contentVisible && <Link className="button secondary" href="/growth?view=content">Marketing content</Link>}
+        {resultsVisible && <Link className="button secondary" href="/growth?view=results">Attribution results</Link>}
         <Link className="button secondary" href="/growth/social">Social studio</Link>
         <DialogLink className="button secondary" href={hrefFor({ panel: 'ask' })}>
           <Sparkles size={15} aria-hidden /> Ask Thai Poe
