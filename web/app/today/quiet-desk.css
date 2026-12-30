@@ -457,6 +457,17 @@
 }
 .dsk .dsk-sheet:focus { outline: none; }
 .dsk .dsk-sheet:focus-visible { outline: 2px solid var(--dsk-focus); outline-offset: 3px; }
+/* Decisions are preloaded, so a move slides the next sheet in from the arrow's side. */
+.dsk .dsk-sheet[data-slide='next'] { animation: dsk-sheet-next .28s cubic-bezier(.22, .61, .36, 1) both; }
+.dsk .dsk-sheet[data-slide='prev'] { animation: dsk-sheet-prev .28s cubic-bezier(.22, .61, .36, 1) both; }
+@keyframes dsk-sheet-next {
+  from { opacity: 0; transform: translateX(32px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes dsk-sheet-prev {
+  from { opacity: 0; transform: translateX(-32px); }
+  to { opacity: 1; transform: translateX(0); }
+}
 
 .dsk-titleblock {
   display: grid;
@@ -2219,6 +2230,15 @@ html:has(.daybook[data-desk-theme="day"]) { background-color: #ece6db; }
   border-radius: 999px;
   background: var(--db-clay-bright);
 }
+/* Sign-off is the last step; until the studio opens it the card stays muted. */
+.daybook[data-desk-theme].desk-auth .portal-signoff--waiting {
+  background: var(--db-sunken);
+  border-style: dashed;
+  border-color: var(--db-line-soft);
+  opacity: .58;
+}
+.daybook[data-desk-theme].desk-auth .portal-signoff--waiting .eyebrow { color: var(--db-faint); }
+.daybook[data-desk-theme].desk-auth .portal-signoff--waiting p { color: var(--db-faint); }
 .daybook[data-desk-theme].desk-auth .portal-item {
   padding-top: 14px;
   border-top: 1px solid var(--db-line-soft);

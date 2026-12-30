@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 import { SectionTabs } from '../daybook/SectionTabs';
 import { enquiryIntakeFingerprint } from '../../lib/studio-operations';
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, CalendarDays, Check, CircleAlert, Clock3, Compass, DraftingCompass, FileText, Hammer,
-  Image as ImageIcon, Info, KeyRound, PackageSearch, Pencil, Plus, ReceiptText
+  ArrowLeft, ArrowRight, ArrowUpRight, CalendarDays, Check, CircleAlert, Clock3, FileText,
+  Info, PackageSearch, Plus, ReceiptText
 } from 'lucide-react';
 import {
   projectAttention, projectAttentionLine, projectEnquiryHref, projectNewTaskHref, projectProgressText,
@@ -21,11 +21,11 @@ import { EditProjectDialog } from './edit-project-dialog';
 import { SignOffPanel } from './signoff-panel';
 import { SupervisorPanel } from './supervisor-panel';
 import { ProjectCarousel, type ProjectCardItem } from './project-carousel';
+import { ProjectPhotoDialog } from './project-photo-dialog';
 import { ProjectPhotoInput } from './project-photo-input';
-import { createProject, saveProjectImage } from './actions';
+import { createProject } from './actions';
 import styles from './projects.module.css';
 
-const icons = [Compass, Pencil, DraftingCompass, ImageIcon, Check, Hammer, KeyRound];
 const notices: Record<string, string> = {
   created: 'Project created.',
   saved: 'Project updated.',
@@ -211,16 +211,12 @@ export function NewProjectForm({ enquiry, model, notice, task }: {
         <label>Brief<textarea name="source_brief" maxLength={8000} rows={7} defaultValue={fromTask ? fromTask.prefill.source_brief : enquiry?.brief?.slice(0, 8000) ?? ''} /></label>
         <label className="checkbox"><input type="checkbox" name="pm_addon" value="yes" /> Add the project management add-on stage collection</label>
         <ProjectPhotoInput label="Project photo (optional)" />
-        <p className="muted">JPG, PNG or WebP, up to 8 MB. Crop it to 16:10 to fit project cards, Today and the project page. You can also add or change this photo later.</p>
+        <p className="muted">JPG, PNG or WebP, up to 8 MB. Crop it to 16:10 to fit Today, project cards and the banner behind the project title. You can also crop or change this photo later.</p>
         {model && <label className="checkbox"><input type="checkbox" name="ask_supervisor" value="yes" defaultChecked /> Ask Holly Daze to review this brief</label>}
         <button className="button">{fromTask ? 'Create project record' : 'Create project'}</button>
       </form>
     </section>
   </>;
-}
-
-function HiddenProject({ project }: { project: Project }) {
-  return <><input type="hidden" name="project" value={project.id} /><input type="hidden" name="version" value={project.version} /></>;
 }
 
 function Panel({ title, children, id, aside }: {
@@ -230,24 +226,6 @@ function Panel({ title, children, id, aside }: {
     <div className="panel-heading"><h2>{title}</h2>{aside}</div>
     <div className="project-card-body">{children}</div>
   </section>;
-}
-
-function StagePipeline({ project, recordedOnly }: { project: Project; recordedOnly?: boolean }) {
-  const template = workflowTemplate(workflowForProjectType(project.project_type, project.workflow_key));
-  return <ol className="stage-pipeline" aria-label={recordedOnly ? 'Design stages with the recorded stage marked' : 'Design stages'}>
-    {template.stages.map((entry, index) => {
-      const state = recordedOnly
-        ? (project.current_stage === index ? 'current' : 'unrecorded')
-        : project.status === 'completed' || index < project.current_stage ? 'done' : index === project.current_stage ? 'current' : 'future';
-      const Icon = icons[index % icons.length];
-      const stage = <><span className="stage-dot"><Icon aria-hidden size={16} /></span><span>{entry.title}</span></>;
-      return <li key={entry.key} data-stage={state} aria-current={state === 'current' ? 'step' : undefined} title={entry.summary}>
-        {entry.key.includes('concept') && project.renders_url
-          ? <a href={project.renders_url} target="_blank" rel="noreferrer" aria-label="Open 3D renders">{stage}</a>
-          : stage}
-      </li>;
-    })}
-  </ol>;
 }
 
 function Person({ name, subtitle }: { name: string; subtitle: string }) {
@@ -346,8 +324,12 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
   const missingSignals = signalsUnavailable?.filter(Boolean) ?? [];
 
   return <>
-    <header className="page-heading project-head">
-      <div>
+    <header className={`page-heading project-head${photo ? ' project-head--photo' : ''}`}>
+      {photo && <figure className="project-photo project-photo--hero">
+        <img src={photo} alt={`${project.title} project photo`} />
+        <figcaption><a href={photo} target="_blank" rel="noreferrer">View full size <ArrowUpRight size={14} aria-hidden="true" /></a></figcaption>
+      </figure>}
+      <div className="project-head-copy">
         <Link className="text-link project-return" href={preview ? '/preview?view=projects' : '/projects'}><ArrowLeft size={15} aria-hidden /> Projects</Link>
         <p className="eyebrow">{project.project_type} · {project.status}{project.target_date ? ` · Target ${showProjectDate(project.target_date)}` : ''}</p>
         <h1>{project.title}<span className="period" aria-hidden="true" /></h1>
@@ -363,14 +345,11 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
       </div>
       {!preview && <div className="project-buttons">
         <Link className="button secondary" href={`/projects/${project.id}/operations`}>Survey and operations</Link>
+        {!signed && <ProjectPhotoDialog project={project} photo={photo} />}
         {!signed && <EditProjectDialog project={project} initialPanel={panel ?? null} />}
       </div>}
     </header>
-    <ProjectNotice notice={notice} />
-    {photo && <figure className="project-photo">
-      <img src={photo} alt={`${project.title} project photo`} />
-      <figcaption><a href={photo} target="_blank" rel="noreferrer">View full size <ArrowUpRight size={14} aria-hidden="true" /></a></figcaption>
-    </figure>}
+    <div id="project-notice"><ProjectNotice notice={notice} /></div>
     {statusPanel}
 
     <section className={`panel project-card ${styles.statusPanel}`} id="attention" aria-labelledby="attention-title">
@@ -402,7 +381,9 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
           {project.rooms.length > 0 && <ul className="room-list" aria-label="Rooms in scope">
             {project.rooms.map((room, index) => <li className="status" key={`${room}-${index}`}>{room}</li>)}
           </ul>}
-          <StagePipeline project={project} recordedOnly={Boolean(statusPanel)} />
+          {project.renders_url && <p className={styles.rendersLink}>
+            <a className="text-link" href={project.renders_url} target="_blank" rel="noreferrer">Open 3D renders <ArrowUpRight size={13} aria-hidden /></a>
+          </p>}
         </Panel>
         <Panel title="Key facts"><dl className="project-facts">{facts.map(([label, text]) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}</dl></Panel>
         <SupervisorPanel project={project} review={review} model={model} owner={owner} preview={preview} initialPanel={panel ?? null} />
@@ -435,31 +416,6 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
         </Panel>
       </div>
     </div>
-    {!preview && !signed && <details className="panel project-edit" id="edit-project"
-      open={notice === 'invalid' || notice === 'changed' || Boolean(notice?.startsWith('photo-')) || undefined}>
-      <summary>Edit project details</summary>
-      <div className="project-photo-edit">
-        <div>
-          <h3>Project photo</h3>
-          <p className="muted">Shown on Today, in the project picker and at the top of this page. Crop it to 16:10 (1600 × 1000 pixels). JPG, PNG or WebP, up to 8 MB.</p>
-        </div>
-        {photo && <figure className="project-photo-preview"><img src={photo} alt={`${project.title} current photo`} /></figure>}
-        <div className="project-photo-actions">
-          <form action={saveProjectImage} className="project-photo-upload">
-            <HiddenProject project={project} />
-            <input type="hidden" name="intent" value="upload" />
-            <ProjectPhotoInput label="Choose a photo" required />
-            <button className="button">{photo ? 'Replace photo' : 'Upload photo'}</button>
-          </form>
-          {project.cover_image_path && <form action={saveProjectImage}>
-            <HiddenProject project={project} />
-            <input type="hidden" name="intent" value="remove" />
-            <button className="button secondary">Remove photo</button>
-          </form>}
-        </div>
-        <p className="muted">Use <strong>Edit project</strong> at the top of the page to change the title, stage, progress, facts or project details. Leave the open snag count blank if it is not confirmed.</p>
-      </div>
-    </details>}
   </>;
 }
 

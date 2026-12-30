@@ -1,8 +1,7 @@
 import { cookies } from 'next/headers';
 import { Suspense, type ReactNode } from 'react';
 import { londonToday } from '../lib/growth';
-import { sessionClient } from '../lib/supabase';
-import { tourPendingFor } from '../lib/access';
+import { currentAccount, tourPendingFor } from '../lib/access';
 import { QuickAdd } from './quick-add/view';
 import { RegisterStudioWorker } from './register-studio-worker';
 import { OwnerNoticeBar } from './notifications/notice-bar';
@@ -16,17 +15,6 @@ import { DESK_THEME_COOKIE, resolveDeskTheme, type DeskTheme } from './daybook/d
 import './business-loop.css';
 import './daybook/daybook.css';
 import './daybook/app.css';
-
-async function signedInAccount() {
-  try {
-    const db = await sessionClient();
-    const { data } = await db.auth.getClaims();
-    return { email: typeof data?.claims?.email === 'string' ? data.claims.email : undefined,
-      uid: typeof data?.claims?.sub === 'string' ? data.claims.sub : undefined };
-  } catch {
-    return undefined;
-  }
-}
 
 const ACTIVE_ROUTE_IDS: Record<string, string> = {
   desk: 'today', today: 'today', brief: 'today', approvals: 'approvals', 'work-queue': 'work',
@@ -44,7 +32,7 @@ const ACTIVE_ROUTE_IDS: Record<string, string> = {
 export async function Shell({ active, owner, preview, email, viewer, inlineChat = false, focusedQueue = false, returnKey, deskTheme, children }: {
   active: 'desk' | 'work-queue' | 'today' | 'brief' | 'office' | 'team' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations' | 'security' | 'accounts' | 'approvals' | 'studio-ai' | 'studio-services' | 'capacity' | 'studio' | 'ask'; owner: boolean; preview?: boolean; email?: string; viewer?: string; inlineChat?: boolean; focusedQueue?: boolean; returnKey?: string; deskTheme?: DeskTheme; children: ReactNode;
 }) {
-  const account = !preview && (!email || !viewer) ? await signedInAccount() : undefined;
+  const account = !preview && (!email || !viewer) ? await currentAccount() : undefined;
   const accountEmail = email ?? account?.email;
   const accountId = viewer ?? account?.uid;
   const role = owner ? 'owner' as const : 'staff' as const;

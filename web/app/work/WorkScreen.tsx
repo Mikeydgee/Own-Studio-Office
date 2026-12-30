@@ -30,7 +30,6 @@ export async function WorkScreen({ params }: { params: Query }) {
   const get = (key: string) => (typeof params[key] === 'string' ? params[key] as string : undefined);
   const taskParam = get('task');
   const exactTask = taskParam && /^[\da-f-]{36}$/i.test(taskParam) ? taskParam : null;
-  const reviewOnly = Boolean(exactTask);
   const filterParam = get('filter');
   const filter = filterParam === 'review' || filterParam === 'due' || filterParam === 'queue' || filterParam === 'done' ? filterParam : 'all';
   const agentParam = get('agent');
@@ -53,10 +52,8 @@ export async function WorkScreen({ params }: { params: Query }) {
   if (agent) scoped = scoped.eq('agent', agent);
 
   const [scopedTasks, selected, reviewMetric, dueMetric, queueMetric] = await Promise.all([
-    !reviewOnly
-      ? scoped.order(filter === 'done' ? 'closed_at' : filter === 'due' ? 'due_at' : 'created_at',
-        { ascending: filter === 'due', nullsFirst: false }).order('id').range(offset, offset + pageSize - 1)
-      : null,
+    scoped.order(filter === 'done' ? 'closed_at' : filter === 'due' ? 'due_at' : 'created_at',
+      { ascending: filter === 'due', nullsFirst: false }).order('id').range(offset, offset + pageSize - 1),
     exactTask
       ? db.from('studio_tasks').select(TASK_FULL_SELECT).eq('id', exactTask).maybeSingle()
       : null,
@@ -109,26 +106,16 @@ export async function WorkScreen({ params }: { params: Query }) {
       </div>
       <div className="db-page-head-aside">
         {exactTask
-          ? <Link className="db-btn db-btn--ghost" href={queueHref(filter, agent, undefined, page)} prefetch={false}><ArrowLeft size={15} aria-hidden="true" /> {backLabel}</Link>
+          ? <Link className="db-btn db-btn--ghost" href={queueHref(filter, agent, undefined, page)} prefetch={false} scroll={false}><ArrowLeft size={15} aria-hidden="true" /> {backLabel}</Link>
           : !newTask && <Link className="db-btn db-btn--primary" href="/work?new=1#new-task"><Plus size={15} aria-hidden="true" /> New task</Link>}
       </div>
     </header>
     <SectionTabs section="work" active="queue" owner={owner} />
     {feedback}
 
-    {exactTask ? (
-      reviewData
-        ? <div className="db-work-single sheet-review"><TaskReview
-          task={selectedTask!} mail={reviewData.mail} model={modelConfigured()} outbound={owner && outboundConfigured()}
-          owner={owner} history={reviewData.history} viewer={uid} files={reviewData.files} templates={reviewData.templates}
-          handoffs={reviewData.handoffs} handoffTasks={reviewData.handoffTasks} mailboxes={reviewData.mailboxes}
-          taskQuestion={taskQuestions[selectedTask!.id]} chatMessageId={reviewData.chatMessageId}
-          audit={reviewData.audit} taskHref={queueHref(filter, agent, selectedTask!.id, page)}
-        /></div>
-        : <p id="review" className="db-empty">{unavailable ? 'Task could not be loaded. Refresh to try again.' : 'This task is unavailable.'}</p>
-    ) : newTask ? (
+    {newTask ? (
       <WorkForm params={params as DashboardParams} owner={owner} />
-    ) : <div className="db-work-grid">
+    ) : <div className="db-work-grid" data-selected={exactTask ? 'true' : undefined}>
       <section className="db-work-list" aria-labelledby="work-title">
         <div className="db-needs-head">
           <div className="db-needs-title"><h2 id="work-title">Queue</h2></div>
@@ -163,6 +150,7 @@ export async function WorkScreen({ params }: { params: Query }) {
               className="db-work-row"
               href={queueHref(filter, agent, task.id, page)}
               prefetch={false}
+              scroll={false}
               data-selected={selectedRow ? 'true' : undefined}
               aria-current={selectedRow ? 'true' : undefined}
             >
@@ -209,8 +197,8 @@ export async function WorkScreen({ params }: { params: Query }) {
           />
           : <div className="db-panel db-work-placeholder" id="review">
             <p className="db-eyebrow">Review</p>
-            <h2>{selectedTask ? 'Task unavailable' : 'Choose a task'}</h2>
-            <p>{selectedTask
+            <h2>{exactTask ? 'Task unavailable' : 'Choose a task'}</h2>
+            <p>{exactTask
               ? 'This task could not be loaded into the review panel. Refresh to try again.'
               : 'Pick a task from the queue and its full review opens here. Decisions, email drafts, files and history stay beside the list.'}</p>
           </div>}

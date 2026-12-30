@@ -36,7 +36,7 @@ test('owner uploads a project photo and sees it on Today, Projects cards and the
   await signIn(page);
   await page.goto(`/projects/${fixture.projectId}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Blue room' })).toBeVisible();
-  await page.locator('#edit-project > summary').click();
+  await page.getByRole('button', { name: 'Add photo' }).click();
   const photoForm = page.locator('.project-photo-upload');
   const image = await readFile(new URL('../../public/daybook/garden-room.jpg', import.meta.url));
   await photoForm.getByLabel('Choose a photo').setInputFiles({ name: 'blue-room.jpg', mimeType: 'image/jpeg', buffer: image });
@@ -45,13 +45,14 @@ test('owner uploads a project photo and sees it on Today, Projects cards and the
   await photoForm.getByRole('button', { name: 'Apply crop' }).click();
   await expect(photoForm.getByAltText('Cropped project photo preview')).toBeVisible();
   await photoForm.getByRole('button', { name: 'Upload photo' }).click();
-  await expect(page).toHaveURL(fixture.appOrigin + `/projects/${fixture.projectId}?notice=photo-saved#edit-project`, { timeout: 20_000 });
+  await expect(page).toHaveURL(fixture.appOrigin + `/projects/${fixture.projectId}?notice=photo-saved#project-notice`, { timeout: 20_000 });
   await expect(page.getByRole('status').filter({ hasText: 'Project photo updated.' })).toBeVisible();
-  const hero = page.locator('.project-photo img');
+  await expect(page.locator('.project-head--photo')).toBeVisible();
+  const hero = page.locator('.project-head--photo .project-photo img');
   await expect(hero).toBeVisible();
   await expect.poll(() => hero.evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBe(1600);
   await expect.poll(() => hero.evaluate((node) => (node as HTMLImageElement).naturalHeight)).toBe(1000);
-  const fullSize = page.locator('.project-photo a');
+  const fullSize = page.locator('.project-photo a').first();
   await expect(fullSize).toHaveText(/View full size/);
   await expect(fullSize).toHaveAttribute('href', new RegExp(`^/api/projects/${fixture.projectId}/photo\\?v=`));
 

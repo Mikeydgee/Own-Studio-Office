@@ -94,52 +94,60 @@ const syncNotices: Record<string, string> = {
   invalid: 'Choose a valid source to replay.'
 };
 
-export default async function IntegrationPage({ searchParams }: { searchParams: Promise<{ supabase?: string; resend?: string; calendar?: string; mail?: string; mailbox?: string; sync?: string }> }) {
+export default async function IntegrationPage({ searchParams }: { searchParams: Promise<{ supabase?: string; resend?: string; calendar?: string; mail?: string; mailbox?: string; sync?: string; section?: string }> }) {
   const member = await requireMember();
   const { db, owner, uid, email, aal } = member;
   if (!owner) redirect('/?notice=denied');
   const actor = { uid, role: 'owner' as const, owner: true, enabled: true, aal: aal ?? null };
   const f04 = featureVisible('F04', actor);
-  const { supabase, resend, calendar, mail, mailbox: mailboxNotice, sync: syncNotice } = await searchParams;
+  const { supabase, resend, calendar, mail, mailbox: mailboxNotice, sync: syncNotice, section: sectionParam } = await searchParams;
   const mailboxes = mailboxConfigFromEnv();
   const runs = () => db.from('studio_runs').select('started_at,status,last_error')
     .order('started_at', { ascending: false }).order('id', { ascending: false });
+  // History panels (webhook attempts/deliveries, API activity, inbound events,
+  // task history, delivery and suppression history) load only when their
+  // section is opened, so a normal load keeps health and settings reads small.
+  const loadedDevelopers = sectionParam === 'developers';
+  const loadedRecords = sectionParam === 'records';
+  const skipped = Promise.resolve({ data: [] as unknown[], error: null });
   const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts, webhookDeliveries, apiTokens, apiActivity, inboundEvents, idempotencyReady, reconcileReady, syncCheckpoints, reminderCycles, recent, suppressions, webMeasurement] = await Promise.all([
     runs().limit(1).maybeSingle<WorkerRun>(),
     runs().neq('status', 'running').limit(1).maybeSingle<WorkerRun>(),
     runs().eq('status', 'failed').limit(1).maybeSingle<WorkerRun>(),
     db.rpc('studio_client_mail_today'),
-    db.from('studio_events').select('id,task_id,actor,action,at,detail').order('at', { ascending: false }).limit(20),
+    loadedRecords ? db.from('studio_events').select('id,task_id,actor,action,at,detail').order('at', { ascending: false }).limit(20) : skipped,
     db.rpc('studio_monthly_usage').maybeSingle<{ input_tokens: number; output_tokens: number; reserved_tokens: number }>(),
     readSettingsStatus(),
     db.rpc('studio_retryable_mail'),
     db.rpc('studio_webhook_endpoint_list'),
-    db.rpc('studio_webhook_attempt_list', { p_endpoint: null, p_limit: 20 }),
-    db.rpc('studio_webhook_delivery_list', { p_endpoint: null, p_limit: 50 }),
+    loadedDevelopers ? db.rpc('studio_webhook_attempt_list', { p_endpoint: null, p_limit: 20 }) : skipped,
+    loadedDevelopers ? db.rpc('studio_webhook_delivery_list', { p_endpoint: null, p_limit: 50 }) : skipped,
     db.rpc('studio_api_token_list'),
-    db.rpc('studio_api_activity_list', { p_limit: 20 }),
-    db.rpc('studio_inbound_event_list', { p_limit: 20 }),
-    db.rpc('studio_api_idempotency_available'),
-    db.rpc('studio_api_reconcile_available'),
+    loadedDevelopers ? db.rpc('studio_api_activity_list', { p_limit: 20 }) : skipped,
+    loadedDevelopers ? db.rpc('studio_inbound_event_list', { p_limit: 20 }) : skipped,
+    loadedDevelopers ? db.rpc('studio_api_idempotency_available') : skipped,
+    loadedDevelopers ? db.rpc('studio_api_reconcile_available') : skipped,
     db.from('studio_sync_checkpoint').select('*').order('updated_at', { ascending: false }).limit(20),
     db.from('studio_reminder_cycle').select('state').limit(500),
-    db.from('studio_outbox')
+    loadedRecords ? db.from('studio_outbox')
       .select('id,recipient,subject,status,delivery_status,delivery_event_at,failure_reason,sent_at,approved_at')
-      .order('approved_at', { ascending: false }).limit(6),
-    db.from('studio_email_suppressions')
+      .order('approved_at', { ascending: false }).limit(6) : skipped,
+    loadedRecords ? db.from('studio_email_suppressions')
       .select('address,reason,detail,updated_at')
-      .order('updated_at', { ascending: false }).limit(20),
+      .order('updated_at', { ascending: false }).limit(20) : skipped,
     db.rpc('studio_web_measurement_summary', { p_days: 28 })
   ]);
 
   const healthUnavailable = Boolean(latest.error || completed.error || failure.error || sent.error);
   const usageUnavailable = Boolean(usage.error || !usage.data);
-  const eventsUnavailable = Boolean(events.error);
+  const eventsUnavailable = loadedRecords && Boolean(events.error);
   const syncUnavailable = Boolean(syncCheckpoints.error || reminderCycles.error);
-  const webhookUnavailable = Boolean(webhookEndpoints.error || webhookAttempts.error || webhookDeliveries.error);
-  const apiUnavailable = Boolean(apiTokens.error || apiActivity.error || inboundEvents.error || idempotencyReady.error || reconcileReady.error);
-  const deliveryUnavailable = Boolean(recent.error);
-  const suppressionUnavailable = Boolean(suppressions.error);
+  const webhookUnavailable = Boolean(webhookEndpoints.error
+    || (loadedDevelopers && (webhookAttempts.error || webhookDeliveries.error)));
+  const apiUnavailable = Boolean(apiTokens.error
+    || (loadedDevelopers && (apiActivity.error || inboundEvents.error || idempotencyReady.error || reconcileReady.error)));
+  const deliveryUnavailable = loadedRecords && Boolean(recent.error);
+  const suppressionUnavailable = loadedRecords && Boolean(suppressions.error);
   const measurementUnavailable = Boolean(webMeasurement.error);
   const measurementSummary = measurementUnavailable ? null : parseMeasurementSummary(webMeasurement.data);
 
@@ -317,12 +325,12 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
         <WebhookSettings endpoints={(webhookEndpoints.data ?? []) as WebhookEndpointRow[]}
           attempts={(webhookAttempts.data ?? []) as WebhookAttemptRow[]}
           deliveries={(webhookDeliveries.data ?? []) as WebhookDeliveryRow[]}
-          unavailable={webhookUnavailable}
+          unavailable={webhookUnavailable} historyDeferred={!loadedDevelopers}
           baseUrlConfigured={Boolean(process.env.STUDIO_DESK_URL)} card={byId.webhooks} />
         <ApiTokenSettings tokens={(apiTokens.data ?? []) as ApiTokenRow[]}
           activity={(apiActivity.data ?? []) as ApiActivityRow[]}
           events={(inboundEvents.data ?? []) as InboundEventRow[]}
-          unavailable={apiUnavailable}
+          unavailable={apiUnavailable} historyDeferred={!loadedDevelopers}
           apiBaseUrl={process.env.STUDIO_DESK_URL?.replace(/\/+$/, '') || null} card={byId.api} />
       </div>
     </section>
@@ -332,6 +340,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
       <div className="ix-stack">
         <WebMeasurementPanel summary={measurementSummary} unavailable={measurementUnavailable || !measurementSummary} />
 
+        {loadedRecords ? <>
         <article className="panel integration ix-card" id="email-delivery" aria-labelledby="email-delivery-title">
           <div className="integration-head">
             <span className="status" data-status={deliveryCard.tone}>{deliveryCard.statusLabel}</span>
@@ -380,6 +389,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
             : <TaskHistory events={(events.data ?? []) as StudioEvent[]} viewer={uid} linkTasks />}
           <p className="ix-links">{historyCard.links.map((link) => <Link key={link.href} className="text-link" href={link.href}>{link.label}</Link>)}</p>
         </article>
+        </> : <p className="muted">Delivery events, suppressions and task history are loaded on demand. <Link className="text-link" href="/integrations?section=records#group-records">Load records history</Link></p>}
       </div>
     </section>
   </Shell>;

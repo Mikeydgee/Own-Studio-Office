@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
-  claimFailureSlot, FAILURE_DEDUPE_MS, recordAccessFailure, releaseFailureSlot,
+  claimFailureSlot, FAILURE_DEDUPE_MS, failureHash, passkeyFailureSubject, recordAccessFailure, releaseFailureSlot,
   resetAccessFailureThrottle
 } from '../lib/access-failures.ts';
 import { AUTH_LIMITS, throttleBucket } from '../lib/auth-throttle.ts';
@@ -84,4 +85,30 @@ test('UI-15: the remembered sign-in email is normalized and cookie flags are sho
   assert.equal(options.maxAge, 900);
   assert.equal(options.path, '/');
   assert.equal(signinEmailCookieOptions(false).secure, false);
+});
+
+test('SP-10: failed passkey verification records one deduped failure row and the action wires it', async () => {
+  resetAccessFailureThrottle();
+  const credential = { id: 'cred-1', rawId: 'raw-1', type: 'public-key' };
+  const subject = passkeyFailureSubject(credential, 'challenge-1');
+  assert.match(subject, /^passkey:cred-1$/);
+  assert.match(passkeyFailureSubject({}, 'challenge-1'), /^passkey:challenge-1$/);
+  const sent: Array<Record<string, unknown>> = [];
+  const send = async (args: Record<string, unknown>) => { sent.push(args); return { error: null }; };
+  const first = await recordAccessFailure({ subject, kind: 'passkey', ip: '203.0.113.7' }, send);
+  const second = await recordAccessFailure({ subject, kind: 'passkey', ip: '203.0.113.7' }, send);
+  assert.equal(first, true);
+  assert.equal(second, false, 'the same failure inside the dedupe window records once');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].p_kind, 'passkey');
+  assert.match(String(sent[0].p_email_hash), /^[a-f0-9]{40}$/);
+  assert.equal(sent[0].p_email_hash, failureHash({ subject }));
+  assert.equal(String(sent[0].p_email_hash).includes('cred-1'), false);
+  resetAccessFailureThrottle();
+
+  const source = await readFile(new URL('../app/passkey-actions.ts', import.meta.url), 'utf8');
+  assert.match(source, /recordAccessFailure\(/);
+  assert.match(source, /kind: 'passkey'/);
+  assert.match(source, /passkeyFailureSubject\(/);
+  assert.match(source, /passkeyAttemptCancelled\(/);
 });

@@ -127,6 +127,18 @@ export interface ClientPaymentRequest {
   created_at: string;
 }
 
+export interface ClientOutOfScopeContract {
+  id: string;
+  contract_title: string;
+  contract_body: string;
+  covers: string[];
+  exclusions: string[];
+  fee_pence: number | null;
+  invoice_reference: string | null;
+  invoice_due_on: string | null;
+  approved_at: string | null;
+}
+
 export interface ClientInvoice {
   invoice_id: string;
   reference: string | null;

@@ -17,6 +17,22 @@ mobile on 4G for browser timings).
 | `/book` availability with calendar | p95 TTFB ≤ 500 ms warm; calendar timeout ≤ 2 s | Source: calendar read bounded to 2 s; diary, closures and calendar reads overlap and the form streams in. |
 | `/api/cron` | p95 ≤ 45 s, failure rate < 1% | Worker run durations recorded per job in `studio_runs`; deadline stops new claims before 45 s. |
 
+### `/book` phase timing
+
+`/book` records Server-Timing format spans (`request`, `closures`, `diary`,
+`calendar`, `dependencies`, `availability`) and writes one line to the function
+log per render:
+
+`[server-timing] /book request;dur=…, closures;dur=…, diary;dur=…, calendar;dur=…, dependencies;dur=…, availability;dur=…`
+
+The App Router does not let a Server Component set response headers, so the
+browser Network panel will not show a `Server-Timing` header for `/book`. Use
+the function log line or hosted TTFB to check the budget. Route handlers (for
+example future JSON endpoints) can send the same value as a `Server-Timing`
+header with `serverTimingHeader()` from `web/lib/server-timing.ts`. The public
+bundle budget script now also covers the token routes `client/[token]`,
+`booking/[token]` and `sourcing/share/[token]` (nine routes in total).
+
 ## What is measured (no personal data)
 
 - `/book`, `/answers` and `/privacy` load a small first-party beacon

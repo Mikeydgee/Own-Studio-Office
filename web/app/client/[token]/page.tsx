@@ -59,6 +59,9 @@ export default async function ClientStatus({ params, searchParams }: {
   const stage = workflowTemplate('interior_design').stages[portal.project.current_stage]?.title ?? 'In progress';
   const message = typeof notice === 'string' ? portalNotices[notice] : undefined;
   const signed = portal.project.signoff_status === 'signed';
+  // Sign-off is the last step. Until the studio opens it, the card sits last and stays muted.
+  const signOffOpen = portal.project.signoff_revision != null && canClientSign(portal.project);
+  const signOffWaiting = !signed && !signOffOpen;
 
   return <AuthShell layout="page">
     <div className="portal-page">
@@ -72,24 +75,6 @@ export default async function ClientStatus({ params, searchParams }: {
         <p className="prose">{portal.project.next_step}</p>
         {message && <p className="notice" role={portalNoticeIsError(notice) ? 'alert' : 'status'}>{message}</p>}
       </header>
-
-      <section className="panel" id="sign-off" aria-labelledby="sign-off-title">
-        <div className="panel-heading">
-          <div><p className="eyebrow">Final approval</p><h2 id="sign-off-title">Sign off the project</h2></div>
-        </div>
-        {signed
-          ? <p className="prose">This project was signed off{portal.project.completed_on ? ` on ${dateText(portal.project.completed_on)}` : ''}. Thank you. The studio will be in touch about handover.</p>
-          : portal.project.signoff_revision != null && canClientSign(portal.project)
-            ? <form action={signPortalProject} className="stack">
-                <input type="hidden" name="token" value={token} />
-                <input type="hidden" name="revision" value={portal.project.signoff_revision} />
-                <p className="prose">Please check the final details. Signing confirms that you approve the completed work and the handover.</p>
-                <label>Your name<input name="name" required maxLength={120} autoComplete="name" /></label>
-                <label className="checkbox"><input type="checkbox" name="confirm" value="yes" required /> I confirm that I approve the completed project.</label>
-                <button className="button">Sign off this project</button>
-              </form>
-            : <p className="muted">The studio will open sign-off after confirming there are no open snags.</p>}
-      </section>
 
       <section className="panel" aria-labelledby="updates-title">
         <div className="panel-heading">
@@ -157,6 +142,25 @@ export default async function ClientStatus({ params, searchParams }: {
             : 'No quote is on file for this project.'}</dd></div>
           <div><dt>Payment</dt><dd>{portalPaymentLabel(portal.project.payment_status)}</dd></div>
         </dl>
+      </section>
+
+      <section className={`panel portal-signoff${signOffWaiting ? ' portal-signoff--waiting' : ''}`} id="sign-off"
+        aria-labelledby="sign-off-title" aria-disabled={signOffWaiting ? 'true' : undefined}>
+        <div className="panel-heading">
+          <div><p className="eyebrow">Final approval</p><h2 id="sign-off-title">Sign off the project</h2></div>
+        </div>
+        {signed
+          ? <p className="prose">This project was signed off{portal.project.completed_on ? ` on ${dateText(portal.project.completed_on)}` : ''}. Thank you. The studio will be in touch about handover.</p>
+          : signOffOpen
+            ? <form action={signPortalProject} className="stack">
+                <input type="hidden" name="token" value={token} />
+                <input type="hidden" name="revision" value={portal.project.signoff_revision} />
+                <p className="prose">Please check the final details. Signing confirms that you approve the completed work and the handover.</p>
+                <label>Your name<input name="name" required maxLength={120} autoComplete="name" /></label>
+                <label className="checkbox"><input type="checkbox" name="confirm" value="yes" required /> I confirm that I approve the completed project.</label>
+                <button className="button">Sign off this project</button>
+              </form>
+            : <p className="muted">The studio will open sign-off after confirming there are no open snags.</p>}
       </section>
 
       <p className="muted">This page is private to your project link. Reply to your latest studio email if anything needs to change.</p>

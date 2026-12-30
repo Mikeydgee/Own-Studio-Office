@@ -19,11 +19,12 @@ import { usePreservedFormAction } from './form-action';
 const emptyState: ApiTokenFormState = {};
 const emptyDeliveryState: ApiDeliveryState = {};
 
-export function ApiTokenSettings({ tokens, activity, events, unavailable, apiBaseUrl, card }: {
+export function ApiTokenSettings({ tokens, activity, events, unavailable, historyDeferred = false, apiBaseUrl, card }: {
   tokens: ApiTokenRow[];
   activity: ApiActivityRow[];
   events: InboundEventRow[];
   unavailable: boolean;
+  historyDeferred?: boolean;
   apiBaseUrl: string | null;
   card?: import('../../lib/integrations-view').IntegrationCard;
 }) {
@@ -269,7 +270,9 @@ curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/webhooks
 
     {!unavailable && <div className="webhook-attempts-block">
       <div className="panel-heading"><div><p className="eyebrow">Audit</p><h3>Recent API activity</h3></div><span className="muted">Newest first</span></div>
-      {activity.length ? <ul className="api-activity-list">
+      {historyDeferred
+        ? <p className="muted">API activity is loaded on demand. <a className="text-link" href="/integrations?section=developers#group-developers">Load API history</a></p>
+        : activity.length ? <ul className="api-activity-list">
         {activity.map((row) => <li key={row.id}>
           <div>
             <strong>{row.method} {row.route}</strong>
@@ -283,7 +286,9 @@ curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/webhooks
 
     {!unavailable && <div className="webhook-attempts-block">
       <div className="panel-heading"><div><p className="eyebrow">Inbound</p><h3>Received events</h3></div><span className="muted">Newest first</span></div>
-      {events.length ? <ul className="api-event-list">
+      {historyDeferred
+        ? <p className="muted">Inbound events are loaded on demand. <a className="text-link" href="/integrations?section=developers#group-developers">Load API history</a></p>
+        : events.length ? <ul className="api-event-list">
         {events.map((event) => <li key={event.event_id}>
           <div>
             <strong>{event.event_type}</strong>

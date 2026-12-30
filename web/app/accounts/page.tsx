@@ -26,7 +26,10 @@ const EVENT_LIMIT = 100;
 const FAILURE_LIMIT = 4000;
 const SESSION_SUMMARY_LIMIT = 500;
 
-interface LinkSourceRow { project_id: string; next_step: string; expires_at: string }
+interface LinkSourceRow {
+  project_id: string; next_step: string; expires_at: string;
+  project?: { title?: string | null } | null;
+}
 interface LinkProjectRow {
   id: string; title: string; current_stage: number; progress: number;
   payment_status: unknown; signoff_status: 'pending' | 'signed' | null;
@@ -94,7 +97,7 @@ export default async function AccountsPage({ searchParams }: {
     db.rpc('studio_owner_client_projects'),
     db.rpc('studio_owner_security_events', { p_limit: EVENT_LIMIT + 1 }),
     db.rpc('studio_owner_access_failures', { p_days: 14 }),
-    db.from('studio_client_links').select('project_id,next_step,expires_at').order('expires_at').limit(LINK_LIMIT + 1),
+    db.from('studio_client_links').select('project_id,next_step,expires_at,project:studio_projects(title)').order('expires_at').limit(LINK_LIMIT + 1),
     db.rpc('studio_owner_member_session_summary', { p_limit: SESSION_SUMMARY_LIMIT + 1 })
   ]);
 
@@ -152,18 +155,12 @@ export default async function AccountsPage({ searchParams }: {
     }
   }
 
-  // Base link list shows titles only; the full client-safe preview is built on
-  // demand for the one open link-preview panel.
-  const linkTitles = new Map<string, string>();
-  if (linkRows.length > 0) {
-    const { data: titleRows, error: titleError } = await db.from('studio_projects')
-      .select('id,title').in('id', linkRows.map((row) => row.project_id));
-    if (titleError) unavailable.push('client-link-previews');
-    else for (const row of (titleRows ?? []) as { id: string; title: string }[]) linkTitles.set(row.id, row.title);
-  }
+  // Base link list embeds each project title from the same read, so the base
+  // page never waits on a second title query. The full client-safe preview is
+  // built on demand for the one open link-preview panel.
   let clientLinks: AccountLinkRow[] | null = linksRes.error ? null : linkRows.map((link) => ({
     project_id: link.project_id,
-    project_title: linkTitles.get(link.project_id) ?? 'Project',
+    project_title: link.project?.title ?? 'Project',
     next_step: link.next_step,
     expires_at: link.expires_at,
     active: Date.parse(link.expires_at) > Date.now(),

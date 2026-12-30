@@ -62,35 +62,28 @@ async function loadWriterJobs(db: Awaited<ReturnType<typeof requireMember>>['db'
 
 // Author names are a convenience. The member-scoped directory RPC returns only
 // studio members, so this never reads client Auth users through the service role.
-async function authorNamesFor(
-  db: Awaited<ReturnType<typeof requireMember>>['db'],
-  userIds: string[]
-): Promise<Record<string, string>> {
+function authorNamesFromDirectory(data: unknown, userIds: string[]): Record<string, string> {
   const unique = [...new Set(userIds.filter(Boolean))].slice(0, 40);
   if (unique.length === 0) return {};
-  try {
-    const { data, error } = await db.rpc('studio_account_directory');
-    if (error) return {};
-    const names: Record<string, string> = {};
-    for (const member of (data ?? []) as { user_id?: string; email?: string }[]) {
-      if (member.user_id && unique.includes(member.user_id) && typeof member.email === 'string' && member.email.trim()) {
-        names[member.user_id] = member.email.trim().toLowerCase();
-      }
+  const names: Record<string, string> = {};
+  for (const member of (data ?? []) as { user_id?: string; email?: string }[]) {
+    if (member.user_id && unique.includes(member.user_id) && typeof member.email === 'string' && member.email.trim()) {
+      names[member.user_id] = member.email.trim().toLowerCase();
     }
-    return names;
-  } catch {
-    // The page still shows "Studio team" when the directory is unavailable.
-    return {};
   }
+  return names;
 }
 
 export default async function Knowledge({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
   const { db, owner, uid, email } = await requireMember();
   const { notice } = await searchParams;
-  const [documents, revisions, writer] = await Promise.all([
+  // Wave 1 loads the directory with the documents so author names never wait
+  // on a second serial round trip.
+  const [documents, revisions, writer, directory] = await Promise.all([
     loadDocuments(db),
     loadRevisions(db),
-    loadWriterJobs(db)
+    loadWriterJobs(db),
+    db.rpc('studio_account_directory')
   ]);
 
   // Load the tasks documents were created from so provenance links can name them.
@@ -108,7 +101,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
     ...documents.rows.map((document) => document.submitted_by),
     ...revisions.rows.flatMap((revision) => [revision.submitted_by, revision.approved_by])
   ].filter((id): id is string => isKnowledgeId(id));
-  const authorNames = await authorNamesFor(db, authorIds);
+  const authorNames = directory.error ? {} : authorNamesFromDirectory(directory.data, authorIds);
 
   return <Shell active="knowledge" owner={owner} email={email}>
     <KnowledgeView

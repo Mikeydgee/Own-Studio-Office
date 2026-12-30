@@ -38,7 +38,7 @@ Route: `/bookings`, with the public `/book` page, the client `/booking/[token]` 
 
 ## 4. Shared-file edits
 
-- `web/tests/security.test.ts`, test "staff accept or decline one requested reschedule with a real calendar and mail outcome": `bookingSlots(new Date())` was changed to `bookingSlots(new Date(), 20)` with a comment. The reschedule RPC accepts offered weekday 10:00/14:00 times inside 30 days, so the wider window always gives at least 19 future slots regardless of time of day or weekday, and the security assertions are unchanged. No other test in the file was edited.
+- `web/tests/security.test.ts`, test "staff accept or decline one requested reschedule with a real calendar and mail outcome": the slot fixture was widened to `bookingSlots(start, 21)` (two days ahead over 21 days) with a comment. The reschedule RPC accepts offered weekday 10:00/14:00 times inside 30 days, so the wider window always gives at least 19 future slots regardless of time of day, weekday or bank holiday, and the security assertions are unchanged. No other test in the file was edited.
 - No edits to shared CSS (`studio.css`, `business-loop.css`), `preview/page.tsx`, `shell.tsx`, README, or other areas' files. No migrations were added.
 
 ## 5. Verification

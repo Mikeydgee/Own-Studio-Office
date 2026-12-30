@@ -66,6 +66,7 @@ class FakeQuery implements PromiseLike<Res> {
   private matches(row: Row) { return this.filters.every((filter) => filter(row)); }
 
   async exec(): Promise<Res> {
+    this.db.queries.push({ table: this.table, mode: this.mode });
     const store = this.db.tables[this.table] ?? (this.db.tables[this.table] = []);
     if (this.mode === 'select') {
       const readError = this.db.readErrors[this.table];
@@ -115,6 +116,7 @@ class FakeDb {
   tables: Record<string, Row[]> = {};
   readErrors: Record<string, any> = {};
   writeErrors: Record<string, any> = {};
+  queries: Array<{ table: string; mode: string }> = [];
   from(table: string) { return new FakeQuery(this, table); }
   rows(table: string) { return this.tables[table] ?? (this.tables[table] = []); }
 }
@@ -280,6 +282,20 @@ function reconcileDb() {
   ];
   return db;
 }
+
+test('F24 invoice VAT uses the accepted basis revision, not a later revision', async () => {
+  const db = reconcileDb();
+  db.tables.studio_proposal_basis.push({
+    quote_id: 'q1', quote_version: 2, enquiry_id: 'e1', project_id: 'p1', state: 'draft',
+    total_pence: 120_000, accepted_at: null,
+    line_trace: [{ netPence: 120_000, vatPence: 0, vatBps: 0 }], policy: null
+  });
+  const loaded = await loadReconcileContext(db as any, '2026-12', '2026-12-31');
+  const invoice = loaded.context.invoices.find((row: any) => row.id === 'i1');
+  assert.ok(invoice);
+  assert.equal(invoice.vatBps, 2000);
+  assert.equal(invoice.vatTreatment, 'standard');
+});
 
 test('F24 loader supplies accepted quotes, VAT and full source health and flags accepted quotes with no invoice', async () => {
   const db = reconcileDb();
@@ -478,6 +494,51 @@ test('cron response deadlines advance existing obligations to breached and queue
   assert.deepEqual(second.failures, []);
   assert.equal(db.rows('studio_notifications').length, 1);
   assert.equal(db.rows('studio_response_obligation')[0].breach_notified_at, NOW);
+});
+
+test('a failed response alert insert leaves the threshold unset so the next run queues it once', async () => {
+  const db = clockDb();
+  db.tables.studio_response_obligation = [{
+    id: 'r1', enquiry_id: 'e1', received_at: '2026-12-29T09:00:00Z', due_at: '2026-12-29T17:00:00Z',
+    assignee: 'owner', calendar_id: 'london-09-17', calendar_version: 1, urgent: false,
+    acknowledged_at: null, first_response_at: null, evidence_ref: null, exclusion_reason: null,
+    state: 'open', revision: 1, followup_id: null, due_soon_notified_at: null, breach_notified_at: null
+  }];
+  db.writeErrors.studio_notifications = { message: 'notify down' };
+  const failed = await runRolloutJobs({ db: db as any, today: '2026-12-30', now: () => NOW, deadlineAt: Date.now() + 60_000 });
+  assert.ok(failed.failures.includes('responses'));
+  assert.equal(db.rows('studio_response_obligation')[0].breach_notified_at, null);
+  assert.equal(db.rows('studio_notifications').length, 0);
+
+  db.writeErrors = {};
+  const next = await runRolloutJobs({ db: db as any, today: '2026-12-30', now: () => NOW, deadlineAt: Date.now() + 60_000 });
+  assert.deepEqual(next.failures, []);
+  assert.equal(db.rows('studio_notifications').length, 1);
+  assert.equal(db.rows('studio_response_obligation')[0].breach_notified_at, NOW);
+  const third = await runRolloutJobs({ db: db as any, today: '2026-12-30', now: () => NOW, deadlineAt: Date.now() + 60_000 });
+  assert.deepEqual(third.failures, []);
+  assert.equal(db.rows('studio_notifications').length, 1);
+});
+
+test('the response deadline pass writes each page in bulk instead of one row at a time', async () => {
+  const db = clockDb();
+  db.tables.studio_response_obligation = Array.from({ length: 250 }, (_, index) => ({
+    id: `r-${String(index + 1).padStart(3, '0')}`, enquiry_id: `e-${String(index + 1).padStart(3, '0')}`,
+    received_at: '2026-12-29T09:00:00Z', due_at: '2026-12-29T17:00:00Z',
+    assignee: 'owner', calendar_id: 'london-09-17', calendar_version: 1, urgent: false,
+    acknowledged_at: null, first_response_at: null, evidence_ref: null, exclusion_reason: null,
+    state: 'open', revision: 1, followup_id: null, due_soon_notified_at: null, breach_notified_at: null
+  }));
+  db.queries = [];
+  const result = await runRolloutJobs({ db: db as any, today: '2026-12-30', now: () => NOW, deadlineAt: Date.now() + 60_000 });
+  assert.deepEqual(result.failures, []);
+  assert.equal(result.counts.responses, 250);
+  const obligationUpserts = db.queries.filter((query) => query.table === 'studio_response_obligation' && query.mode === 'upsert').length;
+  const alertUpserts = db.queries.filter((query) => query.table === 'studio_notifications' && query.mode === 'upsert').length;
+  assert.ok(obligationUpserts <= 3, `expected at most 3 obligation upserts, got ${obligationUpserts}`);
+  assert.ok(alertUpserts <= 3, `expected at most 3 alert upserts, got ${alertUpserts}`);
+  assert.equal(db.rows('studio_notifications').length, 250);
+  assert.equal(db.rows('studio_response_obligation').every((row) => row.breach_notified_at === NOW), true);
 });
 
 test('cron paginates beyond the first page for procurement and collections', async () => {

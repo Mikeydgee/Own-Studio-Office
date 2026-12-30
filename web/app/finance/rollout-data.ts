@@ -1,7 +1,7 @@
 import type { sessionClient } from '../../lib/supabase';
 import { reviewDebt, type CollectionInvoice, type CollectionStep } from '../../lib/rollout/f22-collections.ts';
 import {
-  acceptedFeeLines, acceptedQuoteSchedules, acceptedIncomeRows, indexProposalBasis, resolveVat,
+  acceptedFeeLines, acceptedQuoteSchedules, acceptedIncomeRows, basisForQuote, indexProposalBasis, resolveVat,
   type AcceptedIncomeRow, type ProposalBasisRow
 } from '../../lib/rollout/accepted-basis.ts';
 import { londonToday } from '../../lib/rollout/shared.ts';
@@ -235,7 +235,14 @@ export async function loadReconcileContext(db: Db, period: string, cutoff: strin
   const basisIndex = indexProposalBasis(basisRows);
 
   const invoices = incomeRows.map((row: any) => {
-    const basis = row.accepted_quote_id ? basisIndex.byQuote.get(row.accepted_quote_id) ?? null : null;
+    // Use the accepted basis revision recorded on the invoice, never a later
+    // revision that was saved after acceptance.
+    const agreedVersion = Number.isInteger(row.accepted_quote_version)
+      ? Number(row.accepted_quote_version)
+      : Number.isInteger(row.quote?.version) ? Number(row.quote.version) : undefined;
+    const basis = row.accepted_quote_id
+      ? basisForQuote(basisIndex, String(row.accepted_quote_id), agreedVersion)
+      : null;
     const vat = basis && Number.isSafeInteger(row.amount_pence)
       ? resolveVat(Number(row.amount_pence), basis)
       : null;

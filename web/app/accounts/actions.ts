@@ -144,7 +144,15 @@ async function queueAccountEmail(input: {
     p_request: request
   });
   if (error) redirect(accountsHref({ account: input.target, notice: 'unavailable' }));
-  if (!data) redirect(back('email-invalid'));
+  if (!data) {
+    // The RPC returns null for an invalid message or a replayed request id.
+    // A replay already has its one-shot task, so show "already queued" instead
+    // of a validation error on a double submit.
+    const replay = await input.ownerDb.from('studio_tasks')
+      .select('id').eq('source_event', `account-mail:${request}`).maybeSingle();
+    if (replay.data) redirect(back('email-queued'));
+    redirect(back('email-invalid'));
+  }
   await recordOwnerSecurityEvent(input.ownerDb, input.target,
     input.kind === 'urgent' ? 'urgent_alert_queued' : 'access_email_queued',
     { kind: input.kind === 'urgent' ? 'urgent' : 'access' });

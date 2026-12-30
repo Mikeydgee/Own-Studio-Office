@@ -138,3 +138,27 @@ Follow `backup-restore.md`. Freeze cron first.
 | --- | --- | --- |
 | 2026-12-30 | Local PGlite tests cover failed-attempt recording, owner alerts, anomaly rule E (owner access change on another member) and account parking. | Pass (`npm test`, `tests/accounts-db.test.ts`, `tests/security-events.test.ts`). |
 | — | Hosted: synthetic security alert reaches the owner alert bar and the uptime monitor emails the owner within 15 minutes. | **Not run yet — owner action.** Needs hosted credentials and monitor access. Record the date and result here. |
+
+## Known security trade-offs (reviewed 30 December 2026)
+
+- **Auth throttle fails open when the throttle RPC errors.**
+  `takeAuthAttempt` (`web/lib/auth-throttle.ts`) returns `unavailable` when
+  `studio_auth_throttle_take` errors or throws. The email-code and passkey
+  sign-in paths treat that as allowed to continue so a database or RPC fault
+  cannot lock the owner out. Turnstile is still checked first when configured,
+  Supabase Auth has its own rate limits, and every real verification failure is
+  recorded in `studio_access_failures` (including failed passkey
+  verifications). Client sign-in rejects anything other than `allowed`. If the
+  owner wants hard lockout during a throttle outage, change the guard to reject
+  `unavailable` and accept the lockout risk; monitor `/api/health` and function
+  logs for throttle RPC errors.
+- **Failure bucket hashes are a single unsalted SHA-256 prefix.**
+  `email_hash` / `ip_hash` in `studio_access_failures` are the first 40 hex
+  characters of SHA-256 over the trimmed lower-case address (or IP). They are
+  used only for counting and deduplicating attempts, never as an authenticator.
+  An attacker who can read the table and already knows a candidate email can
+  confirm a match by hashing it. The table is readable only through
+  owner/staff security-definer functions, not directly by clients or staff. A
+  salt or keyed HMAC would stop that confirmation but would change every hash;
+  if the owner wants it, add a versioned prefix and rotate with a migration so
+  old counts stay readable.

@@ -14,7 +14,8 @@ import {
 } from '../../../../lib/project-workflow-server';
 import { Shell } from '../../../shell';
 import {
-  addProjectManagement, billClientVariation, checkClientTask, saveBriefSummary, saveContract, saveSiteProfile, syncWorkflow, toggleStageItem
+  addProjectManagement, approveOutOfScope, billClientVariation, checkClientTask, draftOutOfScopeFromClientRequest,
+  draftOutOfScopeManual, saveBriefSummary, saveContract, saveOutOfScope, saveSiteProfile, syncWorkflow, toggleStageItem
 } from './actions';
 
 export const dynamic = 'force-dynamic';
@@ -40,6 +41,20 @@ interface ScopeRow {
   further_payment_pence: number | null; invoice_id: string | null; email_status: string; status: string; created_at: string;
 }
 interface SiteRow { floor_area_sqm: number | null; special_considerations: string[] | null; planning_status: string; building_regs_status: string }
+interface ProposalRow {
+  id: string; source: 'email' | 'client' | 'manual'; sender_email: string | null; source_ref: string | null;
+  request_text: string; reason: string; covers: string[]; exclusions: string[];
+  contract_title: string; contract_body: string; bill_lines: { description: string; amount_pence: number }[];
+  suggested_fee_pence: number | null; fee_pence: number | null; fee_basis: string | null;
+  status: 'draft' | 'approved' | 'discarded'; invoice_id: string | null; email_status: string;
+  approved_at: string | null; created_at: string;
+}
+const sourceLabels: Record<string, string> = {
+  email: 'Client email', client: 'Client change request', manual: 'Entered by the studio'
+};
+const proposalEmailLabels: Record<string, string> = {
+  not_sent: 'Not sent yet', queued: 'Agreement email queued', missing_email: 'No client email on file', no_owner: 'No studio owner'
+};
 
 const notices: Record<string, string> = {
   synced: 'Workflow checked and synced against the project record.',
@@ -56,6 +71,14 @@ const notices: Record<string, string> = {
   'scope-review': 'There is no agreed scope to compare with yet. Record the scope in an agreed contract first.',
   'scope-fee-required': 'This request is outside the agreed scope. Enter the additional fee and submit it again to raise the payment request.',
   'scope-invalid': 'The scope check could not be saved. Check the request text and fee.',
+  'out-of-scope-drafted': 'A separate additional-works agreement and bill were drafted with a suggested fee. Edit anything, preview the bill inline, then approve and send in one click.',
+  'out-of-scope-saved': 'Draft changes saved. The inline bill preview shows the updated fee and wording.',
+  'out-of-scope-approved': 'Approved. The invoice was raised and the agreement email was queued to the client.',
+  'out-of-scope-no-email': 'Approved and the invoice was raised, but no client email could be queued because the client has no email address on file. Send it from Finance or add a client email to the contract.',
+  'out-of-scope-no-owner': 'Approved and the invoice was raised, but no enabled studio owner was found to approve the queued email.',
+  'out-of-scope-not-out': 'No draft was made because this request is inside the agreed scope or there is no agreed scope to compare with.',
+  'out-of-scope-owner': 'Only a studio owner can approve and send a separate agreement.',
+  'out-of-scope-invalid': 'The out-of-scope draft was not saved. Check the request, reason, contract text, bill wording and fee.',
   invalid: 'That change could not be saved. Check the details and try again.'
 };
 
@@ -123,7 +146,7 @@ export default async function ProjectWorkflowPage({ params, searchParams }: {
   await ensureProjectWorkflow(db, project);
   await syncProjectWorkflow(db, project.id);
 
-  const [tracksResult, stagesResult, itemsResult, contractsResult, runsResult, scopeResult, siteResult, designResult, clientRequestsResult] = await Promise.all([
+  const [tracksResult, stagesResult, itemsResult, contractsResult, runsResult, scopeResult, siteResult, designResult, clientRequestsResult, proposalsResult] = await Promise.all([
     db.from('studio_project_tracks').select('id,template_key,label,kind,status,position').eq('project_id', id),
     db.from('studio_project_stages').select('id,track_id,sequence,stage_key,title,summary,status,billing_group').eq('project_id', id).order('sequence'),
     db.from('studio_project_stage_items').select('id,stage_id,sequence,item_key,title,client_label,completion,done').eq('project_id', id).order('sequence'),
@@ -138,7 +161,10 @@ export default async function ProjectWorkflowPage({ params, searchParams }: {
       .eq('project_id', id).order('created_at', { ascending: false }).limit(20),
     db.from('studio_project_site_profile').select('floor_area_sqm,special_considerations,planning_status,building_regs_status').eq('project_id', id).maybeSingle(),
     db.from('studio_project_design_inputs').select('jurisdiction,building_type').eq('project_id', id).maybeSingle(),
-    db.rpc('studio_project_client_requests', { p_project: id })
+    db.rpc('studio_project_client_requests', { p_project: id }),
+    db.from('studio_out_of_scope_proposals')
+      .select('id,source,sender_email,source_ref,request_text,reason,covers,exclusions,contract_title,contract_body,bill_lines,suggested_fee_pence,fee_pence,fee_basis,status,invoice_id,email_status,approved_at,created_at')
+      .eq('project_id', id).order('created_at', { ascending: false }).limit(20)
   ]);
   if (tracksResult.error || stagesResult.error || itemsResult.error || contractsResult.error || runsResult.error
     || scopeResult.error || siteResult.error) {
@@ -161,9 +187,13 @@ export default async function ProjectWorkflowPage({ params, searchParams }: {
   const site = (siteResult.data as SiteRow | null) ?? null;
   const design = (designResult.data ?? null) as { jurisdiction: string; building_type: 'new-home' | 'existing' | 'commercial' } | null;
   const clientRequests = clientRequestsResult.error ? [] : ((clientRequestsResult.data ?? []) as ClientRequestRow[]);
+  const proposalsUnavailable = Boolean(proposalsResult.error);
+  const proposals = proposalsUnavailable ? [] : ((proposalsResult.data ?? []) as ProposalRow[]);
+  const draftProposals = proposals.filter((proposal) => proposal.status === 'draft');
+  const approvedProposals = proposals.filter((proposal) => proposal.status === 'approved');
   const agreedScope = await loadProjectScope(db, id);
 
-  const invoiceIds = [...new Set([...runs, ...scopeRequests].map((row) => row.invoice_id).filter((value): value is string => Boolean(value)))];
+  const invoiceIds = [...new Set([...runs, ...scopeRequests, ...proposals].map((row) => row.invoice_id).filter((value): value is string => Boolean(value)))];
   const invoiceResult = invoiceIds.length
     ? await db.rpc('studio_project_billing_status', { p_project: id })
     : { data: [], error: null };
@@ -334,12 +364,21 @@ export default async function ProjectWorkflowPage({ params, searchParams }: {
               </span></strong></div>
             </div>
             <small>{check.reason}</small>
-            {check.disposition === 'out_of_scope' && <form action={billClientVariation} className="form-grid">
-              <input type="hidden" name="project" value={id} />
-              <input type="hidden" name="variation" value={request.request_id} />
-              <label>Additional fee (£)<input name="fee" inputMode="decimal" required maxLength={20} placeholder="450.00" /></label>
-              <button className="button secondary">Request further payment</button>
-            </form>}
+            {check.disposition === 'out_of_scope' && <>
+              <form action={billClientVariation} className="form-grid">
+                <input type="hidden" name="project" value={id} />
+                <input type="hidden" name="variation" value={request.request_id} />
+                <label>Additional fee (£)<input name="fee" inputMode="decimal" required maxLength={20} placeholder="450.00" /></label>
+                <button className="button secondary">Request further payment</button>
+              </form>
+              {draftProposals.some((proposal) => proposal.source === 'client' && proposal.source_ref === request.request_id)
+                ? <small><a className="text-link" href="#out-of-scope">Draft agreement and bill ready below</a></small>
+                : <form action={draftOutOfScopeFromClientRequest}>
+                  <input type="hidden" name="project" value={id} />
+                  <input type="hidden" name="variation" value={request.request_id} />
+                  <button className="button secondary">Draft agreement and bill with suggested fee</button>
+                </form>}
+            </>}
           </li>;
         })}</ul>
       </>}
@@ -370,6 +409,108 @@ export default async function ProjectWorkflowPage({ params, searchParams }: {
           {request.disposition === 'out_of_scope' && <small>Email: {emailLabels[request.email_status] ?? request.email_status}{invoice && <> · <Link className="text-link" href={`/finance?project=${id}#income-${invoice.invoice_id}`}>Open in Finance</Link></>}</small>}
         </li>;
       })}</ul>}
+    </section>
+
+    <section className="panel" id="out-of-scope" aria-labelledby="out-of-scope-heading">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Out-of-scope requests</p><h2 id="out-of-scope-heading">Separate agreements, bills and inline preview</h2></div>
+        <span className="status">{draftProposals.length} {draftProposals.length === 1 ? 'draft' : 'drafts'} · {approvedProposals.length} approved</span>
+      </div>
+      <p>When a client emails a request outside the agreed scope, Desk drafts a separate additional-works agreement, suggests the fee and prepares the bill. Edit the agreement, fee or bill wording, preview the bill inline, then approve and send in one click. The agreement and invoice then appear on the client&apos;s project page.</p>
+      {proposalsUnavailable
+        ? <p role="alert" className="notice">Out-of-scope drafts are unavailable. Apply migration 20261230180000_out_of_scope_proposals.sql and refresh.</p>
+        : <>
+          {draftProposals.length === 0 && approvedProposals.length === 0 && <p className="empty">No out-of-scope drafts yet. A client email or client change request outside the agreed scope drafts one automatically, or use the form below.</p>}
+          {draftProposals.map((proposal) => {
+            const billDescription = proposal.bill_lines?.[0]?.description ?? `Additional fee - ${proposal.contract_title}`;
+            return <article key={proposal.id} className="panel" aria-labelledby={`proposal-${proposal.id}`}>
+              <div className="enquiry-row">
+                <div>
+                  <p className="eyebrow">{sourceLabels[proposal.source] ?? proposal.source}{proposal.sender_email ? ` · ${proposal.sender_email}` : ''} · received {proposal.created_at.slice(0, 10)}</p>
+                  <h3 id={`proposal-${proposal.id}`}>{proposal.contract_title}</h3>
+                  <small>Client request: {proposal.request_text}</small>
+                </div>
+                <span className="status" data-status="review">Draft · not sent</span>
+              </div>
+              <p><strong>Why it is out of scope:</strong> {proposal.reason}</p>
+              {proposal.suggested_fee_pence != null && <p className="muted">Suggested fee {formatIncomePounds(proposal.suggested_fee_pence)}. {proposal.fee_basis}</p>}
+              <div className="form-grid">
+                <details open>
+                  <summary>Edit the agreement, fee and bill wording</summary>
+                  <form action={saveOutOfScope} className="stack">
+                    <input type="hidden" name="project" value={id} />
+                    <input type="hidden" name="proposal" value={proposal.id} />
+                    <input type="hidden" name="request_text" value={proposal.request_text} />
+                    <label>Why it is out of scope<textarea name="reason" required rows={2} maxLength={1000} defaultValue={proposal.reason} /></label>
+                    <label>Agreement title<input name="contract_title" required maxLength={160} defaultValue={proposal.contract_title} /></label>
+                    <label>What the agreement covers (one per line)<textarea name="covers" rows={3} maxLength={3000} defaultValue={proposal.covers.join('\n')} /></label>
+                    <label>Exclusions (one per line)<textarea name="exclusions" rows={2} maxLength={3000} defaultValue={proposal.exclusions.join('\n')} /></label>
+                    <label>Agreement text<textarea name="contract_body" required rows={12} maxLength={6000} defaultValue={proposal.contract_body} /></label>
+                    <div className="form-grid">
+                      <label>Additional fee (£)<input name="fee" inputMode="decimal" required maxLength={20} defaultValue={proposal.fee_pence != null ? (proposal.fee_pence / 100).toFixed(2) : ''} /></label>
+                      <label>Bill line description<input name="bill_description" required maxLength={200} defaultValue={billDescription} /></label>
+                    </div>
+                    <p className="muted">The bill line amount always matches the additional fee. Saving refreshes the inline preview.</p>
+                    <button className="button secondary">Save draft changes</button>
+                  </form>
+                </details>
+                <div>
+                  <h4>Inline bill preview</h4>
+                  <iframe title={`Draft bill preview for ${proposal.contract_title}`} src={`/projects/${id}/out-of-scope/${proposal.id}/preview`}
+                    style={{ width: '100%', height: 540, border: '1px solid #d8d3ca', borderRadius: 6, background: '#fff' }} />
+                  <p className="muted">Shown inline on this page. Save changes to refresh the preview. Nothing is sent until you approve.</p>
+                </div>
+              </div>
+              {owner
+                ? <form action={approveOutOfScope}>
+                  <input type="hidden" name="project" value={id} />
+                  <input type="hidden" name="proposal" value={proposal.id} />
+                  <button className="button">Approve and send in one click</button>
+                </form>
+                : <p className="muted">Only a studio owner can approve and send this agreement.</p>}
+            </article>;
+          })}
+          {approvedProposals.length > 0 && <>
+            <h3>Approved agreements and invoices</h3>
+            <ul className="enquiry-list">{approvedProposals.map((proposal) => {
+              const invoice = proposal.invoice_id ? invoices.get(proposal.invoice_id) : undefined;
+              return <li key={proposal.id}>
+                <div className="enquiry-row">
+                  <div><strong>{proposal.contract_title}</strong><small>{sourceLabels[proposal.source] ?? proposal.source} · approved {proposal.approved_at ? proposal.approved_at.slice(0, 10) : ''}</small></div>
+                  <div><small>Additional fee</small><strong>{proposal.fee_pence != null ? formatIncomePounds(proposal.fee_pence) : '—'}</strong></div>
+                  <div><small>Invoice</small><strong>{invoice ? `${invoice.reference ?? 'Invoice'} · ${billingState(invoice, today).label}` : '—'}</strong></div>
+                  <div><small>Client email</small><strong>{proposalEmailLabels[proposal.email_status] ?? proposal.email_status}</strong></div>
+                </div>
+                <small>{proposal.reason}</small>
+                <details>
+                  <summary>Read the agreement and preview the invoice</summary>
+                  <p className="prose" style={{ whiteSpace: 'pre-wrap' }}>{proposal.contract_body}</p>
+                  <iframe title={`Invoice preview for ${proposal.contract_title}`} src={`/projects/${id}/out-of-scope/${proposal.id}/preview`}
+                    style={{ width: '100%', height: 540, border: '1px solid #d8d3ca', borderRadius: 6, background: '#fff' }} />
+                </details>
+                <p className="ix-links">
+                  {invoice && <Link className="text-link" href={`/finance?project=${id}#income-${invoice.invoice_id}`}>Open {invoice.reference ?? 'invoice'} in Finance</Link>}
+                  <Link className="text-link" href={`/projects/${id}/client-viewer`}>Open in Client Viewer</Link>
+                  <a className="text-link" href="#out-of-scope">Back to drafts</a>
+                </p>
+              </li>;
+            })}</ul>
+          </>}
+        </>}
+      <details className="project-source" open={!draftProposals.length && !approvedProposals.length && !proposalsUnavailable}>
+        <summary>Start a draft from a new client request</summary>
+        <form action={draftOutOfScopeManual} className="stack">
+          <input type="hidden" name="project" value={id} />
+          <label>Client request<textarea name="request_text" required rows={3} maxLength={1200} placeholder="For example: also redesign the dining room and add a new kitchen extension." /></label>
+          <div className="form-grid">
+            <label>Rooms requested (optional, comma separated)<input name="rooms" maxLength={400} /></label>
+            <label>Deliverables requested (optional, comma separated)<input name="deliverables" maxLength={400} /></label>
+            <label>Revision rounds already used<input name="revisions_used" type="number" min={0} max={100} defaultValue={0} /></label>
+          </div>
+          <button className="button secondary">Draft agreement and bill with suggested fee</button>
+        </form>
+        <p className="muted">If the request is inside the agreed scope, no draft is made. If it is outside, Desk writes the agreement and bill using the agreed fee schedule or studio rates.</p>
+      </details>
     </section>
 
     <section className="panel" aria-labelledby="plain-brief">

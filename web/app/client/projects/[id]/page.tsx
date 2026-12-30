@@ -8,7 +8,7 @@ import type { ClientReviewBundle } from '../../../../lib/client-review';
 import { notFound } from 'next/navigation';
 import {
   clientActor, confirmedMilestoneLabel, stableClientPath, type ClientContractBundle, type ClientInvoice,
-  type ClientPaymentRequest, type ClientView, type ClientWorkflowTrack
+  type ClientOutOfScopeContract, type ClientPaymentRequest, type ClientView, type ClientWorkflowTrack
 } from '../../../../lib/client-viewer';
 import { isUuid } from '../../../../lib/client-portal';
 import { londonToday } from '../../../../lib/growth';
@@ -107,13 +107,14 @@ export default async function ClientProject({ params, searchParams }: {
   const viewer = result.data as ClientView;
   // Separate fail-closed DTOs with the same named access check. Do not impersonate
   // a studio owner or fall back to selecting private finance tables.
-  const [invoiceResult, reviewResult, handoverResult, promiseResult, contractResult, paymentResult] = await Promise.all([
+  const [invoiceResult, reviewResult, handoverResult, promiseResult, contractResult, paymentResult, outOfScopeResult] = await Promise.all([
     db.rpc('studio_client_invoice_summary', { p_project: id }),
     db.rpc('studio_client_review_bundle', { p_project: id, p_owner: false }),
     db.rpc('studio_client_handover_bundle', { p_project: id, p_owner: false }),
     db.rpc('studio_client_viewer_promises', { p_project: id }),
     db.rpc('studio_client_contract_bundle', { p_project: id }),
-    db.rpc('studio_client_payment_requests', { p_project: id })
+    db.rpc('studio_client_payment_requests', { p_project: id }),
+    db.rpc('studio_client_out_of_scope_contracts', { p_project: id })
   ]);
   const reviews = reviewResult.error ? null : reviewResult.data as ClientReviewBundle | null;
   const invoices = (invoiceResult.data ?? []) as ClientInvoice[];
@@ -121,6 +122,7 @@ export default async function ClientProject({ params, searchParams }: {
   const contractBundle = contractResult.error ? null : contractResult.data as ClientContractBundle | null;
   const latestContract = contractBundle?.revisions?.[0] ?? null;
   const paymentRequests = paymentResult.error ? null : (paymentResult.data ?? []) as ClientPaymentRequest[];
+  const outOfScopeContracts = outOfScopeResult.error ? null : (outOfScopeResult.data ?? []) as ClientOutOfScopeContract[];
   const site = viewer.site;
   const workflow = viewer.workflow;
   const today = londonToday();
@@ -171,6 +173,20 @@ export default async function ClientProject({ params, searchParams }: {
             </details>)}
           </details>}
         </> : <p>The studio has not shared a contract yet.</p>}
+      </section>}
+    {outOfScopeResult.error
+      ? <section className="panel"><h2>Additional works agreements</h2><p role="status">Additional works agreements are temporarily unavailable.</p></section>
+      : outOfScopeContracts && outOfScopeContracts.length > 0 && <section className="panel" id="client-out-of-scope" aria-labelledby="client-out-of-scope-heading">
+        <h2 id="client-out-of-scope-heading">Additional works agreements</h2>
+        <p>These separate agreements cover work requested outside your main agreed scope. Each one explains why it was outside scope, what it covers and the additional fee.</p>
+        {outOfScopeContracts.map((contract) => <details key={contract.id} open={outOfScopeContracts.length === 1}>
+          <summary><strong>{contract.contract_title}</strong>{contract.fee_pence != null ? ` · ${pounds.format(contract.fee_pence / 100)}` : ''}{contract.invoice_reference ? ` · invoice ${contract.invoice_reference}` : ''}</summary>
+          <p className="prose" style={{ whiteSpace: 'pre-wrap' }}>{contract.contract_body}</p>
+          {contract.covers.length > 0 && <><h3>What it covers</h3><ul>{contract.covers.map((entry, index) => <li key={`${entry}-${index}`}>{entry}</li>)}</ul></>}
+          {contract.exclusions.length > 0 && <><h3>Not included</h3><ul>{contract.exclusions.map((entry, index) => <li key={`${entry}-${index}`}>{entry}</li>)}</ul></>}
+          {contract.invoice_reference && <p><a className="text-link" href="#client-invoices">See invoice {contract.invoice_reference} in your invoices</a>{contract.invoice_due_on ? ` · due ${displayDate(contract.invoice_due_on)}` : ''}</p>}
+          <p className="muted">Approved {contract.approved_at ? displayDate(contract.approved_at.slice(0, 10)) : ''}. Reply to the studio email to accept this agreement in writing.</p>
+        </details>)}
       </section>}
     {promiseResult.error ? <p role="status">Shared promises are temporarily unavailable.</p> :
       promises.length > 0 && <section className="panel" aria-labelledby="client-promises">

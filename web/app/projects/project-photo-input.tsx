@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import {
-  isProjectPhotoType, projectPhotoCropHeight, projectPhotoCropWidth, projectPhotoLimit, projectPhotoTypes
+  isProjectPhotoType, projectPhotoCropHeight, projectPhotoCropWidth, projectPhotoExtension, projectPhotoLimit, projectPhotoTypes
 } from '../../lib/project-image';
 
 const maxZoom = 3;
@@ -63,9 +63,11 @@ async function cropToFile(source: Source, crop: Crop, frameWidth: number, frameH
 /**
  * A project photo file field with a 16:10 crop step. The cropped 1600 × 1000
  * JPEG replaces the chosen file in the field, so the normal form action saves it.
+ * When an existing photo URL is supplied, the user can also re-open the saved
+ * photo in the crop editor without choosing a file again.
  */
-export function ProjectPhotoInput({ name = 'image', label, required }: {
-  name?: string; label: string; required?: boolean;
+export function ProjectPhotoInput({ name = 'image', label, required, existingSrc }: {
+  name?: string; label: string; required?: boolean; existingSrc?: string | null;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -146,6 +148,38 @@ export function ProjectPhotoInput({ name = 'image', label, required }: {
     }
   }
 
+  async function openPhotoFile(file: File) {
+    const url = URL.createObjectURL(file);
+    try {
+      const image = await loadImage(url);
+      if (!image.naturalWidth || !image.naturalHeight) throw new Error('The image is empty.');
+      if (sourceRef.current) URL.revokeObjectURL(sourceRef.current.url);
+      if (appliedRef.current) {
+        URL.revokeObjectURL(appliedRef.current.url);
+        appliedRef.current = null;
+      }
+      const next: Source = { file, url, width: image.naturalWidth, height: image.naturalHeight, image };
+      sourceRef.current = next;
+      // Keep the file field valid while the editor is open, so Save still crops on submit.
+      const input = inputRef.current;
+      if (input) {
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        input.files = transfer.files;
+      }
+      cropRef.current = centerCrop;
+      pendingRef.current = true;
+      setSource(next);
+      setApplied(null);
+      setCrop(centerCrop);
+      setNeedsApply(true);
+      setEditorOpen(true);
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      throw error;
+    }
+  }
+
   async function onFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0] ?? null;
     setError(null);
@@ -158,28 +192,32 @@ export function ProjectPhotoInput({ name = 'image', label, required }: {
       setError(photoProblem);
       return;
     }
-    const url = URL.createObjectURL(file);
     try {
-      const image = await loadImage(url);
-      if (!image.naturalWidth || !image.naturalHeight) throw new Error('The image is empty.');
-      if (sourceRef.current) URL.revokeObjectURL(sourceRef.current.url);
-      if (appliedRef.current) {
-        URL.revokeObjectURL(appliedRef.current.url);
-        appliedRef.current = null;
-      }
-      const next: Source = { file, url, width: image.naturalWidth, height: image.naturalHeight, image };
-      sourceRef.current = next;
-      cropRef.current = centerCrop;
-      pendingRef.current = true;
-      setSource(next);
-      setApplied(null);
-      setCrop(centerCrop);
-      setNeedsApply(true);
-      setEditorOpen(true);
+      await openPhotoFile(file);
     } catch {
-      URL.revokeObjectURL(url);
       restoreAppliedFile();
       setError(photoProblem);
+    }
+  }
+
+  // Re-open the saved photo in the crop editor so it can be cropped again.
+  async function loadExistingPhoto() {
+    if (!existingSrc || busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const response = await fetch(existingSrc);
+      if (!response.ok) throw new Error('The saved photo could not be loaded.');
+      const blob = await response.blob();
+      const type = blob.type.split(';')[0];
+      if (!isProjectPhotoType(type)) throw new Error('The saved photo type is not supported.');
+      if (blob.size > projectPhotoLimit) throw new Error('The saved photo is too large.');
+      const file = new File([blob], `project-photo.${projectPhotoExtension[type]}`, { type });
+      await openPhotoFile(file);
+    } catch {
+      setError(photoProblem);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -315,6 +353,9 @@ export function ProjectPhotoInput({ name = 'image', label, required }: {
     <label>{label}
       <input ref={inputRef} name={name} type="file" accept={projectPhotoTypes.join(',')} required={required} onChange={onFileChange} />
     </label>
+    {existingSrc && !source && !applied && <button type="button" className="button secondary" onClick={loadExistingPhoto} disabled={busy}>
+      {busy ? 'Loading photo…' : 'Crop current photo'}
+    </button>}
     {error && <p className="project-photo-error" role="alert">{error}</p>}
     {source && editorOpen && <div className="project-photo-crop">
       <div ref={frameRef} className="project-crop-frame" role="group" tabIndex={0}
@@ -330,7 +371,7 @@ export function ProjectPhotoInput({ name = 'image', label, required }: {
         <input id={zoomId} type="range" min={1} max={maxZoom} step={0.01} value={visible.zoom} onChange={onZoom} />
         <output htmlFor={zoomId}>{Math.round(visible.zoom * 100)}%</output>
       </div>
-      <p className="muted">Drag the photo to move it inside the frame. The photo is cropped to 16:10 (1600 × 1000 pixels) to fit project cards, Today and the project page.</p>
+      <p className="muted">Drag the photo to move it inside the frame. It is cropped to 16:10 (1600 × 1000 pixels) for Today, project cards and the banner behind the project title. The banner shows the middle of the crop, so keep the main subject near the centre.</p>
       <div className="project-crop-actions">
         <button type="button" className="button" onClick={onApplyClick} disabled={busy}>{busy ? 'Applying crop…' : 'Apply crop'}</button>
         <button type="button" className="button secondary" onClick={onCancelCrop} disabled={busy}>

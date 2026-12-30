@@ -1,10 +1,12 @@
 'use server';
 
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { requireMember } from '../lib/access';
 import { passkeyErrorMessage, parseUserAgent } from '../lib/auth-sessions';
+import { passkeyFailureSubject, recordAccessFailure } from '../lib/access-failures';
 import { clientAddress, takeAuthAttempt, THROTTLE_MESSAGE } from '../lib/auth-throttle';
+import { normalizeSigninEmail, SIGNIN_EMAIL_COOKIE } from '../lib/signin-email';
 import { studioAuthConfigured } from '../lib/config';
 import { recordSecurityFailure, errorClass } from '../lib/security-alerts';
 import { recordSecurityEvent } from '../lib/security-events';
@@ -15,6 +17,34 @@ type RegistrationParams = Parameters<Awaited<ReturnType<typeof sessionClient>>['
 type AuthenticationParams = Parameters<Awaited<ReturnType<typeof sessionClient>>['auth']['passkey']['verifyAuthentication']>[0];
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A cancelled or timed-out browser prompt is user action, not an attack. */
+function passkeyAttemptCancelled(error: unknown) {
+  const value = error as { code?: unknown; name?: unknown; message?: unknown } | null;
+  return /abort|cancel|not allowed|timed out/i.test(`${value?.code ?? ''} ${value?.name ?? ''} ${value?.message ?? ''}`);
+}
+
+/**
+ * Record a failed passkey verification in the failure table so repeated
+ * guessing appears in the owner's account security view and anomaly rules.
+ * The sign-in email cookie, when present, attributes it to the member;
+ * otherwise a stable credential bucket is used. Never blocks sign-in.
+ */
+async function notePasskeyFailure(credential: Record<string, unknown>, challengeId: string) {
+  try {
+    const incoming = await headers();
+    const store = await cookies();
+    const email = normalizeSigninEmail(store.get(SIGNIN_EMAIL_COOKIE.staff)?.value);
+    await recordAccessFailure({
+      email,
+      subject: email ? null : passkeyFailureSubject(credential, challengeId),
+      kind: 'passkey',
+      ip: clientAddress((name) => incoming.get(name))
+    });
+  } catch {
+    // Failure recording is best effort and must not change the sign-in reply.
+  }
+}
 
 async function deviceLabel() {
   const incoming = await headers();
@@ -53,14 +83,18 @@ export async function passkeySignInVerify(challengeId: string, credential: Recor
       challengeId, credential
     } as unknown as AuthenticationParams);
     if (error) {
-      // A cancelled prompt is normal; only provider errors count as failures.
-      if (String((error as { code?: string }).code ?? '').includes('challenge')) {
-        await recordSecurityFailure('passkey', 'sign_in_verify', error);
+      // A cancelled prompt is normal; only failed verifications count.
+      if (!passkeyAttemptCancelled(error)) {
+        await notePasskeyFailure(credential, challengeId);
+        if (String((error as { code?: string }).code ?? '').includes('challenge')) {
+          await recordSecurityFailure('passkey', 'sign_in_verify', error);
+        }
       }
       return { message: passkeyErrorMessage(error) };
     }
     return { ok: true as const };
   } catch (error) {
+    await notePasskeyFailure(credential, challengeId);
     await recordSecurityFailure('passkey', 'sign_in_verify', error);
     return { message: 'The passkey step could not finish. Try again or use the email code.' };
   }
@@ -90,7 +124,7 @@ export async function passkeyRegisterVerify(challengeId: string, credential: Rec
     } as unknown as RegistrationParams);
     if (error || !data) {
       // A cancelled or timed-out prompt is user action, not a provider fault.
-      if (!error || !/abort|cancel|not allowed|timed out/i.test(`${error.code ?? ''} ${error.name ?? ''} ${error.message ?? ''}`)) {
+      if (!error || !passkeyAttemptCancelled(error)) {
         await recordSecurityFailure('passkey', 'register_verify', error);
       }
       return { message: passkeyErrorMessage(error) };

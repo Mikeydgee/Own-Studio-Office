@@ -31,7 +31,22 @@ export type FailureInput = {
   userId?: string | null;
   kind: AccessFailureKind;
   ip?: string | null;
+  /** Stable bucket when no email is known, for example a passkey credential id. */
+  subject?: string | null;
 };
+
+/** The failure bucket hash for one attempt. Uses the email when known, else the subject. */
+export function failureHash(input: Pick<FailureInput, 'email' | 'subject'>) {
+  return emailHash(input.email) ?? emailHash(input.subject);
+}
+
+/** A stable bucket for a failed passkey verification with no email address. */
+export function passkeyFailureSubject(credential: unknown, challengeId: string) {
+  const id = credential && typeof credential === 'object'
+    ? String((credential as { id?: unknown }).id ?? '').trim().slice(0, 512)
+    : '';
+  return `passkey:${id || challengeId.slice(0, 128) || 'unknown'}`;
+}
 
 /**
  * Reserve the recording slot for this failure bucket. A burst of identical
@@ -40,7 +55,7 @@ export type FailureInput = {
  * failure table cannot be used for write amplification. Bounded memory.
  */
 export function claimFailureSlot(input: FailureInput, now = Date.now()): string | null {
-  const hash = emailHash(input.email);
+  const hash = failureHash(input);
   if (!hash) return null;
   const key = `${hash}:${input.kind}:${input.userId ?? ''}`;
   const last = recent.get(key);
@@ -82,7 +97,7 @@ export async function recordAccessFailure(
   const key = claimFailureSlot(input);
   if (!key) return false;
   try {
-    const hash = emailHash(input.email);
+    const hash = failureHash(input);
     if (!hash) return false;
     const args = {
       p_email_hash: hash,

@@ -21,6 +21,9 @@ export const ROUTES = [
   { route: 'privacy', surface: 'public' },
   { route: 'sign-in', surface: 'public' },
   { route: 'client/sign-in', surface: 'public' },
+  { route: 'client/[token]', surface: 'public' },
+  { route: 'booking/[token]', surface: 'public' },
+  { route: 'sourcing/share/[token]', surface: 'public' },
   { route: 'accounts', surface: 'signed-in' }
 ];
 

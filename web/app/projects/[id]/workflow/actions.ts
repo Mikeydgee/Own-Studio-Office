@@ -6,6 +6,8 @@ import { incomePence } from '../../../../lib/income';
 import { assessClientTaskScope, workflowTemplate } from '../../../../lib/project-workflow';
 import { ensureProjectWorkflow, loadProjectScope, syncProjectWorkflow } from '../../../../lib/project-workflow-server';
 import { isUuid } from '../../../../lib/client-portal';
+import { OUT_OF_SCOPE_BODY_MAX, OUT_OF_SCOPE_ITEM_MAX, OUT_OF_SCOPE_LIST_MAX, OUT_OF_SCOPE_REASON_MAX, OUT_OF_SCOPE_REQUEST_MAX, OUT_OF_SCOPE_TITLE_MAX, outOfScopeBillLines } from '../../../../lib/out-of-scope';
+import { planOutOfScopeForProject } from '../../../../lib/out-of-scope-intake';
 
 const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
 const list = (raw: string) => raw.split(/[\n,]+/).map((entry) => entry.trim()).filter(Boolean);
@@ -184,4 +186,104 @@ export async function billClientVariation(form: FormData) {
     p_reason: result.reason, p_fee_pence: fee
   });
   redirect(page(project, error || !data ? 'scope-invalid' : 'scope-billed'));
+}
+
+// One-click draft: turn an out-of-scope client change request into a separate
+// additional-works agreement and bill with a suggested fee.
+export async function draftOutOfScopeFromClientRequest(form: FormData) {
+  const { db, project } = await staffProject(form);
+  const variation = value(form, 'variation');
+  if (!isUuid(variation)) redirect(page(project, 'out-of-scope-invalid'));
+  const requestsResult = await db.rpc('studio_project_client_requests', { p_project: project });
+  const request = ((requestsResult.data ?? []) as { request_id: string; request_text: string }[])
+    .find((row) => row.request_id === variation);
+  if (!request) redirect(page(project, 'out-of-scope-invalid'));
+  const planned = await planOutOfScopeForProject(db, { projectId: project, requestText: request.request_text });
+  if (!planned || planned.plan.disposition !== 'out_of_scope' || planned.plan.feePence == null) {
+    redirect(page(project, 'out-of-scope-not-out'));
+  }
+  const { data, error } = await db.rpc('studio_project_out_of_scope_save', {
+    p_project: project, p_id: null, p_request_text: request.request_text, p_reason: planned.plan.reason,
+    p_covers: planned.plan.covers, p_exclusions: planned.plan.exclusions,
+    p_contract_title: planned.plan.contractTitle, p_contract_body: planned.plan.contractBody,
+    p_bill_lines: planned.plan.billLines, p_fee_pence: planned.plan.feePence,
+    p_suggested_fee_pence: planned.plan.suggestedFeePence, p_fee_basis: planned.plan.feeBasis,
+    p_source: 'client', p_source_ref: variation, p_sender_email: null
+  });
+  redirect(page(project, error || !data ? 'out-of-scope-invalid' : 'out-of-scope-drafted'));
+}
+
+export async function draftOutOfScopeManual(form: FormData) {
+  const { db, project } = await staffProject(form);
+  const requestText = value(form, 'request_text');
+  const rooms = list(value(form, 'rooms'));
+  const deliverables = list(value(form, 'deliverables'));
+  const revisionsRaw = value(form, 'revisions_used') || '0';
+  const revisionsUsed = /^\d{1,3}$/.test(revisionsRaw) ? Number(revisionsRaw) : NaN;
+  if (!requestText || requestText.length > OUT_OF_SCOPE_REQUEST_MAX || rooms.length > 12 || deliverables.length > 12
+    || [...rooms, ...deliverables].some((entry) => entry.length > 120)
+    || !Number.isInteger(revisionsUsed) || revisionsUsed < 0 || revisionsUsed > 100) {
+    redirect(page(project, 'out-of-scope-invalid'));
+  }
+  const planned = await planOutOfScopeForProject(db, {
+    projectId: project, requestText, requestedRooms: rooms, requestedDeliverables: deliverables, revisionsUsed
+  });
+  if (!planned || planned.plan.disposition !== 'out_of_scope' || planned.plan.feePence == null) {
+    redirect(page(project, 'out-of-scope-not-out'));
+  }
+  const { data, error } = await db.rpc('studio_project_out_of_scope_save', {
+    p_project: project, p_id: null, p_request_text: requestText, p_reason: planned.plan.reason,
+    p_covers: planned.plan.covers, p_exclusions: planned.plan.exclusions,
+    p_contract_title: planned.plan.contractTitle, p_contract_body: planned.plan.contractBody,
+    p_bill_lines: planned.plan.billLines, p_fee_pence: planned.plan.feePence,
+    p_suggested_fee_pence: planned.plan.suggestedFeePence, p_fee_basis: planned.plan.feeBasis,
+    p_source: 'manual', p_source_ref: null, p_sender_email: null
+  });
+  redirect(page(project, error || !data ? 'out-of-scope-invalid' : 'out-of-scope-drafted'));
+}
+
+// Save the owner's edits to a draft. The bill line always equals the fee.
+export async function saveOutOfScope(form: FormData) {
+  const { db, project } = await staffProject(form);
+  const proposal = value(form, 'proposal');
+  const fee = incomePence(value(form, 'fee'));
+  const billDescription = value(form, 'bill_description');
+  const title = value(form, 'contract_title');
+  const body = value(form, 'contract_body');
+  const reason = value(form, 'reason');
+  const requestText = value(form, 'request_text');
+  const covers = list(value(form, 'covers'));
+  const exclusions = list(value(form, 'exclusions'));
+  if (!isUuid(proposal) || fee == null || fee < 1 || fee > 100000000
+    || !billDescription || billDescription.length > 200
+    || !title || title.length > OUT_OF_SCOPE_TITLE_MAX
+    || !body || body.length > OUT_OF_SCOPE_BODY_MAX
+    || !reason || reason.length > OUT_OF_SCOPE_REASON_MAX
+    || !requestText || requestText.length > OUT_OF_SCOPE_REQUEST_MAX
+    || covers.length > OUT_OF_SCOPE_LIST_MAX || exclusions.length > OUT_OF_SCOPE_LIST_MAX
+    || [...covers, ...exclusions].some((entry) => entry.length > OUT_OF_SCOPE_ITEM_MAX)) {
+    redirect(page(project, 'out-of-scope-invalid'));
+  }
+  const { data, error } = await db.rpc('studio_project_out_of_scope_save', {
+    p_project: project, p_id: proposal, p_request_text: requestText, p_reason: reason,
+    p_covers: covers, p_exclusions: exclusions, p_contract_title: title, p_contract_body: body,
+    p_bill_lines: outOfScopeBillLines(billDescription, fee), p_fee_pence: fee,
+    p_suggested_fee_pence: null, p_fee_basis: null,
+    p_source: 'manual', p_source_ref: null, p_sender_email: null
+  });
+  redirect(page(project, error || !data ? 'out-of-scope-invalid' : 'out-of-scope-saved'));
+}
+
+// One-click owner approval: raises the invoice, records the scope decision,
+// queues the agreement email and publishes it to the client project page.
+export async function approveOutOfScope(form: FormData) {
+  const { db, owner, project } = await staffProject(form);
+  if (!owner) redirect(page(project, 'out-of-scope-owner'));
+  const proposal = value(form, 'proposal');
+  if (!isUuid(proposal)) redirect(page(project, 'out-of-scope-invalid'));
+  const { data, error } = await db.rpc('studio_project_out_of_scope_approve', { p_proposal: proposal });
+  if (error || !data) redirect(page(project, 'out-of-scope-invalid'));
+  const emailStatus = (data as { email_status?: string }).email_status;
+  redirect(page(project, emailStatus === 'queued' ? 'out-of-scope-approved'
+    : emailStatus === 'no_owner' ? 'out-of-scope-no-owner' : 'out-of-scope-no-email'));
 }

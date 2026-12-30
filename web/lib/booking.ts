@@ -51,6 +51,24 @@ export interface BookingState {
   values?: BookingValues;
 }
 
+/**
+ * Keep the visitor's typed values on every error so the form can echo them
+ * back instead of clearing the fields after a failed submit. Trims and caps
+ * each field to the same limits the validator and the database use.
+ */
+export function bookingValuesFromForm(read: (name: string) => unknown): BookingValues {
+  const text = (key: string) => String(read(key) ?? '').trim();
+  return {
+    name: text('name').slice(0, 120),
+    email: text('email').slice(0, 254),
+    phone: text('phone').slice(0, 40),
+    kind: text('kind'),
+    slot: text('slot'),
+    notes: text('notes').slice(0, 2000),
+    consent: read('consent') === 'yes' ? 'yes' : ''
+  };
+}
+
 export interface ClientBooking {
   name: string;
   kind: string;

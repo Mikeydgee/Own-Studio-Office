@@ -498,6 +498,7 @@ export const accountNotices: Record<string, { text: string; error?: boolean }> =
   'add-invalid': { text: 'Enter a valid email address and choose a role.', error: true },
   'add-failed': { text: 'The member could not be added. Check the Supabase Auth connection and try again.', error: true },
   queued: { text: 'Email queued for approval and sending. The worker sends it; nothing was sent directly.' },
+  'email-queued': { text: 'This email is already queued for approval and sending. Nothing was queued twice.' },
   'alert-queued': { text: 'Urgent alert queued for approval and sending. The worker sends it; nothing was sent directly.' },
   'email-invalid': { text: 'Check the recipient, subject (up to 160 characters) and message (up to 8,000 characters).', error: true },
   parked: { text: 'Account parked. Sessions ended, client project grants removed and sign-in disabled.' },

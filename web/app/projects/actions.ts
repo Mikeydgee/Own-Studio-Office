@@ -110,31 +110,31 @@ export async function saveProjectImage(form: FormData) {
   const id = projectId(form);
   const { data: current, error } = await db.from('studio_projects')
     .select('cover_image_path,version,signoff_status').eq('id', id).maybeSingle();
-  if (error || !current) redirect(projectUrl(id, error ? 'photo-failed' : 'invalid', '#edit-project'));
-  if (current.signoff_status === 'signed') redirect(projectUrl(id, 'photo-failed', '#edit-project'));
+  if (error || !current) redirect(projectUrl(id, error ? 'photo-failed' : 'invalid', '#project-notice'));
+  if (current.signoff_status === 'signed') redirect(projectUrl(id, 'photo-failed', '#project-notice'));
   const existing = typeof current.cover_image_path === 'string' ? current.cover_image_path : null;
 
   if (value(form, 'intent') === 'remove') {
     const { data, error: updateError } = await db.from('studio_projects').update({ cover_image_path: null })
       .eq('id', id).eq('version', revision(form)).select('id').maybeSingle();
-    if (updateError) redirect(projectUrl(id, 'photo-failed', '#edit-project'));
-    if (!data) redirect(projectUrl(id, 'changed', '#edit-project'));
+    if (updateError) redirect(projectUrl(id, 'photo-failed', '#project-notice'));
+    if (!data) redirect(projectUrl(id, 'changed', '#project-notice'));
     await removeProjectPhoto(existing);
     refreshProject(id);
-    redirect(projectUrl(id, 'photo-removed', '#edit-project'));
+    redirect(projectUrl(id, 'photo-removed', '#project-notice'));
   }
 
   const uploaded = await storeProjectPhoto(id, form.get('image'));
-  if (!uploaded.ok) redirect(projectUrl(id, uploaded.reason === 'invalid' ? 'photo-invalid' : 'photo-failed', '#edit-project'));
+  if (!uploaded.ok) redirect(projectUrl(id, uploaded.reason === 'invalid' ? 'photo-invalid' : 'photo-failed', '#project-notice'));
   const { data, error: updateError } = await db.from('studio_projects').update({ cover_image_path: uploaded.path })
     .eq('id', id).eq('version', revision(form)).select('id').maybeSingle();
   if (updateError || !data) {
     await removeProjectPhoto(uploaded.path);
-    redirect(projectUrl(id, updateError ? 'photo-failed' : 'changed', '#edit-project'));
+    redirect(projectUrl(id, updateError ? 'photo-failed' : 'changed', '#project-notice'));
   }
   if (existing !== uploaded.path) await removeProjectPhoto(existing);
   refreshProject(id);
-  redirect(projectUrl(id, 'photo-saved', '#edit-project'));
+  redirect(projectUrl(id, 'photo-saved', '#project-notice'));
 }
 
 async function enqueue(db: Awaited<ReturnType<typeof requireMember>>['db'], id: string, title: string, type: string) {
@@ -205,7 +205,7 @@ export interface EditProjectState {
 /** Every field in the edit form as text, so a validation error keeps typed input. */
 function editProjectValues(form: FormData): Record<string, string> {
   const values: Record<string, string> = {};
-  for (const key of ['title', 'project_type', 'status', 'current_stage', 'progress', 'open_snags',
+  for (const key of ['title', 'project_type', 'status', 'current_stage', 'progress', 'open_snags', 'snag_blockers',
     'source_brief', 'renders_url', ...(Object.keys(fields) as Field[])]) {
     values[key] = value(form, key);
   }
@@ -216,18 +216,20 @@ export async function saveProject(_previous: EditProjectState | undefined, form:
   const { db } = await requireMember();
   const id = projectId(form);
   const values = editProjectValues(form);
-  const { title, project_type, source_brief, renders_url, status, current_stage, progress, open_snags } = values;
+  const { title, project_type, source_brief, renders_url, status, current_stage, progress, open_snags, snag_blockers } = values;
   const stage = boundedInt(current_stage, 31);
   const percent = boundedInt(progress, 100);
-  const snags = boundedInt(open_snags, 10000, true);
+  const snagCount = boundedInt(open_snags, 10000, true);
   if (!title || title.length > 160 || !projectTypes.includes(project_type as Project['project_type'])
       || (source_brief?.length ?? 0) > 8000
       || (renders_url && (renders_url.length > 2048 || !/^https:\/\/[^\s]+$/.test(renders_url)))
-      || !['active', 'paused'].includes(status) || stage === undefined || percent === undefined || snags === undefined) {
+      || !['active', 'paused'].includes(status) || stage === undefined || percent === undefined || snagCount === undefined) {
     return {
-      error: 'Check the title, type, stage, progress, snag count, 3D renders link and field lengths before saving.', values
+      error: 'Check the title, type, stage, progress, 3D renders link and field lengths before saving.', values
     };
   }
+  // The checkbox turns the sign-off snag blocker on or off. Keep a recorded count while it stays on.
+  const snags = snag_blockers === 'yes' ? (snagCount && snagCount > 0 ? snagCount : 1) : 0;
   const facts = Object.fromEntries((Object.keys(fields) as Field[]).map((key) => [key, projectValue(key, values[key] ?? '')]));
   if (Object.values(facts).some((fact) => fact === undefined)) {
     return { error: 'Check the lengths of the key facts and use one item per line for rooms and team.', values };

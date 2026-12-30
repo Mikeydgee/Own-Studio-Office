@@ -69,3 +69,82 @@ signed-in browser, keyboard, screen-reader and viewport passes, search-engine
 indexing, owner sign-off on pricing, privacy, measurement, crawl policy,
 records retention and feature flags (F26), and the 29 pending migrations /
 release sign-off. These are tracked in [delivery-plan.md](delivery-plan.md).
+
+## 5. Local P3 polish round — 30 December 2026 (working tree)
+
+Lane and area scores above are unchanged. The rubric gives a 10 only when
+every criterion is 10 with cited evidence; this round closed local code
+gaps, but the remaining limits are hosted, browser or owner-only checks that
+still could not run here. Do not raise a score until that evidence exists.
+
+### Closed locally
+
+- **C-01** Backend residuals: account email replay notice; F24 VAT uses the
+  accepted basis revision; response alerts upsert before obligations so a
+  failed alert retries on the next run.
+- **C-02** Backend/UI residuals: `/follow-ups` shows a `role="alert"` notice
+  when obligations, aftercare or referrals fail to load; `/integrations`
+  loads developer and records history only for `?section=developers` or
+  `?section=records`; `/knowledge` moves the account directory RPC into wave
+  1; `/accounts` embeds project titles; the Shell uses request-cached
+  `currentClaims()`/`currentAccount()`; `/book` records Server-Timing spans
+  (function log only for App Router pages — see the performance runbook).
+- **C-03** Security residuals: failed passkey verifications are recorded
+  (email cookie when present, else a stable credential bucket; cancellations
+  skipped); the owner security-event `count` cast rejects non-integers and
+  out-of-range numbers without raising; throttle fail-open and the unsalted
+  40-hex failure hash are documented as known trade-offs in the
+  incident-response runbook.
+- **C-04** Budget script covers nine routes, including `client/[token]`,
+  `booking/[token]` and `sourcing/share/[token]`; the cron response-deadline
+  pass is set-based per 100-row page with alerts first.
+- **C-05** `BookingState.values` has a unit test through
+  `bookingValuesFromForm()`; the stale fixture note in
+  `web/docs/area-reviews/05-bookings.md` is corrected.
+- **New feature — out-of-scope request flow:** inbound client email or client
+  change request → scope check → draft separate additional-works agreement
+  and bill with suggested fee → owner edits and previews the bill inline as
+  PDF → owner approves once → invoice, scope decision, queued client email
+  and client-page publication. See [out-of-scope-flow.md](out-of-scope-flow.md).
+
+### Verified locally in this round
+
+- `npm run typecheck` exit 0; `npm run db:check` pass with 170 migrations.
+- Focused tests: 84 unit/static (booking, rollout fixes, MFA/passkey,
+  performance boundaries, accounts, out-of-scope, quote PDF, projects,
+  project workflow) and 15 PGlite DB tests (accounts DB, out-of-scope DB,
+  project workflow) pass. Full `npm test` was not re-run in this round.
+- `npm run build` exit 0; bundle budget passes on nine routes: public
+  `book` 188.4 KB, `answers` 188 KB, `privacy` 187 KB, `sign-in` 189.2 KB,
+  `client/sign-in` 187.5 KB, `client/[token]` 178 KB, `booking/[token]`
+  186.9 KB, `sourcing/share/[token]` 187.2 KB (all ≤ 200 KB); `accounts`
+  243.4 KB (≤ 400 KB).
+- `node ops/verify-release.mjs --json`: 0 unmanifested migrations, 0 hash
+  mismatches, 30 `unapplied_migration` (29 previous + the new
+  `20261230180000_out_of_scope_proposals.sql`), applied history and promoted
+  fields untouched.
+
+### What still keeps areas below 10
+
+| Lane | Remaining limiter (all blocked here) | Owner item |
+| --- | --- | --- |
+| UI | Contrast measurements for new colours; 320/390/768/1440, 200% zoom, reduced-motion, keyboard and screen-reader browser pass; the new out-of-scope form/iframe has not been viewed in a browser. | O-06 |
+| Journeys | Hosted Auth/OTP/calendar/viewer round trips; browser run of typed-value echo, out-of-scope email-to-approve journey and cancel confirm. | O-06, O-09 |
+| Backend | 30 pending migrations and release sign-off; hosted provider round trips; backup/PITR restore drill. | O-01, O-04, O-09 |
+| Security | Hosted restore drill and synthetic alert-path test; Data API probe; retention window decision; accepted trade-offs (throttle fail-open, unsalted hash) remain documented, not removed. | O-04, O-05, O-08 |
+| Performance | Hosted TTFB and Core Web Vitals baselines; uptime/synthetic alerts; public bundle headroom is 10.8 KB on `sign-in` and ~12 KB on token routes; `/book` Server-Timing is log-only. | O-03, O-07 |
+| Growth | Owner sign-off on public pricing, privacy, measurement and crawl policy; live quote-to-win ledger evidence; F26/F27 enablement and before/after evidence; hosted funnel rows and indexing. | O-07, O-08 |
+
+## 6. Deep links added in this round
+
+- `/projects/[id]/workflow#out-of-scope`: draft agreement cards, inline bill
+  PDF preview (`/projects/[id]/out-of-scope/[proposal]/preview`), edit form,
+  one-click approve, and links to `Finance` invoice anchors
+  (`/finance?project=<id>#income-<invoice>`), the Client Viewer and back to
+  drafts.
+- Client change-request card links directly to the draft created for it, or
+  offers the one-click draft button.
+- Client project page `#client-out-of-scope`: approved agreements link to
+  `#client-invoices` for the matching `VAR-` invoice.
+- Client invoices list already anchors each invoice by id; client contract
+  revisions, stage panels and handover remain on the same page.

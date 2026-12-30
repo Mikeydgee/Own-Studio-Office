@@ -205,6 +205,7 @@ export function DeskLanding({
           {lanes.map((lane) => <Link
             key={lane.id}
             href={lane.href}
+            prefetch={false}
             className="dsk-chip"
             aria-current={lane.active ? 'true' : undefined}
             onClick={(event) => follow(event, lane.onSelect)}
@@ -215,6 +216,7 @@ export function DeskLanding({
             {items.map((item) => <li key={item.id}>
               <Link
                 href={item.href}
+                prefetch={false}
                 className="dsk-rail-item"
                 data-current={item.current || undefined}
                 data-done={item.done || undefined}
@@ -239,6 +241,7 @@ export function DeskLanding({
             ? <Link
               className="dsk-arrow"
               href={prevHref}
+              prefetch={false}
               aria-label="Previous decision"
               onClick={(event) => {
                 if (!isPlainClick(event)) return;
@@ -261,6 +264,7 @@ export function DeskLanding({
             ? <Link
               className="dsk-arrow"
               href={nextHref}
+              prefetch={false}
               aria-label="Next decision"
               onClick={(event) => {
                 if (!isPlainClick(event)) return;

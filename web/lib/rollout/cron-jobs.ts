@@ -227,9 +227,14 @@ async function refreshResponseObligations(ctx: RolloutJobClock): Promise<JobOutc
   deferred = deferred || intake.deferred;
   truncated = truncated || intake.truncated;
 
-  // 2. Existing open/acknowledged obligations advance with the clock.
+  // 2. Existing open/acknowledged obligations advance with the clock. Each
+  //    page is applied in two bulk statements, alerts first and then the
+  //    obligation rows. A failed alert insert leaves the notified timestamp
+  //    unset, so the next run queues the alert again instead of losing it.
   let hitDeadline = false;
   const deadlinePass = await eachPage(ctx, 'studio_response_obligation', '*', 100, 2000, async (rows) => {
+    const updates: Row[] = [];
+    const alerts: Row[] = [];
     for (const row of rows) {
       if (pastDeadline(ctx)) { hitDeadline = true; break; }
       if (!row.due_at || row.first_response_at || row.exclusion_reason) continue;
@@ -247,17 +252,6 @@ async function refreshResponseObligations(ctx: RolloutJobClock): Promise<JobOutc
       const breached = Boolean(obligation.notifications?.breached);
       const firstBreach = breached && !row.breach_notified_at;
       const firstDueSoon = dueSoon && !row.due_soon_notified_at;
-      const { error } = await db.from('studio_response_obligation').update({
-        state: obligation.state, revision: obligation.revision,
-        acknowledged_at: obligation.acknowledgedAt, first_response_at: obligation.firstResponseAt,
-        evidence_ref: obligation.evidenceRef, exclusion_reason: obligation.exclusionReason,
-        due_soon_notified_at: row.due_soon_notified_at ?? (dueSoon ? nowIso : null),
-        breach_notified_at: row.breach_notified_at ?? (breached ? nowIso : null),
-        updated_at: nowIso
-      }).eq('id', row.id);
-      if (error) throw new Error('response obligation update failed');
-      count += 1;
-      const alerts: Row[] = [];
       if (firstDueSoon) {
         alerts.push({
           event_key: `response:${row.enquiry_id}:due_soon`, kind: 'response_alert',
@@ -270,11 +264,26 @@ async function refreshResponseObligations(ctx: RolloutJobClock): Promise<JobOutc
           payload: { enquiryId: row.enquiry_id, threshold: 'breach', dueAt: row.due_at }
         });
       }
-      for (const alert of alerts) {
-        const { error: alertError } = await db.from('studio_notifications')
-          .upsert(alert, { onConflict: 'event_key', ignoreDuplicates: true });
-        if (alertError) throw new Error('response alert could not be queued');
-      }
+      updates.push({
+        ...row,
+        state: obligation.state, revision: obligation.revision,
+        acknowledged_at: obligation.acknowledgedAt, first_response_at: obligation.firstResponseAt,
+        evidence_ref: obligation.evidenceRef, exclusion_reason: obligation.exclusionReason,
+        due_soon_notified_at: row.due_soon_notified_at ?? (dueSoon ? nowIso : null),
+        breach_notified_at: row.breach_notified_at ?? (breached ? nowIso : null),
+        updated_at: nowIso
+      });
+    }
+    if (alerts.length) {
+      const { error: alertError } = await db.from('studio_notifications')
+        .upsert(alerts, { onConflict: 'event_key', ignoreDuplicates: true });
+      if (alertError) throw new Error('response alert could not be queued');
+    }
+    if (updates.length) {
+      const { error } = await db.from('studio_response_obligation')
+        .upsert(updates, { onConflict: 'id' });
+      if (error) throw new Error('response obligation update failed');
+      count += updates.length;
     }
   }, (query) => query.in('state', ['open', 'acknowledged']));
   if (deadlinePass.deferred || hitDeadline) deferred = true;

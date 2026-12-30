@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { bookingSlots, raceTimeout } from '../lib/booking.ts';
 import { CALENDAR_AVAILABILITY_TIMEOUT_MS, finishBookingAvailability } from '../lib/booking-availability-core.ts';
+import { createTiming, serverTimingHeader } from '../lib/server-timing.ts';
 
 const read = (path: string) => readFile(new URL(path, import.meta.url), 'utf8');
 
@@ -51,6 +52,33 @@ test('auth checks are request-memoised and session touch runs after the response
   assert.match(access, /from '\.\/session-touch-schedule'/);
   assert.match(schedule, /export function scheduleSessionTouch/);
   assert.match(schedule, /after\(\(\) => recordSessionTouch\(db\)\)/);
+});
+
+test('the shell reuses the request-cached claims instead of repeating auth.getClaims', async () => {
+  const [access, shell] = await Promise.all([read('../lib/access.ts'), read('../app/shell.tsx')]);
+  assert.match(access, /export const currentClaims = cache\(/);
+  assert.match(access, /export async function currentAccount\(\)/);
+  assert.match(access, /const session = await currentClaims\(\)/);
+  assert.doesNotMatch(shell, /auth\.getClaims\(\)/);
+  assert.doesNotMatch(shell, /from '\.\.\/lib\/supabase'/);
+  assert.match(shell, /await currentAccount\(\)/);
+});
+
+test('Server-Timing spans are formatted safely and the book page records them', async () => {
+  assert.equal(serverTimingHeader([{ name: 'book', ms: 42.55 }, { name: 'diary', ms: -3 }]), 'book;dur=42.6, diary;dur=0');
+  assert.equal(serverTimingHeader([{ name: 'a"b\n', ms: 1.2, description: 'x"y' }]), 'ab;dur=1.2;desc="x y"');
+  assert.equal(serverTimingHeader([]), '');
+  const timing = createTiming();
+  timing.start('load');
+  const span = timing.end('load', 'first');
+  assert.ok(span && span.ms >= 0);
+  assert.match(timing.header(), /^load;dur=\d/);
+  const page = await read('../app/book/page.tsx');
+  assert.match(page, /createTiming\(\)/);
+  assert.match(page, /timing\.start\('closures'\)/);
+  assert.match(page, /timing\.start\('diary'\)/);
+  assert.match(page, /timing\.start\('calendar'\)/);
+  assert.match(page, /\[server-timing\] \/book/);
 });
 
 test('proxy headers cover the accounts and auxiliary workspace routes', async () => {

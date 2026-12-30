@@ -9,6 +9,7 @@ import { linkIntakeFiles, receivedIntake, saveIntake } from '../../../../lib/int
 import { resendAttachments } from '../../../../lib/resend-attachments';
 import { isMailboxTestMessage } from '../../../../lib/mailbox-test';
 import { isEmail } from '../../../../lib/studio';
+import { draftOutOfScopeFromInbound } from '../../../../lib/out-of-scope-intake';
 import { systemClient } from '../../../../lib/supabase';
 
 export const maxDuration = 25;
@@ -118,6 +119,13 @@ export async function POST(request: Request) {
         startAgentWorkNow(match.taskId);
         return new Response(null, { status: 204 });
       }
+    }
+    // A client email that asks for work outside the agreed scope drafts a
+    // separate agreement and bill for the owner to review and approve.
+    try {
+      await draftOutOfScopeFromInbound(db, { sender, subject, text: plain, sourceEvent, headers });
+    } catch {
+      // Best effort: the out-of-scope draft never blocks normal intake.
     }
     const enquiry = mailbox?.purpose === 'enquiry';
     await saveIntake({

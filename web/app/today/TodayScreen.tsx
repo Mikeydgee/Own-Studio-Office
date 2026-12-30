@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { ArrowRight, ArrowUpRight, Check } from 'lucide-react';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { requireMember } from '../../lib/access';
 import { modelConfigured, outboundConfigured } from '../../lib/config';
 import { openPipelineStages, pipelineLimit, weekWindowIso } from '../../lib/brief';
@@ -16,7 +16,8 @@ import { projectImageSrc } from '../../lib/project-image';
 import { TaskReview } from '../task-review';
 import { RefreshWorkspace } from '../refresh-workspace';
 import { loadTaskReviewData, TASK_FULL_SELECT } from '../work/review-data';
-import { DeskLanding, type DeskItem, type DeskLane, type DeskTheme } from './DeskLanding';
+import type { DeskTheme } from './DeskLanding';
+import { TodayDesk, type TodayEntry } from './TodayDesk';
 
 type Query = Record<string, string | string[] | undefined>;
 type DeskLaneId = 'all' | 'work' | 'questions' | 'followups' | 'approvals';
@@ -36,16 +37,6 @@ const QUEUE_VIEW: Record<string, { key: string; lane: DeskLaneId; kind: string; 
   '/templates': { key: 'templates', lane: 'approvals', kind: 'approval', kindLabel: 'Templates', openLabel: 'Open templates' },
   '/knowledge': { key: 'documents', lane: 'approvals', kind: 'approval', kindLabel: 'Documents', openLabel: 'Open documents' }
 };
-
-const pad2 = (value: number) => String(value).padStart(2, '0');
-
-function deskHref({ item, lane }: { item?: string | null; lane?: DeskLaneId }) {
-  const search = new URLSearchParams();
-  if (item) search.set('item', item);
-  if (lane && lane !== 'all') search.set('lane', lane);
-  const query = search.toString();
-  return `/${query ? `?${query}` : ''}#today-sheet`;
-}
 
 interface TodayProject {
   id: string;
@@ -76,46 +67,34 @@ const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '
 
 type MemberDb = Awaited<ReturnType<typeof requireMember>>['db'];
 
-function SheetLoading({ index, total }: { index: number; total: number }) {
-  return <article className="dsk-sheet" id="today-sheet" tabIndex={-1} aria-label="Selected decision" aria-busy="true">
-    <dl className="dsk-titleblock">
-      <div><dt>Kind</dt><dd>Work decision</dd></div>
-      <div><dt>Sheet</dt><dd>{pad2(index + 1)} / {pad2(total)}</dd></div>
-    </dl>
-    <div className="dsk-queue-sheet">
-      <p className="dsk-kicker">Loading decision…</p>
-      <p className="dsk-detail">Reading the task and its context.</p>
-    </div>
-  </article>;
+function SheetFallback() {
+  return <div className="dsk-queue-sheet" aria-busy="true">
+    <p className="dsk-kicker">Loading decision…</p>
+    <p className="dsk-detail">Reading the task and its context.</p>
+  </div>;
 }
 
-/** The selected work decision streams in after the rail and studio floor. */
-async function SelectedTaskSheet({ db, taskId, owner, uid, index, total }: {
-  db: MemberDb; taskId: string; owner: boolean; uid: string; index: number; total: number;
+/** A work decision sheet. Each one streams in beside the rail and stays loaded for instant moves. */
+async function TaskSheetContent({ db, taskId, owner, uid }: {
+  db: MemberDb; taskId: string; owner: boolean; uid: string;
 }) {
   const { data } = await db.from('studio_tasks').select(TASK_FULL_SELECT).eq('id', taskId).maybeSingle();
   const task = (data ?? null) as Task | null;
   if (!task) {
-    return <article className="dsk-sheet dsk-sheet--clear" id="today-sheet" tabIndex={-1} aria-label="Selected decision">
+    return <div className="dsk-queue-sheet">
       <p className="dsk-kicker">Decision unavailable</p>
       <h2>This decision could not be loaded<span className="dsk-dot" aria-hidden="true">.</span></h2>
       <p className="dsk-detail">Refresh the page to try again, or open the work queue to see every decision.</p>
       <div className="dsk-action-row">
         <Link className="dsk-btn dsk-btn--ghost" href="/work">Open the work queue <ArrowRight size={16} aria-hidden="true" /></Link>
       </div>
-    </article>;
+    </div>;
   }
   const [bundle, questions] = await Promise.all([
     loadTaskReviewData(db, task, owner, {}),
     readLatestTaskQuestions(db, [task.id])
   ]);
-  return <article className="dsk-sheet" id="today-sheet" tabIndex={-1} aria-label="Selected decision">
-    <dl className="dsk-titleblock">
-      <div><dt>Kind</dt><dd>Work decision</dd></div>
-      <div><dt>Prepared by</dt><dd>{team[task.agent].name}</dd></div>
-      <div><dt>Due</dt><dd>{task.due_at ? ukDate.format(new Date(task.due_at)) : 'No date set'}</dd></div>
-      <div><dt>Sheet</dt><dd>{pad2(index + 1)} / {pad2(total)}</dd></div>
-    </dl>
+  return <>
     {bundle.unavailable && <p role="alert" className="db-notice db-notice--alert">Some details for this decision could not be loaded. Refresh to try again.</p>}
     <TaskReview
       task={task} mail={bundle.mail} model={modelConfigured()} outbound={owner && outboundConfigured()}
@@ -124,7 +103,7 @@ async function SelectedTaskSheet({ db, taskId, owner, uid, index, total }: {
       taskQuestion={questions.questions[task.id]} chatMessageId={bundle.chatMessageId} audit={bundle.audit}
       taskHref={`/work?task=${task.id}#review`}
     />
-  </article>;
+  </>;
 }
 
 function clockGreeting(now: Date) {
@@ -184,8 +163,9 @@ export async function TodayScreen({ params, deskTheme = 'evening' }: { params: Q
   const needsShown = needs.slice(0, 8);
   const deskTotal = needsShown.length + deskQueues.length;
 
-  // The quiet rail: open work decisions first, then each waiting queue.
-  const railEntries = [
+  // The quiet rail: open work decisions first, then each waiting queue. Every
+  // decision ships with its sheet so the desk can move between them instantly.
+  const deskEntries: TodayEntry[] = [
     ...needsShown.map((task) => ({
       id: task.id,
       kind: 'work',
@@ -193,7 +173,15 @@ export async function TodayScreen({ params, deskTheme = 'evening' }: { params: Q
       kindLabel: 'Work decision',
       title: task.title,
       meta: [task.lane, team[task.agent].name, taskStatusLabel[task.status], task.due_at ? `by ${ukDate.format(new Date(task.due_at))}` : null].filter(Boolean).join(' · '),
-      count: undefined as number | undefined
+      count: undefined as number | undefined,
+      titleMeta: [
+        { label: 'Kind', value: 'Work decision' },
+        { label: 'Prepared by', value: team[task.agent].name },
+        { label: 'Due', value: task.due_at ? ukDate.format(new Date(task.due_at)) : 'No date set' }
+      ],
+      content: <Suspense fallback={<SheetFallback />}>
+        <TaskSheetContent db={db} taskId={task.id} owner={owner} uid={uid} />
+      </Suspense>
     })),
     ...deskQueues.map((queue) => ({
       id: `queue-${queue.key}`,
@@ -202,21 +190,27 @@ export async function TodayScreen({ params, deskTheme = 'evening' }: { params: Q
       kindLabel: queue.kindLabel,
       title: queue.label,
       meta: queue.hint,
-      count: queue.count as number | undefined
+      count: queue.count as number | undefined,
+      titleMeta: [
+        { label: 'Kind', value: queue.kindLabel },
+        { label: 'Waiting', value: String(queue.count) }
+      ],
+      content: <div className="dsk-queue-sheet">
+        <p className="dsk-kicker">{queue.kindLabel} · In the queue</p>
+        <h2>{queue.label}<span className="dsk-dot" aria-hidden="true">.</span></h2>
+        <p className="dsk-why">{queue.hint}. {queue.count === 1 ? 'One is waiting for you.' : `${queue.count} are waiting for you.`}</p>
+        <p className="dsk-detail">These decisions have their own page so you can read each one in full and answer it there. Nothing is sent from this desk.</p>
+        <div className="dsk-action-row">
+          <Link className="dsk-btn dsk-btn--accent" href={queue.href}>{queue.openLabel} <ArrowRight size={16} aria-hidden="true" /></Link>
+        </div>
+      </div>
     }))
   ];
   const laneParam = get('lane');
   const lane: DeskLaneId = DESK_LANES.some((entry) => entry.id === laneParam) ? laneParam as DeskLaneId : 'all';
-  const laneLabel = DESK_LANES.find((entry) => entry.id === lane)?.label ?? 'All';
-  const laneEntries = lane === 'all' ? railEntries : railEntries.filter((entry) => entry.lane === lane);
   const itemParam = get('item');
+  const laneEntries = lane === 'all' ? deskEntries : deskEntries.filter((entry) => entry.lane === lane);
   const selectedEntry = laneEntries.find((entry) => entry.id === itemParam) ?? laneEntries[0] ?? null;
-  const selectedIndex = selectedEntry ? laneEntries.findIndex((entry) => entry.id === selectedEntry.id) : -1;
-  const previousEntry = laneEntries.length > 1 && selectedIndex >= 0 ? laneEntries[(selectedIndex - 1 + laneEntries.length) % laneEntries.length] : null;
-  const nextEntry = laneEntries.length > 1 && selectedIndex >= 0 ? laneEntries[(selectedIndex + 1) % laneEntries.length] : null;
-  const selectedTaskId = selectedEntry?.kind === 'work' ? selectedEntry.id : null;
-  const selectedQueueKey = selectedEntry && selectedEntry.kind !== 'work' ? selectedEntry.id.replace(/^queue-/, '') : null;
-  const selectedQueue = selectedQueueKey ? deskQueues.find((queue) => queue.key === selectedQueueKey) ?? null : null;
 
   const projects = (projectsResult.data ?? []) as TodayProject[];
   const floorProjects = projects.slice(0, 3);
@@ -272,71 +266,6 @@ export async function TodayScreen({ params, deskTheme = 'evening' }: { params: Q
   const dateLine = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' }).format(now);
   const greeting = clockGreeting(now);
   const heading = owner ? `${greeting}, John` : greeting;
-  const waitingInLane = lane === 'all' ? needsCount : laneEntries.reduce((sum, entry) => sum + (entry.count ?? 1), 0);
-  const progressText = selectedEntry
-    ? `Decision ${selectedIndex + 1} of ${laneEntries.length} · ${waitingInLane} waiting`
-    : lane === 'all' ? 'All clear · 0 waiting' : `${laneLabel} · 0 waiting`;
-
-  const lanes: DeskLane[] = DESK_LANES.map((entry) => ({
-    id: entry.id,
-    label: entry.label,
-    // A lane keeps the open decision when it belongs there, as the sample desk does.
-    href: deskHref({
-      lane: entry.id,
-      item: selectedEntry && (entry.id === 'all' || selectedEntry.lane === entry.id) ? selectedEntry.id : null
-    }),
-    active: lane === entry.id
-  }));
-  const deskItems: DeskItem[] = laneEntries.map((entry) => ({
-    id: entry.id,
-    href: deskHref({ item: entry.id, lane }),
-    kind: entry.kind,
-    kindLabel: entry.kindLabel,
-    title: entry.title,
-    meta: entry.meta,
-    current: selectedEntry?.id === entry.id,
-    count: entry.count
-  }));
-
-  const sheet = selectedTaskId
-    ? <Suspense fallback={<SheetLoading index={selectedIndex} total={laneEntries.length} />}>
-      <SelectedTaskSheet db={db} taskId={selectedTaskId} owner={owner} uid={uid}
-        index={selectedIndex} total={laneEntries.length} />
-    </Suspense>
-    : selectedQueue
-      ? <article className="dsk-sheet" id="today-sheet" tabIndex={-1} aria-label="Selected decision">
-        <dl className="dsk-titleblock">
-          <div><dt>Kind</dt><dd>{selectedQueue.kindLabel}</dd></div>
-          <div><dt>Waiting</dt><dd>{selectedQueue.count}</dd></div>
-          <div><dt>Sheet</dt><dd>{pad2(selectedIndex + 1)} / {pad2(laneEntries.length)}</dd></div>
-        </dl>
-        <div className="dsk-queue-sheet">
-          <p className="dsk-kicker">{selectedQueue.kindLabel} · In the queue</p>
-          <h2>{selectedQueue.label}<span className="dsk-dot" aria-hidden="true">.</span></h2>
-          <p className="dsk-why">{selectedQueue.hint}. {selectedQueue.count === 1 ? 'One is waiting for you.' : `${selectedQueue.count} are waiting for you.`}</p>
-          <p className="dsk-detail">These decisions have their own page so you can read each one in full and answer it there. Nothing is sent from this desk.</p>
-          <div className="dsk-action-row">
-            <Link className="dsk-btn dsk-btn--accent" href={selectedQueue.href}>{selectedQueue.openLabel} <ArrowRight size={16} aria-hidden="true" /></Link>
-          </div>
-        </div>
-      </article>
-      : <article className="dsk-sheet dsk-sheet--clear" id="today-sheet" tabIndex={-1} aria-label="Selected decision">
-        <span className="dsk-clear-mark" aria-hidden="true"><Check size={24} strokeWidth={1.8} /></span>
-        <p className="dsk-kicker">{lane === 'all' ? 'All clear' : `${laneLabel} · Nothing waiting`}</p>
-        <h2>{lane === 'all'
-          ? <>You’re clear<span className="dsk-dot" aria-hidden="true">.</span></>
-          : <>Nothing in this lane<span className="dsk-dot" aria-hidden="true">.</span></>}</h2>
-        <p className="dsk-detail">{lane === 'all'
-          ? owner
-            ? 'Nothing is waiting for your decision today. New work appears here when Robin finishes a draft or a task fails.'
-            : 'Nothing is waiting for your decision today.'
-          : `No ${laneLabel.toLowerCase()} decisions are waiting for you right now.`}</p>
-        <div className="dsk-action-row">
-          <Link className="dsk-btn dsk-btn--ghost" href="/work">See what is moving <ArrowRight size={16} aria-hidden="true" /></Link>
-          {lane !== 'all' && <Link className="dsk-btn dsk-btn--ghost" href={deskHref({})}>Show all decisions</Link>}
-        </div>
-      </article>;
-
   const studio = <section className="dsk-floor" aria-labelledby="in-studio-title">
     <div className="dsk-floor-head">
       <div>
@@ -413,7 +342,7 @@ export async function TodayScreen({ params, deskTheme = 'evening' }: { params: Q
   return <>
     <RefreshWorkspace />
     {unavailable && <p role="alert" className="db-notice db-notice--alert">Some studio records could not be loaded. Refresh to try again.</p>}
-    <DeskLanding
+    <TodayDesk
       theme={deskTheme}
       dateLine={`${dateLine} · Nottingham`}
       greeting={heading}
@@ -428,17 +357,17 @@ export async function TodayScreen({ params, deskTheme = 'evening' }: { params: Q
         { label: 'Moving', value: String(projects.length) },
         { label: 'Ahead', value: String(upcoming.length) }
       ]}
-      lanes={lanes}
+      lanes={DESK_LANES}
+      entries={deskEntries}
+      initialLane={lane}
+      initialItem={selectedEntry?.id ?? null}
       waiting={needsCount}
-      items={deskItems}
-      railEmpty={lane === 'all' ? 'Nothing is waiting for you.' : `No ${laneLabel.toLowerCase()} decisions are waiting.`}
+      clearDetail={owner
+        ? 'Nothing is waiting for your decision today. New work appears here when Robin finishes a draft or a task fails.'
+        : 'Nothing is waiting for your decision today.'}
       railFoot={deskTotal > 0 && needs.length > needsShown.length
         ? <Link className="dsk-rail-more" href="/work?filter=review">View all {needs.length} work decisions <ArrowUpRight size={14} aria-hidden="true" /></Link>
         : undefined}
-      progressText={progressText}
-      prevHref={previousEntry ? deskHref({ item: previousEntry.id, lane }) : null}
-      nextHref={nextEntry ? deskHref({ item: nextEntry.id, lane }) : null}
-      sheet={sheet}
       studioSummary={`${projects.length} ${projects.length === 1 ? 'project' : 'projects'} moving · ${upcoming.length} ${upcoming.length === 1 ? 'thing' : 'things'} ahead · ${needsCount} waiting`}
       studio={studio}
     />

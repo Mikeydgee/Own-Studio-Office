@@ -69,6 +69,8 @@ test('access and urgent email copy are exact, plain and safe', () => {
   assert.match(urgent.body, /Do not share sign-in codes/);
   assert.equal(accountNotices.added.error, undefined);
   assert.equal(accountNotices.unavailable.error, true);
+  assert.match(accountNotices['email-queued'].text, /already queued/i);
+  assert.equal(accountNotices['email-queued'].error, undefined);
 });
 
 test('account panel parsing and href building accept only known values', () => {

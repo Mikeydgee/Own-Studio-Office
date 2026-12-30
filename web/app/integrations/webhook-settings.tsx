@@ -23,11 +23,12 @@ const emptyReplayState: WebhookReplayState = {};
 const emptyRetryState: WebhookRetryState = {};
 const emptyTestState: WebhookTestState = {};
 
-export function WebhookSettings({ endpoints, attempts, deliveries, unavailable, baseUrlConfigured, card }: {
+export function WebhookSettings({ endpoints, attempts, deliveries, unavailable, historyDeferred = false, baseUrlConfigured, card }: {
   endpoints: WebhookEndpointRow[];
   attempts: WebhookAttemptRow[];
   deliveries: WebhookDeliveryRow[];
   unavailable: boolean;
+  historyDeferred?: boolean;
   baseUrlConfigured: boolean;
   card?: import('../../lib/integrations-view').IntegrationCard;
 }) {
@@ -216,7 +217,9 @@ const ok = timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(received, "
         </details>
         <div className="webhook-delivery-block">
           <div className="panel-heading"><div><p className="eyebrow">Delivery history</p><h4>Recent deliveries</h4></div><span className="muted">Newest first</span></div>
-          {deliveries.filter((delivery) => delivery.endpoint_id === endpoint.id).length
+          {historyDeferred
+            ? <p className="muted">Delivery history is loaded on demand. <a className="text-link" href="/integrations?section=developers#group-developers">Load webhook history</a></p>
+            : deliveries.filter((delivery) => delivery.endpoint_id === endpoint.id).length
             ? <ul className="webhook-deliveries">
               {deliveries.filter((delivery) => delivery.endpoint_id === endpoint.id).slice(0, 8).map((delivery) => <li key={delivery.delivery_id}>
                 <div>
@@ -259,7 +262,9 @@ const ok = timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(received, "
 
     {!unavailable && <div className="webhook-attempts-block">
       <div className="panel-heading"><div><p className="eyebrow">Audit</p><h3>Recent delivery attempts</h3></div><span className="muted">Newest first</span></div>
-      {attempts.length ? <ul className="webhook-attempts">
+      {historyDeferred
+        ? <p className="muted">Delivery attempts are loaded on demand. <a className="text-link" href="/integrations?section=developers#group-developers">Load webhook history</a></p>
+        : attempts.length ? <ul className="webhook-attempts">
         {attempts.map((attempt) => <li key={attempt.attempt_id}>
           <div>
             <strong>{webhookEventLabel(attempt.event_name)}</strong>

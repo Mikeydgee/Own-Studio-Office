@@ -9,6 +9,7 @@ import {
 import { BOOKING_DAYS, bookingSlots, bookingWindow, type BookingSlot } from '../../lib/booking';
 import { loadBookingClosures } from '../../lib/booking-closures';
 import { bookingSourceFieldsFromSearch } from '../../lib/booking-source';
+import { createTiming } from '../../lib/server-timing';
 import { systemClient } from '../../lib/supabase';
 import { BookingForm } from './booking-form';
 
@@ -35,19 +36,28 @@ function VisitDetails() {
   </section>;
 }
 
-async function BookingOptions({ now, closures, diary, calendar, source }: {
+async function BookingOptions({ now, closures, diary, calendar, source, timing }: {
   now: Date;
   closures: Promise<Awaited<ReturnType<typeof loadBookingClosures>>>;
   diary: Promise<BookingDiaryRead>;
   calendar: Promise<BookingCalendarRead>;
   source: ReturnType<typeof bookingSourceFieldsFromSearch>;
+  timing: ReturnType<typeof createTiming>;
 }) {
   const [closuresRead, diaryRead, calendarRead] = await Promise.all([closures, diary, calendar]);
+  timing.end('dependencies');
   if (closuresRead.unavailable) {
+    timing.end('request');
+    console.info(`[server-timing] /book ${timing.header()}`);
     return <p className="notice" role="alert">The booking diary could not be read. Please email <a className="text-link" href="mailto:desk@ownsupport.co.uk">desk@ownsupport.co.uk</a>.</p>;
   }
   const openSlots: BookingSlot[] = bookingSlots(now, BOOKING_DAYS, closuresRead.dates);
   const availability = finishBookingAvailability(openSlots, diaryRead, calendarRead);
+  timing.end('availability');
+  timing.end('request');
+  // App Router pages cannot set response headers, so the Server-Timing value is
+  // written to the function log for the same phase breakdown.
+  console.info(`[server-timing] /book ${timing.header()}`);
   const diaryUnavailable = availability.diary === 'unavailable';
   const calendarWarning = availability.calendar === 'unavailable';
 
@@ -87,9 +97,17 @@ export default async function BookPage({ searchParams }: {
   const source = bookingSourceFieldsFromSearch(params);
   const now = new Date();
   const range = bookingWindow(bookingSlots(now, BOOKING_DAYS));
+  const timing = createTiming();
+  timing.start('request');
+  timing.start('closures');
   const closures = loadBookingClosures(systemClient());
+  void closures.finally(() => timing.end('closures')).catch(() => undefined);
+  timing.start('diary');
   const diary = readBookingDiary(range);
+  void diary.finally(() => timing.end('diary')).catch(() => undefined);
+  timing.start('calendar');
   const calendar = readBookingCalendar(range);
+  void calendar.finally(() => timing.end('calendar')).catch(() => undefined);
 
   return <AuthShell layout="page">
     <p className="eyebrow">Own. Interior Design · Nottingham</p>
@@ -101,7 +119,7 @@ export default async function BookPage({ searchParams }: {
         <div className="project-card-body"><p className="prose">Checking the diary…</p></div>
       </section>
     }>
-      <BookingOptions now={now} closures={closures} diary={diary} calendar={calendar} source={source} />
+      <BookingOptions now={now} closures={closures} diary={diary} calendar={calendar} source={source} timing={timing} />
     </Suspense>
   </AuthShell>;
 }

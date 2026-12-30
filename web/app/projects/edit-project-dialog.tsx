@@ -26,6 +26,7 @@ function EditForm({ project, onCancel }: { project: Project; onCancel: () => voi
   const [state, action, pending] = useActionState(saveProject, {} as EditProjectState);
   const values = state.values;
   const text = (key: string, fallback: string | null | undefined) => values?.[key] ?? fallback ?? '';
+  const snagBlockers = values ? values.snag_blockers === 'yes' : project.open_snags !== 0;
   return <form action={action} className="stack">
     <input type="hidden" name="project" value={project.id} />
     <input type="hidden" name="version" value={project.version} />
@@ -39,9 +40,10 @@ function EditForm({ project, onCancel }: { project: Project; onCancel: () => voi
       </select></label>
       <input type="hidden" name="current_stage" value={project.current_stage} />
       <label>Progress (%)<input name="progress" type="number" min={0} max={100} defaultValue={text('progress', String(project.progress))} required /></label>
-      <label>Open snags<input name="open_snags" type="number" min={0} max={10000} defaultValue={text('open_snags', project.open_snags === null ? '' : String(project.open_snags))} placeholder="Not confirmed" /></label>
     </div>
-    <p className="muted">Leave open snags blank if the count is not confirmed. Sign-off opens only when the recorded count is 0.</p>
+    <input type="hidden" name="open_snags" value={text('open_snags', project.open_snags === null ? '' : String(project.open_snags))} />
+    <label className="checkbox"><input type="checkbox" name="snag_blockers" value="yes" defaultChecked={snagBlockers} /> Open snags block sign-off</label>
+    <p className="muted">Tick this box while any snag is still open. Clear it when no snags are open. Sign-off opens only when this box is clear.</p>
     <div className="form-grid">
       {(Object.keys(fields) as Field[]).filter((field) => field !== 'description').map((field) => <label key={field}>
         {fields[field].label}

@@ -37,13 +37,36 @@ export async function tourPendingFor(uid: string) {
   }
 }
 
+/**
+ * One claims read per request. The member gate and the workspace shell both
+ * use this, so pages that do not pass an email or viewer to Shell never
+ * repeat the Auth round trip.
+ */
+export const currentClaims = cache(async () => {
+  try {
+    const db = await sessionClient();
+    const { data } = await db.auth.getClaims();
+    const claims = data?.claims;
+    if (!claims?.sub) return null;
+    return { db, claims, uid: claims.sub, email: typeof claims.email === 'string' ? claims.email : undefined };
+  } catch {
+    return null;
+  }
+});
+
+/** Claims for the shell header only. Never redirects and never throws. */
+export async function currentAccount() {
+  const session = await currentClaims();
+  return session ? { email: session.email, uid: session.uid } : undefined;
+}
+
 const memberSession = cache(async () => {
   if (!studioAuthConfigured()) redirect('/sign-in');
-  const probe = await sessionClient();
-  const { data } = await probe.auth.getClaims();
-  const claims = data?.claims;
+  const session = await currentClaims();
+  const claims = session?.claims;
   if (!claims?.sub) redirect('/sign-in');
-  const { db, member } = await readMember(claims.sub);
+  const db = session!.db;
+  const { member } = await readMember(claims.sub);
   if (!member || !member.enabled || !['owner', 'staff'].includes(member.role)) {
     await recordAccessFailure({
       email: typeof claims.email === 'string' ? claims.email : null,

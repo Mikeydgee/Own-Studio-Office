@@ -32,6 +32,9 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
       aiReady={repo.path === '/follow-ups' && modelConfigured()}
       obligations={(obligationsResult.data ?? []) as Record<string, unknown>[]}
       aftercareCycles={(aftercareResult.data ?? []) as Record<string, unknown>[]}
-      referrals={(referralsResult.data ?? []) as Record<string, unknown>[]} />
+      referrals={(referralsResult.data ?? []) as Record<string, unknown>[]}
+      obligationsUnavailable={Boolean(obligationsResult.error)}
+      aftercareUnavailable={Boolean(aftercareResult.error)}
+      referralsUnavailable={Boolean(referralsResult.error)} />
   </Shell>;
 }

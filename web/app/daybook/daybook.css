@@ -730,6 +730,9 @@
   .db-main { padding: 22px clamp(16px, 4vw, 28px) 40px; }
   .db-footer { padding: 18px clamp(16px, 4vw, 28px) 92px; }
   .db-needs-grid, .db-work-grid, .db-split-grid, .db-studio-strip, .db-quiet-grid, .db-money-grid, .db-growth-grid, .db-brief-grid { grid-template-columns: minmax(0, 1fr); }
+  /* On a phone the open review takes the place of the list; Back returns to the list. */
+  .db-work-grid[data-selected] .db-work-list { display: none; }
+  .db-work-grid[data-selected] .db-work-review { margin-top: 18px; }
   .db-today-review, .db-work-review { position: static; max-height: none; overflow: visible; }
   .db-today-review { scroll-margin-top: 72px; }
   .db-actionbar { position: static; }

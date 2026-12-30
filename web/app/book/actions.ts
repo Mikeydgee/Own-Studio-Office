@@ -5,7 +5,7 @@ import { workerConfigured } from '../../lib/config';
 import { googleCalendarConfig } from '../../lib/google-calendar';
 import { createBookingEvent } from '../../lib/calendar-booking';
 import {
-  BOOKING_KINDS, bookingProblem, formatBookingDate, isBookingKind, type BookingState
+  BOOKING_KINDS, bookingProblem, bookingValuesFromForm, formatBookingDate, isBookingKind, type BookingState
 } from '../../lib/booking';
 import { loadBookingClosures } from '../../lib/booking-closures';
 import { clientAddress } from '../../lib/auth-throttle';
@@ -20,15 +20,7 @@ const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim(
 export async function createBooking(_: BookingState, form: FormData): Promise<BookingState> {
   // Keep the visitor's typed values on every error so the form can echo them
   // back instead of clearing the fields after a failed submit.
-  const values = {
-    name: value(form, 'name').slice(0, 120),
-    email: value(form, 'email').slice(0, 254),
-    phone: value(form, 'phone').slice(0, 40),
-    kind: value(form, 'kind'),
-    slot: value(form, 'slot'),
-    notes: value(form, 'notes').slice(0, 2000),
-    consent: form.get('consent') === 'yes' ? 'yes' : ''
-  };
+  const values = bookingValuesFromForm((key) => form.get(key));
   const fail = (message: string): BookingState => ({ ok: false, message, values });
   if (!workerConfigured()) return fail('The booking diary is not available right now.');
   if (value(form, 'website')) return { ok: true, message: 'Thank you. The studio will confirm by email.' };
