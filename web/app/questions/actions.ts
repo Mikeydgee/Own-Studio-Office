@@ -37,7 +37,7 @@ async function context(form: FormData) {
 }
 
 const questionId = (value: FormDataEntryValue | null) =>
-  typeof value === 'string' && /^[\da-f-]{36}$/i.test(value) ? value : null;
+  typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ? value : null;
 
 /** Refresh every page that reads question counts or the public answers. */
 function revalidateQuestions() {

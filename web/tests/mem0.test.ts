@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  mem0AddRequest, mem0AppId, mem0DefaultAgent, mem0FactId, mem0FactLimit, mem0SearchRequest,
-  mem0Settings, readMem0Add, readMem0Hits, recallFacts, saveFact, type Mem0Context
+  deleteFact, mem0AddRequest, mem0AppId, mem0DefaultAgent, mem0DeleteRequest, mem0FactId, mem0FactLimit,
+  mem0SearchRequest, mem0Settings, readMem0Add, readMem0Hits, recallFacts, saveFact, type Mem0Context
 } from '../lib/mem0.ts';
 
 const settings = mem0Settings({ MEM0_API_KEY: 'm0-test-key-123456' });
@@ -154,6 +154,23 @@ test('a fact Mem0 already has is not added again', async () => {
     ok: true, id: 'mem-old'
   });
   assert.equal(calls, 1);
+});
+
+test('an undone fact is deleted from Mem0 by its id', async () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetcher = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ message: 'Memory deleted successfully!' }), { status: 200 });
+  }) as typeof fetch;
+  assert.deepEqual(await deleteFact(settings!, 'mem-1', fetcher), { ok: true });
+  assert.equal(calls[0].url, 'https://api.mem0.ai/v1/memories/mem-1/');
+  assert.equal(calls[0].init.method, 'DELETE');
+  assert.equal((calls[0].init.headers as Record<string, string>).Authorization, 'Token m0-test-key-123456');
+  const missing = (async () => new Response('not found', { status: 404 })) as typeof fetch;
+  assert.deepEqual(await deleteFact(settings!, 'mem-2', missing), { ok: true });
+  const failed = (async () => new Response('down', { status: 503 })) as typeof fetch;
+  assert.deepEqual(await deleteFact(settings!, 'mem-3', failed), { ok: false });
+  assert.equal(mem0DeleteRequest(settings!, 'bad id/../x'), null);
 });
 
 test('a saved fact searches first and comes back from the add response', async () => {

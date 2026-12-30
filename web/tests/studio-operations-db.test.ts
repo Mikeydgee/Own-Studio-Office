@@ -40,6 +40,13 @@ async function install() {
   return db;
 }
 
+// Owner and staff fixtures hold a live Auth session. Tests that check a
+// missing or revoked session pass their own session id.
+const staffSessions: Record<string, string> = {
+  [owner]: '5f000000-0000-4000-8000-000000000001',
+  [staff]: '5f000000-0000-4000-8000-000000000002'
+};
+
 async function role(db: PGlite, name: 'service_role' | 'authenticated', user?: string, sessionId?: string) {
   // Staff and owner calls need a live session for the shared RLS gate. The
   // client identity is left without a session unless one is passed, because

@@ -215,9 +215,9 @@ export async function cancelBooking(row: BookingWorkflowRow): Promise<BookingMut
 }
 
 /**
- * Request a different offered time through the same token-scoped RPC and
- * trigger used by the client self-service link. The API route supplies a
- * server-side manage token, so it never exposes that token to the caller. This
+ * Request a different offered time through the same rules and trigger used by
+ * the client self-service link. The service-role helper works by booking id,
+ * so the owner API never rotates or exposes the client's manage token. This
  * function never queues client mail; the request webhook fires in the trigger.
  */
 export async function requestBookingReschedule(

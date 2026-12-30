@@ -10,18 +10,21 @@ import { decideApproval, issueApproval } from './actions';
 export const dynamic = 'force-dynamic';
 
 const notices: Record<string, { text: string; error?: boolean }> = {
-  accepted: { text: 'Decision recorded as a non-binding owner note. The source record is unchanged and must be actioned in its own area. No external message was sent.' },
-  replayed: { text: 'That decision was already recorded. No second action was queued.' },
+  accepted: { text: 'Decision recorded once. Approve moves the source item out of the pending list; other decisions keep it pending.' },
+  replayed: { text: 'That decision was already recorded. No second action was taken.' },
+  used: { text: 'That confirmation was already used for another decision.', error: true },
+  stale: { text: 'The source changed since this review. Nothing was updated. Prepare a fresh review.', error: true },
+  source_unavailable: { text: 'The source item is no longer pending. Nothing was updated.', error: true },
   'source-unavailable': { text: 'The source record could not be read. Nothing was changed.', error: true },
   'source-missing': { text: 'The source record is no longer open for review. Nothing was changed.', error: true },
   'source-changed': { text: 'The source record changed since this confirmation was prepared. Review the current revision first.', error: true },
-  source_unavailable: { text: 'The source record is unavailable or no longer open for review. Nothing was changed.', error: true },
-  stale_version: { text: 'A newer revision of the source record is open. Compare it before deciding.', error: true },
+  stale_version: { text: 'A newer revision is open. Nothing was updated. Compare the current record before deciding.', error: true },
   already_queued: { text: 'This exact action is already queued once.', error: true },
-  confirmation_expired: { text: 'The ten-minute review window expired. Reopen the item and confirm again.', error: true },
-  confirmation_used: { text: 'That confirmation was already used for a different decision.', error: true },
-  confirmation_mismatch: { text: 'That confirmation belongs to a different record, revision or action.', error: true },
-  denied: { text: 'Only John can approve, edit, change or delegate a decision.', error: true },
+  confirmation_expired: { text: 'The ten-minute review window expired. Prepare a fresh confirmation.', error: true },
+  confirmation_mismatch: { text: 'This confirmation belongs to a different record, revision or action.', error: true },
+  confirmation_used: { text: 'This confirmation was already used for a different decision.', error: true },
+  payload_changed: { text: 'The reviewed content changed. Prepare a fresh review.', error: true },
+  denied: { text: 'Only John can approve, change or delegate a decision. Staff can prepare edit, request-changes and delegate confirmations.', error: true },
   disabled: { text: 'F06 is not enabled for this user.', error: true },
   invalid: { text: 'Check the decision and confirmation details.', error: true },
   missing: { text: 'That confirmation is missing or expired. Prepare a fresh review.', error: true },
@@ -73,18 +76,18 @@ export default async function ApprovalsPage({ searchParams }: {
   return <Shell active="today" owner={owner}>
     <header className="page-heading"><div>
       <p className="eyebrow">Owner workspace</p>
-      <h1>Review and approvals<span className="period" aria-hidden="true" /></h1>
-      <p>One inbox for decisions. Staff prepare; John approves. A confirmation is bound to the exact reviewed revision and can be used once. Decisions are recorded as non-binding owner notes: the source record is not changed here and must be actioned in its own area.</p>
+      <h1>Review and approvals<span className="period">.</span></h1>
+      <p>One inbox for decisions. Staff can prepare edit, request-changes and delegate confirmations; John approves every decision. A confirmation is bound to the exact reviewed revision and can be used once. Approval advances the named source item once; other decisions are notes only.</p>
     </div><span className="status">{summary.label}</span></header>
     <SectionTabs section="today" active="approvals" owner={owner} />
     {message && <p className={message.error ? 'notice' : 'security-notice'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
     {indexResult.error && <p role="alert" className="notice">Approval sources are unavailable. Apply the rollout migration and refresh.</p>}
-    {!owner && <section className="panel"><p>Staff can prepare records and request changes. Only John can approve, edit, change, delegate or snooze a decision.</p></section>}
+    {!owner && <section className="panel"><p>Staff can prepare edit, request-changes and delegate confirmations here. Only John can record a decision.</p></section>}
     {owner && params.confirm && <section className="panel">
       <div className="panel-heading"><h2>Confirm decision</h2><span className="status">Single use</span></div>
       {!selectedConfirmation ? <p role="alert">That confirmation was not found. Prepare a fresh review.</p> : <>
         <p>Confirm <strong>{String(selectedConfirmation.decision)}</strong> for <strong>{String(selectedConfirmation.subject_ref)}</strong> at revision {String(selectedConfirmation.subject_version)}. Expires {new Date(String(selectedConfirmation.expires_at)).toLocaleString('en-GB', { timeZone: 'Europe/London' })}.</p>
-        <p className="muted">This records a non-binding owner note only. The source record is unchanged; complete the change in its own area.</p>
+        <p className="muted">Approve advances the named source item once; other decisions are recorded as notes only and must be actioned in their own area.</p>
         <form className="stack" action={decideApproval}>
           <input type="hidden" name="confirmation" value={String(selectedConfirmation.id)} />
           <input type="hidden" name="subject" value={String(selectedConfirmation.subject_ref)} />
@@ -108,25 +111,26 @@ export default async function ApprovalsPage({ searchParams }: {
             <div><small>Due</small><strong>{item.dueAt ? new Date(item.dueAt).toLocaleString('en-GB', { timeZone: 'Europe/London' }) : 'No deadline'}</strong></div>
             <div><small>Authority</small><strong>{row?.owner_only ? 'Owner only' : 'Owner decision'}</strong></div>
           </div>
-          {owner && <details className="project-source"><summary>Prepare a decision for {item.subjectRef}</summary>
+          <details className="project-source"><summary>Prepare a decision for {item.subjectRef}</summary>
             <form className="stack" action={issueApproval}>
               <input type="hidden" name="subject" value={item.subjectRef} />
               <input type="hidden" name="version" value={item.version} />
               <div className="form-grid">
-                <label>Decision<select name="decision" defaultValue="approve">
-                  <option value="approve">Approve</option><option value="edit">Edit</option>
+                <label>Decision<select name="decision" defaultValue={owner ? 'approve' : 'request_changes'}>
+                  {owner && <option value="approve">Approve</option>}
+                  <option value="edit">Edit</option>
                   <option value="request_changes">Request changes</option><option value="delegate">Delegate preparation</option>
-                  <option value="snooze">Snooze</option>
+                  {owner && <option value="snooze">Snooze</option>}
                 </select></label>
                 <label>Delegate to (staff only)<select name="delegate" defaultValue="">
                   <option value="">No delegate</option>
                   {staffMembers.map((member) => <option key={member.user_id} value={member.user_id}>{member.user_id.slice(0, 8)}</option>)}
                 </select></label>
-                <label>Snooze until<input name="snooze" type="datetime-local" /></label>
+                {owner && <label>Snooze until<input name="snooze" type="datetime-local" /></label>}
               </div>
               <button className="button secondary">Prepare confirmation</button>
             </form>
-          </details>}
+          </details>
         </li>;
       })}</ul>
     </section>)}

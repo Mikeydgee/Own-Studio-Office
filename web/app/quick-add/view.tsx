@@ -3,6 +3,7 @@
 import { Plus, Send, StickyNote, Users, ClipboardList, X } from 'lucide-react';
 import { useActionState, useEffect, useRef, useState } from 'react';
 import { followupReasons } from '../../lib/followups';
+import { nextTabIndex } from '../dialog-focus';
 import { growthChannels } from '../../lib/growth';
 import { isQuickAddKind, quickAddConfirmations, quickAddKinds, type QuickAddKind } from '../../lib/quick-add';
 import { quickAdd, type QuickAddState } from './actions';
@@ -21,7 +22,7 @@ interface Context {
 function readContext(): Context {
   try {
     const url = new URL(window.location.href);
-    const projectId = url.pathname.match(/^\/projects\/([\da-f-]{36})/i)?.[1];
+    const projectId = url.pathname.match(/^\/projects\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:$|\/)/i)?.[1];
     const name = url.searchParams.get('name')?.trim() || undefined;
     const email = url.searchParams.get('email')?.trim() || undefined;
     return { projectId, name, email };
@@ -38,6 +39,7 @@ export function QuickAdd({ owner, today }: { owner: boolean; today: string }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const openPanel = () => {
     setContext(readContext());
@@ -79,10 +81,22 @@ export function QuickAdd({ owner, today }: { owner: boolean; today: string }) {
           <button className="quiet" type="button" onClick={() => setOpen(false)} aria-label="Close quick add"><X size={17} /></button>
         </header>
         <div className="quick-add-tabs" role="tablist" aria-label="What to add">
-          {kinds.map((item) => {
+          {kinds.map((item, index) => {
             const Icon = kindIcons[item.kind];
-            return <button type="button" role="tab" aria-selected={kind === item.kind} data-active={kind === item.kind}
-              key={item.kind} onClick={() => setKind(item.kind)}>
+            const selected = current.kind === item.kind;
+            return <button type="button" role="tab" id={`quick-add-tab-${item.kind}`}
+              aria-selected={selected} aria-controls={`quick-add-panel-${item.kind}`}
+              tabIndex={selected ? 0 : -1} data-active={selected}
+              ref={(node) => { tabRefs.current[item.kind] = node; }}
+              key={item.kind} onClick={() => setKind(item.kind)}
+              onKeyDown={(event) => {
+                const next = nextTabIndex(event.key, index, kinds.length);
+                if (next === null) return;
+                event.preventDefault();
+                const nextKind = kinds[next].kind;
+                setKind(nextKind);
+                tabRefs.current[nextKind]?.focus();
+              }}>
               <Icon size={14} aria-hidden /> {item.label}
             </button>;
           })}
@@ -90,7 +104,8 @@ export function QuickAdd({ owner, today }: { owner: boolean; today: string }) {
 
         {context.name && <p className="quick-add-context">Using {context.name}{context.projectId ? ' · this project' : ''}</p>}
 
-        <form action={action} className="stack" key={kind}>
+        <form action={action} className="stack" key={kind} role="tabpanel"
+          id={`quick-add-panel-${kind}`} aria-labelledby={`quick-add-tab-${kind}`}>
           <input type="hidden" name="kind" value={kind} />
           {kind === 'task' && <>
             <label>Task<input name="title" required maxLength={160} autoFocus placeholder="Call the supplier about oak" /></label>

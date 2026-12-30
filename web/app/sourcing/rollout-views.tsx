@@ -27,7 +27,7 @@ function SourcingTabs({ active }: { active: string }) {
   </nav>;
 }
 
-export function OffersView({ projects, items, offers, requirement, comparison, notice, owner }: {
+export function OffersView({ projects, items, offers, requirement, comparison, notice, owner, unavailable = false, incomplete = false }: {
   projects: { id: string; title: string }[];
   items: any[];
   offers: SupplierOffer[];
@@ -35,6 +35,8 @@ export function OffersView({ projects, items, offers, requirement, comparison, n
   comparison: ReturnType<typeof compareOffers> | null;
   notice?: string;
   owner: boolean;
+  unavailable?: boolean;
+  incomplete?: boolean;
 }) {
   const projectName = new Map(projects.map((project) => [project.id, project.title]));
   return <>
@@ -44,15 +46,17 @@ export function OffersView({ projects, items, offers, requirement, comparison, n
     </header>
     <SourcingTabs active="offers" />
     <Notice notice={notice} />
+    {unavailable && <p className="notice" role="alert">Sourcing records could not be loaded. Refresh to try again.</p>}
+    {!unavailable && incomplete && <p className="notice" role="status">Some sourcing records may be missing because a record limit was reached.</p>}
     <section className="panel">
       <div className="panel-heading"><div><p className="eyebrow">Requirement</p><h2>Choose a sourcing item</h2></div></div>
       <div className="project-buttons">
         {items.slice(0, 40).map((item) => <Link key={item.id} className="text-link"
           href={`/sourcing?view=offers&requirement=${item.id}`}>{item.title} · {projectName.get(item.project_id) ?? 'Project'}</Link>)}
-        {!items.length && <p className="muted">No sourcing items are available.</p>}
+        {!items.length && !unavailable && <p className="muted">No sourcing items are available.</p>}
       </div>
     </section>
-    {requirement && comparison && <section className="panel">
+    {requirement && comparison && !unavailable && <section className="panel">
       <div className="panel-heading">
         <div><p className="eyebrow">Comparison</p><h2>{items.find((item) => item.id === requirement.id)?.title ?? 'Requirement'}</h2></div>
         <span className="status" data-status={comparison.cheapest ? 'done' : 'review'}>{comparison.eligibleCount} eligible · {comparison.incompleteCount} incomplete · {comparison.expiredCount} expired</span>
@@ -117,17 +121,19 @@ export function OffersView({ projects, items, offers, requirement, comparison, n
       <div className="panel-heading"><div><p className="eyebrow">Saved offers</p><h2>Recent supplier quotations</h2></div></div>
       {offers.length ? <ul>{offers.slice(0, 20).map((offer) => <li key={offer.id}>
         {offer.supplierName ?? offer.supplierRef} · {projectName.get(offer.projectId) ?? 'Project'} · rev {offer.revision} · {offer.verified ? 'verified' : 'draft'} · expires {offer.expiresOn ?? '—'} · {offer.lines.length} line(s)
-      </li>)}</ul> : <p className="muted">No supplier offers saved yet.</p>}
+      </li>)}</ul> : <p className="muted">{unavailable ? 'Saved offers could not be loaded.' : 'No supplier offers saved yet.'}</p>}
     </section>
   </>;
 }
 
-export function RisksView({ items, selected, assessment, notice, owner }: {
+export function RisksView({ items, selected, assessment, notice, owner, unavailable = false, incomplete = false }: {
   items: SupplyItem[];
   selected: SupplyItem | null;
   assessment: ReturnType<typeof assessSupply> | null;
   notice?: string;
   owner: boolean;
+  unavailable?: boolean;
+  incomplete?: boolean;
 }) {
   return <>
     <header className="page-heading">
@@ -136,15 +142,17 @@ export function RisksView({ items, selected, assessment, notice, owner }: {
     </header>
     <SourcingTabs active="risks" />
     <Notice notice={notice} />
+    {unavailable && <p className="notice" role="alert">Sourcing records could not be loaded. Refresh to try again.</p>}
+    {!unavailable && incomplete && <p className="notice" role="status">Some sourcing records may be missing because a record limit was reached.</p>}
     <section className="panel">
       <div className="panel-heading"><div><p className="eyebrow">Items</p><h2>Choose an item</h2></div></div>
       <div className="project-buttons">
         {items.slice(0, 40).map((item) => <Link key={item.id} className="text-link"
           href={`/sourcing?view=risks&item=${item.id}`}>{item.title} · {item.status ?? 'planned'}</Link>)}
-        {!items.length && <p className="muted">No sourcing items are available.</p>}
+        {!items.length && !unavailable && <p className="muted">No sourcing items are available.</p>}
       </div>
     </section>
-    {selected && assessment && <section className="panel">
+    {selected && assessment && !unavailable && <section className="panel">
       <div className="panel-heading">
         <div><p className="eyebrow">{selected.room ?? 'Item'}</p><h2>{selected.title}</h2></div>
         <span className="status" data-status={assessment.risks?.length ? 'review' : 'done'}>{assessment.ok ? assessment.status : 'invalid'}</span>

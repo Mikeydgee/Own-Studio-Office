@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { ensureTestSession } from './test-session.ts';
 import { PGlite } from '@electric-sql/pglite';
-import { parseAgentMemory, readMemory, remember, saveMemory } from '../lib/agent-memory.ts';
+import { parseAgentMemory, readMemory, remember, saveMemory, undoMemory } from '../lib/agent-memory.ts';
 import { startNamedTask } from '../lib/agent-start.ts';
 import { bookingSlots } from '../lib/booking.ts';
 import { chatMessageFromTask, chatSearchPattern, chatTaskDraft } from '../lib/chat.ts';
@@ -96,7 +96,7 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_webhook_endpoints', 'studio_webhook_deliveries', 'studio_webhook_attempts',
       'studio_api_tokens', 'studio_api_activity', 'studio_api_idempotency', 'studio_inbound_events',
       'studio_expenses', 'studio_handoffs', 'studio_social_plans', 'studio_task_questions',
-      'studio_feed_dismissals', 'studio_team_messages', 'studio_team_reads', 'studio_auth_session_meta', 'studio_security_events',
+      'studio_chat_followup_reads', 'studio_feed_dismissals', 'studio_team_messages', 'studio_team_reads', 'studio_auth_session_meta', 'studio_security_events',
       'studio_auth_throttle', 'studio_security_notify_log', 'studio_security_failures', 'studio_robin_chat_requests']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
@@ -104,8 +104,11 @@ test('migrations apply in order to a clean Postgres database', async () => {
       "select routine_name from information_schema.routines where routine_name in ('studio_raise_task_question','studio_answer_task_question') order by routine_name"
     )).rows.map((row) => row.routine_name), ['studio_answer_task_question', 'studio_raise_task_question']);
     assert.deepEqual((await db.query<{ column_name: string }>(
-      "select column_name from information_schema.columns where table_name='studio_chat_messages' and column_name in ('task_id','needs_input','owner_read_at') order by column_name"
-    )).rows.map((row) => row.column_name), ['needs_input', 'owner_read_at', 'task_id']);
+      "select column_name from information_schema.columns where table_name='studio_chat_messages' and column_name in ('task_id','needs_input','owner_read_at','follow_up_kind','suggestions') order by column_name"
+    )).rows.map((row) => row.column_name), ['follow_up_kind', 'needs_input', 'owner_read_at', 'suggestions', 'task_id']);
+    assert.deepEqual((await db.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name='studio_chat_followup_reads' and column_name in ('follow_up_id','read_at') order by column_name"
+    )).rows.map((row) => row.column_name), ['follow_up_id', 'read_at']);
     assert.deepEqual((await db.query<{ column_name: string }>(
       "select column_name from information_schema.columns where table_name='studio_feed_dismissals' and column_name in ('item_id','dismissed_by','dismissed_at') order by column_name"
     )).rows.map((row) => row.column_name), ['dismissed_at', 'dismissed_by', 'item_id']);
@@ -146,7 +149,9 @@ test('migrations apply in order to a clean Postgres database', async () => {
     assert.match(scopes, /events:write/);
     assert.match(scopes, /events:read/);
     assert.match(scopes, /deliveries:redeliver/);
-    assert.match(scopes, /cardinality\(scopes\) <= 11/);
+    assert.match(scopes, /mail:read/);
+    assert.match(scopes, /mail:retry/);
+    assert.match(scopes, /cardinality\(scopes\) <= 13/);
     assert.deepEqual((await db.query<{ routine_name: string }>(
       "select routine_name from information_schema.routines where routine_name in ('studio_api_event_page','studio_api_event_read') order by routine_name"
     )).rows.map((row) => row.routine_name), ['studio_api_event_page', 'studio_api_event_read']);
@@ -201,21 +206,28 @@ test('migrations apply in order to a clean Postgres database', async () => {
       "select column_name from information_schema.columns where table_name='studio_outbox' and column_name='mailbox_id'"
     )).rows.map((row) => row.column_name), ['mailbox_id']);
     assert.deepEqual((await db.query<{ column_name: string }>(
-      "select column_name from information_schema.columns where table_name='studio_agent_memory' and column_name in ('agent','area','subject','subject_id','approval','source','source_id') order by column_name"
+      "select column_name from information_schema.columns where table_name='studio_agent_memory' and column_name in ('agent','area','subject','subject_id','approval','source','source_id','answered_by_message_id') order by column_name"
     )).rows.map((row) => row.column_name), [
-      'agent', 'approval', 'area', 'source', 'source_id', 'subject', 'subject_id'
+      'agent', 'answered_by_message_id', 'approval', 'area', 'source', 'source_id', 'subject', 'subject_id'
     ]);
   } finally {
     await db.close();
   }
 });
 
+// Legacy tests assume an MFA member has a live Auth session unless they name
+// a session id. SEC-13 now requires one, so a stable session is created for
+// the fixture user on first use. Tests that check revoked or absent sessions
+// pass their own session id.
+const defaultSessionFor = (sub: string) =>
+  `4f000000-0000-4000-8000-${createHash('sha256').update(sub).digest('hex').slice(0, 12)}`;
+
 async function assume(db: PGlite, role: 'authenticated' | 'anon' | 'service_role', sub?: string, aal?: string, sessionId?: string) {
   // A live session row is required by the shared RLS gate; explicit session
   // ids are left as-is so revoked-session tests still fail closed.
   if (role === 'authenticated' && sub && !sessionId) sessionId = (await ensureTestSession(db, sub)) ?? undefined;
   await db.exec(`set role ${role}`);
-  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal, session_id: sessionId })]);
+  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal, session_id: sessionId ?? null })]);
 }
 
 test('suppressed addresses stay owner-visible and a customer reply queues one approved email', async () => {
@@ -327,16 +339,17 @@ test('a client booking token can cancel once and request one reschedule', async 
     const tokenB = 'b'.repeat(64);
     const tokenC = 'c'.repeat(64);
     const expired = 'd'.repeat(64);
+    const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex');
     const inserted = await db.query<{ id: string; name: string }>(
       `insert into studio_bookings
-        (name,email,kind,starts_at,status,manage_token,manage_token_expires_at,calendar_event_id)
+        (name,email,kind,starts_at,status,manage_token_hash,manage_token_expires_at,calendar_event_id)
        values
         ('Nadia Hart','nadia@example.com','consultation','2020-01-01T10:00:00Z','confirmed',$1,now()+interval '30 days','evt_nadia'),
         ('Sam Reed','sam@example.com','site_visit','2020-01-02T10:00:00Z','confirmed',$2,now()+interval '30 days',null),
         ('Eve Stone','eve@example.com','consultation','2020-01-03T10:00:00Z','confirmed',$3,now()+interval '30 days',null),
         ('Old Link','old@example.com','site_visit','2020-01-04T10:00:00Z','confirmed',$4,now()-interval '1 day',null)
        returning id,name`,
-      [tokenA, tokenB, tokenC, expired]
+      [tokenHash(tokenA), tokenHash(tokenB), tokenHash(tokenC), tokenHash(expired)]
     );
     const byName = Object.fromEntries(inserted.rows.map((row) => [row.name, row.id]));
     const idA = byName['Nadia Hart'];
@@ -385,6 +398,24 @@ test('a client booking token can cancel once and request one reschedule', async 
     assert.equal(mail.rows[0].approved_by, ids.owner);
     assert.equal(mail.rows[0].status, 'review');
     assert.equal(mail.rows[0].source_event, `booking-cancel-client:${idA}`);
+    // SEC-04: the caller cannot choose the wording and no raw token is stored.
+    assert.equal(mail.rows[0].subject, 'Booking update — Own. Interior Design');
+    assert.match(mail.rows[0].body, /^Hello Nadia,/);
+    assert.match(mail.rows[0].body, /has been cancelled\./);
+    assert.match(mail.rows[0].body, /John/);
+    assert.equal(JSON.stringify(mail.rows[0]).includes('Booking update — test'), false);
+    assert.equal(JSON.stringify(mail.rows[0]).includes('Hello Nadia, your booking is cancelled.'), false);
+    assert.equal((await db.query<{ count: number }>(
+      "select count(*)::int as count from information_schema.columns where table_name='studio_bookings' and column_name='manage_token'"
+    )).rows[0].count, 0);
+    assert.equal((await db.query<{ count: number }>(
+      "select count(*)::int as count from information_schema.columns where table_name='studio_bookings' and column_name='manage_token_hash'"
+    )).rows[0].count, 1);
+    const storedHash = (await db.query<{ manage_token_hash: string }>(
+      'select manage_token_hash from studio_bookings where id=$1', [idA]
+    )).rows[0].manage_token_hash;
+    assert.equal(storedHash, createHash('sha256').update(tokenA).digest('hex'));
+    assert.equal(storedHash.includes(tokenA), false);
 
     await assume(db, 'anon');
     const again = await db.query<{ outcome: string; mail_queued: boolean }>(
@@ -396,8 +427,12 @@ test('a client booking token can cancel once and request one reschedule', async 
     await assume(db, 'service_role');
     assert.equal((await db.query<{ count: number }>('select count(*)::int as count from studio_outbox')).rows[0].count, 1);
 
+    await assume(db, 'service_role');
+    const closedDays = (await db.query<{ closed_on: string }>(
+      'select closed_on::text as closed_on from studio_booking_closures'
+    )).rows.map((row) => row.closed_on);
     await assume(db, 'anon');
-    const slots = bookingSlots(new Date());
+    const slots = bookingSlots(new Date(), 14, closedDays);
     assert.equal((await db.query<{ outcome: string }>(
       'select studio_booking_request_reschedule($1,$2) as outcome', [tokenA, slots[0].start]
     )).rows[0].outcome, 'cancelled');
@@ -494,12 +529,13 @@ test('staff accept or decline one requested reschedule with a real calendar and 
       event: string | null, requested: string | null = null
     ) => (await db.query<{ id: string; reschedule_request_id: string | null }>(
       `insert into studio_bookings
-        (name,email,kind,starts_at,status,manage_token,manage_token_expires_at,calendar_event_id,
+        (name,email,kind,starts_at,status,manage_token_hash,manage_token_expires_at,calendar_event_id,
          requested_starts_at,reschedule_status,reschedule_request_id)
        values ($1,$2,'consultation',$3,$4,$5,now()+interval '30 days',$6,$7,$8,
          case when $8 = 'requested' then gen_random_uuid() else null end)
        returning id,reschedule_request_id`,
-      [name, email, starts, status, manage, event, requested, requested ? 'requested' : null]
+      [name, email, starts, status, createHash('sha256').update(manage).digest('hex'),
+        event, requested, requested ? 'requested' : null]
     )).rows[0];
 
     const a = await add('Ada Accept', 'ada@example.com', token.a, slots[0].start, 'confirmed', 'evt_a');
@@ -1089,12 +1125,18 @@ test('owner webhooks enqueue safe booking events and refuse non-owners', async (
     )).rows[0];
     const list = async () => (await db.query<EndpointList>('select * from studio_webhook_endpoint_list()')).rows;
     const add = async (starts: string, token: string | null = null) => (await db.query<{ id: string }>(
-      `insert into studio_bookings (name,email,phone,notes,kind,starts_at,status,manage_token,manage_token_expires_at)
+      `insert into studio_bookings (name,email,phone,notes,kind,starts_at,status,manage_token_hash,manage_token_expires_at)
        values ('Webhook Client','webhook@example.com','07700 900000','Private webhook note','consultation',$1,'pending',$2,
-       case when $2::text is null then null else now()+interval '30 days' end) returning id`, [starts, token]
+       case when $2::text is null then null else now()+interval '30 days' end) returning id`,
+      [starts, token ? createHash('sha256').update(token).digest('hex') : null]
     )).rows[0];
     const confirm = async (id: string) => { await db.query("update studio_bookings set status='confirmed' where id=$1", [id]); };
-    const slots = bookingSlots(new Date());
+    const closedDays = (await db.query<{ closed_on: string }>(
+      'select closed_on::text as closed_on from studio_booking_closures'
+    )).rows.map((row) => row.closed_on);
+    // The owner closure period can leave fewer than 10 slots in the 14-day
+    // public window, so this fixture reads the wider 30-day reschedule window.
+    const slots = bookingSlots(new Date(), 30, closedDays);
     assert.ok(slots.length >= 10, 'enough future booking slots');
     const tokenA = 'a'.repeat(64);
     const tokenB = 'b'.repeat(64);
@@ -3214,8 +3256,8 @@ test('owner notifications deduplicate decisions, retry with a lease and preserve
     assert.deepEqual(rows,[
       {kind:'daily_summary',payload:{decisions:1,due:1}},
       {kind:'mail_attention',payload:{}},
-      {kind:'task_failed',payload:{}},
-      {kind:'task_review',payload:{}}
+      {kind:'task_failed',payload:{task_id:task.id}},
+      {kind:'task_review',payload:{task_id:task.id}}
     ]);
     const claim = 'select * from studio_claim_notification($1)';
     const {rows:[first]} = await db.query<{id:string;claim_token:string}>(claim,['owner@example.com']);
@@ -5173,11 +5215,44 @@ function memoryClient(db: PGlite): MemoryDb {
     }
   };
 
+  const remove = (table: string) => {
+    const filters: MemoryFilter[] = [];
+    const builder: Record<string, unknown> = {};
+    const run = async () => {
+      const params: unknown[] = [];
+      const where = filters.map((filter) => {
+        if (filter.isNull) return `${filter.column} is null`;
+        params.push(filter.value);
+        return `${filter.column} = $${params.length}`;
+      }).join(' and ');
+      const sql = `delete from ${table}${where ? ` where ${where}` : ''}`;
+      try {
+        await db.query(sql, params);
+        return { error: null };
+      } catch (error) {
+        return { error };
+      }
+    };
+    builder.then = (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+      run().then(resolve, reject);
+    builder.eq = (column: string, value: unknown) => {
+      filters.push({ column, value, isNull: false });
+      return builder;
+    };
+    builder.is = (column: string, value: unknown) => {
+      if (value !== null) throw new Error('The memory test adapter only supports is(null).');
+      filters.push({ column, value: null, isNull: true });
+      return builder;
+    };
+    return builder;
+  };
+
   return {
     from: (table: string) => ({
       select: (fields: string) => select(table, fields),
       insert: (row: Record<string, unknown>) => insert(table, row),
-      update: (values: Record<string, unknown>) => update(table, values)
+      update: (values: Record<string, unknown>) => update(table, values),
+      delete: () => remove(table)
     })
   } as unknown as MemoryDb;
 }
@@ -5264,6 +5339,54 @@ test('shared memory keeps a fact and its context across agents', async () => {
     assert.equal(afterDuplicate.facts.filter(
       (fact) => fact.body.toLowerCase() === 'harts wants the snug oak sample.'
     ).length, 1);
+  } finally {
+    await db.close();
+  }
+});
+
+test('undoing a Robin Banks reply removes its fact and question and reopens the question it closed', async () => {
+  const db = await install();
+  try {
+    const memory = memoryClient(db);
+    const { rows: [olderReply, undoneReply, keptReply] } = await db.query<{ id: string }>(
+      `insert into studio_chat_messages(author, body, state, attachments) values
+        ('michael','Which finish suits the snug?','sent','[]'),
+        ('michael','Noted the fitting.','sent','[]'),
+        ('michael','Noted the sample.','sent','[]')
+       returning id`
+    );
+    await db.query(
+      "insert into studio_agent_memory(kind, body, source_message_id) values ('question','Which finish suits the snug?',$1)",
+      [olderReply.id]
+    );
+    await db.query(
+      `insert into studio_agent_memory(kind, body, agent, area, subject, source, source_message_id, source_id)
+       values ('fact','The Harts brief is missing the snug width.','pam','customer','Harts','task',$1,$1)`,
+      [keptReply.id]
+    );
+
+    const before = await readMemory(memory);
+    assert.deepEqual(await remember(memory, undoneReply.id, before, {
+      reply: 'Noted.', fact: 'The fitting is on Friday.', question: 'Which paint finish?',
+      answered: 'Which finish suits the snug?'
+    }), { error: false });
+
+    const readRows = () => db.query<{
+      kind: string; body: string; answered_at: string | null; answered_by_message_id: string | null;
+    }>('select kind, body, answered_at, answered_by_message_id from studio_agent_memory order by body');
+    const saved = (await readRows()).rows;
+    assert.equal(saved.length, 4);
+    const closed = saved.find((row) => row.body === 'Which finish suits the snug?');
+    assert.ok(closed?.answered_at);
+    assert.equal(closed?.answered_by_message_id, undoneReply.id);
+
+    assert.deepEqual(await undoMemory(memory, undoneReply.id), { error: false });
+    const reversed = (await readRows()).rows;
+    assert.deepEqual(reversed.map((row) => row.body), [
+      'The Harts brief is missing the snug width.', 'Which finish suits the snug?'
+    ]);
+    assert.equal(reversed[1].answered_at, null);
+    assert.equal(reversed[1].answered_by_message_id, null);
   } finally {
     await db.close();
   }

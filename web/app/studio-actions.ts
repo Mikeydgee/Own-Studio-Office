@@ -60,11 +60,11 @@ export async function createTask(form: FormData) {
 
 export async function changeTask(form: FormData) {
   const { db } = await requireMember();
+  const id = taskId(form);
   const transition = value(form, 'transition');
   if (!['close', 'manual', 'draft'].includes(transition) || (transition === 'draft' && !modelConfigured())) {
-    redirect('/?notice=invalid');
+    redirect(`/?task=${id}&notice=invalid#review`);
   }
-  const id = taskId(form);
   const { data, error } = await db.rpc('studio_review_task', { task: id, transition });
   if (!error && data && transition === 'draft') startAgentWorkNow(id);
   redirect(`/?task=${id}&notice=${error || !data ? 'failed' : 'updated'}#review`);
@@ -120,19 +120,20 @@ export async function modifyTask(form: FormData) {
 export async function deleteFinishedTask(form: FormData) {
   const { db, owner } = await requireMember();
   const id = taskId(form);
-  if (!owner || form.get('confirm') !== 'delete') redirect('/?notice=denied');
+  if (!owner || form.get('confirm') !== 'delete') redirect(`/?task=${id}&notice=denied#review`);
   const { data, error } = await db.rpc('studio_delete_finished_task', { task: id });
   redirect(error || !data ? `/?task=${id}&notice=failed#review` : '/?filter=done&notice=deleted');
 }
 
 export async function approveEmail(form: FormData) {
   const { db, owner } = await requireMember();
-  if (!owner || !outboundConfigured()) redirect('/?notice=denied');
   const id = taskId(form);
+  const taskPath = `/?task=${id}`;
+  if (!owner || !outboundConfigured()) redirect(`${taskPath}&notice=denied#review`);
   const revision = value(form, 'revision');
-  if (!isUuid(revision)) redirect(`/?task=${id}&notice=approval-stale#review`);
+  if (!isUuid(revision)) redirect(`${taskPath}&notice=approval-stale#review`);
   const confirmed = value(form, 'confirmed') === 'yes';
-  if (!confirmed) redirect('/?notice=invalid');
+  if (!confirmed) redirect(`${taskPath}&notice=invalid#review`);
   const outcome = await approveTaskEmail(db, {
     taskId: id, revision, recipient: value(form, 'recipient'), subject: value(form, 'subject'),
     body: value(form, 'body'), requestedMailbox: value(form, 'mailbox')
@@ -142,5 +143,5 @@ export async function approveEmail(form: FormData) {
     queued: 'approved', duplicate: 'duplicate', stale: 'approval-stale',
     blocked: 'approval-blocked', invalid: 'invalid', denied: 'denied'
   };
-  redirect(`/?task=${id}&notice=${notices[outcome] ?? 'failed'}#review`);
+  redirect(`${taskPath}&notice=${notices[outcome] ?? 'failed'}#review`);
 }

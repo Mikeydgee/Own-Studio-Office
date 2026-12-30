@@ -1,5 +1,5 @@
 import type { TaskStart } from './agent-start.ts';
-import type { WorkerError } from './worker-health.ts';
+import { WorkerTimeoutError, type WorkerError } from './worker-health.ts';
 
 export interface WorkOutcome {
   count: number;
@@ -34,17 +34,25 @@ export function draftStep(outcome: TaskStart): WorkStep {
   return !outcome.claimed ? 'idle' : outcome.deferred ? 'deferred' : 'done';
 }
 
-export async function drainWorker(work: () => Promise<boolean | WorkStep>, kind: WorkerError) {
+export async function drainWorker(
+  work: () => Promise<boolean | WorkStep>,
+  kind: WorkerError,
+  options: { deadline?: number; now?: () => number } = {}
+) {
   const outcome: WorkOutcome & { deferred: number } = { count: 0, deferred: 0 };
+  const now = options.now ?? Date.now;
+  const expired = () => options.deadline !== undefined && now() >= options.deadline;
   for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (expired()) { outcome.failure = 'timeout'; break; }
     try {
       const result = await work();
       if (result === false || result === 'idle') break;
       if (result === 'deferred') outcome.deferred += 1;
       else outcome.count += 1;
+      if (expired()) { outcome.failure = 'timeout'; break; }
     } catch (error) {
-      outcome.failure = kind;
-      if (error instanceof WorkerServiceUnavailable) break;
+      outcome.failure = error instanceof WorkerTimeoutError ? 'timeout' : kind;
+      if (error instanceof WorkerServiceUnavailable || error instanceof WorkerTimeoutError) break;
     }
   }
   return outcome;
@@ -55,8 +63,8 @@ export async function trackWork(work: () => Promise<boolean | number>, kind: Wor
     const count = Number(await work());
     if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid worker count');
     return { count };
-  } catch {
-    return { count: 0, failure: kind };
+  } catch (error) {
+    return { count: 0, failure: error instanceof WorkerTimeoutError ? 'timeout' : kind };
   }
 }
 

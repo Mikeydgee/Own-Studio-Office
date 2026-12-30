@@ -49,6 +49,17 @@ class FakeQuery implements PromiseLike<Res> {
     return this;
   }
   is(column: string, value: any) { this.filters.push((row) => (row[column] ?? null) === value); return this; }
+  or(expression: string) {
+    const clauses = expression.split(',').map((part) => part.trim()).filter(Boolean).map((part) => {
+      const [column, operator, ...rest] = part.split('.');
+      const value = rest.join('.');
+      if (operator === 'eq') return (row: Row) => String(row[column] ?? '') === value;
+      if (operator === 'is' && value === 'null') return (row: Row) => row[column] == null;
+      return () => false;
+    });
+    if (clauses.length) this.filters.push((row) => clauses.some((check) => check(row)));
+    return this;
+  }
   order(column: string, options?: { ascending?: boolean }) {
     if (!this.orderBy) this.orderBy = { column, ascending: options?.ascending !== false };
     return this;
@@ -198,17 +209,18 @@ function marginDb() {
 test('F15 loader maps accepted ledger invoices to net fees, not impossible quote statuses', async () => {
   const db = marginDb();
   const loaded = await loadMarginContext(db as any, 'p1', '2026-12-31');
-  assert.equal(loaded.sourceHealth.accepted, true);
-  assert.deepEqual(loaded.unavailable, []);
+  assert.equal(loaded.unavailable, false);
+  assert.equal(loaded.incomplete, false);
   const margin = forecastMargin('p1', '2026-12-31', loaded.context);
   assert.equal(margin.revenuePence, 100_000);
   assert.equal(margin.missingRefs.some((ref: string) => ref.startsWith('fee:')), false);
 
+  db.tables.studio_income = [];
   db.tables.studio_proposal_basis = [];
   const unknown = await loadMarginContext(db as any, 'p1', '2026-12-31');
   const unknownMargin = forecastMargin('p1', '2026-12-31', unknown.context);
   assert.equal(unknownMargin.revenuePence, 0);
-  assert.ok(unknownMargin.missingRefs.includes('fee:q1'));
+  assert.ok(unknownMargin.missingRefs.includes('accepted_fee_basis'));
 });
 
 test('persistReconciliation normalises period to a date and checks every write error', async () => {
@@ -308,7 +320,7 @@ test('F24 loader supplies accepted quotes, VAT and full source health and flags 
   assert.equal(invoice.vatBps, 2000);
   assert.equal(invoice.vatTreatment, 'standard');
   const health = context.sourceHealth as Record<string, boolean>;
-  for (const key of ['ledger', 'movements', 'accepted', 'quotes', 'expenses', 'sourcing', 'substitutions', 'anchors', 'promises', 'priorExceptions']) {
+  for (const key of ['ledger', 'expenses', 'sourcing', 'anchors', 'promises', 'priorExceptions', 'acceptedQuotes']) {
     assert.equal(health[key], true, key);
   }
   const result = reconcileMonth('2026-12', '2026-12-31', context);
@@ -320,7 +332,7 @@ test('F24 loader supplies accepted quotes, VAT and full source health and flags 
   db.readErrors.studio_sourcing_items = { message: 'sourcing down' };
   const partial = await loadReconcileContext(db as any, '2026-12', '2026-12-31');
   assert.equal(partial.context.sourceHealth.sourcing, false);
-  assert.ok(partial.unavailable.includes('sourcing'));
+  assert.equal(partial.unavailable, true);
   const provisional = reconcileMonth('2026-12', '2026-12-31', partial.context);
   assert.equal(provisional.incomplete, true);
   assert.equal(provisional.state, 'provisional');
@@ -355,6 +367,7 @@ function attributionDb() {
     total_pence: 120_000, accepted_at: '2026-12-12',
     line_trace: [{ netPence: 100_000, vatPence: 20_000, vatBps: 2000 }], policy: null
   }];
+  db.tables.studio_quote_documents = [{ id: 'q1', enquiry_id: 'e1' }];
   db.tables.studio_campaign_touch = [{
     id: 't1', campaign_id: null, channel: 'instagram', enquiry_id: 'e1',
     observed_at: '2026-12-05T09:00:00Z', basis: 'first_touch', kind: 'campaign',
@@ -377,12 +390,14 @@ test('F28 loader counts linked consultations and accepted ledger fees with sourc
   assert.equal(instagram.acquiredClients, 1);
   assert.equal(instagram.acceptedNetFeesPence, 100_000);
   assert.equal(data.result.incomplete, false);
-  assert.equal(data.sourceHealth.bookings, true);
+  assert.equal(data.unavailable, false);
+  assert.equal(data.incomplete, false);
 
   db.readErrors.studio_enquiry_feed = { message: 'feed down' };
+  db.readErrors.studio_bookings = { message: 'bookings down' };
   const broken = await loadAttributionData(db as any, '2026-12', '2026-12-31');
-  assert.equal(broken.sourceHealth.enquiries, false);
-  assert.ok(broken.unavailable.includes('enquiry feed'));
+  assert.equal(broken.unavailable, true);
+  assert.equal(broken.incomplete, true);
   assert.equal(broken.result.incomplete, true);
   assert.equal(broken.result.totals!.consultations, 0);
 });
@@ -419,7 +434,7 @@ test('F27 loader uses approved brief facts, quotes and rights-cleared derivative
   const db = contentDb();
   const data = await loadContentData(db as any, '2026-12-31', 'p1');
   assert.equal(data.evidenceComplete, true);
-  assert.deepEqual(data.unavailable, []);
+  assert.equal(data.unavailable, false);
   assert.ok(data.preview);
   assert.equal(data.preview.ok, true);
   assert.equal(data.preview.blocked, false);
@@ -459,7 +474,7 @@ test('F27 loader uses approved brief facts, quotes and rights-cleared derivative
   const broken = await loadContentData(db as any, '2026-12-31', 'p1');
   assert.equal(broken.evidenceComplete, false);
   assert.equal(broken.preview, null);
-  assert.ok(broken.unavailable.includes('approved briefs'));
+  assert.equal(broken.unavailable, true);
 });
 
 // ------------------------------------------------------------ cron jobs

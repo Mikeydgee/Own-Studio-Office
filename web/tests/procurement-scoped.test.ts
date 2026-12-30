@@ -8,7 +8,7 @@ const project = uuid(1), other = uuid(2), lost = uuid(3), oldLinked = uuid(401),
 const oldDate = '2024-01-01T00:00:00Z', recentDate = '2026-12-09T00:00:00Z';
 
 type Row = { id: string; project_id?: string; title?: string; status?: string; updated_at?: string; created_at?: string;
-  voided_at?: string | null; expires_at?: string; decision_id?: string | null };
+  voided_at?: string | null; expires_at?: string; decision_id?: string | null; revoked_at?: string | null };
 const visibleRows: Record<string, Row[]> = {
   studio_projects: [{ id: project, title: 'Older verified project', updated_at: oldDate },
     ...Array.from({ length: 250 }, (_, i) => ({ id: uuid(1000+i), title: 'Newer project', updated_at: recentDate }))],
@@ -31,8 +31,9 @@ const visibleRows: Record<string, Row[]> = {
     ...Array.from({ length: 520 }, (_, i) => ({ id: uuid(4000+i), project_id: other, status: 'open', title: 'Unrelated', created_at: recentDate }))
   ],
   studio_sourcing_links: [
-    { id: uuid(601), project_id: project, expires_at: '2026-12-30T18:00:00Z' },
-    { id: uuid(602), project_id: other, expires_at: '2026-12-30T18:00:00Z' }
+    { id: uuid(601), project_id: project, expires_at: '2026-12-30T18:00:00Z', revoked_at: null },
+    { id: uuid(602), project_id: other, expires_at: '2026-12-30T18:00:00Z', revoked_at: null },
+    { id: uuid(603), project_id: project, expires_at: '2026-12-30T18:00:00Z', revoked_at: recentDate }
   ]
 };
 

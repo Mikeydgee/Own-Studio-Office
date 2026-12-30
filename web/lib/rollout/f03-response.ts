@@ -119,7 +119,7 @@ export interface ResponseContext {
   linkedFollowupId?: string | null;
   routineRemindersDue?: number;
   dryRun?: boolean;
-  /** Recompute state/notifications with the clock even without a manual field change. */
+  /** Re-run the clock for an existing obligation (scheduled deadline pass). */
   reevaluate?: boolean;
 }
 
@@ -158,8 +158,9 @@ export function upsertResponse(
   if (!Number.isFinite(nowDate.getTime())) return empty('now_invalid');
   const nowIso = nowDate.toISOString();
   const existing = context.existing ?? null;
+  const reevaluate = context.reevaluate === true;
 
-  if (existing && existing.receiptRef === cleanReceipt) {
+  if (existing && existing.receiptRef === cleanReceipt && !reevaluate) {
     return {
       ok: true, duplicate: true, unchanged: true, obligation: { ...(existing as ResponseObligation) },
       events: [], warnings, dryRun: Boolean(context.dryRun), routineRemindersDue: context.routineRemindersDue ?? 0
@@ -209,7 +210,7 @@ export function upsertResponse(
   const hasUpdate = Boolean(context.deliveryFailed || context.acknowledged || context.firstResponse || context.call
     || context.excludedReason || context.snoozeUntil || context.reevaluate);
   const duplicate = Boolean(existing);
-  if (existing && !hasUpdate) {
+  if (existing && !hasUpdate && !reevaluate) {
     // A different receipt for the same enquiry is a duplicate intake. Preserve
     // the first obligation and its original timestamp/deadline.
     const preserved: ResponseObligation = {
@@ -289,11 +290,11 @@ export function upsertResponse(
   events.unshift({ name: 'response.due', at: nowIso });
   if (!exclusionReason && !firstResponseAt) {
     const remaining = dueMs - nowMs;
-    if (remaining > 0 && remaining <= 3_600_000) {
+    if (remaining > 0 && remaining <= 3_600_000 && !notifications.dueSoon) {
       notifications.dueSoon = true;
       events.push({ name: 'response.due_soon', at: nowIso, threshold: '60m' });
     }
-    if (breached) {
+    if (breached && !notifications.breached) {
       notifications.breached = true;
       events.push({ name: 'response.breached', at: nowIso, threshold: 'breach' });
     }
@@ -330,6 +331,13 @@ export function upsertResponse(
     ok: true, duplicate: false, unchanged: false, obligation, events: dedupeEvents(events), warnings,
     dryRun: Boolean(context.dryRun), routineRemindersDue: context.routineRemindersDue ?? 0
   };
+}
+
+/** Re-evaluate an existing obligation against a new clock, keeping prior alert flags. */
+export function recheckResponse(existing: ResponseObligation, now: string | Date): ResponseResult {
+  return upsertResponse(existing.enquiryId, existing.receiptRef, existing.calendarId, {
+    existing, receivedAt: existing.receivedAt, now, reevaluate: true
+  });
 }
 
 function googleLikeId(seed: string): string {

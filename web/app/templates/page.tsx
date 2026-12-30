@@ -2,7 +2,7 @@ import catalogue from '../../brand/emails/catalogue.json';
 import { requireMember } from '../../lib/access';
 import { outboundConfigured } from '../../lib/config';
 import {
-  emailDate, parseTemplatePanel, parseTemplateQuery, parseTemplateRevision, parseTemplateUseCase,
+  emailDate, parseTemplatePanel, parseTemplateQuery, parseTemplateRevision, parseTemplateUseCase, templateBodyIds,
   type BrandLibraryEntry, type EmailTemplateRecord, type EmailTemplateRevision, type TemplateSendRow
 } from '../../lib/email-template';
 import { isEnquiryId } from '../../lib/studio';
@@ -24,12 +24,14 @@ export default async function Templates({ searchParams }: {
 }) {
   const { db, owner, uid } = await requireMember();
   const params = await searchParams;
-  const [templates, revisions, outbox, memberRoles] = await Promise.all([
+  // PERF-06: read revision metadata first, then subject and body only for the
+  // revisions this page shows (approved copy, waiting revisions, newest draft).
+  const [templates, revisionMeta, outbox, memberRoles] = await Promise.all([
     db.from('studio_email_templates')
       .select('id,name,use_case,status,version,review_note,created_by,created_at,updated_at')
       .order('updated_at', { ascending: false }).limit(100),
     db.from('studio_email_template_revisions')
-      .select('id,template_id,revision,subject,body,change_note,status,submitted_by,submitted_at,approved_by,approved_at,review_note')
+      .select('id,template_id,revision,change_note,status,submitted_by,submitted_at,approved_by,approved_at,review_note')
       .order('submitted_at', { ascending: false }).limit(400),
     owner
       ? db.from('studio_outbox')
@@ -38,6 +40,17 @@ export default async function Templates({ searchParams }: {
       : Promise.resolve(null),
     owner ? db.rpc('studio_owner_member_list') : Promise.resolve(null)
   ]);
+  const templateRows = (templates.data ?? []) as EmailTemplateRecord[];
+  const meta = (revisionMeta.data ?? []) as Omit<EmailTemplateRevision, 'subject' | 'body'>[];
+  const bodyIds = templateBodyIds(templateRows, meta);
+  const bodies = bodyIds.length
+    ? await db.from('studio_email_template_revisions').select('id,subject,body').in('id', bodyIds).limit(bodyIds.length)
+    : { data: [] as { id: string; subject: string; body: string }[], error: null };
+  const bodyById = new Map(((bodies.data ?? []) as { id: string; subject: string; body: string }[])
+    .map((row) => [row.id, row]));
+  const revisions: EmailTemplateRevision[] = meta.map((row) => ({
+    ...row, subject: bodyById.get(row.id)?.subject ?? '', body: bodyById.get(row.id)?.body ?? ''
+  }));
 
   const roles: Record<string, string> = {};
   const roleRows = Array.isArray(memberRoles?.data) ? memberRoles.data as { user_id?: unknown; role?: unknown }[] : [];
@@ -54,14 +67,17 @@ export default async function Templates({ searchParams }: {
       notice={params.notice}
       imported={Number.isFinite(imported) && imported >= 0 ? imported : null}
       failed={Number.isFinite(failed) && failed >= 0 ? failed : null}
-      templates={(templates.data ?? []) as EmailTemplateRecord[]}
-      revisions={(revisions.data ?? []) as EmailTemplateRevision[]}
+      templates={templateRows}
+      revisions={revisions}
       roles={roles}
       rolesUnavailable={Boolean(memberRoles?.error)}
       outbox={(outbox?.data ?? []) as TemplateSendRow[]}
       outboxUnavailable={Boolean(outbox?.error)}
       outbound={outboundConfigured()}
-      errors={{ templates: Boolean(templates.error), revisions: Boolean(revisions.error) }}
+      errors={{
+        templates: Boolean(templates.error),
+        revisions: Boolean(revisionMeta.error || bodies.error)
+      }}
       brand={brandEntries}
       useCase={parseTemplateUseCase(params.use_case)}
       query={parseTemplateQuery(params.q)}

@@ -21,6 +21,7 @@ export function ShareDialog({ project, activeExpiresAt, items, linksUnavailable,
   const router = useRouter();
   const [state, action, pending] = useActionState(changeSourcingLink, {} as ShareLinkState);
   const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle');
+  const [confirmReplace, setConfirmReplace] = useState(false);
   const active = Boolean(activeExpiresAt);
   const expiry = formatSourcingExpiry(activeExpiresAt);
   const preview = sourcingSharePreview(items);
@@ -31,7 +32,8 @@ export function ShareDialog({ project, activeExpiresAt, items, linksUnavailable,
 
   useEffect(() => {
     setCopied('idle');
-  }, [state.path]);
+    setConfirmReplace(false);
+  }, [state.path, state.message]);
 
   const goodMessage = Boolean(state.path) || state.message === 'Share link revoked.';
   const absolutePath = state.path && typeof window !== 'undefined'
@@ -82,12 +84,25 @@ export function ShareDialog({ project, activeExpiresAt, items, linksUnavailable,
     </details>
 
     <div className={styles.formStack}>
-      <form action={action} className={styles.actionRow}>
-        <input type="hidden" name="project" value={project.id} />
-        <button className="button" name="operation" value="publish" disabled={pending}>
-          <Share2 size={15} aria-hidden /> {active ? 'Replace link' : 'Create share link'}
-        </button>
-      </form>
+      {active && confirmReplace
+        ? <div className="stack">
+          <p className="notice" role="status">Replace the share link for this board? The old link will stop working.</p>
+          <form action={action} className={styles.actionRow}>
+            <input type="hidden" name="project" value={project.id} />
+            <button className="button" name="operation" value="publish" disabled={pending}>Yes, replace link</button>
+            <button className="button secondary" type="button" disabled={pending} onClick={() => setConfirmReplace(false)}>Keep current link</button>
+          </form>
+        </div>
+        : <form action={action} className={styles.actionRow}>
+          <input type="hidden" name="project" value={project.id} />
+          {active
+            ? <button className="button" type="button" disabled={pending} onClick={() => setConfirmReplace(true)}>
+              <Share2 size={15} aria-hidden /> Replace link
+            </button>
+            : <button className="button" name="operation" value="publish" disabled={pending}>
+              <Share2 size={15} aria-hidden /> Create share link
+            </button>}
+        </form>}
       {active && <form action={action} className="stack">
         <input type="hidden" name="project" value={project.id} />
         <input type="hidden" name="operation" value="revoke" />

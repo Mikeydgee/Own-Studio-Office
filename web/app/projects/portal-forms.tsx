@@ -88,12 +88,13 @@ function PaymentForm({ project, current, onCancel }: { project: string; current:
   </form>;
 }
 
-export function ClientPortalPanel({ project, updates, decisions, decisionsUnavailable, enquiries, sourceEnquiryId, owner, notice, linkStep, hasLink, expiresAt, clientPreview, initialPanel }: {
+export function ClientPortalPanel({ project, updates, decisions, decisionsUnavailable, enquiries, enquiriesUnavailable = false, sourceEnquiryId, owner, notice, linkStep, hasLink, expiresAt, clientPreview, initialPanel }: {
   project: PortalProjectView;
   updates: PortalUpdateRow[] | null;
   decisions: PortalDecisionRow[];
   decisionsUnavailable?: boolean;
   enquiries: { id: string; reference: string; contact_name: string | null }[];
+  enquiriesUnavailable?: boolean;
   sourceEnquiryId: string | null;
   owner: boolean;
   notice?: string;
@@ -221,7 +222,9 @@ export function ClientPortalPanel({ project, updates, decisions, decisionsUnavai
           </div>
         </form>
         : <div className="stack">
-          <p role="status" className="notice">The enquiry list is unavailable. Connect the website enquiry feed to link a quote.</p>
+          <p role="status" className="notice">{enquiriesUnavailable
+            ? 'The enquiry list could not be loaded right now. Refresh to try again.'
+            : 'The enquiry list is unavailable. Connect the website enquiry feed to link a quote.'}</p>
           <div className={styles.formActions}><button type="button" className="button secondary" onClick={close}><X size={14} aria-hidden /> Close</button></div>
         </div>}
     </ProjectDialog>}

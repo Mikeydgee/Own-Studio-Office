@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { robotsPolicy } from '../lib/public-metadata';
+import { robotsPolicy } from '../lib/public-metadata.ts';
 
 export const dynamic = 'force-static';
 

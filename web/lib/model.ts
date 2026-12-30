@@ -56,6 +56,11 @@ export async function generateText(
       reservation, input_count: parsed.usage.input, output_count: parsed.usage.output, monthly_cap: cap
     });
     if (!saved || usageError) console.error('Studio Desk model usage could not be finalised');
+  } else {
+    // BQ-21: a reply without a usage block must not keep a reservation open.
+    // Release it so it does not count against the monthly cap forever.
+    const { error: releaseError } = await db.rpc('studio_release_usage', { reservation });
+    if (releaseError) console.error('Studio Desk model reservation could not be released');
   }
   return parsed.text.slice(0, 12000);
 }

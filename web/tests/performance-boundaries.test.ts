@@ -125,6 +125,8 @@ test('book page starts closures, diary and calendar reads before it awaits any o
   assert.ok(bookPage.indexOf('const calendar = readBookingCalendar') < bookPage.indexOf('<Suspense fallback='), 'calendar read starts before the shell streams');
   assert.match(page, /<Suspense fallback=/);
   const today = await read('../app/today/TodayScreen.tsx');
-  assert.match(today, /<Suspense fallback=\{<SheetLoading/);
-  assert.match(today, /async function SelectedTaskSheet/);
+  // Every rail decision ships its sheet in the page so arrows and rail clicks
+  // switch in place instead of fetching or refreshing.
+  assert.match(today, /async function TaskSheetContent/);
+  assert.match(today, /content: <Suspense fallback=\{<SheetFallback \/>\}>/);
 });

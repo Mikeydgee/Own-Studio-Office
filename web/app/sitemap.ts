@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { sitemapEntries } from '../lib/public-metadata';
+import { sitemapEntries } from '../lib/public-metadata.ts';
 
 export const dynamic = 'force-static';
 

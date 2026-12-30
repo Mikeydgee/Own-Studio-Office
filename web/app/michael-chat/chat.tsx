@@ -2,14 +2,16 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowUp, Bell, Check, FileArchive, FileText, Image as ImageIcon, Paperclip, RotateCcw, Search, Video, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, Bell, Check, Copy, FileArchive, FileText, Image as ImageIcon, Paperclip, RotateCcw, Search, Undo2, Video, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   chatBodyLimit, chatFileCount, chatFileLimit, chatSearchTerm, isChatMedia, type ChatAttachment, type ChatMessage
 } from '../../lib/chat';
 import { team, type Agent } from '../../lib/studio';
+import { chatFollowUpLabels, type ChatFollowUp } from '../../lib/chat-followups';
+import { buildChatSuggestions, type ChatSuggestion } from '../../lib/chat-suggestions';
 import {
-  createTaskFromChat, loadChatMessage, markChatRead, prepareChatUpload, retryChatReply, searchChatMessages, sendChatMessage
+  createTaskFromChat, loadChatContextPicker, loadChatMessage, markChatRead, prepareChatUpload, retryChatReply, searchChatMessages, sendChatMessage, undoChatReply
 } from './actions';
 import { RobinIntakeCard } from './intake-card';
 import { RobinClientEmailCard } from './client-email-card';
@@ -61,19 +63,37 @@ function FileIcon({ type }: { type: string }) {
   return <FileText size={15} aria-hidden />;
 }
 
-function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, onReply, task, taskError, dated = false }: {
+function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, onReply, task, taskError, dated = false, onUndo, undoing = false }: {
   message: ChatMessage; onRetry: (id: string) => void; retrying: boolean;
   onCreateTask: (id: string, agent: Agent) => void; creatingTask: boolean;
   onReply: (text: string) => Promise<{ ok: boolean; error?: string }>;
   task?: { id: string; agent: Agent }; taskError?: string; dated?: boolean;
+  onUndo?: () => void; undoing?: boolean;
 }) {
   const mine = message.author === 'owner';
+  const followUpKind = message.followUpKind;
   const [picking, setPicking] = useState(false);
   const [agent, setAgent] = useState<Agent>('michael');
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<number | null>(null);
+  useEffect(() => () => { if (copyTimer.current !== null) window.clearTimeout(copyTimer.current); }, []);
+  const copyMessage = async () => {
+    if (!message.body.trim()) return;
+    try {
+      await navigator.clipboard.writeText(message.body);
+      setCopied(true);
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => { copyTimer.current = null; setCopied(false); }, 1600);
+    } catch {
+      setCopied(false);
+    }
+  };
   return <li className="chat-message" data-author={mine ? 'owner' : 'michael'} data-state={message.state}>
     {!mine && <MichaelPortrait size={26} />}
-    <div className="chat-bubble" data-action={message.action || message.request ? 'true' : undefined}>
-      {message.needs_input && message.state === 'sent' &&
+    <div className="chat-bubble" data-action={message.action || message.request ? 'true' : undefined} data-follow-up={followUpKind}>
+      {!mine && followUpKind && message.state === 'sent' &&
+        <span className="chat-followup-kind"><Bell size={11} aria-hidden /> {chatFollowUpLabels[followUpKind]}</span>}
+      {message.needs_input && message.state === 'sent' && !followUpKind &&
         <span className="chat-needs-input"><Bell size={11} aria-hidden /> Needs your input</span>}
       {message.state === 'thinking'
         ? <p className="chat-typing" aria-label="Robin Banks is thinking"><span /><span /><span /></p>
@@ -112,6 +132,16 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, onRepl
           <a className="chat-task" href={`/projects/${message.projectId}`}>Open project</a>}
         {!mine && message.task_id && message.state === 'sent' &&
           <Link className="chat-task" href={`/?task=${message.task_id}#review`}>Open task</Link>}
+        {message.state === 'sent' && message.body.trim() &&
+          <button className="quiet chat-copy" type="button" onClick={() => void copyMessage()}
+            aria-label={copied ? 'Message copied' : 'Copy message'} title={copied ? 'Copied' : 'Copy message'}>
+            {copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>}
+        {onUndo && <button className="quiet chat-undo" type="button" onClick={onUndo} disabled={undoing}
+          aria-label="Undo the last reply from Robin Banks and ask again" title="Undo Robin’s last reply and ask again">
+          <Undo2 size={12} aria-hidden /> <span>{undoing ? 'Undoing…' : 'Undo'}</span>
+        </button>}
         <time dateTime={message.created_at}>{dated
           ? `${dateFormat.format(new Date(message.created_at))} · ${timeFormat.format(new Date(message.created_at))}`
           : timeFormat.format(new Date(message.created_at))}</time>
@@ -146,9 +176,20 @@ function Bubble({ message, onRetry, retrying, onCreateTask, creatingTask, onRepl
   </li>;
 }
 
+function FollowUpCard({ item }: { item: ChatFollowUp }) {
+  return <li className="chat-followup">
+    <MichaelPortrait size={26} />
+    <div className="chat-followup-card" data-follow-up={item.kind}>
+      <span className="chat-followup-kind"><Bell size={11} aria-hidden /> {chatFollowUpLabels[item.kind]}</span>
+      <p className="chat-followup-question">{item.question}</p>
+      {item.context && <p className="chat-followup-context">{item.context}</p>}
+      <Link className="chat-followup-link" href={item.href}>{item.linkLabel} <ArrowRight size={13} aria-hidden /></Link>
+    </div>
+  </li>;
+}
+
 // A tab can go back from a source record without putting private draft text on disk.
 let draftMemory: { scope: string; text: string; files: File[]; scroll: number | null } | null = null;
-const starterPrompts = ['What needs my decision today?', 'What’s happening on my projects?', 'Help me draft a client follow-up'];
 
 function replyVersion(reply?: ChatMessage | null) {
   return reply ? `${reply.id}:${reply.state}:${Boolean(reply.intake)}:${Boolean(reply.clientEmailChange)}:${Boolean(reply.action)}:${Boolean(reply.request)}` : '';
@@ -158,14 +199,21 @@ function latestReply(messages: ChatMessage[]) {
   return messages.findLast((message) => message.author === 'michael' && message.state !== 'thinking');
 }
 
-export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable = false, presentation, draftScope, messageId, initialDraft, sample = false, contextPicker }: {
-  initial: ChatMessage[]; initialNeedsInput?: number; initialUnavailable?: boolean; presentation?: 'inline';
+export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable = false, initialFollowUps = [], presentation, draftScope, messageId, initialDraft, sample = false, contextPicker }: {
+  initial: ChatMessage[]; initialNeedsInput?: number; initialUnavailable?: boolean; initialFollowUps?: ChatFollowUp[];
+  presentation?: 'inline';
   draftScope?: string; messageId?: string; initialDraft?: string; sample?: boolean;
   contextPicker?: import('../../lib/studio-work-context-server').WorkContextPicker;
 }) {
   const inline = presentation === 'inline';
   const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>(initial);
+  const [followUps, setFollowUps] = useState<ChatFollowUp[]>(initialFollowUps);
+  // PERF-13: the server renders no chat reads. Show a short loading state until
+  // the first client read finishes.
+  const [loaded, setLoaded] = useState(sample || initial.length > 0 || initialUnavailable);
+  const [pickedContext, setPickedContext] = useState(contextPicker);
+  const activeContext = contextPicker ?? pickedContext;
   const [text, setText] = useState(initialDraft?.trim() ?? '');
   // A question handed over from "Search or ask Robin" seeds the inline draft once.
   const initialDraftRef = useRef(initialDraft?.trim() ?? '');
@@ -174,16 +222,16 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
   // A chosen empty option means the owner explicitly selected General.
   const [contextChoice, setContextChoice] = useState<{ project: string; room: string } | undefined>();
   const [acceptedContext, setAcceptedContext] = useState({
-    project: contextPicker?.current?.projectId ?? '', room: contextPicker?.current?.roomId ?? ''
+    project: activeContext?.current?.projectId ?? '', room: activeContext?.current?.roomId ?? ''
   });
   const currentProject = contextChoice?.project ?? acceptedContext.project;
   const currentRoom = contextChoice?.room ?? acceptedContext.room;
-  const scopeRooms = contextPicker?.choices.find((item) => item.id === currentProject)?.rooms ?? [];
+  const scopeRooms = activeContext?.choices.find((item) => item.id === currentProject)?.rooms ?? [];
   const [notice, setNotice] = useState<string | null>(null);
   const [phase, setPhase] = useState('');
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(false);
-  const [needsInput, setNeedsInput] = useState(initialNeedsInput);
+  const [attention, setAttention] = useState(initialNeedsInput);
   const [sending, setSending] = useState(false);
   const [unavailable, setUnavailable] = useState(initialUnavailable);
   const [newReply, setNewReply] = useState(false);
@@ -191,6 +239,9 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
   const [creatingTask, setCreatingTask] = useState<string | null>(null);
   const [taskLinks, setTaskLinks] = useState<Record<string, { id: string; agent: Agent }>>({});
   const [taskErrors, setTaskErrors] = useState<Record<string, string>>({});
+  const [expandedSuggestion, setExpandedSuggestion] = useState<ChatSuggestion | null>(null);
+  const [hiddenSuggestions, setHiddenSuggestions] = useState<string | null>(null);
+  const [undoing, setUndoing] = useState<string | null>(null);
   const [pinned, setPinned] = useState<ChatMessage | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -205,13 +256,35 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
   const nearLatest = useRef(true);
   const restoreScroll = useRef<number | null>(null);
   const launcherRef = useRef<HTMLButtonElement | null>(null);
+  const suggestionTimer = useRef<number | null>(null);
   const messagesRef = useRef<ChatMessage[]>(messages);
   messagesRef.current = messages;
   const pendingReply = messages.some((message) => message.state === 'thinking');
   const latestReplyVersion = replyVersion(latestReply(messages));
   const pinnedId = pinned?.id;
   const pinnedReplyVersion = replyVersion(pinned);
-  const pinnedAction = pinned?.state === 'sent' && Boolean(pinned.intake || pinned.clientEmailChange);
+  const pinnedAction = pinned?.state === 'sent' && Boolean(pinned.intake || pinned.clientEmailChange || pinned.action || pinned.request);
+  const followUpKey = followUps.map((item) => item.id).join('|');
+  const suggestions = buildChatSuggestions({ messages, followUps, projectSelected: Boolean(currentProject) });
+  const suggestionKey = `${latestReplyVersion}|${followUpKey}`;
+  const lastMessage = messages[messages.length - 1];
+  const undoId = !sample && lastMessage?.author === 'michael' && lastMessage.state === 'sent'
+    && !lastMessage.task_id && !lastMessage.intake && !lastMessage.clientEmailChange
+    && !lastMessage.action && !lastMessage.request ? lastMessage.id : null;
+  const showSuggestions = loaded && !pendingReply && !sending && suggestions.length > 0 && hiddenSuggestions !== suggestionKey;
+
+  useEffect(() => {
+    if (sample || contextPicker) return;
+    let alive = true;
+    void loadChatContextPicker().then((result) => {
+      if (alive && result.ok && result.picker) setPickedContext(result.picker);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [sample, contextPicker]);
+
+  useEffect(() => () => {
+    if (suggestionTimer.current !== null) window.clearTimeout(suggestionTimer.current);
+  }, []);
 
   useEffect(() => {
     if (!inline || !draftScope) return;
@@ -248,8 +321,11 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
       if (document.visibilityState !== 'visible') return;
       try {
         const response = await fetch('/api/michael-chat', { cache: 'no-store' });
-        if (!response.ok) { if (alive && inline) setUnavailable(true); return; }
-        const data = await response.json() as { messages?: ChatMessage[]; needsInput?: number };
+        if (!response.ok) { if (alive) { setLoaded(true); if (inline) setUnavailable(true); } return; }
+        const data = await response.json() as {
+          messages?: ChatMessage[]; needsInput?: number; followUps?: ChatFollowUp[]; unreadFollowUps?: number;
+        };
+        if (alive) setLoaded(true);
         if (!alive || !Array.isArray(data.messages)) return;
         const recent = data.messages;
         const last = latestReply(recent);
@@ -263,10 +339,13 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
         setMessages(recent);
         // Refresh the exact pinned reply as its save card arrives, without replacing it with a different message.
         setPinned((current) => current ? recent.find((message) => message.id === current.id) ?? current : current);
-        setNeedsInput(typeof data.needsInput === 'number' ? data.needsInput : 0);
+        const needsInput = typeof data.needsInput === 'number' ? data.needsInput : 0;
+        const unreadFollowUps = typeof data.unreadFollowUps === 'number' ? data.unreadFollowUps : 0;
+        if (Array.isArray(data.followUps)) setFollowUps(data.followUps);
+        setAttention(needsInput + unreadFollowUps);
       } catch {
         // Keep the messages already on screen. The next poll tries again.
-        if (alive && inline) setUnavailable(true);
+        if (alive) { setLoaded(true); if (inline) setUnavailable(true); }
       }
     };
     void load();
@@ -275,14 +354,14 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
     // `pendingReply` and `open` decide the poll speed and the unread dot.
   }, [pendingReply, open, sample, inline]);
 
-  // An important message clears its wait when the owner can see the chat. The
-  // desktop rail is always visible, so it clears there too.
+  // Important messages and live follow-ups clear their wait when the owner can
+  // see the chat. The desktop rail is always visible, so it clears there too.
   useEffect(() => {
-    if (sample || needsInput <= 0) return;
+    if (sample || attention <= 0) return;
     if (!inline && !open && !window.matchMedia('(min-width: 1181px)').matches) return;
-    setNeedsInput(0);
-    void markChatRead().catch(() => {});
-  }, [needsInput, open, sample, inline]);
+    setAttention(0);
+    void markChatRead(followUps.map((item) => item.id)).catch(() => {});
+  }, [attention, open, sample, inline]);
 
   useEffect(() => {
     const list = listRef.current;
@@ -296,7 +375,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
     } else if (nearLatest.current) {
       list.scrollTop = list.scrollHeight;
     }
-  }, [messages.length, latestReplyVersion, phase, open, searchOpen, pinnedId, inline]);
+  }, [messages.length, latestReplyVersion, phase, open, searchOpen, pinnedId, inline, followUpKey]);
 
   useEffect(() => {
     const list = listRef.current;
@@ -443,9 +522,22 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
     setSearchOpen(true);
   };
 
-  const send = async () => {
+  const cancelSuggestion = () => {
+    if (suggestionTimer.current !== null) {
+      window.clearTimeout(suggestionTimer.current);
+      suggestionTimer.current = null;
+    }
+    setExpandedSuggestion(null);
+  };
+
+  const send = async (override?: { text: string }) => {
     if (sending) return;
-    const body = text.trim();
+    if (suggestionTimer.current !== null) {
+      window.clearTimeout(suggestionTimer.current);
+      suggestionTimer.current = null;
+      setExpandedSuggestion(null);
+    }
+    const body = (override?.text ?? text).trim();
     if (!body && !files.length) return;
     if (sample) { setNotice('Sample workspace. Nothing was sent.'); return; }
     setNotice(null);
@@ -468,7 +560,7 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
       setPhase('Sending…');
       const form = new FormData();
       form.set('message', body);
-      if (contextPicker && contextChoice) {
+      if (activeContext && contextChoice) {
         form.set('studioProjectId', contextChoice.project);
         form.set('studioRoomId', contextChoice.room);
       }
@@ -490,6 +582,43 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
     } finally {
       setPhase('');
       setSending(false);
+    }
+  };
+
+  const takeSuggestion = (suggestion: ChatSuggestion) => {
+    if (sending || pendingReply) return;
+    updateDraft(suggestion.prompt, files);
+    setExpandedSuggestion(suggestion);
+    inputRef.current?.focus();
+    if (suggestionTimer.current !== null) window.clearTimeout(suggestionTimer.current);
+    suggestionTimer.current = window.setTimeout(() => {
+      suggestionTimer.current = null;
+      setExpandedSuggestion(null);
+      void send({ text: suggestion.prompt });
+    }, 800);
+  };
+
+  const undo = async (id: string) => {
+    if (undoing) return;
+    cancelSuggestion();
+    setUndoing(id);
+    setNotice(null);
+    try {
+      const result = await undoChatReply(id);
+      if (!result.ok) { setNotice(result.error); return; }
+      setMessages((current) => current.map((message) => {
+        if (message.id !== id) return message;
+        const next: ChatMessage = { ...message, state: 'thinking', body: '', needs_input: false };
+        delete next.followUpKind;
+        delete next.suggestions;
+        delete next.intake;
+        delete next.clientEmailChange;
+        return next;
+      }));
+    } catch {
+      setNotice('The reply could not be undone. Try again.');
+    } finally {
+      setUndoing(null);
     }
   };
 
@@ -572,16 +701,16 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
 
   return <>
     {!inline && <button ref={launcherRef} className="michael-launcher" type="button" onClick={openChat}
-      data-open={open} data-attention={needsInput > 0 ? 'true' : undefined} tabIndex={open ? -1 : 0}
+      data-open={open} data-attention={attention > 0 ? 'true' : undefined} tabIndex={open ? -1 : 0}
       aria-hidden={open ? true : undefined}
-      aria-label={needsInput > 0
-        ? `Chat with Robin Banks. ${needsInput} important ${needsInput === 1 ? 'message is' : 'messages are'} waiting for your input.`
+      aria-label={attention > 0
+        ? `Chat with Robin Banks. ${attention} important ${attention === 1 ? 'item is' : 'items are'} waiting for your attention.`
         : 'Chat with Robin Banks'}
       aria-expanded={open} aria-controls="michael-chat">
       <MichaelPortrait size={46} />
-      {needsInput > 0 && !open
+      {attention > 0 && !open
         ? <span className="michael-launcher-alert" aria-hidden="true">
-          <Bell size={12} />{needsInput > 1 ? <b>{needsInput}</b> : null}
+          <Bell size={12} />{attention > 1 ? <b>{attention}</b> : null}
         </span>
         : unread && !open && <span className="michael-launcher-dot" aria-label="New reply from Robin Banks" />}
     </button>}
@@ -678,24 +807,26 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
                 task={taskLinks[message.id]} taskError={taskErrors[message.id]} />)}
             </ol>}
           </div>
+          : messages.length === 0 && !loaded
+            ? <div className="michael-chat-empty"><p className="muted">Loading conversation…</p></div>
           : messages.length === 0
             ? <div className="michael-chat-empty">
               <MichaelPortrait size={54} />
               <h2>Start with Robin Banks<span className="period" aria-hidden="true" /></h2>
               {(!inline || !unavailable) && <p>Ask about the work queue, a project or what needs your decision.</p>}
-              {inline && !unavailable && !text && <div className="michael-start-prompts" aria-label="Suggested messages">
-                {starterPrompts.map((prompt) => <button key={prompt} type="button" onClick={() => {
-                  updateDraft(prompt, files);
-                  inputRef.current?.focus();
-                }}>{prompt}</button>)}
-              </div>}
             </div>
             : <ol className="michael-chat-list">
               {messages.map((message) => <Bubble key={message.id} message={message}
                 onRetry={retry} retrying={retrying === message.id}
                 onCreateTask={createTask} creatingTask={creatingTask === message.id} onReply={quickReply}
-                task={taskLinks[message.id]} taskError={taskErrors[message.id]} />)}
+                task={taskLinks[message.id]} taskError={taskErrors[message.id]}
+                onUndo={undoId === message.id ? () => void undo(message.id) : undefined}
+                undoing={undoing === message.id} />)}
             </ol>}
+        {loaded && !searchOpen && !results && !pinned && followUps.length > 0 &&
+          <ul className="chat-followup-list" aria-label="Questions from Robin Banks that need you">
+            {followUps.map((item) => <FollowUpCard key={item.id} item={item} />)}
+          </ul>}
       </div>
 
       <div className="michael-chat-compose">
@@ -713,13 +844,28 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
               onClick={() => updateDraft(text, files.filter((item) => item !== file))}><X size={13} /></button>
           </li>)}
         </ul>}
+        {!searchOpen && !pinned && expandedSuggestion &&
+          <p className="chat-suggestion-sending" role="status">Sending “{expandedSuggestion.label}”…</p>}
+        {!searchOpen && !pinned && !expandedSuggestion && showSuggestions &&
+          <div className="chat-suggestions-row">
+            <div className="chat-suggestions" role="group" aria-label="Suggestions for what to ask next">
+              {suggestions.map((suggestion) => <button key={`${suggestion.label}\n${suggestion.prompt}`} type="button"
+                className="chat-suggestion" title={suggestion.prompt} onClick={() => takeSuggestion(suggestion)}>
+                {suggestion.label}
+              </button>)}
+            </div>
+            <button className="quiet chat-suggestions-hide" type="button"
+              onClick={() => setHiddenSuggestions(suggestionKey)} aria-label="Hide suggestions" title="Hide suggestions">
+              <X size={14} aria-hidden />
+            </button>
+          </div>}
         <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
-          {contextPicker && <div className="michael-work-context">
+          {activeContext && <div className="michael-work-context">
             <label>Project <select value={currentProject} onChange={(event) => setContextChoice({ project: event.target.value, room: '' })}>
               <option value="">General workspace</option>
-              {!contextPicker.choices.some((item) => item.id === currentProject) && currentProject &&
+              {!activeContext.choices.some((item) => item.id === currentProject) && currentProject &&
                 <option value={currentProject}>Current project</option>}
-              {contextPicker.choices.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+              {activeContext.choices.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
             </select></label>
             {currentProject && <label>Room <select value={currentRoom}
               onChange={(event) => setContextChoice({ project: currentProject, room: event.target.value })}>
@@ -727,7 +873,8 @@ export function MichaelChat({ initial, initialNeedsInput = 0, initialUnavailable
               {scopeRooms.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select></label>}
           </div>}
-          <textarea ref={inputRef} value={text} onChange={(event) => updateDraft(event.target.value, files)} rows={1}
+          <textarea ref={inputRef} value={text} rows={1}
+            onChange={(event) => { if (expandedSuggestion) cancelSuggestion(); updateDraft(event.target.value, files); }}
             readOnly={inline && sending}
             maxLength={chatBodyLimit} placeholder="Ask Robin Banks anything…" aria-label="Message Robin Banks"
             onKeyDown={(event) => {

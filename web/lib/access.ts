@@ -1,6 +1,8 @@
 import 'server-only';
 import { cache } from 'react';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { mfaPath, requestedNext, signInPath } from './auth-next';
 import { studioAuthConfigured } from './config';
 import { checkSessionActive } from './auth-session-gate.ts';
 import { recordAccessFailure } from './access-failures';
@@ -8,6 +10,11 @@ import { recordSecurityEvent } from './security-events';
 import { recordSecurityFailure } from './security-alerts';
 import { scheduleSessionTouch } from './session-touch-schedule';
 import { sessionClient } from './supabase';
+
+async function returnPath() {
+  const store = await headers();
+  return requestedNext(store.get('x-studio-path'));
+}
 
 export async function authSessionActive(db: Awaited<ReturnType<typeof sessionClient>>, sessionId: unknown) {
   return checkSessionActive(db, sessionId, {
@@ -60,11 +67,17 @@ export async function currentAccount() {
   return session ? { email: session.email, uid: session.uid } : undefined;
 }
 
+/** Light identity read for the shell when it does not need the full member check. */
+export async function signedInIdentity() {
+  const session = await currentClaims();
+  return { email: session?.email, uid: session?.uid };
+}
+
 const memberSession = cache(async () => {
-  if (!studioAuthConfigured()) redirect('/sign-in');
+  if (!studioAuthConfigured()) redirect(signInPath(await returnPath()));
   const session = await currentClaims();
   const claims = session?.claims;
-  if (!claims?.sub) redirect('/sign-in');
+  if (!claims?.sub) redirect(signInPath(await returnPath()));
   const db = session!.db;
   const { member } = await readMember(claims.sub);
   if (!member || !member.enabled || !['owner', 'staff'].includes(member.role)) {
@@ -73,19 +86,19 @@ const memberSession = cache(async () => {
       userId: claims.sub,
       kind: member && !member.enabled ? 'disabled' : 'not_member'
     });
-    redirect('/sign-in?status=denied');
+    redirect(signInPath(await returnPath(), 'denied'));
   }
   const sessionId = typeof claims.session_id === 'string' && claims.session_id.trim() ? claims.session_id : null;
   // A revoked session loses its refresh token at once. This check also refuses
   // an access token that is still inside its lifetime after another window
   // signed that session out. A missing claim or a failed check denies access.
-  if (!(await authSessionActive(db, sessionId))) redirect('/sign-in?status=ended');
+  if (!(await authSessionActive(db, sessionId))) redirect(signInPath(await returnPath(), 'ended'));
   return { db, uid: claims.sub, sessionId, email: claims.email, owner: member.role === 'owner', aal: claims.aal };
 });
 
 export async function requireMember(requireMfa = true) {
   const session = await memberSession();
-  if (requireMfa && session.aal !== 'aal2') redirect('/mfa');
+  if (requireMfa && session.aal !== 'aal2') redirect(mfaPath(await returnPath()));
   if (session.sessionId) scheduleSessionTouch(session.db);
   return session;
 }

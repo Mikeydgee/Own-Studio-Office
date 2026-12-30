@@ -7,6 +7,8 @@ import {
   type ChatAttachment, type ChatMessage, type ChatMessageRow
 } from './chat.ts';
 import { zipTexts } from './chat-zip.ts';
+import { parseChatFollowUpLine } from './chat-followups.ts';
+import { parseChatSuggestionLines } from './chat-suggestions.ts';
 import { modelConfigured, outboundConfigured } from './config.ts';
 import { documentExcerpt } from './document-text.ts';
 import { fileBucket } from './intake-files.ts';
@@ -58,7 +60,8 @@ export async function deliverInternalMessage(taskId: string, body: string): Prom
   if (!clean) return { id: null, error: false };
   const db = systemClient();
   const { data, error } = await db.from('studio_chat_messages').insert({
-    author: 'michael', body: clean, state: 'sent', attachments: [], needs_input: true, task_id: taskId
+    author: 'michael', body: clean, state: 'sent', attachments: [], needs_input: true,
+    follow_up_kind: 'question', task_id: taskId
   }).select('id').single();
   if (error?.code === '23505') {
     const { data: existing } = await db.from('studio_chat_messages').select('id').eq('task_id', taskId).maybeSingle();
@@ -228,8 +231,14 @@ After your message, add hidden lines. John never sees these lines.
 Only add a Memory line when John gives a new fact that is not already in memory.
 Memory: <one short fact John just told you that is useful later, or none>
 Question: <one short detail you still need from John, or none>
-If John has just answered a question from open_questions, add one line:
+If the Question line asks John for something he must do, decide or unblock, add one more line with exactly one word:
+FollowUp: <action, blocker or decision>
+Use action for a job or reply, blocker for work that cannot move until John answers, and decision for a choice or approval. Omit the FollowUp line when there is no question.
+If John has just answered a question from open_questions, add a third line:
 Answered: <the exact question from open_questions that he answered>
+Add one to three Next lines when your reply points to clear jobs John can ask you to do next. Each line starts with a short task label under six words, then a vertical bar, then the full message John would send you. The full message must stand alone and follow on from your reply.
+Next: <short task label> | <detailed message John could send you next>
+Omit the Next lines when your reply has no clear next task.
 Any studio job John asks for is a request you pass to an agent with one Action line. This includes setting up a new project, adding or changing a client, emails, social posts, documents, finance, the website and reports. Never reply that you cannot do a job from chat or that you have no tool, and never tell John to do it himself on a Desk screen: the request card asks him for any missing facts and starts the work. If an earlier reply said a job could not be done from chat, treat that as a mistake and route the job now. Choose the agent whose role fits: angela for marketing, social posts and campaigns; iris for documents, policies and process writing; pam for clients, briefs and client emails; meredith for projects, milestones, suppliers and handovers; oscar for finance and bookkeeping; nick for the website, portal and IT; michael for anything else.
 Action: {"request":{"agent":"angela","title":"<short task title>","detail":"<what John asked, in his words>","lane":"Studio","fields":[{"key":"goal","label":"What should the campaign do?","required":true,"multiline":true}]}}
 Use John's own words for the title and detail. lane is eDesign, Home, Commercial or Studio; pick the one that fits. Use fields only for facts you still need from John before the agent can start, and mark each one required or optional. If you already have what the agent needs, send "fields":[] and the Desk starts the task at once. Never invent a detail John did not give. Do not add a request when you are only answering a question or giving advice. Say who will do the work and what John should expect. Never say the work is finished.
@@ -487,7 +496,7 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
     const projectPolicy = Boolean(projectId) || studioProjectContextPilot(process.env.STUDIO_PROJECT_CONTEXT_ENABLED);
     const workEvidence = projectId ? await readWorkEvidence(db, { projectId, roomId }, latestOwner,
       undefined, { includePolicy: true }) : null;
-    const text = await generateText(
+    const raw = await generateText(
       replyId,
       chatSystem(projectPolicy),
       JSON.stringify({
@@ -511,11 +520,16 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
       900,
       false
     );
-    const parsed = parseMemoryReply(text);
+    const suggested = parseChatSuggestionLines(raw);
+    const followUp = parseChatFollowUpLine(suggested.text);
+    const parsed = parseMemoryReply(followUp.text);
     const body = parsed.reply.slice(0, chatBodyLimit);
     if (!body) throw new Error('empty reply');
+    const followUpKind = parsed.question ? followUp.kind ?? 'question' : null;
     const { error: saveError } = await db.from('studio_chat_messages').update({
-      body, state: 'sent', updated_at: new Date().toISOString()
+      body, state: 'sent', updated_at: new Date().toISOString(),
+      follow_up_kind: followUpKind, ...(parsed.question ? { needs_input: true } : {}),
+      suggestions: suggested.suggestions
     }).eq('id', replyId).eq('author', 'michael');
     if (saveError) throw new Error('reply could not be saved');
     // A decision card is checked against the live records and stored beside the reply.

@@ -9,11 +9,12 @@ import {
   type BookingDiaryRow, type BookingMailRecord, type BookingPreviews
 } from '../../lib/booking-diary';
 import { bookingPreviewManageUrl, requestOrigin } from '../../lib/booking-server';
+import { formatClosureDay } from '../../lib/booking-closures';
 import { featureVisible } from '../../lib/rollout/flags';
 import { systemClient } from '../../lib/supabase';
 import { SectionTabs } from '../daybook/SectionTabs';
 import { Shell } from '../shell';
-import { approveBrief, captureConsultation } from './actions';
+import { approveBrief, captureConsultation, removeBookingClosure, setBookingClosure } from './actions';
 import { BookingsView, type BookingDialogPanel } from './view';
 
 export const dynamic = 'force-dynamic';
@@ -49,6 +50,15 @@ const notices: Record<string, string> = {
   'consultation-failed': 'The consultation could not be saved. Check the notes, consent reference and audio permission.',
   'brief-approved': 'Brief revision approved. It can now be used for a proposal.',
   'brief-failed': 'The brief could not be approved.',
+  'booking-email-queued': 'The booking email is queued. The worker will send it.',
+  'booking-email-exists': 'A booking email is already queued for this booking. Check the email receipts.',
+  'booking-email-setup': 'Email is not configured. Set up outbound email, then try again.',
+  'booking-email-pending': 'Confirm or cancel the booking before sending an email.',
+  'booking-email-failed': 'The booking email could not be queued. Try again.',
+  'closure-saved': 'The closure date is saved. That day is no longer offered.',
+  'closure-removed': 'The closure date was removed. The day is offered again.',
+  'closure-invalid': 'Enter a valid closure date and a short note.',
+  'closure-failed': 'The closure date could not be changed. Try again.',
   'feature-off': 'That feature is not enabled for this session.'
 };
 
@@ -57,6 +67,8 @@ const alertNotices = new Set([
   'reschedule-stale', 'reschedule-conflict', 'reschedule-invalid-slot', 'reschedule-expired',
   'reschedule-cancelled', 'reschedule-failed', 'calendar-sync-cancelled', 'calendar-sync-invalid',
   'calendar-sync-stale', 'calendar-sync-failed', 'calendar-sync-record-failed',
+  'booking-email-setup', 'booking-email-failed', 'booking-email-pending',
+  'closure-invalid', 'closure-failed',
   'consultation-failed', 'brief-failed', 'feature-off',
   'denied', 'invalid', 'missing', 'failed'
 ]);
@@ -166,18 +178,20 @@ export default async function BookingsPage({ searchParams }: {
     : null);
 
   const db = systemClient();
-  const [bookingsResult, tasksResult, consultationsResult, briefsResult] = await Promise.all([
+  const [bookingsResult, tasksResult, consultationsResult, briefsResult, closuresResult] = await Promise.all([
     db.from('studio_bookings').select(bookingColumns).order('starts_at', { ascending: true }).limit(100),
     db.from('studio_tasks').select('id,source_event,status').like('source_event', 'booking-%')
       .order('created_at', { ascending: false }).limit(500),
     memberDb.from('studio_consultation').select('*').order('created_at', { ascending: false }).limit(20),
-    memberDb.from('studio_brief_revision').select('*').order('created_at', { ascending: false }).limit(20)
+    memberDb.from('studio_brief_revision').select('*').order('created_at', { ascending: false }).limit(20),
+    db.from('studio_booking_closures').select('closed_on,note').order('closed_on', { ascending: true }).limit(200)
   ]);
   const unavailable = Boolean(bookingsResult.error);
   const rows = (bookingsResult.data ?? []) as unknown as BookingDbRow[];
   const tasks = (tasksResult.data ?? []) as TaskRow[];
   const consultations = (consultationsResult.data ?? []) as Record<string, unknown>[];
   const briefs = (briefsResult.data ?? []) as Record<string, unknown>[];
+  const closures = (closuresResult.data ?? []) as { closed_on: string; note: string | null }[];
   const receiptResult = owner && rows.length ? await db.rpc('studio_booking_mail_receipts', {
     p_bookings: rows.map((row) => row.id)
   }) : null;
@@ -260,6 +274,31 @@ export default async function BookingsPage({ searchParams }: {
         unavailable={unavailable} mailUnavailable={mailUnavailable} notice={noticeView}
         openBooking={openBooking} openPanel={openPanel} />
     </div>
+
+    <section className="panel" id="booking-closures" aria-labelledby="booking-closures-title">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Booking diary</p><h2 id="booking-closures-title">Studio closures</h2></div>
+      </div>
+      <p className="muted">Closed days are not offered on the booking page or the booking API. Bank holidays are always closed.</p>
+      {closuresResult.error ? <p role="alert">Closure dates could not be loaded. Refresh to try again.</p>
+        : closures.length ? <ul className="quote-document-list">{closures.map((row) => <li key={row.closed_on}>
+          <div><strong>{formatClosureDay(row.closed_on)}</strong>{row.note && <small>{row.note}</small>}</div>
+          {owner && <form action={removeBookingClosure}>
+            <input type="hidden" name="date" value={row.closed_on} />
+            <button className="button secondary">Reopen this day</button>
+          </form>}
+        </li>)}</ul> : <p className="muted">No studio closures are set.</p>}
+      {owner && <details className="growth-edit"><summary>Close a day</summary>
+        <form action={setBookingClosure} className="stack">
+          <div className="form-grid">
+            <label>Date<input name="date" type="date" required /></label>
+            <label>Note (optional)<input name="note" maxLength={120} placeholder="Holiday" /></label>
+          </div>
+          <p className="muted">The day is blocked in the booking page, validation and API.</p>
+          <button className="button secondary">Close this day</button>
+        </form>
+      </details>}
+    </section>
 
     <section className="panel" id="consultations" aria-labelledby="consultations-title">
       <div className="panel-heading"><div><p className="eyebrow">F11 · Consultation capture</p><h2 id="consultations-title">Structured brief</h2></div></div>

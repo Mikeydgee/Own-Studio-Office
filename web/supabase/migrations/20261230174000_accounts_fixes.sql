@@ -326,14 +326,30 @@ grant execute on function public.studio_project_client_payment(uuid) to authenti
 
 create or replace function public.studio_client_portal(link_hash text)
 returns table (portal jsonb)
-language sql stable security definer set search_path = '' as $$
-  select jsonb_build_object(
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_project uuid;
+  v_portal jsonb;
+begin
+  if link_hash is null then return; end if;
+  select p.id, jsonb_build_object(
     'project', jsonb_build_object(
       'title', p.title,
       'current_stage', p.current_stage,
       'progress', p.progress,
       'next_step', l.next_step,
       'payment_status', studio_private.portal_payment_status(p.id),
+      'payment_summary', (
+        select case when count(*) = 0 then null else jsonb_build_object(
+          'source', 'ledger',
+          'total_pence', coalesce(sum(i.amount_pence), 0)::integer,
+          'settled_pence', coalesce(sum(greatest(i.paid_pence, 0)), 0)::integer,
+          'outstanding_pence', greatest(coalesce(sum(i.amount_pence), 0) - coalesce(sum(greatest(i.paid_pence, 0)), 0), 0)::integer
+        ) end
+        from public.studio_income i
+        where i.project_id = p.id and i.kind = 'invoice'
+          and i.voided_at is null and i.status <> 'void'
+      ),
       'signoff_status', p.signoff_status,
       'can_sign', coalesce(p.signoff_status = 'pending' and p.open_snags = 0, false),
       'signoff_revision', p.version,
@@ -369,9 +385,15 @@ language sql stable security definer set search_path = '' as $$
       where s.project_id = p.id and s.status = 'sent'
     ), '[]'::jsonb)
   )
+  into v_project, v_portal
   from public.studio_client_links l
   join public.studio_projects p on p.id = l.project_id
-  where l.token_hash = link_hash and l.expires_at > now();
+  where l.token_hash = link_hash and l.expires_at > now() and l.revoked_at is null;
+  if not found then return; end if;
+  insert into public.studio_link_access_audit (link_kind, project_id, action)
+  values ('client', v_project, 'view');
+  return query select v_portal;
+end;
 $$;
 
 -- A studio member (enabled or parked) cannot be granted named client access,

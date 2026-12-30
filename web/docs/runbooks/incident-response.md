@@ -1,7 +1,10 @@
 # Incident response runbook
 
 What to do when the Desk is down, data is at risk, or an account may be
-compromised. Keep this page with the owner and the on-call deputy.
+compromised. Use this when studio data, client data, sign-in, sending or the
+booking diary may be at risk. Keep this page with the owner and the on-call
+deputy, and keep notes in one place. Never paste secrets, tokens, keys or
+client data into tickets, Git or chat.
 
 ## Roles and contacts
 
@@ -45,14 +48,34 @@ not store personal phone numbers in this repository.
 ## First 15 minutes
 
 1. **Declare** the incident in the incident log (date/time in Europe/London,
-   severity, lead, what is known).
-2. **Preserve evidence** before changing state: copy relevant rows from
-   `studio_security_events`, `studio_access_failures`, `studio_web_events`,
-   `studio_runs`, `studio_outbox` and provider logs. Do not delete sessions or
-   users until the record is saved.
-3. **Contain** using the playbook below.
-4. **Tell** the incident lead and deputy. For S1/S2, notify affected people
-   only after the facts are checked; do not speculate.
+   severity, lead, what is known). Tell the owner and deputy, use the studio
+   owner contact on file, and agree who leads the response and who talks to
+   clients.
+2. **Stop the harm.** Turn the related `STUDIO_Fnn_MODE` flag to `off`, pause
+   the worker or webhook endpoints, or roll back the deployment (see
+   [release-rollback.md](release-rollback.md)). Choose the smallest action that
+   stops the problem.
+3. **Preserve evidence** before changing state: save times, deployment ids,
+   request ids and error text. Copy relevant rows from `studio_security_events`,
+   `studio_access_failures`, `studio_web_events`, `studio_runs`, `studio_outbox`
+   and provider logs. Do not delete sessions, users, rows, logs or the bad
+   deployment until the record is saved.
+4. **Contain** using the playbook below. For S1/S2, notify affected people only
+   after the facts are checked; do not speculate.
+5. **Open the right runbook:** [backup-restore.md](backup-restore.md) for data
+   loss; [auth-recovery.md](auth-recovery.md) for account access;
+   [operations.md](operations.md) for the worker, cron or monitor;
+   [release-rollback.md](release-rollback.md) for a bad deployment.
+
+## Assess
+
+- What data was involved: client contact details, project files, booking
+  details, payment notes, account sessions?
+- Which people are affected, and how many?
+- Is the cause still active? Is there a copy of the data outside the studio?
+- Check `studio_link_access_audit`, `studio_runs`, `studio_security_events`
+  and the Vercel deployment logs for the window.
+- Write down the timeline in UTC and London time.
 
 ## Containment playbook
 
@@ -64,11 +87,14 @@ not store personal phone numbers in this repository.
 2. If an owner account is compromised, use the other owner to park it. If no
    other owner is available, use the Supabase dashboard to delete that user's
    sessions and TOTP/passkey factors, then reset access.
-3. Review **Integrations → Access review** and `/accounts` for sessions the
+3. As owner, review **Integrations → Access review** (use **End all sessions**
+   or disable a member who should lose access) and `/accounts` for sessions the
    person does not recognise, passkey changes and failed attempts.
-4. Rotate any secret the account could read: Supabase secret key, Resend key,
+4. Remove unknown passkeys on `/security` or in Supabase Authentication →
+   Users, then reset the authenticator (see [auth-recovery.md](auth-recovery.md)).
+5. Rotate any secret the account could read: Supabase secret key, Resend key,
    Vercel token, Google/Mem0 credentials (see key rotation below).
-5. Only after the cause is fixed, unpark the account and require fresh MFA and
+6. Only after the cause is fixed, unpark the account and require fresh MFA and
    passkey enrolment.
 
 ### Lost or stolen device
@@ -82,34 +108,42 @@ not store personal phone numbers in this repository.
 ### Client capability link leaked
 
 1. Owner opens **Projects → Client link** (or **`/accounts` → Client access**)
-   and revokes the link. Revoked links return the invalid page immediately.
+   and revokes the link. Revocation is soft and keeps the audit row; revoked
+   links return the invalid page immediately.
 2. For named client viewers, revoke the member's grant on `/accounts` or in the
    project's client viewer. Their next request fails the membership check.
-3. Review recent client views and project updates for what was exposed.
+3. Check `studio_link_access_audit` for recent client views, decisions and
+   project updates to see what was exposed.
 
 ### Outbound email problem or Resend key leak
 
-1. In Vercel set `RESEND_API_KEY` to an empty value or replace it with a new
-   key, then redeploy. Nothing sends without a working key.
+1. Pause outbound email: in Vercel set `RESEND_API_KEY` to an empty value or
+   replace it with a new key, then redeploy. Nothing sends without a working
+   key.
 2. Check **Integrations** and **Today** for queued or failed approved mail.
    Approved emails are immutable: do not edit them; park or cancel the task
-   and queue a correction through the owner approval flow.
-3. Rotate the Resend key in Resend and save the new value in Vercel.
+   and queue a correction through the owner approval flow. If a message should
+   not have been sent, contact the recipient.
+3. Rotate the Resend key and its webhook secret in Resend and save the new
+   values in Vercel.
 
-### Key or secret rotation
+### Key or token exposure and secret rotation
 
-Rotate in this order, updating Vercel **Production** variables and redeploying
-after each group: Supabase secret key and publishable key (Supabase dashboard →
-API keys, then Vercel), `RESEND_API_KEY`, `CRON_SECRET` (at least 32 random
-characters), the Vercel access token (Vercel account tokens, then re-save in
-**Integrations → Vercel settings**), Google Calendar, Mem0 and any webhook
-secrets. Old keys must be revoked at the provider. Never paste a key into
-chat, a ticket or a commit.
+Rotate the affected value at the provider first, then update the Vercel
+**Production** variable and redeploy. Rotate in this order, redeploying after
+each group: Supabase secret key and publishable key (Supabase dashboard → API
+keys, then Vercel), `RESEND_API_KEY` and its webhook secret, `CRON_SECRET` (at
+least 32 random characters), the Vercel access token (Vercel account tokens,
+then re-save in **Integrations → Vercel settings**), booking API tokens,
+outbound webhook secrets, `studio_cron.config` URL and secret, Google Calendar,
+Mem0 and any other webhook secrets. Revoke old keys and API tokens at the
+provider. Never paste a key into chat, a ticket or a commit.
 
 ### Bad deployment
 
 Promote the previous good deployment in Vercel (see
-`backup-restore.md`), then confirm `/api/health` and owner sign-in.
+[release-rollback.md](release-rollback.md) and `backup-restore.md`), then
+confirm `/api/health` and owner sign-in.
 
 ### Rollout feature misbehaving
 
@@ -119,18 +153,30 @@ never grants access; `off` hides the feature and stops new writes. Check
 
 ### Data loss or corruption
 
-Follow `backup-restore.md`. Freeze cron first.
+Follow [backup-restore.md](backup-restore.md). Freeze cron first.
 
-## After containment
+## Notify
 
-1. Confirm the fix with the verification list in `backup-restore.md`.
-2. Decide whether personal data was accessed or lost. If so, the owner takes
-   advice on UK GDPR breach notification (ICO within 72 hours when required)
-   and informs affected clients and staff plainly.
-3. Write a short post-incident note: timeline, cause, impact, what worked,
-   one or two concrete changes with owners and dates. Store it with the
-   incident log, not in this repository.
-4. Update this runbook and any missing alert.
+- Tell the owner without delay. The owner decides on client and regulator
+  contact.
+- A personal data breach that is likely to risk people's rights must be
+  reported to the Information Commissioner's Office (ICO) within 72 hours of
+  becoming aware. Record the decision either way.
+- Tell affected clients when the risk is high, in plain English, without
+  guessing at facts you have not confirmed.
+
+## Recover and close
+
+1. Confirm the fix with the verification list in
+   [backup-restore.md](backup-restore.md); confirm `/api/health` returns 200
+   and the affected journey works.
+2. Restore service or data (see [backup-restore.md](backup-restore.md)).
+3. Rotate any secret that may have been exposed before re-enabling features.
+4. Re-enable flags and cron only after the check passes.
+5. Within five working days, write a short post-incident review: timeline,
+   cause, impact, what worked, one or two concrete changes with owners and
+   dates. Store it with the incident log, not in this repository.
+6. Update this runbook and any missing alert.
 
 ## Alert-path test record
 

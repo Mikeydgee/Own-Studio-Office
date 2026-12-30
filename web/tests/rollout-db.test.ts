@@ -78,6 +78,23 @@ test('rollout tables enforce owner-only boundaries and runtime guards', async ()
     await db.query("insert into studio_approval_confirmation(actor_id,subject_ref,subject_version,decision,payload_hash,expires_at) values ($1,'task:1',1,'approve','h',now()+interval '10 minutes')", [owner]);
     await db.query("insert into studio_approval_record(confirmation_id,actor_id,subject_ref,subject_version,decision,payload_hash,receipt_id) select id,$1,'task:1',1,'approve','h','r2' from studio_approval_confirmation where decision='approve' limit 1", [owner]);
 
+    // F06 source transitions: the index shows the live pending revision, owner approval advances it once, stale and staff calls are refused.
+    await as('service_role');
+    const approvalDoc = (await db.query<{ id: string }>("insert into studio_documents(title,kind,submitted_by) values ('Approval test','policy',$1) returning id", [owner])).rows[0].id;
+    await db.query("insert into studio_document_revisions(document_id,revision,body,change_note,status,submitted_by) values ($1,1,'Body','For review','needs_review',$2)", [approvalDoc, owner]);
+    await as('authenticated', owner);
+    const pendingDoc = await db.query<{ version: number; state: string }>("select version,state from studio_approval_index where source_key=$1", [`document:${approvalDoc}`]);
+    assert.deepEqual(pendingDoc.rows, [{ version: 1, state: 'needs_review' }]);
+    assert.equal((await db.query<{ result: string }>("select studio_approval_apply_source($1,1,'approve') as result", [`document:${approvalDoc}`])).rows[0].result, 'applied');
+    assert.equal((await db.query<{ status: string }>('select status from studio_documents where id=$1', [approvalDoc])).rows[0].status, 'approved');
+    assert.equal((await db.query<{ result: string }>("select studio_approval_apply_source($1,1,'approve') as result", [`document:${approvalDoc}`])).rows[0].result, 'stale');
+    assert.equal((await db.query<{ n: number }>('select count(*)::int as n from studio_approval_index where source_key=$1', [`document:${approvalDoc}`])).rows[0].n, 0);
+    assert.equal((await db.query<{ result: string }>("select studio_approval_apply_source($1,1,'approve') as result", [`sourcing:${item}`])).rows[0].result, 'applied');
+    assert.equal((await db.query<{ status: string }>('select status from studio_sourcing_items where id=$1', [item])).rows[0].status, 'approved');
+    await as('authenticated', staff);
+    await denied("select studio_approval_apply_source($1,1,'approve')", [`sourcing:${item}`]);
+    await as('authenticated', owner);
+
     // F07/F08: brief owner-only; timeline owner visibility filtered.
     await as('authenticated', staff);
     await denied("insert into studio_brief_snapshot(local_day,audience_id,as_of) values ('2026-12-16',$1,now())", [staff]);
@@ -236,6 +253,32 @@ test('rollout tables enforce owner-only boundaries and runtime guards', async ()
     await db.query("insert into studio_campaign_touch(channel,enquiry_id,basis,kind) values ('referral','13000000-0000-4000-8000-000000000003','first_touch','referral')");
     await assert.rejects(db.query("insert into studio_campaign_touch(channel,enquiry_id,basis,kind) values ('social','13000000-0000-4000-8000-000000000003','first_touch','social')"), /duplicate key|unique/i);
     await denied("insert into studio_campaign_cost(period,campaign_id,pence) values ('2026-12-01','15000000-0000-4000-8000-000000000001',1000)");
+
+    // BQ-17: threshold timestamps persist and response alerts stay in the owner alert bar.
+    await as('authenticated', staff);
+    await db.query("update studio_response_obligation set notified_due_soon_at=now(), notified_breached_at=now() where enquiry_id='13000000-0000-4000-8000-000000000001'");
+    const flagged = await db.query<{ notified_due_soon_at: string | null; notified_breached_at: string | null }>(
+      "select notified_due_soon_at, notified_breached_at from studio_response_obligation where enquiry_id='13000000-0000-4000-8000-000000000001'"
+    );
+    assert.ok(flagged.rows[0]?.notified_due_soon_at && flagged.rows[0]?.notified_breached_at, 'response threshold timestamps persist');
+    await as('service_role');
+    const responseAlertId = (await db.query<{ id: string }>(
+      "insert into studio_notifications(event_key,kind,payload) values ('response:11111111-1111-4111-8111-111111111111:60m','response_alert','{\"threshold\":\"60m\",\"enquiry_id\":\"11111111-1111-4111-8111-111111111111\"}'::jsonb) returning id"
+    )).rows[0].id;
+    assert.equal((await db.query<{ n: number }>(
+      "select count(*)::int as n from studio_claim_notification('owner@example.test') where kind='response_alert'"
+    )).rows[0].n, 0, 'response alerts are never emailed or pushed');
+    await as('authenticated', staff);
+    assert.equal((await db.query<{ n: number }>(
+      "select count(*)::int as n from studio_owner_alerts() where kind='response_alert'"
+    )).rows[0].n, 0, 'staff cannot read owner response alerts');
+    await as('authenticated', owner);
+    assert.equal((await db.query<{ n: number }>(
+      "select count(*)::int as n from studio_owner_alerts() where kind='response_alert'"
+    )).rows[0].n, 1, 'owner sees response alerts in the alert bar');
+    assert.equal((await db.query<{ cleared: boolean }>(
+      'select studio_clear_owner_alert($1) as cleared', [responseAlertId]
+    )).rows[0].cleared, true, 'owner can clear a response alert');
 
     // Seed one row in every rollout table for the shared session-gate check.
     await db.exec('reset role');

@@ -16,6 +16,8 @@ import './business-loop.css';
 import './daybook/daybook.css';
 import './daybook/app.css';
 
+export { AuthShell } from './auth-shell';
+
 const ACTIVE_ROUTE_IDS: Record<string, string> = {
   desk: 'today', today: 'today', brief: 'today', approvals: 'approvals', 'work-queue': 'work',
   office: 'office', handoffs: 'work', projects: 'projects', capacity: 'capacity', customers: 'customers',
@@ -56,4 +58,3 @@ export async function Shell({ active, owner, preview, email, viewer, inlineChat 
     {children}
   </AppChrome>;
 }
-

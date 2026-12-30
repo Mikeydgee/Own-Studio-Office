@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { ExternalLink, Image as ImageIcon } from 'lucide-react';
+import { classifyClientRead } from '../../../../lib/client-portal';
 import { workerConfigured } from '../../../../lib/config';
 import {
   canDecideSourcing, formatSourcingQuantity, sourcingDecisionLabel, sourcingStatusLabel,
@@ -30,7 +31,7 @@ function BoardUnavailable() {
     <div className={styles.publicHead}>
       <p className="eyebrow">Sourcing board</p>
       <h1>This board is temporarily unavailable</h1>
-      <p className="prose">We could not load your sourcing board just now. Your link is still valid. Try again in a moment, or email <a className="text-link" href="mailto:desk@ownsupport.co.uk">desk@ownsupport.co.uk</a> if it keeps happening.</p>
+      <p className="prose" role="alert">We could not load your sourcing board just now. Your link is still valid. Try again in a moment, or email <a className="text-link" href="mailto:desk@ownsupport.co.uk">desk@ownsupport.co.uk</a> if it keeps happening.</p>
       <a className="button secondary" href="?retry=1">Try again</a>
     </div>
   </AuthShell>;
@@ -43,11 +44,13 @@ export default async function SourcingShare({ params, searchParams }: {
   const [{ token }, { notice }] = await Promise.all([params, searchParams]);
   if (!workerConfigured() || !/^[A-Za-z0-9_-]{43}$/.test(token)) notFound();
 
-  const { data, error } = await systemClient().rpc('studio_sourcing_board', {
+  const result = await systemClient().rpc('studio_sourcing_board', {
     link_hash: createHash('sha256').update(token).digest('hex')
   }).maybeSingle<Board>();
-  if (error) return <BoardUnavailable />;
-  if (!data) notFound();
+  const read = classifyClientRead(result);
+  if (read.state === 'missing') notFound();
+  if (read.state === 'unavailable') return <BoardUnavailable />;
+  const data = read.data;
 
   const items = data.items ?? [];
   const rooms = [...new Set(items.map((item) => item.room))];

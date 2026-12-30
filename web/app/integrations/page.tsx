@@ -19,6 +19,7 @@ import { mailDeliveryLabel, type RetryableMail } from '../../lib/mail-retry';
 import { PushSettings } from './push-settings';
 import { WebhookSettings } from './webhook-settings';
 import { ApiTokenSettings } from './api-token-settings';
+import { MailApiSettings } from './mail-api-settings';
 import { MailboxSettings } from './mailbox-settings';
 import { CalendarConnection } from './calendar-connection';
 import { SettingsConnection } from './settings-fields';
@@ -262,6 +263,7 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
       <PurposeHeading group="agents" />
       <div className="ix-stack">
         <Integrations cards={forGroup('agents')} settings={settings} />
+        <span id="usage" aria-hidden="true" />
         <article className="panel integration ix-card" id="card-usage" aria-labelledby="card-usage-title">
           <div className="integration-head">
             <Sparkles size={21} strokeWidth={1.6} aria-hidden />
@@ -332,6 +334,9 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
           events={(inboundEvents.data ?? []) as InboundEventRow[]}
           unavailable={apiUnavailable} historyDeferred={!loadedDevelopers}
           apiBaseUrl={process.env.STUDIO_DESK_URL?.replace(/\/+$/, '') || null} card={byId.api} />
+        <MailApiSettings tokens={(apiTokens.data ?? []) as ApiTokenRow[]}
+          activity={(apiActivity.data ?? []) as ApiActivityRow[]}
+          unavailable={apiUnavailable} />
       </div>
     </section>
 

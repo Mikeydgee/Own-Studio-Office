@@ -14,8 +14,11 @@ export async function changeClientLink(_: LinkState, form: FormData): Promise<Li
   revalidatePath(`/projects/${id}`);
   revalidatePath('/projects');
   if (form.get('operation') === 'revoke') {
-    const { error } = await db.from('studio_client_links').delete().eq('project_id', id);
-    return error ? { message: 'The link could not be revoked.', error: true } : { message: 'Client link revoked. The old URL stops working.' };
+    // Keep the row for the audit trail. Every token read refuses a revoked link.
+    const { error } = await db.from('studio_client_links')
+      .update({ revoked_at: new Date().toISOString() }).eq('project_id', id);
+    return error ? { message: 'The link could not be revoked.', error: true }
+      : { message: 'Client link revoked. The old URL stops working.' };
   }
   const nextStep = String(form.get('step') ?? '').trim();
   if (!nextStep || nextStep.length > 300 || form.get('operation') !== 'publish') {
@@ -23,7 +26,8 @@ export async function changeClientLink(_: LinkState, form: FormData): Promise<Li
   }
   const token = randomBytes(32).toString('base64url');
   const { error } = await db.from('studio_client_links').upsert({ project_id: id, next_step: nextStep,
-    token_hash: createHash('sha256').update(token).digest('hex'), expires_at: new Date(Date.now() + 30 * 86400_000).toISOString() });
+    token_hash: createHash('sha256').update(token).digest('hex'),
+    expires_at: new Date(Date.now() + 30 * 86400_000).toISOString(), revoked_at: null });
   return error ? { message: 'The link could not be created.', error: true }
     : { message: 'Client link created for 30 days. Copy it now; the full link is shown only once.', path: `/client/${token}` };
 }

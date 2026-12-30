@@ -5,6 +5,7 @@ import {
 } from '../../../../../../lib/booking-api-contract';
 import { loadBookingClosures } from '../../../../../../lib/booking-closures';
 import { requestBookingReschedule, type BookingWorkflowRow } from '../../../../../../lib/booking-workflow';
+import { systemClient } from '../../../../../../lib/supabase';
 import { isEnquiryId } from '../../../../../../lib/studio';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     } catch {
       return bookingApiError(400, 'invalid_json', 'Send a valid JSON object.');
     }
-    const closures = await loadBookingClosures(db);
+    const closures = await loadBookingClosures(systemClient());
     if (closures.unavailable) {
       return bookingApiError(500, 'database_error', 'Availability could not be read.');
     }

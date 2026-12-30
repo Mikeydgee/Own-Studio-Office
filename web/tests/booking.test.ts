@@ -55,6 +55,27 @@ test('a failed booking keeps the typed BookingState values trimmed and capped', 
   assert.equal(longName.consent, '');
 });
 
+test('slots exclude Christmas Day, the Boxing Day substitute and New Year\'s Day', () => {
+  const now = new Date('2026-12-22T09:00:00Z');
+  const slots = bookingSlots(now);
+  for (const holiday of [
+    '2026-12-25T10:00:00.000Z', '2026-12-25T14:00:00.000Z',
+    '2026-12-28T10:00:00.000Z', '2026-12-28T14:00:00.000Z',
+    '2027-01-01T10:00:00.000Z', '2027-01-01T14:00:00.000Z'
+  ]) {
+    assert.ok(!slots.some((slot) => slot.start === holiday), `${holiday} must not be offered`);
+    assert.equal(slotIsAllowed(holiday, now), false, `${holiday} must not be accepted`);
+  }
+  assert.ok(slots.some((slot) => slot.start === '2026-12-24T10:00:00.000Z'));
+  assert.ok(slots.some((slot) => slot.start === '2026-12-29T10:00:00.000Z'));
+  assert.ok(slots.some((slot) => slot.start === '2027-01-04T10:00:00.000Z'));
+  const input: BookingInput = {
+    name: 'Alex Sample', email: 'alex@example.com', phone: '', kind: 'consultation',
+    slot: '2026-12-25T10:00:00.000Z', notes: ''
+  };
+  assert.match(bookingProblem(input, now) ?? '', /available/i);
+});
+
 test('a slot is only accepted inside the offered two-week window', () => {
   const slots = bookingSlots(fridayNoon);
   assert.equal(slotIsAllowed(slots[0].start, fridayNoon), true);

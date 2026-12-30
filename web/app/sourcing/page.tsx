@@ -74,8 +74,9 @@ export default async function Sourcing({ searchParams }: {
       .limit(5, { referencedTable: 'decision_history' })
       .order('created_at', { ascending: false }).limit(500),
     db.from('studio_project_decisions').select('id,project_id,title,status')
+      .in('status', ['open', 'approved'])
       .order('created_at', { ascending: false }).limit(1000),
-    owner ? db.from('studio_sourcing_links').select('project_id,expires_at').gt('expires_at', new Date().toISOString()) : null
+    owner ? db.from('studio_sourcing_links').select('project_id,expires_at').is('revoked_at', null).gt('expires_at', new Date().toISOString()) : null
   ]);
   const focus = isEnquiryId(params.project) ? params.project : undefined;
 

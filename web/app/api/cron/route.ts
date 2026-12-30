@@ -37,6 +37,7 @@ export async function GET(request: Request) {
   }
 
   const today = londonToday();
+  const deadline = Date.now() + 70_000;
   const weeklyBrief = trackWork(() => queueWeeklyBriefEmail(today, true), 'weekly_brief');
   const leads = syncEnquiryLeads(today).then(
     (result) => ({ count: result.added, scanned: result.scanned, scanRemaining: result.scanRemaining }),
@@ -62,11 +63,11 @@ export async function GET(request: Request) {
     return rolloutRun.count;
   }, 'rollout');
   const [reviews, mail, notices, push, webhooks, files, followups, leadOutcome, pruned, digest, brief, previews, rolloutOutcome] = await Promise.all([
-    drainWorker(() => runTask().then(draftStep), 'reviews'),
-    drainWorker(() => sendApprovedMailStep(), 'client_mail'),
-    weeklyBrief.then(() => drainWorker(() => sendOwnerNudge(), 'owner_mail')),
-    drainWorker(sendOwnerPush, 'owner_mail'),
-    drainWorker(() => sendWebhook(), 'webhooks'),
+    drainWorker(() => runTask().then(draftStep), 'reviews', { deadline }),
+    drainWorker(() => sendApprovedMailStep(), 'client_mail', { deadline }),
+    weeklyBrief.then(() => drainWorker(() => sendOwnerNudge(), 'owner_mail', { deadline })),
+    drainWorker(sendOwnerPush, 'owner_mail', { deadline }),
+    drainWorker(() => sendWebhook(), 'webhooks', { deadline }),
     trackWork(removeExpiredFiles, 'storage'),
     trackWork(() => syncFollowups(systemFollowupRepository(), today, true), 'followups'),
     leads,

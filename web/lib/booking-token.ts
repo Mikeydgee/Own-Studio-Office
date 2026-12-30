@@ -2,8 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 
 // The database stores only the SHA-256 hash of the raw token. The token-scoped
 // RPCs hash the supplied token before comparing it. The public link adds a
-// server-only HMAC signature, so a modified token is refused before any
-// database lookup.
+// server-only HMAC signature, so a modified token is refused before any database lookup.
 export function bookingLinkSecret() {
   return (process.env.STUDIO_BOOKING_LINK_SECRET || process.env.SUPABASE_SECRET_KEY || '').trim();
 }

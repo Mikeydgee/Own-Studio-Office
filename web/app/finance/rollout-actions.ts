@@ -8,7 +8,7 @@ import { forecastMargin } from '../../lib/rollout/f15-margin';
 import { forecastCash, type CashScenario } from '../../lib/rollout/f21-cash';
 import { recordCollectionStep } from '../../lib/rollout/f22-collections';
 import { reconcileMonth } from '../../lib/rollout/f24-reconciliation';
-import { persistReconciliation, reconcilePeriodDate } from '../../lib/rollout/reconcile-store';
+import { saveReconciliationRun } from '../../lib/rollout/f24-store';
 import { isIsoDate, londonToday, sha256 } from '../../lib/rollout/shared';
 import { loadCashData, loadCollectionsData, loadMarginContext, loadReconcileContext } from './rollout-data';
 
@@ -34,7 +34,8 @@ export async function rebuildMarginSnapshot(form: FormData) {
   const projectId = value(form, 'project');
   if (!projectId) redirect('/finance?view=margin&notice=invalid');
   const today = londonToday();
-  const { context } = await loadMarginContext(member.db, projectId, today);
+  const { context, unavailable, incomplete } = await loadMarginContext(member.db, projectId, today);
+  if (unavailable || incomplete) redirect(`/finance?view=margin&project=${projectId}&notice=failed`);
   const result = forecastMargin(projectId, today, context);
   if (!result.ok || !result.snapshot) redirect(`/finance?view=margin&project=${projectId}&notice=invalid`);
   const snapshot = result.snapshot;
@@ -96,6 +97,7 @@ export async function rebuildCashForecast(form: FormData) {
   const today = londonToday();
   const data = await loadCashData(member.db);
   if (!data.anchor) redirect('/finance?view=forecast&notice=anchor-needed');
+  if (data.unavailable || data.incomplete) redirect('/finance?view=forecast&notice=failed');
   const result = forecastCash(data.anchor.id, today, scenario, data.context);
   const inputsHash = sha256({ anchor: data.anchor, scenario, context: data.context });
   const { error } = await member.db.from('studio_forecast_run').upsert({
@@ -169,13 +171,20 @@ export async function runReconciliation(form: FormData) {
   if (!member.owner || !featureVisible('F24', actorOf(member), process.env)) denied('close');
   const period = value(form, 'period') || londonToday().slice(0, 7);
   const cutoff = value(form, 'cutoff') || londonToday();
-  if (!reconcilePeriodDate(period) || !isIsoDate(cutoff)) redirect('/finance?view=close&notice=invalid');
-  const { context } = await loadReconcileContext(member.db, period, cutoff);
+  if (!/^\d{4}-\d{2}$/.test(period) || !isIsoDate(cutoff)) redirect('/finance?view=close&notice=invalid');
+  const { context, unavailable } = await loadReconcileContext(member.db, period, cutoff);
+  if (unavailable) redirect('/finance?view=close&notice=failed');
   const result = reconcileMonth(period, cutoff, context);
   if (!result.ok || !result.export || !result.totals) redirect('/finance?view=close&notice=invalid');
-  const saved = await persistReconciliation(member.db, member.uid, {
-    period, cutoff, state: result.state, totals: result.totals,
-    exportData: result.export, exceptions: result.exceptions
+  const sourceHash = result.export.version;
+  const saved = await saveReconciliationRun(member.db, {
+    period, cutoff, sourceHash, state: result.state, totals: result.totals,
+    exportData: result.export, generatedBy: member.uid,
+    exceptions: result.exceptions.map((exception) => ({
+      rule: exception.rule, sourceRefs: exception.sourceRefs, variancePence: exception.variancePence,
+      state: exception.state, reviewer: exception.reviewer, expiresAt: exception.expiresAt,
+      resolutionNote: exception.resolutionNote, materialHash: exception.materialHash
+    }))
   });
   if (!saved.ok) redirect('/finance?view=close&notice=failed');
   revalidatePath('/finance');

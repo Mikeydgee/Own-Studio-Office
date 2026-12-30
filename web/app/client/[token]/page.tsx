@@ -5,7 +5,7 @@ import { workflowTemplate } from '../../../lib/project-workflow';
 import { workerConfigured } from '../../../lib/config';
 import {
   canClientSign, isPortalToken, portalDocumentPath, portalImagePath,
-  portalNoticeIsError, portalNotices, portalOutcome, portalPaymentLabel, safePortal, type ClientPortalData
+  portalNoticeIsError, portalNotices, portalOutcome, portalPaymentText, safePortal, type ClientPortalData
 } from '../../../lib/client-portal';
 import { systemClient } from '../../../lib/supabase';
 import { AuthShell } from '../../auth-shell';
@@ -140,7 +140,7 @@ export default async function ClientStatus({ params, searchParams }: {
           <div><dt>Quote</dt><dd>{portal.quote
             ? `Version ${portal.quote.version} · ${quoteLabels[portal.quote.status] ?? portal.quote.status}`
             : 'No quote is on file for this project.'}</dd></div>
-          <div><dt>Payment</dt><dd>{portalPaymentLabel(portal.project.payment_status)}</dd></div>
+          <div><dt>Payment</dt><dd>{portalPaymentText(portal.project)}</dd></div>
         </dl>
       </section>
 

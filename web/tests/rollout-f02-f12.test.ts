@@ -386,6 +386,32 @@ test('F06 refuses changed payload, stale version, expiry, staff approval and inv
   assert.equal(unavailable.code, 'source_unavailable');
 });
 
+test('F06 lets the owner redeem a staff-prepared request-changes confirmation once and refuses stale or repeated use', () => {
+  const payload = { subjectRef: 'task:1', version: 1, decision: 'request_changes' };
+  const prepared = issueApprovalConfirmation({ subjectRef: 'task:1', version: 1, decision: 'request_changes', payload, actor: staffActor, now: '2027-01-04T10:00:00Z' }).confirmation!;
+  const store = { [prepared.id]: prepared };
+  const ownerDecision = decide('task:1', 1, 'request_changes', prepared.id, {
+    confirmations: store, actor: ownerActor, subjectVersion: 1, payload, now: '2027-01-04T10:01:00Z', sourceAvailable: true
+  });
+  assert.equal(ownerDecision.status, 'accepted');
+  assert.equal(ownerDecision.actorId, ownerActor.uid);
+  const replay = decide('task:1', 1, 'request_changes', prepared.id, {
+    confirmations: store, actor: ownerActor, subjectVersion: 1, payload, now: '2027-01-04T10:02:00Z', sourceAvailable: true
+  });
+  assert.equal(replay.status, 'replayed');
+  assert.equal(replay.id, ownerDecision.id);
+  const stalePrepared = issueApprovalConfirmation({ subjectRef: 'task:1', version: 1, decision: 'edit', payload, actor: staffActor, now: '2027-01-04T10:00:00Z' }).confirmation!;
+  const stale = decide('task:1', 1, 'edit', stalePrepared.id, {
+    confirmations: { [stalePrepared.id]: stalePrepared }, actor: ownerActor, subjectVersion: 2, payload, now: '2027-01-04T10:01:00Z', sourceAvailable: true
+  });
+  assert.equal(stale.code, 'stale_version');
+  const own = issueApprovalConfirmation({ subjectRef: 'task:1', version: 1, decision: 'request_changes', payload, actor: staffActor, now: '2027-01-04T10:00:00Z' }).confirmation!;
+  const staffRedeem = decide('task:1', 1, 'request_changes', own.id, {
+    confirmations: { [own.id]: own }, actor: staffActor, subjectVersion: 1, payload, now: '2027-01-04T10:01:00Z', sourceAvailable: true
+  });
+  assert.equal(staffRedeem.code, 'owner_required');
+});
+
 test('F06 groups approvals separately from informational alerts and reports partial counts as unavailable', () => {
   const groups = approvalGroups([
     { id: 'a', kind: 'email', subjectRef: 'm:1', version: 1, dueAt: '2027-01-04T17:00:00Z', blocked: true },

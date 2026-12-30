@@ -54,7 +54,7 @@ export async function POST(request: Request) {
   }
   if (event?.type !== 'email.received') return new Response(null, { status: 204 });
   const payload = event.data;
-  if (!payload?.email_id || !/^[\da-f-]{36}$/i.test(payload.email_id) || !Array.isArray(payload.to)) {
+  if (!payload?.email_id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.email_id) || !Array.isArray(payload.to)) {
     return new Response(null, { status: 400 });
   }
 

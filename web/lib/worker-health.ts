@@ -1,5 +1,9 @@
 export type WorkerError = 'reviews' | 'client_mail' | 'owner_mail' | 'webhooks' | 'timeout' | 'storage'
-  | 'site_previews' | 'weekly_brief' | 'followups' | 'enquiry_leads' | 'session_retention' | 'access_digest' | 'rollout';
+  | 'site_previews' | 'weekly_brief' | 'followups' | 'enquiry_leads' | 'session_retention' | 'access_digest'
+  | 'rollout';
+
+/** Work stopped because the worker run reached its elapsed budget. */
+export class WorkerTimeoutError extends Error {}
 
 export interface WorkerRun {
   started_at: string;

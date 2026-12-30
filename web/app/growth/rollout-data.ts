@@ -1,28 +1,11 @@
 import type { sessionClient } from '../../lib/supabase';
+import { loadAcceptedFees } from '../../lib/rollout/accepted-fees.ts';
 import { prepareCampaign, type CampaignFact, type CampaignProject } from '../../lib/rollout/f27-campaigns.ts';
 import { attributeCohort } from '../../lib/rollout/f28-attribution.ts';
-import {
-  attributionAcceptedQuotes, type AcceptedIncomeRow, type ProposalBasisRow
-} from '../../lib/rollout/accepted-basis.ts';
+import { anyUnhealthy, readRows } from '../../lib/rollout/reads.ts';
 import { londonToday } from '../../lib/rollout/shared.ts';
 
 type Db = Awaited<ReturnType<typeof sessionClient>>;
-
-type ErrorSource = { error?: unknown } | null | undefined;
-export function sourceAvailable(...results: ErrorSource[]): boolean {
-  return results.every((result) => !result?.error);
-}
-export function unavailableSources(entries: Array<[string, ErrorSource]>): string[] {
-  return entries.filter(([, result]) => Boolean(result?.error)).map(([name]) => name);
-}
-
-const INCOME_ACCEPTED_SELECT = `id,project_id,customer,reference,kind,status,amount_pence,voided_at,
-  accepted_quote_id,accepted_quote_version,accepted_milestone_sequence,accepted_on,
-  quote:studio_quote_documents!studio_income_accepted_quote_id_fkey(id,enquiry_id,version,total_pence)`;
-const BASIS_SELECT = `quote_id,quote_version,enquiry_id,project_id,line_trace,total_pence,state,accepted_at,policy_id,
-  policy:studio_service_policy!studio_proposal_basis_policy_id_fkey(vat_bps,tax_treatment,service)`;
-
-const unsafeLocationPattern = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b|\b(street|road|avenue|lane|drive|close|court|terrace|place)\b/i;
 
 function labelFromKey(key: string): string {
   return key.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()).slice(0, 60);
@@ -71,68 +54,92 @@ export function awardsFromApprovedFacts(facts: CampaignFact[]) {
     .map((fact) => ({ title: fact.value, sourceRef: fact.sourceRef, verified: true }));
 }
 
-function broadLocation(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const clean = value.trim();
-  if (!clean || clean.length > 120 || unsafeLocationPattern.test(clean)) return null;
-  return clean;
-}
-
 export async function loadContentData(db: Db, today = londonToday(), projectId?: string, rightsVersion = 'v1', channels = ['website', 'instagram']) {
-  const [projectsResult, packsResult, variantsResult, rightsResult, derivativesResult, briefsResult, basesResult] = await Promise.all([
-    db.from('studio_projects').select('id,title,status,description,completed_on,signoff_status,signoff_note,location,project_type,source_enquiry_id')
+  const [projectsResult, packsResult, variantsResult, rightsResult, derivativesResult, evidenceResult, briefsResult] = await Promise.all([
+    db.from('studio_projects').select('id,title,status,completed_on,signoff_status,location,project_type,source_enquiry_id')
       .order('updated_at', { ascending: false }).limit(300),
     db.from('studio_content_pack').select('*').order('created_at', { ascending: false }).limit(50),
     db.from('studio_content_variant').select('*').order('created_at', { ascending: false }).limit(300),
     db.from('studio_asset_right').select('*').limit(500),
     db.from('studio_derivative').select('*').limit(500),
-    db.from('studio_brief_revision').select('id,project_id,version,facts,approved_by,approved_at')
-      .not('project_id', 'is', null).limit(500),
-    db.from('studio_proposal_basis').select(BASIS_SELECT).order('quote_id', { ascending: true }).limit(500)
+    db.from('studio_project_evidence').select('*').order('created_at', { ascending: false }).limit(500),
+    db.from('studio_brief_revision').select('id,project_id,version,facts,approved_by,approved_at').limit(500)
   ]);
-  const sourceHealth = {
-    projects: sourceAvailable(projectsResult), packs: sourceAvailable(packsResult),
-    variants: sourceAvailable(variantsResult), rights: sourceAvailable(rightsResult),
-    derivatives: sourceAvailable(derivativesResult), approvedBriefs: sourceAvailable(briefsResult),
-    acceptedServices: sourceAvailable(basesResult)
-  };
-  const unavailable = unavailableSources([
-    ['projects', projectsResult], ['content packs', packsResult], ['content variants', variantsResult],
-    ['asset rights', rightsResult], ['derivatives', derivativesResult], ['approved briefs', briefsResult],
-    ['accepted proposal basis', basesResult]
-  ]);
-  const projects = projectsResult.data ?? [];
+  const projectsRead = readRows<any>(projectsResult, 300);
+  const packsRead = readRows<any>(packsResult, 50);
+  const variantsRead = readRows<any>(variantsResult, 300);
+  const rightsRead = readRows<any>(rightsResult, 500);
+  const derivativesRead = readRows<any>(derivativesResult, 500);
+  const evidenceRead = readRows<any>(evidenceResult, 500);
+  const briefsRead = readRows<any>(briefsResult, 500);
+  const projects = projectsRead.rows;
   const selectedProject = projects.find((row: any) => row.id === projectId) ?? projects[0] ?? null;
-  const approvedBriefs = (briefsResult.data ?? []).filter((row: any) => row.project_id === selectedProject?.id);
-  const facts = factsFromApprovedBriefs(approvedBriefs);
-  const basisRows = (basesResult.data ?? []) as ProposalBasisRow[];
-  const approvedServices = [...new Set(basisRows
-    .filter((row: any) => row.project_id === selectedProject?.id && String(row.state ?? '').toLowerCase() === 'accepted')
-    .map((row: any) => String(row.policy?.service ?? '').trim())
-    .filter(Boolean))];
-  const quotes = quotesFromApprovedFacts(facts);
-  const awards = awardsFromApprovedFacts(facts);
-  const challenge = facts.find((fact) => fact.key === 'challenge')?.value ?? null;
-  const factOutcome = facts.find((fact) => fact.key === 'outcome');
-  const signed = String(selectedProject?.signoff_status ?? '').toLowerCase() === 'signed';
-  const signedNote = typeof selectedProject?.signoff_note === 'string' && selectedProject.signoff_note.trim()
-    ? selectedProject.signoff_note.trim() : null;
-  const outcome = factOutcome?.value ?? (signed ? signedNote : null);
-  const outcomeSourceRef = factOutcome?.sourceRef ?? (signed && signedNote ? `project:${selectedProject.id}:signoff` : null);
-  const location = broadLocation(selectedProject?.location);
+  // GR-05: evidence stored for this project drives the pack. Missing evidence
+  // stays visible in the checklist instead of silently blocking every variant.
+  const evidence = selectedProject ? evidenceRead.rows.filter((row: any) => row.project_id === selectedProject.id) : [];
+  const evidenceOf = (kind: string) => evidence.filter((row: any) => row.kind === kind);
+  const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null;
+  const evidenceFacts = evidenceOf('fact').flatMap((row: any) => {
+    const value = text(row.value);
+    return value ? [{ key: text(row.evidence_key) ?? String(row.id), label: text(row.label), value,
+      sourceRef: text(row.source_ref) ?? '', approved: row.approved === true }] : [];
+  });
+  const evidenceQuotes = evidenceOf('quote').flatMap((row: any) => {
+    const value = text(row.value);
+    return value ? [{ text: value, client: text(row.client_label), sourceRef: text(row.source_ref) ?? '',
+      approved: row.approved === true }] : [];
+  });
+  const evidenceAwards = evidenceOf('award').flatMap((row: any) => {
+    const value = text(row.value);
+    return value ? [{ title: value, sourceRef: text(row.source_ref) ?? '', verified: row.verified === true }] : [];
+  });
+  // Approved brief revisions add their facts, quotes and awards to the pack.
+  const briefFacts = factsFromApprovedBriefs(
+    briefsRead.rows.filter((row: any) => selectedProject && row.project_id === selectedProject.id)
+  );
+  const facts = [...evidenceFacts, ...briefFacts.filter((fact) =>
+    !evidenceFacts.some((existing) => existing.key === fact.key && existing.value === fact.value))];
+  const briefQuotes = quotesFromApprovedFacts(briefFacts);
+  const quotes = [...evidenceQuotes, ...briefQuotes.filter((quote) =>
+    !evidenceQuotes.some((existing) => existing.text === quote.text))];
+  const briefAwards = awardsFromApprovedFacts(briefFacts);
+  const awards = [...evidenceAwards, ...briefAwards.filter((award) =>
+    !evidenceAwards.some((existing) => existing.title === award.title))];
+  const beforeAfter = evidenceOf('before_after').flatMap((row: any) => {
+    const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+    const beforeHash = text(meta.beforeHash) ?? text(row.evidence_key);
+    const afterHash = text(meta.afterHash);
+    if (!beforeHash || !afterHash) return [];
+    return [{
+      beforeHash, afterHash, room: text(meta.room) ?? text(row.label), roomIdentity: text(meta.roomIdentity) ?? text(row.evidence_key),
+      viewpointConfirmed: meta.viewpointConfirmed === true, sameRoom: meta.sameRoom !== false, approved: row.approved === true
+    }];
+  });
+  const visualReview: Record<string, { approved?: boolean; room?: string | null; viewpointConfirmed?: boolean }> = {};
+  for (const row of evidenceOf('visual_review')) {
+    const hash = text(row.evidence_key)?.toLowerCase();
+    if (!hash) continue;
+    const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+    visualReview[hash] = { approved: row.approved === true, room: text(meta.room) ?? text(row.label), viewpointConfirmed: meta.viewpointConfirmed === true };
+  }
+  const termValues = (kind: string) => evidenceOf(kind).filter((row: any) => row.approved === true)
+    .map((row: any) => text(row.value)).filter((value: string | null): value is string => Boolean(value));
+  const approvedServices = termValues('service_term');
+  const approvedLocations = termValues('location_term');
+  const outcomeRow = evidenceOf('outcome').find((row: any) => row.approved === true && text(row.value) && text(row.source_ref));
+  const factOutcome = briefFacts.find((fact) => fact.key === 'outcome');
   const project: CampaignProject | null = selectedProject ? {
     id: selectedProject.id, title: selectedProject.title, status: selectedProject.status,
     completedOn: selectedProject.completed_on,
-    closeoutApproved: signed,
-    manualSelection: false,
-    service: approvedServices[0] ?? null,
-    location, broadLocation: location,
-    approvedServices, approvedLocations: [],
-    challenge, outcome, outcomeSourceRef,
-    facts, beforeAfter: [], quotes, awards,
-    visualReview: {}
+    closeoutApproved: ['signed', 'approved'].includes(String(selectedProject.signoff_status ?? '').toLowerCase()),
+    manualSelection: false, service: selectedProject.project_type,
+    location: selectedProject.location, broadLocation: selectedProject.location,
+    outcome: outcomeRow ? text(outcomeRow.value) : factOutcome?.value ?? null,
+    outcomeSourceRef: outcomeRow ? text(outcomeRow.source_ref) : factOutcome?.sourceRef ?? null,
+    approvedServices, approvedLocations, facts, beforeAfter, quotes, awards,
+    visualReview
   } : null;
-  const rights = (rightsResult.data ?? []).map((row: any) => ({
+  const rights = rightsRead.rows.map((row: any) => ({
     id: row.id, assetId: row.asset_id, assetHash: row.asset_hash, projectId: row.project_id,
     purpose: row.purpose, channel: row.channel, grantorRef: row.grantor_ref,
     licenceRef: row.licence_ref, evidenceRef: row.evidence_ref, allowedFrom: row.allowed_from,
@@ -140,13 +147,13 @@ export async function loadContentData(db: Db, today = londonToday(), projectId?:
     version: row.version, attribution: null, locationGranularity: null,
     blanketGrant: false, conflict: false, licenceExpiresOn: row.allowed_until
   }));
-  const derivatives = (derivativesResult.data ?? []).map((row: any) => ({
+  const derivatives = derivativesRead.rows.map((row: any) => ({
     id: row.id, parentId: row.parent_id, projectId: row.project_id, assetHash: row.asset_hash,
     metadataStripped: Boolean(row.metadata_stripped), reviewState: row.review_state,
     approvedBy: row.review_state === 'approved' ? 'owner' : null, rightsVersion: row.rights_version
   }));
-  const packs = packsResult.data ?? [];
-  const variants = variantsResult.data ?? [];
+  const packs = packsRead.rows;
+  const variants = variantsRead.rows;
   const existingPack = selectedProject
     ? packs.find((pack: any) => pack.project_id === selectedProject.id) ?? null
     : null;
@@ -156,83 +163,124 @@ export async function loadContentData(db: Db, today = londonToday(), projectId?:
       channel: variant.channel, publishKey: variant.publish_key, url: variant.publication_url,
       receipt: variant.publication_ref, publishedAt: variant.updated_at, kind: null
     }));
-  const evidenceComplete = sourceHealth.projects && sourceHealth.rights && sourceHealth.derivatives
-    && sourceHealth.approvedBriefs && sourceHealth.acceptedServices;
-  const preview = selectedProject && project && evidenceComplete
+  const unavailable = projectsRead.unavailable || packsRead.unavailable || variantsRead.unavailable
+    || rightsRead.unavailable || derivativesRead.unavailable || evidenceRead.unavailable || briefsRead.unavailable;
+  const incomplete = unavailable || anyUnhealthy(projectsRead, packsRead, variantsRead, rightsRead, derivativesRead, evidenceRead, briefsRead);
+  // Withhold the preview when a source could not be read, so no unapproved claim can be prepared.
+  const preview = selectedProject && project && !unavailable
     ? prepareCampaign(selectedProject.id, rightsVersion, channels, {
       project, rights, derivatives, asOf: today,
       version: existingPack ? Number(existingPack.version) + 1 : 1,
       packId: existingPack?.id ?? null, existingPublications
     })
     : null;
+  const projectDerivatives = selectedProject ? derivatives.filter((row) => row.projectId === selectedProject.id) : [];
+  const checklist = selectedProject ? [
+    { key: 'approved_fact', label: 'At least one approved fact or verified outcome',
+      ok: facts.some((fact) => fact.approved && Boolean(fact.sourceRef)) || Boolean(project?.outcome && project.outcomeSourceRef) },
+    { key: 'cleared_asset', label: 'At least one approved, metadata-cleared photo derivative',
+      ok: projectDerivatives.some((row) => row.reviewState === 'approved' && row.metadataStripped) },
+    { key: 'usage_rights', label: 'Documented usage rights for the selected photos',
+      ok: rights.some((row) => row.projectId === selectedProject.id && row.state !== 'withdrawn' && !row.revokedAt) },
+    { key: 'visual_review', label: 'Owner visual review of the before and after images',
+      ok: Object.values(visualReview).some((row) => row.approved === true) || beforeAfter.length === 0 }
+  ] : [];
   return {
-    projects, selectedProject, packs, variants, rights, derivatives, preview, rightsVersion, channels,
-    sourceHealth, unavailable, evidenceComplete
+    projects, selectedProject, packs, variants, rights, derivatives, evidence, preview, rightsVersion, channels,
+    checklist, unavailable, incomplete, evidenceComplete: !unavailable
   };
 }
 
 export async function loadAttributionData(db: Db, month: string, today = londonToday()) {
-  const [feedResult, opportunitiesResult, bookingsResult, incomeResult, basisResult, touchesResult, costsResult, campaignsResult] = await Promise.all([
+  const [feedResult, opportunitiesResult, bookingsResult, acceptedFees, touchesResult, costsResult, campaignsResult] = await Promise.all([
     db.from('studio_enquiry_feed').select('id,reference,contact_name,email,enquiry_type,brief,status,received_at,company,account_status,account_match,recorded_at')
       .order('received_at', { ascending: false }).limit(1000),
-    db.from('studio_opportunities').select('id,name,channel,stage,value_pence,source_enquiry_id,campaign_id,created_at').order('id', { ascending: true }).limit(500),
-    db.from('studio_bookings').select('id,name,email,starts_at,status,task_id,enquiry_id').order('id', { ascending: true }).limit(500),
-    db.from('studio_income').select(INCOME_ACCEPTED_SELECT).order('id', { ascending: true }).limit(1000),
-    db.from('studio_proposal_basis').select(BASIS_SELECT).order('quote_id', { ascending: true }).limit(1000),
+    db.from('studio_opportunities').select('id,name,channel,stage,value_pence,source_enquiry_id,campaign_id,created_at').limit(500),
+    db.from('studio_bookings').select('id,name,email,starts_at,status,task_id,enquiry_id,created_at,source').limit(500),
+    loadAcceptedFees(db),
     db.from('studio_campaign_touch').select('*').order('observed_at', { ascending: false }).limit(1000),
-    db.from('studio_campaign_cost').select('*').order('id', { ascending: true }).limit(500),
-    db.from('studio_campaigns').select('id,name,channel').order('id', { ascending: true }).limit(200)
+    db.from('studio_campaign_cost').select('*').limit(500),
+    db.from('studio_campaigns').select('id,name,channel').limit(200)
   ]);
-  const incomeRows = (incomeResult.data ?? []) as AcceptedIncomeRow[];
-  const basisRows = (basisResult.data ?? []) as ProposalBasisRow[];
-  const accepted = attributionAcceptedQuotes(incomeRows, basisRows);
-  const sourceHealth = {
-    enquiries: sourceAvailable(feedResult) && (feedResult.data ?? []).length < 1000,
-    opportunities: sourceAvailable(opportunitiesResult) && (opportunitiesResult.data ?? []).length < 500,
-    bookings: sourceAvailable(bookingsResult) && (bookingsResult.data ?? []).length < 500,
-    ledger: sourceAvailable(incomeResult, basisResult) && incomeRows.length < 1000 && accepted.vatComplete,
-    touches: sourceAvailable(touchesResult) && (touchesResult.data ?? []).length < 1000,
-    costs: sourceAvailable(costsResult) && (costsResult.data ?? []).length < 500,
-    campaigns: sourceAvailable(campaignsResult)
-  };
-  const unavailable = unavailableSources([
-    ['enquiry feed', feedResult], ['opportunities', opportunitiesResult], ['bookings', bookingsResult],
-    ['income ledger', incomeResult], ['proposal basis', basisResult], ['attribution touches', touchesResult],
-    ['campaign costs', costsResult], ['campaigns', campaignsResult]
-  ]);
-  if (!accepted.vatComplete) unavailable.push('VAT basis for an accepted quote');
-  const opportunities = opportunitiesResult.data ?? [];
-  const campaigns = campaignsResult.data ?? [];
+  const feedRead = readRows<any>(feedResult, 1000);
+  const opportunitiesRead = readRows<any>(opportunitiesResult, 500);
+  const bookingsRead = readRows<any>(bookingsResult, 500);
+  const touchesRead = readRows<any>(touchesResult, 1000);
+  const costsRead = readRows<any>(costsResult, 500);
+  const campaignsRead = readRows<any>(campaignsResult, 200);
+  const opportunities = opportunitiesRead.rows;
+  const campaigns = campaignsRead.rows;
   const oppByEnquiry = new Map(opportunities.map((row: any) => [row.source_enquiry_id, row]));
   const campaignChannel = new Map(campaigns.map((row: any) => [row.id, row.channel]));
-  const enquiries = (feedResult.data ?? []).map((row: any) => {
-    const opportunity: any = oppByEnquiry.get(row.id);
-    return {
-      id: row.id, receivedAt: row.received_at, status: row.status,
-      qualified: ['qualified', 'consultation', 'won', 'accepted'].includes(String(row.status ?? '').toLowerCase()),
-      source: opportunity?.channel ?? null, channel: opportunity?.channel ?? null,
-      campaignId: opportunity?.campaign_id ?? null
-    };
-  });
-  const bookings = (bookingsResult.data ?? []).map((row: any) => ({
+  const feedIds = new Set(feedRead.rows.map((row: any) => String(row.id)));
+  const bookingByEnquiry = new Map<string, any>();
+  for (const row of bookingsRead.rows) {
+    if (row.enquiry_id) bookingByEnquiry.set(String(row.enquiry_id), row);
+  }
+  // J-19: a booking creates its own Growth lead. When that lead has no website
+  // enquiry row, count it as a cohort enquiry so the booking becomes a consultation.
+  const bookingLeads = [...bookingByEnquiry.entries()]
+    .filter(([id]) => !feedIds.has(id))
+    .map(([id, booking]) => {
+      const opportunity: any = oppByEnquiry.get(id);
+      const stored = booking.source && typeof booking.source === 'object' ? booking.source : {};
+      const channel = opportunity?.channel ?? stored.source_channel ?? 'website';
+      return {
+        id,
+        receivedAt: booking.created_at ?? opportunity?.created_at ?? booking.starts_at,
+        status: 'consultation', qualified: true,
+        source: channel, channel,
+        campaignId: opportunity?.campaign_id ?? null
+      };
+    });
+  const enquiries = [
+    ...feedRead.rows.map((row: any) => {
+      const opportunity: any = oppByEnquiry.get(row.id);
+      return {
+        id: row.id, receivedAt: row.received_at, status: row.status,
+        qualified: ['qualified', 'consultation', 'won', 'accepted'].includes(String(row.status ?? '').toLowerCase()),
+        source: opportunity?.channel ?? null, channel: opportunity?.channel ?? null,
+        campaignId: opportunity?.campaign_id ?? null
+      };
+    }),
+    ...bookingLeads
+  ];
+  const bookings = bookingsRead.rows.map((row: any) => ({
     id: row.id, enquiryId: row.enquiry_id ?? null, status: row.status, startsAt: row.starts_at
   }));
-  const touches = (touchesResult.data ?? []).map((row: any) => ({
+  const acceptedQuotes = acceptedFees.fees.map((fee) => ({
+    id: fee.id, quoteId: fee.quoteId, enquiryId: fee.enquiryId, revision: fee.revision,
+    status: fee.status, accepted: true, acceptedAt: fee.acceptedAt,
+    netFeePence: fee.netPence, voided: fee.voided
+  }));
+  const touches = touchesRead.rows.map((row: any) => ({
     id: row.id, campaignId: row.campaign_id, channel: row.channel, enquiryId: row.enquiry_id,
     observedAt: row.observed_at, basis: row.basis, kind: row.kind,
     sourceCode: row.source_code, previousSource: row.previous_source,
     correctionReason: row.correction_reason
   }));
-  const costs = (costsResult.data ?? []).map((row: any) => ({
+  const costs = costsRead.rows.map((row: any) => ({
     period: row.period, campaignId: row.campaign_id,
     channel: campaignChannel.get(row.campaign_id) ?? null, pence: Number(row.pence),
     evidenceRef: row.evidence_ref
   }));
+  const sourceHealth = {
+    enquiries: !feedRead.unavailable && !feedRead.capped,
+    opportunities: !opportunitiesRead.unavailable && !opportunitiesRead.capped,
+    bookings: !bookingsRead.unavailable && !bookingsRead.capped,
+    acceptedFees: !acceptedFees.unavailable && !acceptedFees.capped,
+    touches: !touchesRead.unavailable && !touchesRead.capped,
+    costs: !costsRead.unavailable && !costsRead.capped,
+    campaigns: !campaignsRead.unavailable && !campaignsRead.capped
+  };
   const result = attributeCohort(month, today, 'first_touch', {
     enquiries, bookings, opportunities: opportunities.map((row: any) => ({
       id: row.id, enquiryId: row.source_enquiry_id, stage: row.stage
     })),
-    acceptedQuotes: accepted.quotes, touches, costs, sourceHealth, owner: true
+    acceptedQuotes, touches, costs, sourceHealth, owner: true
   });
-  return { result, campaigns, touches, costs, month, sourceHealth, unavailable };
+  const unavailable = feedRead.unavailable || opportunitiesRead.unavailable || bookingsRead.unavailable
+    || acceptedFees.unavailable || touchesRead.unavailable || costsRead.unavailable || campaignsRead.unavailable;
+  const incomplete = unavailable || Object.values(sourceHealth).some((available) => !available);
+  return { result, campaigns, touches, costs, month, unavailable, incomplete };
 }

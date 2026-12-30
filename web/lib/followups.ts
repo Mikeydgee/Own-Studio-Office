@@ -188,7 +188,7 @@ export const followupDueCount = (rows: Followup[], today = londonToday()) => fol
 
 export const isFollowupSnoozeDays = (value: number) => [7, 14, 30].includes(value);
 
-export const isFollowupId = (value: string) => /^[\da-f-]{36}$/i.test(value);
+export const isFollowupId = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 /** A safe first draft. John edits every word before anything is queued. */
 export function followupDraft(item: Followup) {

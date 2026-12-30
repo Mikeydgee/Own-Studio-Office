@@ -17,7 +17,8 @@ export const noticePaths = {
   task_review: '/?filter=review#work-queue',
   task_failed: '/?filter=review#work-queue',
   outcome_failed: '/',
-  response_alert: '/enquiries'
+  response_alert: '/enquiries',
+  client_decision: '/projects'
 } as const;
 
 export type NoticePathKind = keyof typeof noticePaths;
@@ -64,6 +65,10 @@ export function noticePath(kind: string, payload?: NoticePayload | null, eventKe
     if (id) return `/enquiries?enquiry=${id}#response-panel`;
     return '/enquiries';
   }
+  if (kind === 'client_decision') {
+    const id = uuid(payload?.project_id);
+    return id ? `/projects/${id}#client-portal` : '/projects';
+  }
   return Object.hasOwn(noticePaths, kind) ? noticePaths[kind as NoticePathKind] : '/';
 }
 
@@ -75,7 +80,8 @@ const noticeLabels: Partial<Record<NoticePathKind, string>> = {
   response_alert: 'Open the enquiry response',
   site_preview: 'Open own.site',
   weekly_brief: 'Open the brief',
-  security_alert: 'Open Security'
+  security_alert: 'Open Security',
+  client_decision: 'Open the project'
 };
 
 /** Link text for an email action line, so the reader knows what the link opens. */
@@ -90,8 +96,10 @@ export function noticeUrl(base: string, kind: string, payload?: NoticePayload | 
   try {
     const origin = new URL(base);
     if (origin.protocol !== 'https:' || origin.username || origin.password || origin.search || origin.hash) return null;
+    const path = noticePath(kind, payload, eventKey);
+    if (path === '/') return `${origin.origin}${origin.pathname}`;
     const basePath = origin.pathname.replace(/\/+$/, '');
-    return `${origin.origin}${basePath}${noticePath(kind, payload, eventKey)}`;
+    return `${origin.origin}${basePath}${path}`;
   } catch {
     return null;
   }

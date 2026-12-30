@@ -82,6 +82,127 @@ export interface PriorFinanceException {
   resolutionNote?: string | null;
 }
 
+export interface ReconcileQuoteIncomeRow {
+  id: string;
+  project_id?: string | null;
+  accepted_quote_id?: string | null;
+  accepted_quote_version?: number | null;
+  accepted_milestone_sequence?: number | null;
+  amount_pence?: number | null;
+  kind?: string | null;
+  voided_at?: string | null;
+}
+
+export interface ReconcileBasisRow {
+  id: string;
+  quote_id?: string | null;
+  quote_version?: number | null;
+  project_id?: string | null;
+  total_pence?: number | null;
+  state?: string | null;
+}
+
+export interface ReconcileMilestonePlanRow {
+  quote_id: string;
+  project_id?: string | null;
+  quote_version?: number | null;
+}
+
+export interface ReconcileMilestoneItemRow {
+  quote_id: string;
+  sequence: number;
+  amount_pence?: number | null;
+  due_on?: string | null;
+}
+
+const quotePence = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+const quoteVersion = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : 1;
+
+/**
+ * BQ-13: build accepted quote schedules for F24 from live quote invoices,
+ * milestone plans and accepted proposal basis rows. Invoices use
+ * `accepted_quote_id` so missing whole-quote or milestone invoices are found.
+ */
+export function mapAcceptedQuoteSchedules(input: {
+  incomes?: ReconcileQuoteIncomeRow[];
+  bases?: ReconcileBasisRow[];
+  plans?: ReconcileMilestonePlanRow[];
+  items?: ReconcileMilestoneItemRow[];
+} = {}): AcceptedQuoteSchedule[] {
+  const plans = new Map<string, ReconcileMilestonePlanRow>();
+  for (const plan of input.plans ?? []) if (plan?.quote_id) plans.set(plan.quote_id, plan);
+  const itemsByQuote = new Map<string, ReconcileMilestoneItemRow[]>();
+  for (const item of input.items ?? []) {
+    if (!item?.quote_id) continue;
+    itemsByQuote.set(item.quote_id, [...(itemsByQuote.get(item.quote_id) ?? []), item]);
+  }
+  for (const [quoteId, items] of itemsByQuote) {
+    itemsByQuote.set(quoteId, [...items].sort((a, b) => a.sequence - b.sequence));
+  }
+  const liveByQuote = new Map<string, ReconcileQuoteIncomeRow[]>();
+  for (const row of input.incomes ?? []) {
+    if (!row?.accepted_quote_id) continue;
+    if (row.kind && row.kind !== 'invoice') continue;
+    if (row.voided_at) continue;
+    liveByQuote.set(row.accepted_quote_id, [...(liveByQuote.get(row.accepted_quote_id) ?? []), row]);
+  }
+  const schedules = new Map<string, AcceptedQuoteSchedule>();
+  for (const [quoteId, rows] of liveByQuote) {
+    const plan = plans.get(quoteId);
+    const items = itemsByQuote.get(quoteId) ?? [];
+    if (plan && items.length) {
+      const milestones = items.map((item) => {
+        const invoice = rows.find((row) => row.accepted_milestone_sequence === item.sequence);
+        return {
+          id: `${quoteId}:${item.sequence}`, sequence: item.sequence,
+          amountPence: quotePence(item.amount_pence), dueOn: item.due_on ?? null,
+          invoiceId: invoice?.id ?? null
+        };
+      });
+      schedules.set(quoteId, {
+        id: quoteId, projectId: plan.project_id ?? rows[0].project_id ?? null,
+        acceptedVersion: quoteVersion(plan.quote_version ?? rows[0].accepted_quote_version),
+        acceptedValuePence: milestones.reduce((sum, item) => sum + item.amountPence, 0), milestones
+      });
+    } else {
+      schedules.set(quoteId, {
+        id: quoteId, projectId: rows[0].project_id ?? null,
+        acceptedVersion: Math.max(...rows.map((row) => quoteVersion(row.accepted_quote_version))),
+        acceptedValuePence: rows.reduce((sum, row) => sum + quotePence(row.amount_pence), 0)
+      });
+    }
+  }
+  for (const [quoteId, plan] of plans) {
+    if (schedules.has(quoteId)) continue;
+    const items = itemsByQuote.get(quoteId) ?? [];
+    if (!items.length) continue;
+    const milestones = items.map((item) => ({
+      id: `${quoteId}:${item.sequence}`, sequence: item.sequence,
+      amountPence: quotePence(item.amount_pence), dueOn: item.due_on ?? null, invoiceId: null
+    }));
+    schedules.set(quoteId, {
+      id: quoteId, projectId: plan.project_id ?? null, acceptedVersion: quoteVersion(plan.quote_version),
+      acceptedValuePence: milestones.reduce((sum, item) => sum + item.amountPence, 0), milestones
+    });
+  }
+  const bestBasis = new Map<string, ReconcileBasisRow>();
+  for (const row of input.bases ?? []) {
+    if (String(row?.state ?? '').toLowerCase() !== 'accepted') continue;
+    const key = row.quote_id ?? `basis:${row.id}`;
+    if (row.quote_id && schedules.has(row.quote_id)) continue;
+    const current = bestBasis.get(key);
+    if (!current || quoteVersion(row.quote_version) > quoteVersion(current.quote_version)) bestBasis.set(key, row);
+  }
+  for (const [key, row] of bestBasis) {
+    if (schedules.has(key)) continue;
+    schedules.set(key, {
+      id: row.quote_id ?? `basis:${row.id}`, projectId: row.project_id ?? null,
+      acceptedVersion: quoteVersion(row.quote_version), acceptedValuePence: quotePence(row.total_pence)
+    });
+  }
+  return [...schedules.values()];
+}
+
 export interface ReconcileMonthContext {
   acceptedQuotes?: AcceptedQuoteSchedule[];
   invoices?: ReconcileInvoice[];

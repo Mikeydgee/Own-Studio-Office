@@ -40,13 +40,17 @@ function FinanceTabs({ active }: { active: string }) {
   </nav>;
 }
 
-export function MarginView({ projects, snapshots, selectedProject, result, today, notice }: {
+export function MarginView({ projects, snapshots, selectedProject, result, feeVat = null, variationCount = 0, today, notice, unavailable = false, incomplete = false }: {
   projects: { id: string; title: string }[];
   snapshots: any[];
   selectedProject?: string;
   result: ReturnType<typeof forecastMargin> | null;
+  feeVat?: { grossPence: number; vatPence: number; netPence: number; bases: string[] } | null;
+  variationCount?: number;
   today: string;
   notice?: string;
+  unavailable?: boolean;
+  incomplete?: boolean;
 }) {
   return <>
     <header className="page-heading">
@@ -55,6 +59,8 @@ export function MarginView({ projects, snapshots, selectedProject, result, today
     </header>
     <FinanceTabs active="margin" />
     <Notice notice={notice} />
+    {unavailable && <p className="notice" role="alert">Margin inputs could not be loaded. Refresh to try again.</p>}
+    {!unavailable && incomplete && <p className="notice" role="status">Some margin inputs may be missing because a record limit was reached.</p>}
     <section className="panel">
       <div className="panel-heading"><div><p className="eyebrow">Worked example</p><h2>£5,000 less £1,800, £1,200 and £450</h2></div></div>
       <p>Revenue £5,000 − confirmed labour £1,800 − remaining effort £1,200 − direct costs £450 = <strong>£1,550</strong> contribution, <strong>31%</strong> margin. An invoice of £300 against a £450 commitment keeps total exposure at £450.</p>
@@ -64,10 +70,10 @@ export function MarginView({ projects, snapshots, selectedProject, result, today
       <div className="project-buttons">
         {projects.map((project) => <Link key={project.id} className="text-link"
           href={`/finance?view=margin&project=${project.id}`}>{project.title}</Link>)}
-        {!projects.length && <p className="muted">No projects are available.</p>}
+        {!projects.length && !unavailable && <p className="muted">No projects are available.</p>}
       </div>
     </section>
-    {selectedProject && result && <section className="panel">
+    {selectedProject && result && !unavailable && <section className="panel">
       <div className="panel-heading">
         <div><p className="eyebrow">Forecast</p><h2>{projects.find((row) => row.id === selectedProject)?.title ?? 'Project'}</h2></div>
         <span className="status" data-status={result.state === 'ok' ? 'done' : result.state === 'alert' ? 'failed' : 'review'}>{result.state}</span>
@@ -80,6 +86,13 @@ export function MarginView({ projects, snapshots, selectedProject, result, today
           <div className="growth-figure"><dt>Downside</dt><dd>{pctLabel(result.downside?.marginBps ?? null)}</dd></div>
         </dl>
         <p className="muted">Confirmed labour {formatPence(result.labourPence)} · remaining effort {formatPence(result.remainingPence)} · direct costs {formatPence(result.otherPence)}</p>
+        {feeVat && (feeVat.grossPence > 0 || feeVat.netPence > 0) && <p className="muted">
+          Accepted fees are net of VAT: {formatPence(feeVat.grossPence)} gross − {formatPence(feeVat.vatPence)} VAT = {formatPence(feeVat.netPence)} net.
+          {' '}Basis: {feeVat.bases.includes('line_trace')
+            ? 'recorded proposal line amounts (20% VAT removed from invoice totals)'
+            : '20% VAT removed from the recorded gross total'}.
+        </p>}
+        {variationCount > 0 && <p className="muted">Confirmed variation impacts included: {variationCount}.</p>}
         {result.missingRefs.length > 0 && <p className="notice" role="alert">Missing inputs: {result.missingRefs.join(', ')}. This is unknown, not a green margin.</p>}
         {result.alert?.active && <p className="notice" role="alert">Margin alert: {result.alert.reason}. Drivers: {(result.alert.costDrivers ?? []).join(', ') || 'see snapshot'}.</p>}
         {result.drivers?.length > 0 && <ul>{result.drivers.map((driver) => <li key={driver.key}>{driver.label}: {formatPence(driver.amountPence)}</li>)}</ul>}
@@ -95,18 +108,20 @@ export function MarginView({ projects, snapshots, selectedProject, result, today
         <strong>{projects.find((project) => project.id === row.project_id)?.title ?? row.project_id}</strong>
         {' · '}{row.as_of?.slice(0, 10)} · {row.state} · contribution {formatPence(row.contribution_pence)} · margin {pctLabel(row.margin_bps)}
         {row.missing_refs?.length ? ` · missing ${row.missing_refs.join(', ')}` : ''}
-      </li>)}</ul> : <p className="muted">No margin snapshots saved yet.</p>}
+      </li>)}</ul> : <p className="muted">{unavailable ? 'Saved snapshots could not be loaded.' : 'No margin snapshots saved yet.'}</p>}
     </section>
   </>;
 }
 
-export function ForecastView({ anchors, schedules, runs, forecasts, today, notice }: {
+export function ForecastView({ anchors, schedules, runs, forecasts, today, notice, unavailable = false, incomplete = false }: {
   anchors: any[];
   schedules: any[];
   runs: any[];
   forecasts: Record<CashScenario, ReturnType<typeof forecastCash>> | null;
   today: string;
   notice?: string;
+  unavailable?: boolean;
+  incomplete?: boolean;
 }) {
   const scenarios: Array<[CashScenario, string]> = [['base', 'Base'], ['delayed_receipt', 'Delayed receipts (+14 days)'], ['pipeline', 'Pipeline']];
   return <>
@@ -116,6 +131,8 @@ export function ForecastView({ anchors, schedules, runs, forecasts, today, notic
     </header>
     <FinanceTabs active="forecast" />
     <Notice notice={notice} />
+    {unavailable && <p className="notice" role="alert">Cash inputs could not be loaded. Refresh to try again.</p>}
+    {!unavailable && incomplete && <p className="notice" role="status">Some cash inputs may be missing because a record limit was reached.</p>}
     <section className="panel">
       <div className="panel-heading"><div><p className="eyebrow">Anchor</p><h2>Reconciled opening cash</h2></div></div>
       <form className="stack" action={saveCashAnchor}>
@@ -128,11 +145,11 @@ export function ForecastView({ anchors, schedules, runs, forecasts, today, notic
       </form>
       {anchors.length > 0 && <p className="muted">Latest anchor: {anchors[0].as_of} · {formatPence(anchors[0].balance_pence)} · reserve {formatPence(anchors[0].reserve_pence)}</p>}
     </section>
-    {forecasts && scenarios.map(([key, label]) => {
+    {forecasts && !unavailable && scenarios.map(([key, label]) => {
       const forecast = forecasts[key];
       return <section className="panel" key={key}>
         <div className="panel-heading">
-          <div><p className="eyebrow">{label}</p><h2>Closing cash {formatPence(forecast.closingPence)}</h2></div>
+          <div><p className="eyebrow">{label}</p><h2>{forecast.state === 'complete' ? `Closing cash ${formatPence(forecast.closingPence)}` : 'Forecast unavailable'}</h2></div>
           <span className="status" data-status={forecast.state === 'complete' ? 'done' : 'review'}>{forecast.state}</span>
         </div>
         {forecast.state !== 'complete' && <p className="notice" role="alert">Forecast is {forecast.state}: {forecast.reason ?? 'ledger unavailable'}.</p>}
@@ -176,11 +193,13 @@ export function ForecastView({ anchors, schedules, runs, forecasts, today, notic
   </>;
 }
 
-export function CollectionsView({ cases, invoices, today, notice }: {
+export function CollectionsView({ cases, invoices, today, notice, unavailable = false }: {
   cases: Array<{ collectionCase: any; invoice: any; steps: any[]; review: ReturnType<typeof reviewDebt> | null }>;
   invoices: any[];
   today: string;
   notice?: string;
+  unavailable?: boolean;
+  incomplete?: boolean;
 }) {
   const openInvoiceIds = new Set(cases.map((row) => row.collectionCase.invoice_id));
   const available = invoices.filter((invoice) => !invoice.voided_at && !openInvoiceIds.has(invoice.id));
@@ -191,6 +210,7 @@ export function CollectionsView({ cases, invoices, today, notice }: {
     </header>
     <FinanceTabs active="collections" />
     <Notice notice={notice} />
+    {unavailable && <p className="notice" role="alert">Collections data could not be loaded. Refresh to try again.</p>}
     <section className="panel">
       <div className="panel-heading"><div><p className="eyebrow">Open a case</p><h2>Choose an invoice</h2></div></div>
       <form className="project-buttons" action={createCollectionCase}>
@@ -200,7 +220,7 @@ export function CollectionsView({ cases, invoices, today, notice }: {
         <button className="button" disabled={!available.length}>Open collection case</button>
       </form>
     </section>
-    {cases.length === 0 && <section className="panel"><p className="muted">No collection cases yet.</p></section>}
+    {cases.length === 0 && <section className="panel"><p className="muted">{unavailable ? 'Collection cases could not be loaded.' : 'No collection cases yet.'}</p></section>}
     {cases.map(({ collectionCase, invoice, steps, review }) => <section className="panel" key={collectionCase.id}>
       <div className="panel-heading">
         <div><p className="eyebrow">{invoice?.reference ?? collectionCase.invoice_id}</p><h2>{invoice?.customer ?? 'Invoice'} · {formatPence(review?.outstandingPence ?? invoice?.amount_pence ?? 0)}</h2></div>
@@ -229,13 +249,15 @@ export function CollectionsView({ cases, invoices, today, notice }: {
   </>;
 }
 
-export function CloseView({ period, cutoff, result, runs, exceptions, notice }: {
+export function CloseView({ period, cutoff, result, runs, exceptions, notice, unavailable = false, incomplete = false }: {
   period: string;
   cutoff: string;
   result: ReturnType<typeof reconcileMonth> | null;
   runs: any[];
   exceptions: any[];
   notice?: string;
+  unavailable?: boolean;
+  incomplete?: boolean;
 }) {
   return <>
     <header className="page-heading">
@@ -244,6 +266,8 @@ export function CloseView({ period, cutoff, result, runs, exceptions, notice }: 
     </header>
     <FinanceTabs active="close" />
     <Notice notice={notice} />
+    {unavailable && <p className="notice" role="alert">Close records could not be fully loaded. Refresh to try again.</p>}
+    {!unavailable && incomplete && <p className="notice" role="status">Some close records may be missing because a record limit was reached.</p>}
     <section className="panel">
       <div className="panel-heading"><div><p className="eyebrow">Run</p><h2>Month-end close</h2></div></div>
       <form className="project-buttons" action={runReconciliation}>
@@ -277,7 +301,7 @@ export function CloseView({ period, cutoff, result, runs, exceptions, notice }: 
     </section>}
     <section className="panel">
       <div className="panel-heading"><div><p className="eyebrow">Saved runs</p><h2>Recent reconciliations</h2></div></div>
-      {runs.length ? <ul>{runs.map((run) => <li key={run.id}>{run.period} · {run.as_of} · {run.state} · {run.source_hash?.slice(0, 12)}</li>)}</ul> : <p className="muted">No reconciliation runs saved yet.</p>}
+      {runs.length ? <ul>{runs.map((run) => <li key={run.id}>{run.period} · {run.as_of} · {run.state} · {run.source_hash?.slice(0, 12)}</li>)}</ul> : <p className="muted">{unavailable ? 'Saved runs could not be loaded.' : 'No reconciliation runs saved yet.'}</p>}
     </section>
     <section className="panel">
       <div className="panel-heading"><div><p className="eyebrow">Exceptions</p><h2>Review and defer</h2></div></div>
@@ -290,7 +314,7 @@ export function CloseView({ period, cutoff, result, runs, exceptions, notice }: 
           <input name="expires_at" type="date" defaultValue={row.expires_at ?? ''} />
           <button className="button secondary">Save</button>
         </form>
-      </li>)}</ul> : <p className="muted">No saved exceptions yet.</p>}
+      </li>)}</ul> : <p className="muted">{unavailable ? 'Saved exceptions could not be loaded.' : 'No saved exceptions yet.'}</p>}
     </section>
   </>;
 }

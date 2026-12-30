@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { ensureTestSession } from './test-session.ts';
@@ -48,6 +49,9 @@ async function install(before?: string) {
   await db.query("insert into studio_members(user_id, role) values ($1,'owner'), ($2,'staff')", [ids.owner, ids.staff]);
   return db;
 }
+
+const sessionFor = (sub: string) =>
+  `4f000000-0000-4000-8000-${createHash('sha256').update(sub).digest('hex').slice(0, 12)}`;
 
 async function assume(db: PGlite, role: 'authenticated' | 'service_role', sub?: string, aal?: string) {
   const sessionId = role === 'authenticated' && sub ? await ensureTestSession(db, sub) : null;

@@ -3,8 +3,9 @@ import { chatColumns, chatMessage, chatNeedsInput, type ChatMessageRow } from '.
 import { authSessionActive } from '../../../lib/access';
 import { outboundConfigured } from '../../../lib/config';
 import { readRobinActionMetadata } from '../../../lib/robin-client-email-change';
+import { countUnreadChatFollowUps, readChatFollowUps } from '../../../lib/chat-followups';
 import { recordSessionTouch } from '../../../lib/session-touch';
-import { sessionClient } from '../../../lib/supabase';
+import { sessionClient, systemClient } from '../../../lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +29,9 @@ export async function GET() {
 
   const recent = [...((rows ?? []) as ChatMessageRow[])].reverse().map(chatMessage);
   const messages = await readRobinActionMetadata(db, recent, { outbound: outboundConfigured() });
-  return NextResponse.json({ messages, needsInput: chatNeedsInput(messages) },
+  const followUpDb = systemClient();
+  const followUps = await readChatFollowUps(followUpDb).catch(() => []);
+  const unreadFollowUps = await countUnreadChatFollowUps(followUpDb, followUps).catch(() => 0);
+  return NextResponse.json({ messages, needsInput: chatNeedsInput(messages), followUps, unreadFollowUps },
     { headers: { 'Cache-Control': 'private, no-store' } });
 }

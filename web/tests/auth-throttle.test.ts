@@ -14,6 +14,11 @@ test('throttle buckets hash the address and action without storing the raw value
   assert.match(one, /^[0-9a-f]{40}$/);
   assert.match(THROTTLE_MESSAGE, /Too many attempts/);
   assert.ok(AUTH_LIMITS.emailRequest.limit <= 10);
+  assert.ok(AUTH_LIMITS.mfaVerify.limit <= 10);
+  assert.ok(AUTH_LIMITS.mfaEnroll.limit <= 10);
+  const mfaOne = throttleBucket('203.0.113.5', 'mfaVerify');
+  assert.notEqual(mfaOne, throttleBucket('203.0.113.5', 'emailVerify'));
+  assert.equal(mfaOne.includes('203.0.113.5'), false);
 });
 
 test('client address reads the first forwarded address then the real address', () => {

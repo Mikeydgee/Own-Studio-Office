@@ -66,7 +66,7 @@ export function isRobinIntakeRequest(text: string) {
 }
 
 function existingContext(text: string) {
-  return /\b(?:this|that|the same|the current|the existing|an existing)\s+(?:existing\s+|current\s+)?(?:project|task|job)\b|\/projects\/[\da-f-]{36}\b|[?&]task=[\da-f-]{36}\b/i.test(text);
+  return /\b(?:this|that|the same|the current|the existing|an existing)\s+(?:existing\s+|current\s+)?(?:project|task|job)\b|\/projects\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|[?&]task=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i.test(text);
 }
 
 const field = (value: unknown, limit: number, multiline = false): string | null | undefined => {

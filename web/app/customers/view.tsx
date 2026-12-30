@@ -947,7 +947,7 @@ export function CustomerView({ profile, today, unavailable, emailNotice, searchP
                 <span>{project.project_type} · {stages[project.current_stage]?.[0] ?? 'In progress'}</span>
                 <small>{project.status === 'paused' ? 'Paused' : 'Active project'}</small>
               </li>)}
-            </ul> : <p className="customer-hint">No open project or lead. The next enquiry can start here.</p>}
+            </ul> : <p className="customer-hint">{unavailable ? 'Open work could not be loaded. Refresh to try again.' : 'No open project or lead. The next enquiry can start here.'}</p>}
           </div>
         </section>
 
@@ -966,7 +966,7 @@ export function CustomerView({ profile, today, unavailable, emailNotice, searchP
                 <span>{followupDueText(item.due_on, today)}</span>
                 <small>{item.detail}</small>
               </li>)}
-            </ul> : <p className="customer-hint">No question or follow-up is waiting. Good work.</p>}
+            </ul> : <p className="customer-hint">{unavailable ? 'Questions and follow-ups could not be loaded. Refresh to try again.' : 'No question or follow-up is waiting. Good work.'}</p>}
           </div>
         </section>
       </aside>

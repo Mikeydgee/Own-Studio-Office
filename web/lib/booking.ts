@@ -24,8 +24,9 @@ export interface BookingService {
   timezone: string;
   location: string;
 }
+export const BOOKING_DURATIONS: Record<BookingKind, number> = { consultation: 30, site_visit: 60 };
 export const BOOKING_SERVICES: BookingService[] = (Object.keys(BOOKING_KINDS) as BookingKind[]).map((kind) => ({
-  kind, name: BOOKING_KINDS[kind], duration_minutes: SLOT_MINUTES,
+  kind, name: BOOKING_KINDS[kind], duration_minutes: BOOKING_DURATIONS[kind],
   timezone: BOOKING_TIMEZONE, location: BOOKING_LOCATION
 }));
 export function bookingService(value: string): BookingService | null {

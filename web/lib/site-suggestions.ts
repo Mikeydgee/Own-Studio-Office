@@ -77,6 +77,48 @@ export const siteChecks = {
     action: 'Set the page language so assistive technology can read the homepage correctly.',
     why: 'Screen readers use the page language to pronounce words correctly and choose the right voice.',
     verify: 'View the page source, check the html element has a lang attribute, and run the site check again.'
+  },
+  seo_noindex: {
+    category: 'SEO',
+    title: 'Allow search engines to index the homepage',
+    action: 'Remove the noindex robots meta tag or X-Robots-Tag header from the public homepage.',
+    why: 'A noindex tag tells search engines to leave the homepage out of search results, so clients cannot find the studio through search.',
+    verify: 'Open the live homepage, view the page source for a noindex robots meta tag, check the response headers for X-Robots-Tag, and run the site check again.'
+  },
+  seo_robots_blocked: {
+    category: 'SEO',
+    title: 'Stop blocking the whole site in robots.txt',
+    action: 'Remove the Disallow: / rule so search engines can crawl the public pages.',
+    why: 'A Disallow: / rule in robots.txt stops search engines from crawling every public page, so the site cannot appear in search results.',
+    verify: 'Open /robots.txt on the live site, confirm there is no Disallow: / rule, and run the site check again.'
+  },
+  seo_robots_sitemap: {
+    category: 'SEO',
+    title: 'Reference the sitemap in robots.txt',
+    action: 'Add an absolute Sitemap: line to robots.txt that points at the public sitemap.',
+    why: 'The Sitemap line tells search engines where to find the full list of public pages, so new pages are discovered sooner.',
+    verify: 'Open /robots.txt on the live site, check for a Sitemap: line with the full sitemap address, and run the site check again.'
+  },
+  seo_sitemap_urls: {
+    category: 'SEO',
+    title: 'Use valid public URLs in the sitemap',
+    action: 'List absolute https URLs on the Own. website in the sitemap, with no query strings.',
+    why: 'Search engines need full public addresses for the pages worth indexing. Relative addresses or tracking parameters can be skipped or split.',
+    verify: 'Open /sitemap.xml on the live site, confirm it lists absolute https Own. addresses with no query strings, and run the site check again.'
+  },
+  seo_service_crawl: {
+    category: 'SEO',
+    title: 'Make a service page easy to crawl',
+    action: 'Link a public service page from the homepage and make sure it loads without a noindex tag.',
+    why: 'Service pages answer what the studio does and where. Search engines reach them by following links from the homepage.',
+    verify: 'Open the homepage, follow a link to a public service page, confirm it loads and has no noindex tag, and run the site check again.'
+  },
+  seo_local_business: {
+    category: 'SEO',
+    title: 'Add LocalBusiness structured data',
+    action: 'Add valid JSON-LD with LocalBusiness or ProfessionalService details for the studio.',
+    why: 'Structured data tells search engines the studio name, services, area and contact details in a format they can show in search results.',
+    verify: 'View the homepage source for a valid LocalBusiness or ProfessionalService JSON-LD block, then run the site check again.'
   }
 } as const;
 

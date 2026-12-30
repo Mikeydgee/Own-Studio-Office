@@ -911,12 +911,13 @@ export interface FinanceViewProps {
   notice?: string;
   unavailable?: boolean;
   linksUnavailable?: boolean;
+  marginUnavailable?: boolean;
 }
 
 export function FinanceView({
   expenses, projects, sourcing, decisions, owner, today, from, to, project, evidence,
   duplicateIds, summary, totals, totalKey, openExpense, peers, panel, add, notFound, notice, unavailable, linksUnavailable,
-  income, incomeFigures, margins, quotes = [], quotesUnavailable, incomeUnavailable
+  income, incomeFigures, margins, quotes = [], quotesUnavailable, incomeUnavailable, marginUnavailable = false
 }: FinanceViewProps) {
   const router = useRouter();
   const filters: FinanceFilters = { from, to, project, evidence };
@@ -1159,6 +1160,9 @@ export function FinanceView({
         </ul>}
     </section>}
 
+    {owner && project && marginUnavailable && <section className="panel" aria-label="Project margin">
+      <p className="notice" role="alert">Project margin could not be loaded because income or paid spend records are unavailable. Refresh to try again.</p>
+    </section>}
     {owner && project && margins.length > 0 && <section className="panel" aria-label="Project margin">
       <div className="panel-heading">
         <div><p className="eyebrow">Project margin</p><h2>{projectNames.get(project) ?? 'Project'}</h2></div>
