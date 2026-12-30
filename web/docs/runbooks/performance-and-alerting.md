@@ -11,7 +11,7 @@ mobile on 4G for browser timings).
 | Surface | Budget | How it is checked |
 | --- | --- | --- |
 | Public `/sign-in`, `/book` document TTFB | p75 ≤ 300 ms, p95 ≤ 500 ms warm | Hosted timing or uptime monitor (owner). |
-| Public page compressed payload (HTML + JS + CSS) | ≤ 200 KB per public page | Build manifest inspection after `npm run build`; automated CI budget test still open. |
+| Public page compressed payload (HTML + JS + CSS) | ≤ 200 KB per public page | Enforced automatically by `npm run postbuild` (`web/scripts/check-bundle-budget.mjs`): public routes ≤ 200 KB and signed-in routes ≤ 400 KB gzip-9 from the built client manifests; also `npm run budget:check`. |
 | Public Core Web Vitals (mid mobile, 4G) | LCP p75 ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1 | First-party web events (below). |
 | Owner/staff page TTFB | p75 ≤ 1.0 s, p95 ≤ 2.0 s; ≤ 2 serial database waves before useful content | Hosted timing (owner); source reviewed locally. |
 | `/book` availability with calendar | p95 TTFB ≤ 500 ms warm; calendar timeout ≤ 2 s | Source: calendar read bounded to 2 s; diary, closures and calendar reads overlap and the form streams in. |

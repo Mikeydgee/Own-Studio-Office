@@ -353,3 +353,25 @@ test('calendar export links are offered only for a confirmed booking', () => {
     id: exportBooking.booking_id, status: 'confirmed', starts_at: 'not-a-time', kind: 'consultation'
   }).links, null);
 });
+
+
+test('booking slots exclude England and Wales bank holidays and owner closures', () => {
+  const londonDay = (iso: string) => new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date(iso));
+  const xmasEve = new Date('2026-12-24T09:00:00Z');
+  const open = bookingSlots(xmasEve, 10);
+  const days = open.map((slot) => londonDay(slot.start));
+  assert.ok(days.length > 0);
+  assert.ok(!days.includes('2026-12-25'), 'Christmas Day is excluded');
+  assert.ok(!days.includes('2026-12-28'), 'Boxing Day substitute is excluded');
+  assert.ok(!days.includes('2026-12-26') && !days.includes('2026-12-27'), 'weekend is excluded');
+  assert.ok(!days.includes('2027-01-01'), 'New Year\'s Day is excluded');
+  const closure = '2026-12-29';
+  const target = open.find((slot) => londonDay(slot.start) === closure);
+  assert.ok(target, 'a normal weekday is open without closures');
+  assert.equal(slotIsAllowed(target!.start, xmasEve), true);
+  assert.equal(slotIsAllowed(target!.start, xmasEve, [closure]), false);
+  const closed = bookingSlots(xmasEve, 10, [closure]);
+  assert.ok(!closed.some((slot) => londonDay(slot.start) === closure), 'owner closure is excluded');
+});

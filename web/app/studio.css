@@ -1346,4 +1346,9 @@ a.feed-blocker:hover{background:var(--blush)}
 @media(max-width:680px){
   .text-link{min-height:44px;padding-block:10px}
   .question-answered-foot .text-link,.copy-text .text-link{font-size:12px}
+  /* Buttons and close controls keep a 44px hit target on phones too. */
+  .followup-snooze>summary,.followup-snooze-options .quiet,.followup-close,
+  .notice-bar-actions .button,.notice-clear,button.quiet{min-height:44px}
+  .notice-clear,button.quiet{padding-block:10px}
+  .followup-close,.notice-clear,.notice-bar-actions .button,button.quiet{min-width:44px}
 }

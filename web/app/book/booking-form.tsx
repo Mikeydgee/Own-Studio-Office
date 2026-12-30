@@ -21,23 +21,24 @@ export function BookingForm({ slots, source }: { slots: BookingSlot[]; source?: 
     </section>;
   }
 
-  return <form action={action} className="stack" data-measure="booking"
+  const typed = state.values;
+  return <form action={action} key={typed ? JSON.stringify(typed) : 'fresh'} className="stack" data-measure="booking"
     onInput={() => { if (!started.current) { started.current = true; trackBookingFormStart('book'); } }}>
     <div className="form-grid">
-      <label>Your name<input name="name" required maxLength={120} autoComplete="name" /></label>
-      <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>
-      <label>Phone (optional)<input name="phone" maxLength={40} autoComplete="tel" /></label>
-      <label>Visit type<select name="kind" defaultValue="consultation">
+      <label>Your name<input name="name" required maxLength={120} autoComplete="name" defaultValue={typed?.name ?? ''} /></label>
+      <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email" defaultValue={typed?.email ?? ''} /></label>
+      <label>Phone (optional)<input name="phone" maxLength={40} autoComplete="tel" defaultValue={typed?.phone ?? ''} /></label>
+      <label>Visit type<select name="kind" defaultValue={typed?.kind === 'site_visit' ? 'site_visit' : 'consultation'}>
         <option value="consultation">Consultation</option>
         <option value="site_visit">Site visit</option>
       </select></label>
     </div>
-    <label>Time<select name="slot" required defaultValue="">
+    <label>Time<select name="slot" required defaultValue={slots.some((slot) => slot.start === typed?.slot) ? typed!.slot : ''}>
       <option value="" disabled>Choose a time</option>
       {slots.map((slot) => <option value={slot.start} key={slot.start}>{slot.label}</option>)}
     </select></label>
-    <label>What would you like to discuss?<textarea name="notes" maxLength={2000} rows={4} placeholder="Tell the studio about the space, the project or the visit." /></label>
-    <label className="checkbox"><input name="consent" type="checkbox" value="yes" required /> I agree to be contacted about this booking.</label>
+    <label>What would you like to discuss?<textarea name="notes" maxLength={2000} rows={4} defaultValue={typed?.notes ?? ''} placeholder="Tell the studio about the space, the project or the visit." /></label>
+    <label className="checkbox"><input name="consent" type="checkbox" value="yes" required defaultChecked={typed?.consent === 'yes'} /> I agree to be contacted about this booking.</label>
     <p className="muted">We use your details only to arrange and confirm this visit. Read the <Link className="text-link" href="/privacy">privacy notice</Link>.</p>
     <input className="sr-only" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
     {source && <>

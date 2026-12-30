@@ -9,7 +9,7 @@ mistake. Never paste secrets, keys or customer records into tickets or chat.
 | --- | --- | --- |
 | Recovery point objective (RPO) | **24 hours** with the Supabase daily backup. Lower only if the owner enables point-in-time recovery (PITR) on the hosted Supabase project. | Hosted backup/PITR settings are owner-only and **not verified here**. |
 | Recovery time objective (RTO) | **4 hours** for a full restore to a working Desk. | No timed hosted drill yet; see the drill record below. |
-| Local migration replay | All migrations apply from scratch in order. | Verified locally on 30 Dec 2026: `npm run db:check` passes (165 migrations, PGlite). |
+| Local migration replay | All migrations apply from scratch in order. | Verified locally on 30 Dec 2026: `npm run db:check` passes (all 169 migrations apply, PGlite). |
 
 ## What holds the data
 
@@ -85,7 +85,7 @@ narrow access; `off` hides the feature for every role.
 
 | Date | Environment | What was exercised | Result | Follow-up |
 | --- | --- | --- | --- | --- |
-| 2026-12-30 | Local (PGlite) | Every migration applies from an empty database in order (`npm run db:check`, 165 migrations). | Pass. | None. |
+| 2026-12-30 | Local (PGlite) | Every migration applies from an empty database in order (`npm run db:check`, 169 migrations). | Pass. | None. |
 | — | Hosted staging/production | Supabase backup or PITR restore to a scratch project, timed against the 4-hour RTO, then sign-in and booking smoke check. | **Not run yet — owner action.** Hosted Supabase access is not available to the audit workspace. | Owner records date, recovery point, duration and result here after the first drill. |
 
 Repeat the hosted drill at least every 6 months and after any change to the

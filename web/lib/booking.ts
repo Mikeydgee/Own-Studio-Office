@@ -40,10 +40,15 @@ export interface BookingInput {
   slot: string;
   notes: string;
 }
+export interface BookingValues {
+  name?: string; email?: string; phone?: string; kind?: string; slot?: string; notes?: string; consent?: string;
+}
+
 export interface BookingState {
   ok?: boolean;
   message?: string;
   when?: string;
+  values?: BookingValues;
 }
 
 export interface ClientBooking {

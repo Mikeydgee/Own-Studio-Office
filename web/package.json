@@ -16,7 +16,9 @@
     "test:integration:context": "node --experimental-strip-types --test tests/integration/studio-context.integration.ts",
     "test:e2e": "playwright test",
     "test:e2e:signed-in": "playwright test --config playwright.signed-in.config.ts",
-    "auth:contract": "node --env-file-if-exists=.env.local scripts/check-auth-contract.mjs"
+    "auth:contract": "node --env-file-if-exists=.env.local scripts/check-auth-contract.mjs",
+    "postbuild": "node scripts/check-bundle-budget.mjs",
+    "budget:check": "node scripts/check-bundle-budget.mjs"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",

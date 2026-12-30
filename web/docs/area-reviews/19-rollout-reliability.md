@@ -47,11 +47,13 @@ F01–F28 remain `off`; these fixes are code and test coverage for rollout readi
   a distinct `rollout` worker error, and order/paginate aftercare while skipping
   any existing cycle (any state).
 - **Release record (BQ-11).** `ops/release-manifest.json` now records hashes for
-  all 165 candidate migrations; `appliedMigrations` (140) and the promoted
-  commit/live/deployment fields are unchanged. `node ops/verify-release.mjs`
-  now reports no `unmanifested_migration` or `migration_hash_mismatch`; the
-  remaining 25 `unapplied_migration` errors require owner-applied migrations or
-  explicit waivers and sign-off before promotion.
+  all 169 candidate migrations (updated after the security, accounts and
+  measurement / session-gate migrations merged); `appliedMigrations` (140) and
+  the promoted commit/live/deployment fields are unchanged.
+  `node ops/verify-release.mjs` reports no `unmanifested_migration` or
+  `migration_hash_mismatch`; the remaining 29 `unapplied_migration` errors
+  require owner-applied migrations or explicit waivers and sign-off before
+  promotion.
 
 ## Migration
 
@@ -70,7 +72,7 @@ persistence, F15 margin feed and idempotency tests in a separate approved change
 ## Checks run
 
 - `npm run typecheck` — pass.
-- `npm run db:check` — pass (all 165 migrations apply from scratch in PGlite).
+- `npm run db:check` — pass (all migrations apply from scratch in PGlite; 169 on the merged branch).
 - `node --experimental-strip-types --test tests/rollout-fixes.test.ts` — 11 pass
   (accepted basis, F15/F24/F27/F28 loaders, F24 period/error persistence, cron
   deadline pass, 30-row pagination, aftercare ordering, injected cron error and

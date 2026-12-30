@@ -92,3 +92,30 @@ test('SP-01: the shared staff gate and owner account RPCs require a live auth se
     await db.close();
   }
 });
+
+test('SP-01R: inline membership policies and approved documents/templates require a live session', async () => {
+  const db = await install();
+  try {
+    await db.exec('reset role');
+    await db.query("insert into studio_tasks(title, detail, lane, agent) values ('Gate task', 'Gate detail', 'Studio', 'michael')");
+    await db.query("insert into studio_documents(title, kind, status) values ('Gate policy', 'policy', 'approved')");
+    await db.query("insert into studio_email_templates(name, use_case, status) values ('Gate template', 'general', 'approved')");
+
+    await assume(db, ids.staff);
+    assert.equal((await db.query("select id from studio_tasks where title = 'Gate task'")).rows.length, 1, 'live session reads tasks');
+    assert.equal((await db.query("select id from studio_documents where title = 'Gate policy'")).rows.length, 1, 'live session reads approved documents');
+    assert.equal((await db.query("select id from studio_email_templates where name = 'Gate template'")).rows.length, 1, 'live session reads approved templates');
+    assert.equal((await db.query('select user_id from studio_members')).rows.length, 1, 'member sees only their own row');
+
+    // Revoke the staff session but keep the unexpired aal2 JWT claims.
+    await db.exec('reset role');
+    await db.query('delete from auth.sessions where user_id = $1', [ids.staff]);
+    await assume(db, ids.staff);
+    assert.deepEqual((await db.query('select id from studio_tasks')).rows, [], 'revoked session cannot read tasks');
+    assert.deepEqual((await db.query('select id from studio_documents')).rows, [], 'revoked session cannot read approved documents');
+    assert.deepEqual((await db.query('select id from studio_email_templates')).rows, [], 'revoked session cannot read approved templates');
+    assert.deepEqual((await db.query('select user_id from studio_members')).rows, [], 'revoked session cannot read member rows');
+  } finally {
+    await db.close();
+  }
+});

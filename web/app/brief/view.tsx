@@ -429,7 +429,7 @@ export function BriefView({ brief, focusStep, notice, emailReady, emailPreview =
       wasOpenRef.current = true;
       const dialog = dialogRef.current;
       if (dialog) {
-        const target = dialog.querySelector<HTMLElement>('[data-modal-close]') ?? dialog;
+        const target = dialog.querySelector<HTMLElement>('#brief-modal-title') ?? dialog.querySelector<HTMLElement>('[data-modal-close]') ?? dialog;
         target.focus({ preventScroll: true });
       }
       return;
@@ -1187,7 +1187,7 @@ export function BriefView({ brief, focusStep, notice, emailReady, emailPreview =
       <div className={styles.backdrop} onClick={closeModal} aria-hidden />
       <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="brief-modal-title" tabIndex={-1} ref={dialogRef}>
         <header className={styles.modalHead}>
-          <div><p className="eyebrow">{modal.eyebrow}</p><h2 id="brief-modal-title">{modal.title}</h2></div>
+          <div><p className="eyebrow">{modal.eyebrow}</p><h2 id="brief-modal-title" tabIndex={-1}>{modal.title}</h2></div>
           <button type="button" className={`quiet ${styles.modalClose}`} onClick={closeModal} aria-label="Close dialog" data-modal-close>
             <X size={18} aria-hidden />
           </button>
