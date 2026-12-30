@@ -1,3 +1,5 @@
+import { englandWalesHolidays } from './uk-bank-holidays.ts';
+
 export const BOOKING_KINDS = {
   consultation: 'Consultation',
   site_visit: 'Site visit'
@@ -89,12 +91,18 @@ function londonInstant(year: number, month: number, day: number, hour: number) {
   return guess;
 }
 
-// Weekday slots at 10:00 and 14:00 London time. A slot needs two hours' notice.
-export function bookingSlots(now = new Date(), days = BOOKING_DAYS): BookingSlot[] {
+// Weekday slots at 10:00 and 14:00 London time, excluding weekends, bank
+// holidays and owner closure dates. A slot needs two hours' notice.
+export function bookingSlots(
+  now = new Date(), days = BOOKING_DAYS, closures: readonly string[] = []
+): BookingSlot[] {
   const today = londonDateParts(now);
+  const closed = closures.length ? new Set(closures) : null;
   const slots: BookingSlot[] = [];
   for (let offset = 0; offset < days; offset += 1) {
     const date = new Date(Date.UTC(today.year, today.month - 1, today.day + offset, 12));
+    const day = date.toISOString().slice(0, 10);
+    if (englandWalesHolidays.has(day) || closed?.has(day)) continue;
     const weekday = date.getUTCDay();
     if (weekday === 0 || weekday === 6) continue;
     for (const hour of SLOT_HOURS) {
@@ -106,9 +114,9 @@ export function bookingSlots(now = new Date(), days = BOOKING_DAYS): BookingSlot
   return slots;
 }
 
-export function slotIsAllowed(slot: string, now = new Date()) {
+export function slotIsAllowed(slot: string, now = new Date(), closures: readonly string[] = []) {
   const at = Date.parse(slot);
-  return Number.isFinite(at) && bookingSlots(now).some((item) => Date.parse(item.start) === at);
+  return Number.isFinite(at) && bookingSlots(now, BOOKING_DAYS, closures).some((item) => Date.parse(item.start) === at);
 }
 
 export function availableBookingSlots(slots: BookingSlot[], booked: string[], busy: BusyWindow[]): BookingSlot[] {
@@ -140,7 +148,7 @@ export function bookingWindow(slots: BookingSlot[]) {
   };
 }
 
-export function bookingProblem(input: BookingInput, now = new Date()): string | null {
+export function bookingProblem(input: BookingInput, now = new Date(), closures: readonly string[] = []): string | null {
   const name = input.name.trim();
   const email = input.email.trim().toLowerCase();
   const phone = input.phone.trim();
@@ -149,7 +157,7 @@ export function bookingProblem(input: BookingInput, now = new Date()): string | 
   if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'Enter a valid email address.';
   if (phone.length > 40) return 'Keep the phone number to 40 characters or fewer.';
   if (!isBookingKind(input.kind)) return 'Choose a consultation or a site visit.';
-  if (!slotIsAllowed(input.slot, now)) return 'Choose one of the available times.';
+  if (!slotIsAllowed(input.slot, now, closures)) return 'Choose one of the available times.';
   if (notes.length > 2000) return 'Keep your note to 2,000 characters or fewer.';
   return null;
 }

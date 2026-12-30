@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import {
-  BOOKING_KINDS, availableBookingSlots, bookingSlots, bookingWindow, clientCancelNotice,
+  BOOKING_DAYS, BOOKING_KINDS, availableBookingSlots, bookingSlots, bookingWindow, clientCancelNotice,
   formatBookingDate, isBookingKind, type ClientBooking
 } from '../../../lib/booking';
+import { loadBookingClosures } from '../../../lib/booking-closures';
 import { verifyBookingToken } from '../../../lib/booking-token';
 import { systemClient } from '../../../lib/supabase';
 import { AuthShell } from '../../shell';
@@ -69,10 +70,12 @@ export default async function BookingManagePage({ params, searchParams }: {
   }
 
   const currentStart = Date.parse(booking.starts_at);
-  const openSlots = bookingSlots(new Date()).filter((slot) => Date.parse(slot.start) !== currentStart);
+  const closures = await loadBookingClosures(db);
+  const openSlots = bookingSlots(new Date(), BOOKING_DAYS, closures.dates)
+    .filter((slot) => Date.parse(slot.start) !== currentStart);
   let available = openSlots;
-  let slotsUnavailable = false;
-  const range = bookingWindow(openSlots);
+  let slotsUnavailable = closures.unavailable;
+  const range = slotsUnavailable ? null : bookingWindow(openSlots);
   if (range) {
     const { data: rows, error: slotError } = await db.from('studio_bookings')
       .select('starts_at').in('status', ['pending', 'confirmed'])

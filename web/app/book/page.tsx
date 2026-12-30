@@ -1,7 +1,9 @@
 import { AuthShell } from '../shell';
 import { workerConfigured } from '../../lib/config';
 import { bookingAvailability } from '../../lib/booking-availability';
-import { bookingSlots } from '../../lib/booking';
+import { BOOKING_DAYS, bookingSlots } from '../../lib/booking';
+import { loadBookingClosures } from '../../lib/booking-closures';
+import { systemClient } from '../../lib/supabase';
 import { BookingForm } from './booking-form';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +17,15 @@ export default async function BookPage() {
     </AuthShell>;
   }
 
-  const availability = await bookingAvailability(bookingSlots(new Date()));
+  const closures = await loadBookingClosures(systemClient());
+  if (closures.unavailable) {
+    return <AuthShell layout="page">
+      <p className="eyebrow">Own. Interior Design</p>
+      <h1>Book a visit<span className="period" aria-hidden="true" /></h1>
+      <p className="prose">The booking diary is not available right now. Please email <a className="text-link" href="mailto:desk@ownsupport.co.uk">desk@ownsupport.co.uk</a>.</p>
+    </AuthShell>;
+  }
+  const availability = await bookingAvailability(bookingSlots(new Date(), BOOKING_DAYS, closures.dates));
   const diaryUnavailable = availability.diary === 'unavailable';
   const calendarWarning = availability.calendar === 'unavailable';
 

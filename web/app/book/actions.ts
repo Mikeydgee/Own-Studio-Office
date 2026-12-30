@@ -6,6 +6,7 @@ import { createBookingEvent } from '../../lib/calendar-booking';
 import {
   BOOKING_KINDS, bookingProblem, formatBookingDate, isBookingKind, type BookingState
 } from '../../lib/booking';
+import { loadBookingClosures } from '../../lib/booking-closures';
 import { systemClient } from '../../lib/supabase';
 
 const value = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
@@ -23,11 +24,14 @@ export async function createBooking(_: BookingState, form: FormData): Promise<Bo
     slot: value(form, 'slot'),
     notes: value(form, 'notes')
   };
-  const problem = bookingProblem(input);
+  const db = systemClient();
+  const closures = await loadBookingClosures(db);
+  if (closures.unavailable) {
+    return { ok: false, message: 'The booking diary could not be read. Please try again in a moment.' };
+  }
+  const problem = bookingProblem(input, new Date(), closures.dates);
   if (problem) return { ok: false, message: problem };
   if (!isBookingKind(input.kind)) return { ok: false, message: 'Choose a consultation or a site visit.' };
-
-  const db = systemClient();
   const startsAt = new Date(input.slot).toISOString();
   const { data: existing } = await db.from('studio_bookings').select('id')
     .eq('starts_at', startsAt).in('status', ['pending', 'confirmed']).maybeSingle();

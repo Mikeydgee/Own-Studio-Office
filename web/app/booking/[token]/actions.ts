@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import {
   bookingEmailBody, bookingEmailSubject, isBookingKind, slotIsAllowed, type ClientBooking
 } from '../../../lib/booking';
+import { loadBookingClosures } from '../../../lib/booking-closures';
 import { verifyBookingToken } from '../../../lib/booking-token';
 import { deleteBookingEvent } from '../../../lib/calendar-booking';
 import { outboundProblem } from '../../../lib/config';
@@ -66,9 +67,10 @@ export async function requestClientReschedule(form: FormData) {
   if (!raw) redirect('/booking/invalid?notice=invalid-token');
   const base = safePath(signed);
   const slot = String(form.get('slot') ?? '').trim();
-  if (!slotIsAllowed(slot)) redirect(`${base}?notice=invalid-slot`);
-
   const db = systemClient();
+  const closures = await loadBookingClosures(db);
+  if (closures.unavailable) redirect(`${base}?notice=failed`);
+  if (!slotIsAllowed(slot, new Date(), closures.dates)) redirect(`${base}?notice=invalid-slot`);
   const { data, error } = await db.rpc('studio_booking_request_reschedule', {
     p_token: raw, p_starts_at: slot
   });

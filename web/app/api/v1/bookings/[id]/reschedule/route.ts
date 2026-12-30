@@ -3,6 +3,7 @@ import {
   bookingApiError, bookingApiJson, bookingApiRescheduleView, bookingApiView, bookingRescheduleError,
   parseRescheduleApiInput
 } from '../../../../../../lib/booking-api-contract';
+import { loadBookingClosures } from '../../../../../../lib/booking-closures';
 import { requestBookingReschedule, type BookingWorkflowRow } from '../../../../../../lib/booking-workflow';
 import { isEnquiryId } from '../../../../../../lib/studio';
 
@@ -28,7 +29,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     } catch {
       return bookingApiError(400, 'invalid_json', 'Send a valid JSON object.');
     }
-    const parsed = parseRescheduleApiInput(value);
+    const closures = await loadBookingClosures(db);
+    if (closures.unavailable) {
+      return bookingApiError(500, 'database_error', 'Availability could not be read.');
+    }
+    const parsed = parseRescheduleApiInput(value, new Date(), closures.dates);
     if (!parsed.ok) {
       return bookingApiError(400, 'invalid_input', parsed.problem.message, parsed.problem.field);
     }
