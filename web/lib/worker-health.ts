@@ -1,5 +1,5 @@
 export type WorkerError = 'reviews' | 'client_mail' | 'owner_mail' | 'webhooks' | 'timeout' | 'storage'
-  | 'site_previews' | 'weekly_brief' | 'followups' | 'enquiry_leads' | 'session_retention' | 'access_digest';
+  | 'site_previews' | 'weekly_brief' | 'followups' | 'enquiry_leads' | 'session_retention' | 'access_digest' | 'rollout';
 
 export interface WorkerRun {
   started_at: string;
@@ -25,7 +25,8 @@ export const workerErrors: Record<WorkerError, string> = {
   followups: 'Automatic follow-ups',
   enquiry_leads: 'Enquiry lead sync',
   session_retention: 'Expired session retention',
-  access_digest: 'Access summary'
+  access_digest: 'Access summary',
+  rollout: 'Rollout background jobs'
 };
 
 export function workerState(latest: WorkerRun | null, lastCompleted: WorkerRun | null, time = Date.now()) {

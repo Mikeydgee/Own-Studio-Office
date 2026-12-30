@@ -33,7 +33,7 @@ function GrowthTabs({ active }: { active: string }) {
   </nav>;
 }
 
-export function ContentView({ projects, selectedProject, preview, packs, variants, rightsVersion, channels, notice, owner }: {
+export function ContentView({ projects, selectedProject, preview, packs, variants, rightsVersion, channels, notice, owner, evidenceComplete, unavailable = [] }: {
   projects: any[];
   selectedProject: any;
   preview: PrepareCampaignResult | null;
@@ -43,6 +43,8 @@ export function ContentView({ projects, selectedProject, preview, packs, variant
   channels: string[];
   notice?: string;
   owner: boolean;
+  evidenceComplete?: boolean;
+  unavailable?: string[];
 }) {
   return <>
     <header className="page-heading">
@@ -73,6 +75,9 @@ export function ContentView({ projects, selectedProject, preview, packs, variant
         </div>
         <button className="button" disabled={!selectedProject}>Prepare content pack</button>
       </form>
+      {evidenceComplete === false && <p className="notice" role="alert">
+        Project evidence could not be read ({unavailable.join(', ') || 'unknown source'}). The marketing pack preview is withheld so no unapproved or invented claim can be prepared.
+      </p>}
       {preview && !preview.ok && <p className="notice" role="alert">Pack blocked: {preview.error ?? 'invalid input'}.</p>}
       {preview?.ok && <>
         <p className="muted">Version {preview.version} · {preview.variants.length} variants · {preview.blocked ? 'blocked issues present' : 'ready for review'}</p>

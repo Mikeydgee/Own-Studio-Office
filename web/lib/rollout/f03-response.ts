@@ -119,6 +119,8 @@ export interface ResponseContext {
   linkedFollowupId?: string | null;
   routineRemindersDue?: number;
   dryRun?: boolean;
+  /** Recompute state/notifications with the clock even without a manual field change. */
+  reevaluate?: boolean;
 }
 
 export interface ResponseResult {
@@ -205,7 +207,7 @@ export function upsertResponse(
 
   const events: ResponseEvent[] = [];
   const hasUpdate = Boolean(context.deliveryFailed || context.acknowledged || context.firstResponse || context.call
-    || context.excludedReason || context.snoozeUntil);
+    || context.excludedReason || context.snoozeUntil || context.reevaluate);
   const duplicate = Boolean(existing);
   if (existing && !hasUpdate) {
     // A different receipt for the same enquiry is a duplicate intake. Preserve

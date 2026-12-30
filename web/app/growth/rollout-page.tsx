@@ -46,7 +46,8 @@ export async function GrowthRolloutPage({ view, params }: {
       <ContentView projects={data.projects} selectedProject={data.selectedProject}
         preview={data.preview} packs={data.packs} variants={data.variants}
         rightsVersion={data.rightsVersion} channels={data.channels}
-        notice={params.notice} owner={member.owner} />
+        notice={params.notice} owner={member.owner}
+        evidenceComplete={data.evidenceComplete} unavailable={data.unavailable} />
     </Shell>;
   }
   const month = /^\d{4}-\d{2}$/.test(params.month ?? '') ? params.month! : today.slice(0, 7);

@@ -20,6 +20,8 @@ Branch: `improvement/studio-desk-areas` (one improvement branch, one worktree an
 | 11 | Procurement | `/sourcing` and the public share link | [11-procurement.md](11-procurement.md) | `improvement/11-procurement` | `20261229120000_sourcing_order_decision_guard.sql` |
 
 Each note records the audit findings, the changes and new ideas, shared-file edits, the exact checks run, what could not be checked, and the `web/README.md` wording now applied.
+Later notes from the 30 December 2026 follow-up work: [12-growth.md](12-growth.md), [13-customers.md](13-customers.md), [14-knowledge.md](14-knowledge.md), [15-templates.md](15-templates.md), [16-own-site.md](16-own-site.md), [17-integrations.md](17-integrations.md), [18-accounts.md](18-accounts.md) and [19-rollout-reliability.md](19-rollout-reliability.md).
+
 
 ## Shared code and merge notes
 
