@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { workflowTemplate } from '../../../lib/project-workflow';
 import { workerConfigured } from '../../../lib/config';
 import {
-  canClientSign, isPortalToken, paymentLabel, portalDocumentPath, portalImagePath,
-  portalNoticeIsError, portalNotices, safePortal, type ClientPortalData
+  canClientSign, isPortalToken, portalDocumentPath, portalImagePath,
+  portalNoticeIsError, portalNotices, portalOutcome, portalPaymentLabel, safePortal, type ClientPortalData
 } from '../../../lib/client-portal';
 import { systemClient } from '../../../lib/supabase';
 import { AuthShell } from '../../auth-shell';
@@ -29,6 +30,17 @@ const quoteLabels: Record<string, string> = {
   attention: 'Needs studio attention'
 };
 
+function PortalUnavailable() {
+  return <AuthShell layout="page">
+    <div className="portal-page">
+      <p className="eyebrow">Own. Interior Design · Project update</p>
+      <h1>This page is temporarily unavailable<span className="period" aria-hidden="true" /></h1>
+      <p className="prose">We could not load your project update just now. Your link is still valid. Try again in a moment, or email <a className="text-link" href="mailto:desk@ownsupport.co.uk">desk@ownsupport.co.uk</a> if it keeps happening.</p>
+      <Link className="button secondary" href="?retry=1">Try again</Link>
+    </div>
+  </AuthShell>;
+}
+
 export default async function ClientStatus({ params, searchParams }: {
   params: Promise<{ token: string }>;
   searchParams: Promise<{ notice?: string }>;
@@ -38,7 +50,9 @@ export default async function ClientStatus({ params, searchParams }: {
   const hash = createHash('sha256').update(token).digest('hex');
   const { data, error } = await systemClient().rpc('studio_client_portal', { link_hash: hash })
     .maybeSingle<{ portal: unknown }>();
-  if (error || !data) notFound();
+  const outcome = portalOutcome({ data, error });
+  if (outcome === 'unavailable') return <PortalUnavailable />;
+  if (outcome !== 'ok' || !data) notFound();
   const portal: ClientPortalData | null = safePortal(data.portal);
   if (!portal) notFound();
 
@@ -141,7 +155,7 @@ export default async function ClientStatus({ params, searchParams }: {
           <div><dt>Quote</dt><dd>{portal.quote
             ? `Version ${portal.quote.version} · ${quoteLabels[portal.quote.status] ?? portal.quote.status}`
             : 'No quote is on file for this project.'}</dd></div>
-          <div><dt>Payment</dt><dd>{paymentLabel(portal.project.payment_status)}</dd></div>
+          <div><dt>Payment</dt><dd>{portalPaymentLabel(portal.project.payment_status)}</dd></div>
         </dl>
       </section>
 

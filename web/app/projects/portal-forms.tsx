@@ -42,12 +42,12 @@ const PANELS = ['portal-update', 'portal-payment', 'portal-enquiry'] as const;
 
 const notices: Record<string, string> = {
   update: 'Client update saved. Visible updates appear on the project link straight away.',
-  payment: 'Payment status saved.',
+  payment: 'Internal payment note saved.',
   enquiry: 'Quote enquiry linked.',
   visibility: 'Client visibility saved.',
   invalid: 'Check the update, image link or fields and try again.',
   failed: 'The change could not be saved. Refresh and try again.',
-  owner: 'The studio owner sets the payment status.'
+  owner: 'Only the studio owner can change the internal payment note.'
 };
 
 const dateText = new Intl.DateTimeFormat('en-GB', {
@@ -74,15 +74,15 @@ function UpdateForm({ project, onCancel }: { project: string; onCancel: () => vo
 function PaymentForm({ project, current, onCancel }: { project: string; current: string; onCancel: () => void }) {
   const [state, action, pending] = useActionState(setProjectPayment, {} as PaymentState);
   return <form action={action} className="stack">
-    <p className="prose">This is a manual status for the client page. No payment provider is connected, and costs are never shown.</p>
+    <p className="prose">This internal note stays on the studio record only. The payment line clients see is worked out from Finance invoices, not from this note. Costs are never shown to clients.</p>
     <input type="hidden" name="project" value={project} />
-    <label>Payment<select name="payment_status" defaultValue={state.values?.payment_status ?? current} autoFocus>
+    <label>Internal note<select name="payment_status" defaultValue={state.values?.payment_status ?? current} autoFocus>
       {paymentStatuses.map((status) => <option key={status} value={status}>{paymentLabels[status]}</option>)}
     </select></label>
     <p className="muted"><Lock size={13} aria-hidden /> Owner only.</p>
     {state.error && <p className="notice" role="alert">{state.error}</p>}
     <div className={styles.formActions}>
-      <button className="button" disabled={pending}>{pending ? 'Saving…' : 'Save payment status'}</button>
+      <button className="button" disabled={pending}>{pending ? 'Saving…' : 'Save internal note'}</button>
       <button type="button" className="button secondary" onClick={onCancel} disabled={pending}>Cancel</button>
     </div>
   </form>;
@@ -111,15 +111,15 @@ export function ClientPortalPanel({ project, updates, decisions, decisionsUnavai
     <section className="panel" id="client-portal" aria-labelledby="client-portal-title">
       <div className="panel-heading">
         <div><p className="eyebrow">Client view</p><h2 id="client-portal-title">Project portal</h2></div>
-        <span className="status">{paymentLabels[project.payment_status]}</span>
+        <span className="status">{clientPreview.payment}</span>
       </div>
       {notice && notices[notice] && <p className={`notice ${styles.inlineNotice}`} role={notice === 'invalid' || notice === 'failed' || notice === 'owner' ? 'alert' : 'status'}>{notices[notice]}</p>}
       <div className={`project-card-body ${styles.stack}`}>
-        <p className="muted">The client link shows visible updates and client-visible decisions, the latest quote status, payment status and sign-off. It never shows costs, internal notes or supplier data.</p>
+        <p className="muted">The client link shows visible updates and client-visible decisions, the latest quote status, the payment line from Finance invoices and sign-off. It never shows costs, internal notes or supplier data.</p>
         <dl className={styles.summaryTiles}>
           <div><dt>Visible updates</dt><dd>{updates === null ? 'Unavailable' : `${visibleUpdates} of ${updates.length}`}</dd></div>
           <div><dt>Decisions shown</dt><dd>{decisionsUnavailable ? 'Unavailable' : `${shownDecisions} of ${decisions.length} open`}</dd></div>
-          <div><dt>Payment</dt><dd>{paymentLabels[project.payment_status]}</dd></div>
+          <div><dt>Payment</dt><dd>{clientPreview.payment}</dd></div>
         </dl>
         <div className={styles.cardActions}>
           <button type="button" className="button" onClick={() => openPanel('portal-update', { hash: 'client-portal' })}>
@@ -129,10 +129,10 @@ export function ClientPortalPanel({ project, updates, decisions, decisionsUnavai
             <FilePlus2 size={15} aria-hidden /> Link quote enquiry
           </button>
           {owner && <button type="button" className="button secondary" onClick={() => openPanel('portal-payment', { hash: 'client-portal' })}>
-            <ReceiptText size={15} aria-hidden /> Set payment status
+            <ReceiptText size={15} aria-hidden /> Internal payment note
           </button>}
         </div>
-        {!owner && <p className="muted"><Lock size={13} aria-hidden /> Only the studio owner sets the payment status.</p>}
+        {!owner && <p className="muted"><Lock size={13} aria-hidden /> Only the studio owner can change the internal payment note. The client payment line comes from Finance invoices.</p>}
 
         <div>
           <h3>Updates</h3>
@@ -199,9 +199,9 @@ export function ClientPortalPanel({ project, updates, decisions, decisionsUnavai
       meta={<span>Updates are visible to the client by default. You can hide one afterwards.</span>} onClose={close}>
       <UpdateForm project={project.id} onCancel={close} />
     </ProjectDialog>}
-    {open?.panel === 'portal-payment' && <ProjectDialog titleId="portal-dialog-title" eyebrow="Owner only" title="Set the client payment status" onClose={close}>
+    {open?.panel === 'portal-payment' && <ProjectDialog titleId="portal-dialog-title" eyebrow="Owner only" title="Internal payment note" onClose={close}>
       {owner ? <PaymentForm project={project.id} current={project.payment_status} onCancel={close} />
-        : <p className="notice" role="alert">Only the studio owner sets the payment status.</p>}
+        : <p className="notice" role="alert">Only the studio owner can change the internal payment note.</p>}
     </ProjectDialog>}
     {open?.panel === 'portal-enquiry' && <ProjectDialog titleId="portal-dialog-title" eyebrow="Project portal" title="Link the quote enquiry"
       meta={<span>The linked enquiry supplies the latest quote version and status. The client never sees the quote amount.</span>} onClose={close}>

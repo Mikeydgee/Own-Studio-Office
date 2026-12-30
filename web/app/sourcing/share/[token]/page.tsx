@@ -25,6 +25,17 @@ const notices: Record<string, string> = {
   unavailable: 'That choice could not be saved. The terms may have changed, the item may already be decided or the link may have expired. Review the current details before trying again.'
 };
 
+function BoardUnavailable() {
+  return <AuthShell layout="page">
+    <div className={styles.publicHead}>
+      <p className="eyebrow">Sourcing board</p>
+      <h1>This board is temporarily unavailable</h1>
+      <p className="prose">We could not load your sourcing board just now. Your link is still valid. Try again in a moment, or email <a className="text-link" href="mailto:desk@ownsupport.co.uk">desk@ownsupport.co.uk</a> if it keeps happening.</p>
+      <a className="button secondary" href="?retry=1">Try again</a>
+    </div>
+  </AuthShell>;
+}
+
 export default async function SourcingShare({ params, searchParams }: {
   params: Promise<{ token: string }>;
   searchParams: Promise<{ notice?: string }>;
@@ -35,7 +46,8 @@ export default async function SourcingShare({ params, searchParams }: {
   const { data, error } = await systemClient().rpc('studio_sourcing_board', {
     link_hash: createHash('sha256').update(token).digest('hex')
   }).maybeSingle<Board>();
-  if (error || !data) notFound();
+  if (error) return <BoardUnavailable />;
+  if (!data) notFound();
 
   const items = data.items ?? [];
   const rooms = [...new Set(items.map((item) => item.room))];

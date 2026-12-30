@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useFormStatus } from 'react-dom';
 import {
   accountNotices, accountPermissions, accountRoleLabel, accountsHref, accessEmailCopy,
   clientAccessState, clientAccessStateLabels, detectAccountAnomalies, formatLondonDate,
@@ -42,7 +43,22 @@ export interface AccountLinkRow {
   next_step: string;
   expires_at: string;
   active: boolean;
-  preview: ClientLinkPreview;
+  preview: ClientLinkPreview | null;
+  previewTruncated?: boolean;
+}
+
+export interface MemberSecurityDetail {
+  accountId: string;
+  sessions: MemberSessionSummary[] | null;
+  passkeyCount: number | null;
+  unavailable: boolean;
+}
+
+export interface AccountsTruncation {
+  links: boolean;
+  events: boolean;
+  failures: boolean;
+  sessions: boolean;
 }
 
 export interface AccountsViewProps {
@@ -64,21 +80,32 @@ export interface AccountsViewProps {
   viewers: Record<string, ClientViewerPreview | null> | null;
   events: OwnerSecurityEventRow[] | null;
   failures: AccessFailureRow[] | null;
-  memberSessions: Record<string, MemberSessionSummary[]> | null;
-  passkeys: Record<string, number | null> | null;
+  sessionsByEmail: Record<string, MemberSessionSummary[]> | null;
+  memberDetail: MemberSecurityDetail | null;
+  emailRequestId: string | null;
+  truncation: AccountsTruncation;
   emailByHash: Record<string, string>;
   emailHashByName: Record<string, string>;
+}
+
+function SubmitButton({ children, className = 'button', pendingLabel = 'Working…' }: {
+  children: ReactNode; className?: string; pendingLabel?: string;
+}) {
+  const { pending } = useFormStatus();
+  return <button className={className} type="submit" disabled={pending}>{pending ? pendingLabel : children}</button>;
 }
 
 function Dialog({ title, eyebrow, onClose, children }: {
   title: string; eyebrow?: string; onClose: () => void; children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement | null>(null);
+  const heading = useRef<HTMLHeadingElement | null>(null);
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!node.open) node.showModal();
+    heading.current?.focus();
     return () => {
       if (node.open) node.close();
       previous?.focus?.();
@@ -94,7 +121,7 @@ function Dialog({ title, eyebrow, onClose, children }: {
     <header className={styles.dialogHead}>
       <div>
         {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-        <h2>{title}</h2>
+        <h2 ref={heading} tabIndex={-1}>{title}</h2>
       </div>
       <button type="button" className="button secondary" onClick={onClose}>Close</button>
     </header>
@@ -102,9 +129,9 @@ function Dialog({ title, eyebrow, onClose, children }: {
   </dialog>;
 }
 
-function EmailComposer({ email, role, client, project, kind, resend, outboundReady, onClose }: {
+function EmailComposer({ email, role, client, project, kind, resend, outboundReady, requestId, onClose }: {
   email: string; role: string; client?: boolean; project?: string | null;
-  kind: 'access' | 'urgent'; resend?: boolean; outboundReady: boolean; onClose: () => void;
+  kind: 'access' | 'urgent'; resend?: boolean; outboundReady: boolean; requestId: string; onClose: () => void;
 }) {
   const defaults = client
     ? accessEmailCopy({ email, client: true })
@@ -115,6 +142,7 @@ function EmailComposer({ email, role, client, project, kind, resend, outboundRea
   const [body, setBody] = useState(defaults.body);
   const action = client ? sendClientAccessEmail : kind === 'urgent' ? sendUrgentAlert : sendAccountEmail;
   return <form action={action} className={styles.form}>
+    <input type="hidden" name="request" value={requestId} />
     {project && <input type="hidden" name="project" value={project} />}
     <p className={styles.metaLine}><strong>To:</strong> {email}</p>
     <label>Subject
@@ -131,7 +159,7 @@ function EmailComposer({ email, role, client, project, kind, resend, outboundRea
     {!outboundReady && <p className="notice">Outbound email is not configured. The email is still queued and will wait until sending is configured.</p>}
     <p className={styles.hint}>Queueing creates one review task and one approved email row with your approval. Nothing is sent directly. The worker sends the exact message shown above.</p>
     <div className={styles.actions}>
-      <button className="button" type="submit">Queue email</button>
+      <SubmitButton pendingLabel="Queueing…">Queue email</SubmitButton>
       <button className="button secondary" type="button" onClick={onClose}>Cancel</button>
     </div>
   </form>;
@@ -141,7 +169,8 @@ export function AccountsView(props: AccountsViewProps) {
   const {
     owner, currentUserId, notice, unavailable, panel, accountId, projectId, outboundReady,
     minDate, defaultExpiry, directory, accounts, clientAccess, clientProjects, clientLinks,
-    viewers, events, failures, memberSessions, passkeys, emailByHash, emailHashByName
+    viewers, events, failures, sessionsByEmail, memberDetail, emailRequestId, truncation,
+    emailByHash, emailHashByName
   } = props;
   const router = useRouter();
   const [query, setQuery] = useState('');
@@ -150,7 +179,9 @@ export function AccountsView(props: AccountsViewProps) {
   const unavailableLabels: Record<string, string> = {
     directory: 'member directory', accounts: 'member accounts', 'client-access': 'client access',
     'client-projects': 'projects', 'security-events': 'account activity', failures: 'failed access attempts',
-    'client-links': 'client links', 'client-link-previews': 'client link previews', 'member-details': 'sessions and passkeys'
+    'client-links': 'client links', 'client-link-previews': 'client link previews',
+    'member-details': 'sessions and passkeys', 'member-sessions': 'session locations',
+    'client-viewer-preview': 'client view preview'
   };
 
   const failureData = useMemo(() => {
@@ -162,19 +193,14 @@ export function AccountsView(props: AccountsViewProps) {
   }, [failures, emailByHash]);
 
   const anomalies = useMemo(() => {
-    if (!owner || !accounts || !failures || !events || !memberSessions || unavailable.includes('member-details')) return null;
-    const sessionsByEmail: Record<string, MemberSessionSummary[]> = {};
-    for (const account of accounts) {
-      const sessions = memberSessions[account.user_id];
-      if (sessions) sessionsByEmail[account.email] = sessions;
-    }
+    if (!owner || !accounts || !failures || !events || !sessionsByEmail || unavailable.includes('member-sessions')) return null;
     return detectAccountAnomalies({
       members: accounts.map((account) => ({
         email: account.email, enabled: account.enabled, parked_at: account.parked_at, hash: emailHashByName[account.email]
       })),
       failures, events, sessionsByEmail
     });
-  }, [owner, accounts, failures, events, memberSessions, unavailable, emailHashByName]);
+  }, [owner, accounts, failures, events, sessionsByEmail, unavailable, emailHashByName]);
 
   const q = query.trim().toLowerCase();
   const memberList = accounts ?? directory;
@@ -204,7 +230,7 @@ export function AccountsView(props: AccountsViewProps) {
   const now = Date.now();
   const failuresSevenDays = failures === null ? null
     : failures.filter((row) => Date.parse(row.created_at) >= now - 7 * 86_400_000).length;
-  const securityUnavailable = ['accounts', 'security-events', 'failures', 'member-details'].filter((name) => unavailable.includes(name));
+  const securityUnavailable = ['accounts', 'security-events', 'failures', 'member-sessions'].filter((name) => unavailable.includes(name));
 
   const selectedAccount = accountId ? accounts?.find((row) => row.user_id === accountId) ?? null : null;
   const selectedDirectory = accountId ? directory.find((row) => row.user_id === accountId) ?? null : null;
@@ -212,6 +238,7 @@ export function AccountsView(props: AccountsViewProps) {
   const selectedClient = accountId && clientAccess
     ? clientAccess.find((row) => row.user_id === accountId && (!projectId || row.project_id === projectId)) ?? null : null;
   const selectedLink = projectId && clientLinks ? clientLinks.find((row) => row.project_id === projectId) ?? null : null;
+  const selectedLinkPreview = selectedLink?.preview ?? null;
   const selectedViewer = projectId && viewers ? viewers[projectId] ?? null : null;
   const publishedProjects = (clientProjects ?? []).filter((project) => project.published);
 
@@ -278,7 +305,6 @@ export function AccountsView(props: AccountsViewProps) {
           const detail = accounts?.find((row) => row.user_id === account.user_id) ?? null;
           const failure = failureData?.byEmail.get(account.email.toLowerCase());
           const memberAnomalies = anomalies?.filter((item) => item.email.toLowerCase() === account.email.toLowerCase()) ?? [];
-          const passkeyCount = passkeys?.[account.user_id];
           const isSelf = account.user_id === currentUserId;
           return <article className={styles.card} id={`account-${account.user_id}`} key={account.user_id}>
             <div className={styles.cardHead}>
@@ -300,12 +326,14 @@ export function AccountsView(props: AccountsViewProps) {
             {owner && detail && <dl className={styles.facts}>
               <div><dt>Last sign-in</dt><dd>{detail.last_sign_in_at ? formatLondonDateTime(detail.last_sign_in_at) : 'Never recorded'}</dd></div>
               <div><dt>Active sessions</dt><dd>{detail.session_count}{detail.last_active_at ? ` · last active ${formatLondonDateTime(detail.last_active_at)}` : ''}</dd></div>
-              <div><dt>Passkeys</dt><dd>{passkeyCount === null || passkeyCount === undefined ? 'Unavailable' : passkeyCount}</dd></div>
               <div><dt>Project access</dt><dd>All {detail.project_count} studio {detail.project_count === 1 ? 'project' : 'projects'}</dd></div>
               <div><dt>Failed attempts (14 days)</dt><dd>{failureData === null ? 'Unavailable' : failure ? `${failure.total} · last ${formatLondonDateTime(failure.lastAt)}` : 'None recorded'}</dd></div>
               <div><dt>Client project grants</dt><dd>{detail.client_access_count}</dd></div>
             </dl>}
             {owner && detail && <div className={styles.actions}>
+              <Link className="button secondary" href={accountsHref({ panel: 'account-security', account: detail.user_id })} scroll={false}>
+                Sessions &amp; passkeys
+              </Link>
               <Link className="button" href={accountsHref({ panel: 'email', account: detail.user_id })} scroll={false}>
                 {detail.last_sign_in_at ? 'Resend access email' : 'Send access email'}
               </Link>
@@ -315,14 +343,14 @@ export function AccountsView(props: AccountsViewProps) {
                 <form action={endMemberSessions} className={styles.confirmForm}>
                   <input type="hidden" name="account" value={detail.user_id} />
                   <span>End every session for {detail.email || 'this account'} now?</span>
-                  <button className="button" type="submit">End sessions</button>
+                  <SubmitButton pendingLabel="Ending…">End sessions</SubmitButton>
                 </form>
               </details>}
               {detail.enabled
                 ? !isSelf && <Link className="button secondary" href={accountsHref({ panel: 'park', account: detail.user_id })} scroll={false}>Park account</Link>
                 : <form action={unparkAccount}>
                   <input type="hidden" name="account" value={detail.user_id} />
-                  <button className="button secondary" type="submit">Restore account</button>
+                  <SubmitButton className="button secondary" pendingLabel="Restoring…">Restore account</SubmitButton>
                 </form>}
               {!isSelf && <Link className={`button secondary ${styles.dangerButton}`} href={accountsHref({ panel: 'delete', account: detail.user_id })} scroll={false}>Delete access</Link>}
             </div>}
@@ -390,6 +418,7 @@ export function AccountsView(props: AccountsViewProps) {
         {clientLinks === null && <p role="alert" className="notice">Client links or their previews could not be loaded. Refresh to try again.</p>}
         {clientLinks !== null && clientLinks.length === 0 && <p className="empty">No client links exist yet. Open a project to create one.</p>}
         {clientLinks !== null && clientLinks.length > 0 && visibleLinks.length === 0 && <p className="empty">No client link matches “{query}”.</p>}
+        {truncation.links && <p className={styles.hint}>Showing the first {clientLinks?.length ?? 0} client links. More records exist; open Projects to see older links.</p>}
         {visibleLinks.length > 0 && <ul className={styles.rowList}>
           {visibleLinks.map((link) => <li className={styles.clientRow} key={link.project_id}>
             <div className={styles.rowMain}>
@@ -419,6 +448,7 @@ export function AccountsView(props: AccountsViewProps) {
         {securityUnavailable.length > 0 && <p role="alert" className="notice">
           Some security data could not be loaded ({securityUnavailable.map((name) => unavailableLabels[name] ?? name).join(', ')}), so this section cannot show an all-clear.
         </p>}
+        {truncation.sessions && <p className={styles.hint}>Session locations come from the most recent 500 sessions. More session records exist.</p>}
         {securityUnavailable.length === 0 && anomalies && <>
           <h3>Anomalies in the last 14 days</h3>
           {anomalies.length === 0
@@ -441,6 +471,7 @@ export function AccountsView(props: AccountsViewProps) {
         {failures === null && <p role="alert" className="notice">Failed attempts are unavailable.</p>}
         {failureData && failureData.list.length === 0 && <p className="empty">No failed access attempts are recorded in the last 14 days.</p>}
         {failureData && failureData.list.length > 0 && visibleFailureList.length === 0 && <p className="empty">No failed attempt matches “{query}”.</p>}
+        {truncation.failures && <p className={styles.hint}>Showing the most recent 4,000 failed attempts in this window. More records exist.</p>}
         {visibleFailureList.length > 0 && <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead><tr><th>Account</th><th>Attempts</th><th>Kinds</th><th>Latest</th></tr></thead>
@@ -458,6 +489,8 @@ export function AccountsView(props: AccountsViewProps) {
         <h3>Recent account activity</h3>
         {events === null && <p role="alert" className="notice">Account activity is unavailable.</p>}
         {events !== null && visibleEvents.length === 0 && <p className="empty">{events.length === 0 ? 'No account security events are recorded yet.' : `No account activity matches “${query}”.`}</p>}
+        {visibleEvents.length > 30 && <p className={styles.hint}>Showing the latest 30 of {visibleEvents.length} events loaded.{truncation.events ? ' More records exist.' : ''}</p>}
+        {visibleEvents.length > 0 && visibleEvents.length <= 30 && truncation.events && <p className={styles.hint}>Showing the latest {visibleEvents.length} events. More records exist.</p>}
         {visibleEvents.length > 0 && <ul className={styles.activityList}>
           {visibleEvents.slice(0, 30).map((event) => <li className={styles.activityRow} key={event.id}>
             <strong>{describeSecurityEvent({ event: event.event, detail: event.detail ?? {} })}</strong>
@@ -481,7 +514,7 @@ export function AccountsView(props: AccountsViewProps) {
         </label>
         <p className={styles.hint}>Adding a member creates a confirmed sign-in identity without sending any email. The new member can request an email code at the sign-in page, or you can queue an access email from their card.</p>
         <div className={styles.actions}>
-          <button className="button" type="submit">Add member</button>
+          <SubmitButton pendingLabel="Adding…">Add member</SubmitButton>
           <button className="button secondary" type="button" onClick={closePanel}>Cancel</button>
         </div>
       </form>
@@ -498,29 +531,62 @@ export function AccountsView(props: AccountsViewProps) {
     </Dialog>}
 
     {dialogOpen && panel === 'email' && owner && selectedAccount && <Dialog title={selectedAccount.last_sign_in_at ? 'Resend access email' : 'Send access email'} eyebrow="Exact approval" onClose={closePanel}>
-      <EmailComposer email={selectedAccount.email} role={selectedAccount.role} kind="access"
-        resend={Boolean(selectedAccount.last_sign_in_at)} outboundReady={outboundReady} onClose={closePanel} />
+      {emailRequestId
+        ? <EmailComposer email={selectedAccount.email} role={selectedAccount.role} kind="access" requestId={emailRequestId}
+            resend={Boolean(selectedAccount.last_sign_in_at)} outboundReady={outboundReady} onClose={closePanel} />
+        : <p role="alert" className="notice">The email form could not be prepared. Close this dialog and open it again.</p>}
     </Dialog>}
 
     {dialogOpen && panel === 'alert' && owner && selectedAccount && <Dialog title="Send urgent alert" eyebrow="Exact approval" onClose={closePanel}>
-      <EmailComposer email={selectedAccount.email} role={selectedAccount.role} kind="urgent"
-        outboundReady={outboundReady} onClose={closePanel} />
+      {emailRequestId
+        ? <EmailComposer email={selectedAccount.email} role={selectedAccount.role} kind="urgent" requestId={emailRequestId}
+            outboundReady={outboundReady} onClose={closePanel} />
+        : <p role="alert" className="notice">The email form could not be prepared. Close this dialog and open it again.</p>}
     </Dialog>}
 
     {dialogOpen && panel === 'client-email' && owner && selectedClient && <Dialog title="Queue client access email" eyebrow="Exact approval" onClose={closePanel}>
-      <EmailComposer email={selectedClient.email} role="client" client project={selectedClient.project_id}
-        kind="access" outboundReady={outboundReady} onClose={closePanel} />
+      {emailRequestId
+        ? <EmailComposer email={selectedClient.email} role="client" client project={selectedClient.project_id}
+            kind="access" requestId={emailRequestId} outboundReady={outboundReady} onClose={closePanel} />
+        : <p role="alert" className="notice">The email form could not be prepared. Close this dialog and open it again.</p>}
     </Dialog>}
+
+    {dialogOpen && panel === 'account-security' && owner && selectedAccount && memberDetail && memberDetail.accountId === selectedAccount.user_id
+      && <Dialog title={`Sessions and passkeys — ${selectedAccount.email || 'account'}`} eyebrow="Account security" onClose={closePanel}>
+        <dl className={styles.facts}>
+          <div><dt>Last sign-in</dt><dd>{selectedAccount.last_sign_in_at ? formatLondonDateTime(selectedAccount.last_sign_in_at) : 'Never recorded'}</dd></div>
+          <div><dt>Active sessions</dt><dd>{selectedAccount.session_count}{selectedAccount.last_active_at ? ` · last active ${formatLondonDateTime(selectedAccount.last_active_at)}` : ''}</dd></div>
+          <div><dt>Passkeys</dt><dd>{memberDetail.passkeyCount === null ? 'Unavailable' : memberDetail.passkeyCount}</dd></div>
+          <div><dt>Failed attempts (14 days)</dt><dd>{failureData === null ? 'Unavailable' : failureData.byEmail.get(selectedAccount.email.toLowerCase())?.total ?? 'None recorded'}</dd></div>
+          <div><dt>Client project grants</dt><dd>{selectedAccount.client_access_count}</dd></div>
+        </dl>
+        <h3>Active sessions</h3>
+        {memberDetail.sessions === null
+          ? <p role="alert" className="notice">Sessions could not be loaded. Refresh and try again.</p>
+          : memberDetail.sessions.length === 0
+            ? <p className="empty">No active sessions are recorded for this account.</p>
+            : <ul className={styles.rowList}>
+              {memberDetail.sessions.map((session, index) => <li className={styles.clientRow} key={`${session.created_at}-${index}`}>
+                <div className={styles.rowMain}>
+                  <strong>{session.country || 'Location unknown'}</strong>
+                  <p className="muted">Started {formatLondonDateTime(session.created_at)}{session.last_active_at ? ` · last active ${formatLondonDateTime(session.last_active_at)}` : ''}</p>
+                </div>
+              </li>)}
+            </ul>}
+        {memberDetail.passkeyCount === null && <p role="alert" className="notice">Passkeys could not be loaded from the Auth service. Refresh and try again.</p>}
+        <p className={styles.hint}>Session countries come from the network and can be approximate. Failed attempts never store raw emails or codes.</p>
+        <div className={styles.actions}><button className="button secondary" type="button" onClick={closePanel}>Close</button></div>
+      </Dialog>}
 
     {dialogOpen && panel === 'park' && owner && selectedAccount && <Dialog title={`Park ${selectedAccount.email || 'account'}`} eyebrow="Suspend access" onClose={closePanel}>
       <form action={parkAccount} className={styles.form}>
         <input type="hidden" name="account" value={selectedAccount.user_id} />
-        <p>Parking disables sign-in at once and ends every session for this account. The member row, permissions and history stay, and you can restore the account later.</p>
+        <p>Parking disables sign-in at once, ends every session and removes any client project grants for this account. The member row, permissions and history stay, and you can restore the account later (client grants would need to be granted again).</p>
         <label>Reason (shown to owners only)
           <textarea name="reason" rows={3} required minLength={3} maxLength={300} placeholder="For example: left the studio, access under review" />
         </label>
         <div className={styles.actions}>
-          <button className="button" type="submit">Park account</button>
+          <SubmitButton pendingLabel="Parking…">Park account</SubmitButton>
           <button className="button secondary" type="button" onClick={closePanel}>Cancel</button>
         </div>
       </form>
@@ -540,40 +606,45 @@ export function AccountsView(props: AccountsViewProps) {
           <input name="confirm" required autoComplete="off" placeholder={selectedAccount.email} />
         </label>
         <div className={styles.actions}>
-          <button className={`button ${styles.dangerButton}`} type="submit">Delete access completely</button>
+          <SubmitButton className={`button ${styles.dangerButton}`} pendingLabel="Deleting…">Delete access completely</SubmitButton>
           <button className="button secondary" type="button" onClick={closePanel}>Cancel</button>
         </div>
       </form>
     </Dialog>}
 
     {dialogOpen && panel === 'grant' && owner && <Dialog title="Give client access" eyebrow="Named client account" onClose={closePanel}>
-      <form action={grantClientAccess} className={styles.form}>
-        <label>Project
-          <select name="project" required defaultValue="">
-            <option value="" disabled>Choose a published project</option>
-            {(clientProjects ?? []).map((project) => <option key={project.project_id} value={project.project_id} disabled={!project.published}>
-              {project.title}{project.published ? '' : ' (publish the client viewer first)'}
-            </option>)}
-          </select>
-        </label>
-        {clientProjects !== null && publishedProjects.length === 0 && <p className="notice">
-          No project has a published client-facing summary yet. Open a project’s client viewer and save a published summary first.
-        </p>}
-        <label>Client name
-          <input name="name" required maxLength={120} placeholder="Client name" />
-        </label>
-        <label>Client email
-          <input name="email" type="email" required maxLength={254} autoComplete="off" placeholder="client@example.com" />
-        </label>
-        <label>Access expiry
-          <input name="expires" type="date" required min={minDate} defaultValue={defaultExpiry} />
-        </label>
-        <p className={styles.hint}>The Desk creates a verified client sign-in account if needed. No email is sent. The client signs in at <code>/client/sign-in</code> with this email, or you can queue an access email after granting.</p>
-        <div className={styles.actions}>
-          <button className="button" type="submit">Grant project access</button>
-          <button className="button secondary" type="button" onClick={closePanel}>Cancel</button>
-        </div>
-      </form>
+      {clientProjects === null
+        ? <>
+          <p role="alert" className="notice">The project list could not be loaded, so client access cannot be granted right now. Refresh and try again.</p>
+          <div className={styles.actions}><button className="button secondary" type="button" onClick={closePanel}>Close</button></div>
+        </>
+        : <form action={grantClientAccess} className={styles.form}>
+          <label>Project
+            <select name="project" required defaultValue="">
+              <option value="" disabled>Choose a published project</option>
+              {clientProjects.map((project) => <option key={project.project_id} value={project.project_id} disabled={!project.published}>
+                {project.title}{project.published ? '' : ' (publish the client viewer first)'}
+              </option>)}
+            </select>
+          </label>
+          {publishedProjects.length === 0 && <p className="notice">
+            No project has a published client-facing summary yet. Open a project’s client viewer and save a published summary first.
+          </p>}
+          <label>Client name
+            <input name="name" required maxLength={120} placeholder="Client name" />
+          </label>
+          <label>Client email
+            <input name="email" type="email" required maxLength={254} autoComplete="off" placeholder="client@example.com" />
+          </label>
+          <label>Access expiry
+            <input name="expires" type="date" required min={minDate} defaultValue={defaultExpiry} />
+          </label>
+          <p className={styles.hint}>The Desk creates a verified client sign-in account if needed after checking the project is published. No email is sent. The client signs in at <code>/client/sign-in</code> with this email, or you can queue an access email after granting.</p>
+          <div className={styles.actions}>
+            <SubmitButton pendingLabel="Granting…">Grant project access</SubmitButton>
+            <button className="button secondary" type="button" onClick={closePanel}>Cancel</button>
+          </div>
+        </form>}
     </Dialog>}
 
     {dialogOpen && panel === 'revoke' && owner && selectedClient && <Dialog title="Revoke client access" eyebrow={selectedClient.project_title} onClose={closePanel}>
@@ -582,7 +653,7 @@ export function AccountsView(props: AccountsViewProps) {
         <input type="hidden" name="account" value={selectedClient.user_id} />
         <p>Revoke access for <strong>{selectedClient.display_name}</strong> ({selectedClient.email}) to <strong>{selectedClient.project_title}</strong>? Their sign-in stays for any other projects they can see.</p>
         <div className={styles.actions}>
-          <button className={`button ${styles.dangerButton}`} type="submit">Revoke access</button>
+          <SubmitButton className={`button ${styles.dangerButton}`} pendingLabel="Revoking…">Revoke access</SubmitButton>
           <button className="button secondary" type="button" onClick={closePanel}>Cancel</button>
         </div>
       </form>
@@ -613,26 +684,31 @@ export function AccountsView(props: AccountsViewProps) {
     </Dialog>}
 
     {dialogOpen && panel === 'link-preview' && owner && projectId && <Dialog title="Exactly what the client sees" eyebrow="Shared client link" onClose={closePanel}>
-      {!selectedLink && <p className="empty">That client link no longer exists. It may have been revoked.</p>}
-      {selectedLink && <>
+      {clientLinks === null && <p role="alert" className="notice">Client links could not be loaded. Refresh to try again.</p>}
+      {clientLinks !== null && !selectedLink && <p className="empty">{truncation.links
+        ? 'This link is outside the first 40 listed links. Open Projects to preview it.'
+        : 'That client link no longer exists. It may have been revoked.'}</p>}
+      {selectedLink && !selectedLinkPreview && <p role="alert" className="notice">The client link preview could not be loaded. Refresh to try again.</p>}
+      {selectedLink && selectedLinkPreview && <>
         <p className={styles.badges}>
           <span className={styles.badge} data-state={selectedLink.active ? 'active' : 'parked'}>{selectedLink.active ? 'Active' : 'Expired'}</span>
           <span className="muted">{selectedLink.active ? 'Expires' : 'Expired'} {formatLondonDateTime(selectedLink.expires_at)}</span>
         </p>
         <p className={styles.hint}>The full link address is shown only once when it is created; only its hash is stored. This preview uses the same client-designated fields as the live page.</p>
-        <h3>{selectedLink.preview.title}</h3>
-        <p><strong>Stage:</strong> {selectedLink.preview.stage} · {selectedLink.preview.progress}% complete</p>
-        {selectedLink.preview.nextStep && <p><strong>Next step:</strong> {selectedLink.preview.nextStep}</p>}
-        <p><strong>Payment:</strong> {selectedLink.preview.payment} · <strong>Sign-off:</strong> {selectedLink.preview.signoff}</p>
-        <h4>Updates ({selectedLink.preview.updates.length})</h4>
-        {selectedLink.preview.updates.length === 0 ? <p className="empty">No client-visible updates are published.</p>
-          : <ul>{selectedLink.preview.updates.map((update, index) => <li key={`${update.title}-${index}`}>
+        {selectedLink.previewTruncated && <p className="notice">This preview shows the first 200 updates and 300 decisions. More records exist.</p>}
+        <h3>{selectedLinkPreview.title}</h3>
+        <p><strong>Stage:</strong> {selectedLinkPreview.stage} · {selectedLinkPreview.progress}% complete</p>
+        {selectedLinkPreview.nextStep && <p><strong>Next step:</strong> {selectedLinkPreview.nextStep}</p>}
+        <p><strong>Payment:</strong> {selectedLinkPreview.payment} · <strong>Sign-off:</strong> {selectedLinkPreview.signoff}</p>
+        <h4>Updates ({selectedLinkPreview.updates.length})</h4>
+        {selectedLinkPreview.updates.length === 0 ? <p className="empty">No client-visible updates are published.</p>
+          : <ul>{selectedLinkPreview.updates.map((update, index) => <li key={`${update.title}-${index}`}>
             <strong>{update.title}</strong> <span className="muted">{update.date}</span>
             <p>{update.note}</p>
           </li>)}</ul>}
-        <h4>Open decisions ({selectedLink.preview.decisions.length})</h4>
-        {selectedLink.preview.decisions.length === 0 ? <p className="empty">No client-visible decisions are open.</p>
-          : <ul>{selectedLink.preview.decisions.map((decision, index) => <li key={`${decision.title}-${index}`}>
+        <h4>Open decisions ({selectedLinkPreview.decisions.length})</h4>
+        {selectedLinkPreview.decisions.length === 0 ? <p className="empty">No client-visible decisions are open.</p>
+          : <ul>{selectedLinkPreview.decisions.map((decision, index) => <li key={`${decision.title}-${index}`}>
             <strong>{decision.title}</strong>{decision.neededBy ? ` · needed by ${decision.neededBy}` : ''}
             <p>{decision.detail}</p>
           </li>)}</ul>}

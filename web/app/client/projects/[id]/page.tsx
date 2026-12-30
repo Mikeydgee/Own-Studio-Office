@@ -83,6 +83,15 @@ function StagePanel({ track, addon = false }: { track: ClientWorkflowTrack; addo
   </section>;
 }
 
+function ViewerUnavailable() {
+  return <AuthShell layout="page">
+    <p className="eyebrow">Own. Interior Design · Your project</p>
+    <h1>This page is temporarily unavailable<span className="period" aria-hidden="true" /></h1>
+    <p className="prose">We could not load your project just now. Your access is still valid. Try again in a moment, or email <a className="text-link" href="mailto:desk@ownsupport.co.uk">desk@ownsupport.co.uk</a> if it keeps happening.</p>
+    <Link className="button secondary" href="?retry=1">Try again</Link>
+  </AuthShell>;
+}
+
 export default async function ClientProject({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ status?: string }>;
 }) {
@@ -93,7 +102,8 @@ export default async function ClientProject({ params, searchParams }: {
   // Advance stages and stage bills when earlier client actions completed a prerequisite.
   await db.rpc('studio_project_workflow_sync', { p_project: id });
   const result = await db.rpc('studio_client_viewer', { p_project: id });
-  if (result.error || !result.data) notFound();
+  if (result.error) return <ViewerUnavailable />;
+  if (!result.data) notFound();
   const viewer = result.data as ClientView;
   // Separate fail-closed DTOs with the same named access check. Do not impersonate
   // a studio owner or fall back to selecting private finance tables.

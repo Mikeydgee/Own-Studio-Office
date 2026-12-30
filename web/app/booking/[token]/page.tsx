@@ -7,7 +7,8 @@ import { loadBookingClosures } from '../../../lib/booking-closures';
 import { verifyBookingToken } from '../../../lib/booking-token';
 import { systemClient } from '../../../lib/supabase';
 import { AuthShell } from '../../auth-shell';
-import { cancelClientBooking, requestClientReschedule } from './actions';
+import { requestClientReschedule } from './actions';
+import { CancelBooking } from './cancel-dialog';
 
 export const dynamic = 'force-dynamic';
 
@@ -114,10 +115,7 @@ export default async function BookingManagePage({ params, searchParams }: {
       </div>
       <div className="project-card-body stack">
         <p className="muted">This cannot be undone. The studio will be told.</p>
-        <form action={cancelClientBooking}>
-          <input type="hidden" name="token" value={token} />
-          <button className="button secondary">Cancel booking</button>
-        </form>
+        <CancelBooking token={token} />
       </div>
     </section>
 
