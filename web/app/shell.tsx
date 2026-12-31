@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowUpRight, BookOpen, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, PackageSearch, ReceiptText, Search, Send, TrendingUp, Users } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Inbox, CalendarClock, CalendarDays, FileText, GitBranch, Globe, Plug, LogOut, BriefcaseBusiness, LayoutGrid, Mail, MessageCircleQuestion, MessageSquare, PackageSearch, ReceiptText, Search, Send, TrendingUp, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { londonToday } from '../lib/growth';
 import { signOut } from './auth-actions';
@@ -16,12 +16,13 @@ export function Wordmark() {
 }
 
 export function Shell({ active, owner, preview, children }: {
-  active: 'today' | 'brief' | 'office' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations'; owner: boolean; preview?: boolean; children: ReactNode;
+  active: 'today' | 'brief' | 'office' | 'channels' | 'handoffs' | 'enquiries' | 'questions' | 'follow-ups' | 'projects' | 'finance' | 'sourcing' | 'bookings' | 'growth' | 'customers' | 'search' | 'knowledge' | 'templates' | 'own-site' | 'integrations'; owner: boolean; preview?: boolean; children: ReactNode;
 }) {
   const items = [
     { key: 'today', label: 'Today', icon: CalendarDays, path: preview ? '/preview' : '/' },
     ...(owner ? [{ key: 'brief' as const, label: 'Studio brief', icon: FileText, path: preview ? '/preview?view=brief' : '/brief' }] : []),
     { key: 'office', label: 'Office', icon: LayoutGrid, path: preview ? '/preview?view=office' : '/office' },
+    ...(!preview ? [{ key: 'channels' as const, label: 'Channels', icon: MessageSquare, path: '/channels' }] : []),
     ...(!preview ? [{ key: 'handoffs' as const, label: 'Handoffs', icon: GitBranch, path: '/handoffs' }] : []),
     ...(!preview ? [{ key: 'bookings' as const, label: 'Bookings', icon: CalendarClock, path: '/bookings' }] : []),
     { key: 'enquiries', label: 'Enquiries', icon: Inbox, path: preview ? '/preview?view=enquiries' : '/enquiries' },

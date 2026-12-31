@@ -76,6 +76,9 @@ function field(key: string, label: string, parse: Validator, options: Partial<Pi
 const secret = { type: 'sensitive' } as const;
 const secretText = pattern(/^[!-~]{32,512}$/);
 const resendKey = pattern(/^re_[A-Za-z0-9_-]{12,}$/);
+const slackBotToken = pattern(/^xoxb-[A-Za-z0-9-]{10,250}$/);
+const slackSigningSecret = pattern(/^[a-f0-9]{32,128}$/i);
+const slackMemberId = pattern(/^[UW][A-Z0-9]{6,20}$/);
 const identifier = pattern(/^[A-Za-z0-9][A-Za-z0-9_-]{1,127}$/);
 const ownerId = pattern(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
 export const studioCalendarId = pattern(/^[a-z0-9._-]{1,180}@group\.calendar\.google\.com$/i);
@@ -138,6 +141,18 @@ export const integrationSettings = {
   notices: [
     field('STUDIO_OWNER_NOTIFICATION_EMAIL', 'Owner’s notification email', email, { maxLength: 254 }),
     field('STUDIO_DESK_URL', 'Studio Desk link', (value) => httpsUrl(value)?.href ?? null, { maxLength: 2048 })
+  ],
+  slack: [
+    field('STUDIO_SLACK_BOT_TOKEN', 'Slack bot token for the Desk bot', slackBotToken, { ...secret, maxLength: 260 }),
+    field('STUDIO_SLACK_SIGNING_SECRET', 'Slack signing secret', slackSigningSecret, { ...secret, maxLength: 128 }),
+    field('STUDIO_SLACK_OWNER_SLACK_ID', 'John’s Slack member ID (optional)', slackMemberId, { maxLength: 20 }),
+    field('STUDIO_SLACK_BOT_TOKEN_MICHAEL', 'Michael bot token (optional)', slackBotToken, { ...secret, maxLength: 260 }),
+    field('STUDIO_SLACK_BOT_TOKEN_PAM', 'Pam bot token (optional)', slackBotToken, { ...secret, maxLength: 260 }),
+    field('STUDIO_SLACK_BOT_TOKEN_MEREDITH', 'Meredith bot token (optional)', slackBotToken, { ...secret, maxLength: 260 }),
+    field('STUDIO_SLACK_BOT_TOKEN_OSCAR', 'Oscar bot token (optional)', slackBotToken, { ...secret, maxLength: 260 }),
+    field('STUDIO_SLACK_BOT_TOKEN_NICK', 'Nick bot token (optional)', slackBotToken, { ...secret, maxLength: 260 }),
+    field('STUDIO_SLACK_BOT_TOKEN_IRIS', 'Iris bot token (optional)', slackBotToken, { ...secret, maxLength: 260 }),
+    field('STUDIO_SLACK_BOT_TOKEN_ANGELA', 'Angela bot token (optional)', slackBotToken, { ...secret, maxLength: 260 })
   ],
   scheduler: [field('CRON_SECRET', 'Cron bearer secret', secretText, { ...secret, maxLength: 512 })],
   push: [

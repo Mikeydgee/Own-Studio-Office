@@ -10,6 +10,7 @@ import { mailDeliveryLabel, type RetryableMail } from '../../lib/mail-retry';
 import { clearMailSuppression } from '../mail-actions';
 import { ownerPushConfigured } from '../../lib/owner-push';
 import { PushSettings } from './push-settings';
+import { SlackSettings, type SlackChannelRow } from './slack-settings';
 import { WebhookSettings } from './webhook-settings';
 import { ApiTokenSettings } from './api-token-settings';
 import { MailboxSettings } from './mailbox-settings';
@@ -20,14 +21,14 @@ import type { InboundEventRow } from '../../lib/inbound-events';
 
 export const dynamic = 'force-dynamic';
 
-export default async function IntegrationPage({ searchParams }: { searchParams: Promise<{ supabase?: string; resend?: string; calendar?: string; mail?: string; mailbox?: string }> }) {
+export default async function IntegrationPage({ searchParams }: { searchParams: Promise<{ supabase?: string; resend?: string; calendar?: string; mail?: string; mailbox?: string; slack?: string }> }) {
   const { db, owner, uid, email } = await requireMember();
   if (!owner) redirect('/?notice=denied');
-  const { supabase, resend, calendar, mail, mailbox: mailboxNotice } = await searchParams;
+  const { supabase, resend, calendar, mail, mailbox: mailboxNotice, slack: slackNotice } = await searchParams;
   const mailboxes = mailboxConfigFromEnv();
   const runs = () => db.from('studio_runs').select('started_at,status,last_error')
     .order('started_at', { ascending: false }).order('id', { ascending: false });
-  const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts, webhookDeliveries, apiTokens, apiActivity, inboundEvents, idempotencyReady, reconcileReady] = await Promise.all([
+  const [latest, completed, failure, sent, events, usage, settings, retryable, webhookEndpoints, webhookAttempts, webhookDeliveries, apiTokens, apiActivity, inboundEvents, idempotencyReady, reconcileReady, slackChannels] = await Promise.all([
     runs().limit(1).maybeSingle<WorkerRun>(),
     runs().neq('status', 'running').limit(1).maybeSingle<WorkerRun>(),
     runs().eq('status', 'failed').limit(1).maybeSingle<WorkerRun>(),
@@ -43,7 +44,8 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
     db.rpc('studio_api_activity_list', { p_limit: 20 }),
     db.rpc('studio_inbound_event_list', { p_limit: 20 }),
     db.rpc('studio_api_idempotency_available'),
-    db.rpc('studio_api_reconcile_available')
+    db.rpc('studio_api_reconcile_available'),
+    db.from('studio_channels').select('id,slug,name,kind,owner_only,slack_channel_id').order('position')
   ]);
   const unavailable = Boolean(latest.error || completed.error || failure.error || sent.error);
   const [recent, suppressions] = await Promise.all([
@@ -66,6 +68,8 @@ export default async function IntegrationPage({ searchParams }: { searchParams: 
     lastErrors: failure.data?.last_error ?? [],
     sentToday: sent.error || typeof sent.data !== 'number' ? undefined : sent.data
   }} />
+  <SlackSettings settings={settings} channels={(slackChannels.data ?? []) as SlackChannelRow[]}
+    unavailable={Boolean(slackChannels.error)} notice={slackNotice} deskUrl={process.env.STUDIO_DESK_URL} />
   <WebhookSettings endpoints={(webhookEndpoints.data ?? []) as WebhookEndpointRow[]}
     attempts={(webhookAttempts.data ?? []) as WebhookAttemptRow[]}
     deliveries={(webhookDeliveries.data ?? []) as WebhookDeliveryRow[]}

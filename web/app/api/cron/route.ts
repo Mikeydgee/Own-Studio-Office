@@ -11,6 +11,8 @@ import { removeExpiredFiles } from '../../../lib/intake-files';
 import { systemClient } from '../../../lib/supabase';
 import { refreshSitePreviews, siteReleaseConfig } from '../../../lib/site-release';
 import { sendApprovedMail } from '../../../lib/approved-mail';
+import { replyToChatTurns } from '../../../lib/chat-replies';
+import { postPendingSlackMessages } from '../../../lib/slack-sync';
 import { sendWebhook } from '../../../lib/webhook';
 import { runTask } from '../../../lib/worker';
 import type { WorkerError } from '../../../lib/worker-health';
@@ -48,14 +50,15 @@ export async function GET(request: Request) {
     return Response.json({ ok: false }, { status: 503 });
   }
 
-  const [reviews, mail, notices, push, webhooks, files, followups, leads] = await Promise.all([
+  const [reviews, mail, notices, push, webhooks, chats, slack, files, followups, leads] = await Promise.all([
     drain(runTask, 'reviews'), drain(sendApprovedMail, 'client_mail'), drain(sendOwnerNudge, 'owner_mail'),
     drain(sendOwnerPush, 'owner_mail'), drain(sendWebhook, 'webhooks'),
+    drain(replyToChatTurns, 'chat'), drain(postPendingSlackMessages, 'slack'),
     removeExpiredFiles().then((count) => ({ count, failure: undefined })).catch(() => ({ count: 0, failure: 'storage' as const })),
     syncFollowups(systemFollowupRepository()).then((count) => ({ count })).catch(() => ({ count: 0 })),
     syncEnquiryLeads().then((count) => ({ count })).catch(() => ({ count: 0 }))
   ]);
-  const errors = [...new Set([reviews.failure, mail.failure, notices.failure, push.failure, webhooks.failure, files.failure].filter((failure) => failure !== undefined))];
+  const errors = [...new Set([reviews.failure, mail.failure, notices.failure, push.failure, webhooks.failure, chats.failure, slack.failure, files.failure].filter((failure) => failure !== undefined))];
   const { data: finished, error: finishError } = await db.rpc('studio_finish_run', {
     run, errors, reviewed_count: reviews.count, sent_count: mail.count, notified_count: notices.count
   });
@@ -63,5 +66,5 @@ export async function GET(request: Request) {
     console.error('Studio Desk scheduled processing failed', errors);
     return Response.json({ ok: false }, { status: 500 });
   }
-  return Response.json({ reviews: reviews.count, sent: mail.count, notified: notices.count, pushed: push.count, webhooks: webhooks.count, expiredFiles: files.count, followups: followups.count, leads: leads.count, weeklyBrief: weeklyBrief ? 1 : 0 });
+  return Response.json({ reviews: reviews.count, sent: mail.count, notified: notices.count, pushed: push.count, webhooks: webhooks.count, replies: chats.count, slack: slack.count, expiredFiles: files.count, followups: followups.count, leads: leads.count, weeklyBrief: weeklyBrief ? 1 : 0 });
 }

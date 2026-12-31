@@ -6,6 +6,7 @@ const config: NextConfig = {
   // the loopback host are both used to open this app during development.
   allowedDevOrigins: ['127.0.0.1', '*.freebuff.site', '*.agent37.app'],
   turbopack: { root: process.cwd() },
+  experimental: { serverActions: { bodySizeLimit: '30mb' } },
   outputFileTracingRoot: process.cwd(),
   outputFileTracingIncludes: {
     '/templates/fill/*': ['brand/emails/templates/*.txt'],

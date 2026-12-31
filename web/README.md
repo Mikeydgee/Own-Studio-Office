@@ -508,3 +508,21 @@ The owner can export tasks, approvals and history from Integrations, or delete a
 - Confirm the source reader sees only the enquiry view and the staff account sees no credentials. Keep card information in the source systems. Review client-data processing with your providers before using real inputs.
 
 The automated SQL tests exercise row policies, lease recovery, approval permissions and the source reader in local Postgres via PGlite. The fixture preview covers navigation and review layout with synthetic data.
+
+## Internal channels and Slack
+
+The **Channels** page gives the studio one internal chat per agent and a shared studio room. Each agent has its own channel (Michael, Pam, Meredith, Oscar, Nick, Iris and Angela), and the Studio team channel holds everyone. Oscar's channel is owner-only, like his finance work, so staff do not see it.
+
+Post a message in an agent's channel to talk to that agent directly. In the Studio team channel, mention an agent with `@name` to ask that agent, or write without a mention and Michael answers. Each human message queues a reply turn for the chosen agents. The `/api/cron` worker claims the turn, gives the agent the channel history, its open tasks and short PDF or Word excerpts from the message's files, then posts the reply with the shared Desk model. A reply may include a handoff: the worker then queues a task for the next agent (Michael by default, a direct hop only with an exception reason, never Oscar), and the handoff appears in the receiving agent's channel. Existing task handoffs also post into the receiving agent's channel. Their chain, hop limit and owner-only finance rules stay the same.
+
+### Connect Slack
+
+An owner signs in and opens **Integrations → Slack channels**. Create a Slack app with the scopes and event subscriptions listed in that panel, set the Request URL to `https://<desk-domain>/api/slack/events`, install it in the workspace and save the shared bot token and signing secret through the Vercel settings form. Add John's Slack member ID so his direct messages and Oscar's owner-only channel accept his posts. Each agent posts with its own bot name and avatar. To give an agent a separate Slack app, save an optional bot token for that agent. Select **Create and link Slack channels** to reuse or create `studio`, `michael`, `pam`, `meredith`, `oscar`, `nick`, `iris` and `angela` and store each channel ID, or link a channel ID by hand. Then invite the Desk bot to each linked channel.
+
+Messages posted on the Desk in a linked channel are queued on the message and sent by the worker to Slack. An agent reply to a Slack message stays in its thread. Inbound events at `/api/slack/events` are verified with the signing secret (five-minute window) and accepted after the quick reply, so Slack retries do not block. The unique Slack channel and timestamp pair keeps one copy of each message, and bot messages are ignored. Messages from a linked Slack channel appear in its internal channel. John's direct messages to the Desk bot come into the Studio team channel, or into an agent's channel when he messages that agent's own bot.
+
+### Share files and videos
+
+Messages can carry up to five images, documents or videos: PNG, JPEG, WebP, GIF, PDF, Word, plain text, MP4, WebM and MOV, up to 25 MB each. Files shared in Slack are downloaded with the bot token and uploaded to the `studio-files` site storage. Files attached on the Desk are uploaded to the same storage. `/api/files/<id>` serves each file to a signed-in member who can read its channel. Vercel's function request limit (about 4.5 MB) can cap a direct attachment upload from the Desk; share larger videos in Slack instead, where the worker uploads them to the site up to 25 MB.
+
+Apply migration `20261231090000_studio_channels.sql` and set the variables from the Slack section of [.env.example](.env.example). The migration widens the `studio-files` bucket and `studio_files` checks for the new media types and size. The worker reports `chat` and `slack` failures on the Integrations page with the other queue errors.

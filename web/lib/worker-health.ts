@@ -1,4 +1,4 @@
-export type WorkerError = 'reviews' | 'client_mail' | 'owner_mail' | 'webhooks' | 'timeout' | 'storage';
+export type WorkerError = 'reviews' | 'client_mail' | 'owner_mail' | 'webhooks' | 'timeout' | 'storage' | 'chat' | 'slack';
 
 export interface WorkerRun {
   started_at: string;
@@ -12,7 +12,9 @@ export const workerErrors: Record<WorkerError, string> = {
   owner_mail: 'Owner notification delivery',
   webhooks: 'Webhook delivery',
   timeout: 'Run timed out',
-  storage: 'Attachment retention'
+  storage: 'Attachment retention',
+  chat: 'Channel replies',
+  slack: 'Slack delivery'
 };
 
 export function workerState(latest: WorkerRun | null, lastCompleted: WorkerRun | null, time = Date.now()) {
