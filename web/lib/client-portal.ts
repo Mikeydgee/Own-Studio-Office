@@ -1,3 +1,5 @@
+import { issuedNumberPattern } from './issued-documents.ts';
+
 export const paymentStatuses = ['not_set', 'deposit_due', 'deposit_paid', 'paid_in_full'] as const;
 export type PaymentStatus = (typeof paymentStatuses)[number];
 
@@ -52,6 +54,22 @@ export interface PortalQuote {
   sent_at: string | null;
 }
 
+export interface PortalDocument {
+  id: string;
+  number: string;
+  title: string;
+  version: number;
+  issued_on: string;
+  sent_at: string | null;
+}
+
+export interface PortalPaymentSummary {
+  source: 'ledger';
+  total_pence: number;
+  settled_pence: number;
+  outstanding_pence: number;
+}
+
 export interface ClientPortalData {
   project: {
     title: string;
@@ -59,12 +77,16 @@ export interface ClientPortalData {
     progress: number;
     next_step: string;
     payment_status: PaymentStatus;
+    payment_summary?: PortalPaymentSummary;
     signoff_status: 'pending' | 'signed' | null;
     can_sign: boolean;
+    signoff_revision?: number;
+    completed_on?: string;
   };
   updates: PortalUpdate[];
   decisions: PortalDecision[];
   quote: PortalQuote | null;
+  documents: PortalDocument[];
 }
 
 const text = (value: unknown, max: number) =>
@@ -88,8 +110,21 @@ export function safePortal(value: unknown): ClientPortalData | null {
   const stage = whole(p.current_stage, 0, 6);
   const progress = whole(p.progress, 0, 100);
   const nextStep = optionalText(p.next_step, 300);
+  const signoffRevision = whole(p.signoff_revision, 1, 2_147_483_647);
+  const completedOn = typeof p.completed_on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.completed_on) ? p.completed_on : null;
   const signoff = p.signoff_status === 'pending' || p.signoff_status === 'signed' ? p.signoff_status : null;
   if (!title || stage === null || progress === null || nextStep === null) return null;
+
+  let paymentSummary: PortalPaymentSummary | null = null;
+  if (p.payment_summary && typeof p.payment_summary === 'object' && !Array.isArray(p.payment_summary)) {
+    const summary = p.payment_summary as Record<string, unknown>;
+    const total = whole(summary.total_pence, 0, 1_000_000_000_000);
+    const settled = whole(summary.settled_pence, 0, 1_000_000_000_000);
+    const outstanding = whole(summary.outstanding_pence, 0, 1_000_000_000_000);
+    if (summary.source === 'ledger' && total !== null && settled !== null && outstanding !== null) {
+      paymentSummary = { source: 'ledger', total_pence: total, settled_pence: settled, outstanding_pence: outstanding };
+    }
+  }
 
   const updates = Array.isArray(raw.updates) ? raw.updates.flatMap((item) => {
     if (!item || typeof item !== 'object') return [];
@@ -123,6 +158,21 @@ export function safePortal(value: unknown): ClientPortalData | null {
     }
   }
 
+  const documents = Array.isArray(raw.documents) ? raw.documents.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const row = item as Record<string, unknown>;
+    const id = isUuid(row.id) ? row.id : null;
+    const number = typeof row.number === 'string' && issuedNumberPattern.test(row.number) ? row.number : null;
+    const documentTitle = text(row.title, 160);
+    const version = whole(row.version, 1, 999);
+    const issued = typeof row.issued_on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.issued_on) ? row.issued_on : null;
+    if (!id || !number || !documentTitle || version === null || !issued) return [];
+    return [{
+      id, number, title: documentTitle, version, issued_on: issued,
+      sent_at: typeof row.sent_at === 'string' ? row.sent_at : null
+    }];
+  }) : [];
+
   return {
     project: {
       title,
@@ -130,17 +180,45 @@ export function safePortal(value: unknown): ClientPortalData | null {
       progress,
       next_step: nextStep,
       payment_status: isPaymentStatus(p.payment_status) ? p.payment_status : 'not_set',
+      ...(paymentSummary ? { payment_summary: paymentSummary } : {}),
       signoff_status: signoff,
-      can_sign: p.can_sign === true
+      can_sign: p.can_sign === true,
+      ...(signoffRevision !== null ? { signoff_revision: signoffRevision } : {}),
+      ...(signoff === 'signed' && completedOn ? { completed_on: completedOn } : {})
     },
     updates,
     decisions,
-    quote
+    quote,
+    documents
   };
 }
 
 export function canClientSign(project: Pick<ClientPortalData['project'], 'signoff_status' | 'can_sign'>): boolean {
   return project.signoff_status === 'pending' && project.can_sign;
+}
+
+const pounds = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
+
+/** J-15: show the ledger label and the outstanding balance when the ledger sets the status. */
+export function portalPaymentText(
+  project: Pick<ClientPortalData['project'], 'payment_status' | 'payment_summary'>
+): string {
+  const label = paymentLabel(project.payment_status);
+  const summary = project.payment_summary;
+  if (!summary) return label;
+  return `${label} · ${pounds.format(summary.outstanding_pence / 100)} outstanding`;
+}
+
+export type ClientReadResult<T> =
+  | { state: 'ready'; data: T }
+  | { state: 'missing' }
+  | { state: 'unavailable' };
+
+/** UI-13: a failed RPC is not the same as an invalid, revoked or absent link. */
+export function classifyClientRead<T>(result: { data: T | null | undefined; error: unknown }): ClientReadResult<T> {
+  if (result.error) return { state: 'unavailable' };
+  if (result.data === null || result.data === undefined) return { state: 'missing' };
+  return { state: 'ready', data: result.data };
 }
 
 export function isPortalImageUrl(value: unknown): value is string {
@@ -156,6 +234,10 @@ export function isPortalImageUrl(value: unknown): value is string {
 
 export function portalImagePath(token: string, update: string): string {
   return `/client/${token}/photo/${update}`;
+}
+
+export function portalDocumentPath(token: string, document: string): string {
+  return `/client/${token}/document/${document}`;
 }
 
 // The public image route fetches a staff-supplied URL. It must never reach a
@@ -190,7 +272,8 @@ export const portalNotices: Record<string, string> = {
   approved: 'Decision approved. The studio can see your answer.',
   declined: 'Decision declined. The studio can see your answer.',
   signed: 'Thank you. The project is signed off.',
+  'signoff-changed': 'Sign-off was not saved. Review the project again or ask the studio to confirm all snags are closed.',
   invalid: 'That action could not be completed. Check the details and try again.'
 };
 
-export const portalNoticeIsError = (code: string | undefined) => code === 'invalid';
+export const portalNoticeIsError = (code: string | undefined) => code === 'invalid' || code === 'signoff-changed';

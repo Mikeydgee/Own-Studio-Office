@@ -7,7 +7,7 @@ import {
 const today = '2026-12-12';
 const projectId = '11111111-1111-1111-1111-111111111111';
 
-test('a quick task defaults to today, Studio and Angela', () => {
+test('a quick task defaults to today, Studio and Thai Poe', () => {
   const row = quickAddTask({ title: '  Call   the supplier ', detail: '', dueOn: '' }, today);
   assert.ok(row);
   assert.equal(row.title, 'Call the supplier');

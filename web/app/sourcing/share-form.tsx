@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useActionState } from 'react';
 import { Share2 } from 'lucide-react';
 import { changeSourcingLink } from './actions';
+import { ConfirmSubmit } from '../confirm-submit';
 import styles from './sourcing.module.css';
 
 export function ShareForm({ project, active }: { project: string; active: boolean }) {
@@ -16,12 +17,18 @@ export function ShareForm({ project, active }: { project: string; active: boolea
       <input type="hidden" name="project" value={project} />
       <p className="muted">Anyone with the link can approve or decline each piece for 30 days. No other project data is shown.</p>
       <div className="project-buttons">
-        <button className="button secondary" name="operation" value="publish" disabled={pending}>
-          {active ? 'Replace link' : 'Create share link'}
-        </button>
-        {active && <button className="button secondary" name="operation" value="revoke" disabled={pending}>
-          Revoke link
-        </button>}
+        {active
+          ? <ConfirmSubmit label="Replace link" disabled={pending}
+              question="Replace the share link for this board? The old link will stop working."
+              confirmLabel="Yes, replace link" keepLabel="Keep current link"
+              submitName="operation" submitValue="publish" />
+          : <button className="button secondary" name="operation" value="publish" disabled={pending}>
+              Create share link
+            </button>}
+        {active && <ConfirmSubmit label="Revoke link" disabled={pending}
+          question="Revoke the share link for this board? The current link will stop working."
+          confirmLabel="Yes, revoke link" keepLabel="Keep link"
+          submitName="operation" submitValue="revoke" />}
       </div>
     </form>
     {state.message && <p className="muted" role="status">{state.message}</p>}

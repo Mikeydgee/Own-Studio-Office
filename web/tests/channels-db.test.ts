@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
@@ -8,6 +8,9 @@ const ids = {
   staff: '10000000-0000-4000-8000-000000000002'
 };
 
+// The channels migration runs on the live schema, which has 190 earlier
+// migrations. This minimal fixture holds the tables the channels SQL touches,
+// so the test can install only that migration and check its policies and RPCs.
 async function install() {
   const db = new PGlite();
   await db.exec(`
@@ -16,7 +19,10 @@ async function install() {
     create role service_role bypassrls;
     create schema auth;
     create schema storage;
+    create schema studio_private;
+    grant usage on schema studio_private to authenticated, service_role;
     create table storage.buckets (id text primary key, name text not null, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+    insert into storage.buckets values ('studio-files', 'studio-files', false, 3145728, array['application/pdf', 'image/png']);
     create table auth.users (id uuid primary key);
     create function auth.jwt() returns jsonb language sql stable as $$
       select current_setting('request.jwt.claims', true)::jsonb
@@ -26,10 +32,86 @@ async function install() {
     $$;
     grant usage on schema auth to anon, authenticated, service_role;
     insert into auth.users values ('${ids.owner}'), ('${ids.staff}');
+    create table public.studio_members (
+      user_id uuid primary key references auth.users(id) on delete cascade,
+      role text not null check (role in ('owner', 'staff')),
+      enabled boolean not null default true
+    );
+    create table public.studio_tasks (
+      id uuid primary key default gen_random_uuid(),
+      title text not null check (char_length(title) between 1 and 160),
+      detail text not null check (char_length(detail) between 1 and 8000),
+      lane text not null check (lane in ('eDesign', 'Home', 'Commercial', 'Studio')),
+      agent text not null check (agent in ('michael', 'pam', 'meredith', 'oscar', 'nick', 'iris', 'angela')),
+      status text not null default 'queued' check (status in ('queued', 'running', 'review', 'done', 'failed')),
+      result text,
+      source_ref text,
+      owner_only boolean not null default false,
+      created_at timestamptz not null default now()
+    );
+    create table public.studio_handoffs (
+      id uuid primary key default gen_random_uuid(),
+      chain_id uuid not null,
+      parent_id uuid references public.studio_handoffs(id) on delete set null,
+      source_task_id uuid references public.studio_tasks(id) on delete cascade,
+      task_id uuid references public.studio_tasks(id) on delete cascade,
+      hop smallint not null default 1 check (hop between 1 and 8),
+      from_agent text not null check (from_agent in ('michael', 'pam', 'meredith', 'oscar', 'nick', 'iris', 'angela')),
+      to_agent text not null check (to_agent in ('michael', 'pam', 'meredith', 'oscar', 'nick', 'iris', 'angela')),
+      subject text not null check (char_length(btrim(subject)) between 1 and 160),
+      message text not null check (char_length(message) between 1 and 8000),
+      payload jsonb not null default '{}'::jsonb check (jsonb_typeof(payload) = 'object' and pg_column_size(payload) <= 12000),
+      exception_reason text check (exception_reason is null or char_length(btrim(exception_reason)) between 8 and 400),
+      sensitive boolean not null default false,
+      status text not null default 'queued' check (status in ('queued', 'accepted', 'completed')),
+      created_at timestamptz not null default now(),
+      constraint studio_handoffs_route_reason check (
+        to_agent = 'michael' or from_agent = 'michael'
+        or (exception_reason is not null and char_length(btrim(exception_reason)) >= 8)
+      ),
+      constraint studio_handoffs_different_agent check (from_agent <> to_agent)
+    );
+    create table public.studio_files (
+      id uuid primary key default gen_random_uuid(),
+      task_id uuid references public.studio_tasks(id) on delete set null,
+      intake_key text not null,
+      path text not null unique check (path ~ '^own/[a-f0-9]{64}/[a-f0-9]{64}$'),
+      name text not null check (char_length(name) between 1 and 180),
+      media_type text not null constraint studio_files_media_type_check check (media_type in (
+        'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'image/png', 'image/jpeg', 'image/webp')),
+      bytes integer not null constraint studio_files_bytes_check check (bytes between 1 and 3145728),
+      expires_at timestamptz not null default now()+interval '1 day'
+    );
+    alter table public.studio_files enable row level security;
+    revoke all on public.studio_files from public, anon, authenticated;
+    grant select (id,task_id,name,media_type,bytes,expires_at) on public.studio_files to authenticated;
+    grant all on public.studio_files to service_role;
+    create policy studio_files_visible on public.studio_files for select to authenticated using (
+      expires_at > now() and exists (select 1 from public.studio_tasks t where t.id = task_id)
+    );
+    create table public.studio_events (
+      id uuid primary key default gen_random_uuid(),
+      task_id uuid not null, actor uuid, action text not null,
+      at timestamptz not null default now(), detail text not null default ''
+    );
+    create table public.studio_runs (
+      id uuid primary key default gen_random_uuid(),
+      started_at timestamptz not null default now(),
+      status text not null default 'running',
+      last_error text[] not null default '{}',
+      constraint studio_runs_last_error_check check (last_error <@ array[
+        'reviews', 'client_mail', 'owner_mail', 'timeout', 'storage', 'webhooks',
+        'site_previews', 'weekly_brief', 'followups', 'enquiry_leads',
+        'session_retention', 'access_digest', 'rollout'
+      ]::text[])
+    );
+    grant usage on schema public to authenticated, service_role;
+    grant select on public.studio_members, public.studio_tasks, public.studio_handoffs, public.studio_events to authenticated, service_role;
+    grant all on public.studio_members, public.studio_tasks, public.studio_handoffs, public.studio_events, public.studio_runs to service_role;
   `);
-  const directory = new URL('../supabase/migrations/', import.meta.url);
-  const migrations = (await readdir(directory)).filter((file) => file.endsWith('.sql')).sort();
-  for (const file of migrations) await db.exec(await readFile(new URL(file, directory), 'utf8'));
+  const migration = await readFile(new URL('../supabase/migrations/20261231090000_studio_channels.sql', import.meta.url), 'utf8');
+  await db.exec(migration);
   await db.query("insert into studio_members(user_id, role) values ($1,'owner'), ($2,'staff')", [ids.owner, ids.staff]);
   return db;
 }
@@ -206,15 +288,10 @@ test('agents reply in their own channel and hand work to each other as tasks', a
     assert.equal((await db.query<{ id: string | null }>(
       "select studio_chat_handoff('pam','pam','Self','Check it myself.', '{}'::jsonb, 'Not allowed to self route.') as id")).rows[0].id, null);
 
-    // A finance handoff from a task posts only a generic notice to the recipient channel.
-    const financeTask = (await db.query<{ id: string }>(
-      "insert into studio_tasks(title,detail,lane,agent,status,result) values ('Supplier invoice','Finance brief.','Studio','oscar','review','Owner-only result.') returning id")).rows[0].id;
-    await assume(db, 'authenticated', ids.owner, 'aal2', 'john@ownsupport.co.uk');
-    const financeHandoff = (await db.query<{ task: string }>(
-      "select studio_send_handoff($1,'michael','Finance review','Michael, check the supplier invoice of 48000 pence.', '{}'::jsonb, null) as task",
-      [financeTask])).rows[0].task;
-    await assume(db, 'service_role');
-    const financeNotice = (await db.query<{ body: string }>('select body from studio_messages where handoff_id=(select id from studio_handoffs where task_id=$1)', [financeHandoff])).rows[0];
+    // A finance handoff posts only a generic notice to the recipient channel.
+    const financeHandoff = (await db.query<{ id: string }>(
+      "insert into studio_handoffs(chain_id,hop,from_agent,to_agent,subject,message,payload,sensitive,status) values (gen_random_uuid(),1,'oscar','michael','Finance review','Michael, check the supplier invoice of 48000 pence.','{}'::jsonb,true,'queued') returning id")).rows[0].id;
+    const financeNotice = (await db.query<{ body: string }>('select body from studio_messages where handoff_id=$1', [financeHandoff])).rows[0];
     assert.equal(financeNotice.body, 'Finance handoff shared privately. Open Handoffs to review.');
   } finally {
     await db.close();

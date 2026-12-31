@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { workerConfigured } from '../../../../lib/config';
+import { formRevision } from '../../../../lib/record-revision';
 import { isEnquiryId } from '../../../../lib/studio';
 import { systemClient } from '../../../../lib/supabase';
 
@@ -16,6 +17,8 @@ export async function decideSourcingItem(form: FormData) {
   const name = String(form.get('name') ?? '').trim().slice(0, 120);
   const note = String(form.get('note') ?? '').trim().slice(0, 500);
   const path = `/sourcing/share/${token}`;
+  const revision = formRevision(form.get('revision'));
+  if (revision === null) redirect(`${path}?notice=unavailable`);
 
   if (!workerConfigured() || !isEnquiryId(item) || !['approved', 'declined'].includes(decision) || !name) {
     redirect(`${path}?notice=invalid`);
@@ -26,7 +29,8 @@ export async function decideSourcingItem(form: FormData) {
     item,
     decision,
     client_name: name,
-    client_message: note || null
+    client_message: note || null,
+    expected_revision: revision
   });
   revalidatePath(path);
   redirect(`${path}?notice=${!error && data ? decision : 'unavailable'}`);

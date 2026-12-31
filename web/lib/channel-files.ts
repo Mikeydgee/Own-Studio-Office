@@ -1,6 +1,10 @@
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
-import { messageFile, messageFileCount, messageFileLimit, mediaTypeForUpload, slackFileMediaType, type ChannelFileInput } from './channels.ts';
+import {
+  channelUploadPath, cleanFileName, isChannelUploadPath, isMessageMediaType, messageFile, messageFileCount,
+  messageFileLimit, mediaTypeForUpload, slackFileMediaType, validateUploadRequests, type ChannelFileInput,
+  type ChannelFileProblem, type ChannelUploadMeta, type ChannelUploadRequest, type ChannelUploadTicket, type MessageMediaType
+} from './channels.ts';
 import { attachmentLimit, wordDocument } from './attachment-input.ts';
 import { fileBucket } from './intake-files.ts';
 import { slackDownloadFile } from './slack.ts';
@@ -56,6 +60,76 @@ export async function readChannelFiles(form: FormData): Promise<{ files: Channel
     files.push({ ...file, mediaType: media });
   }
   return { files, problem: null };
+}
+
+/**
+ * Sign one upload URL per file so the browser sends large images and videos
+ * straight to site storage. The Vercel function receives only small metadata,
+ * so the 25 MB limit is no longer capped by the function request size.
+ */
+export async function createChannelUploadTickets(channelId: string, input: ChannelUploadRequest[]): Promise<{ tickets: ChannelUploadTicket[]; problem: ChannelFileProblem | null }> {
+  const { files, problem } = validateUploadRequests(input);
+  if (problem) return { tickets: [], problem };
+  if (!files.length) return { tickets: [], problem: null };
+  const db = systemClient();
+  const tickets: ChannelUploadTicket[] = [];
+  for (const file of files) {
+    const path = channelUploadPath(channelId);
+    const { data, error } = await db.storage.from(fileBucket).createSignedUploadUrl(path);
+    if (error || !data?.signedUrl || !data.token) throw new Error('Upload URL failed');
+    tickets.push({
+      path, token: data.token, signedUrl: data.signedUrl, name: file.name, media_type: file.media, bytes: file.bytes
+    });
+  }
+  return { tickets, problem: null };
+}
+
+/**
+ * Check the files the browser uploaded directly, using the channel path prefix
+ * and the real file bytes. Only checked files are returned for studio_post_message.
+ */
+export async function claimChannelUploads(channelId: string, input: unknown): Promise<ChannelUploadMeta[]> {
+  if (!Array.isArray(input) || input.length > messageFileCount) throw new Error('Invalid uploads');
+  if (!input.length) return [];
+  const db = systemClient();
+  const validPaths: string[] = [];
+  const metas: ChannelUploadMeta[] = [];
+  const seen = new Set<string>();
+  try {
+    for (const raw of input) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid upload');
+      const item = raw as Record<string, unknown>;
+      const path = item.path;
+      if (!isChannelUploadPath(channelId, path) || seen.has(path)) throw new Error('Invalid upload path');
+      const name = typeof item.name === 'string' ? cleanFileName(item.name) : '';
+      const media = item.media_type;
+      const bytes = typeof item.bytes === 'number' && Number.isInteger(item.bytes) ? item.bytes : NaN;
+      if (!name || !isMessageMediaType(media) || !Number.isFinite(bytes) || bytes < 1 || bytes > messageFileLimit) {
+        throw new Error('Invalid upload metadata');
+      }
+      seen.add(path);
+      validPaths.push(path);
+      const { data, error } = await db.storage.from(fileBucket).download(path);
+      if (error || !data) throw new Error('Upload missing');
+      if (data.size > messageFileLimit) throw new Error('Upload too large');
+      const content = Buffer.from(await data.arrayBuffer());
+      if (content.length !== bytes) throw new Error('Upload size mismatch');
+      const file = messageFile(name, media as MessageMediaType, content);
+      if (!file) throw new Error('Invalid upload content');
+      metas.push({ path, name: file.name, media_type: media as MessageMediaType, bytes: content.length });
+    }
+    return metas;
+  } catch (error) {
+    await removeChannelUploads(validPaths);
+    throw error;
+  }
+}
+
+/** Remove signed uploads that were not attached to a message. */
+export async function discardChannelUploads(channelId: string, input: unknown) {
+  if (!Array.isArray(input)) return;
+  const paths = input.slice(0, messageFileCount + 1).filter((path): path is string => isChannelUploadPath(channelId, path));
+  await removeChannelUploads(paths);
 }
 
 export interface SlackFileRef {

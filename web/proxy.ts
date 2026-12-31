@@ -10,9 +10,15 @@ function hostOf(value: string | null | undefined) {
 
 export async function proxy(request: NextRequest) {
   const nonce = randomBytes(16).toString('base64');
-  const policy = pagePolicy(nonce, process.env.NODE_ENV === 'development');
+  const { url: storageUrl, publishableKey } = studioSupabaseSettings();
+  let storageOrigin: string | undefined;
+  try { storageOrigin = storageUrl ? new URL(storageUrl).origin : undefined; } catch { storageOrigin = undefined; }
+  const turnstile = Boolean(process.env.TURNSTILE_SECRET_KEY || process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+  const policy = pagePolicy(nonce, process.env.NODE_ENV === 'development', storageOrigin, turnstile);
   const headers = new Headers(request.headers);
   headers.set('content-security-policy', policy);
+  // Server Components read this to send a signed-out visitor back to the same page after sign-in.
+  headers.set('x-studio-path', `${request.nextUrl.pathname}${request.nextUrl.search}`);
   // A forwarder can send the internal host in x-forwarded-host while the
   // browser Origin names the public host. Next rejects that mismatch before a
   // server action runs, so a proxied POST uses the forwarded host as its
@@ -36,8 +42,12 @@ export async function proxy(request: NextRequest) {
     return response;
   };
   let response = next();
-  const { url, publishableKey: key } = studioSupabaseSettings();
-  if (!url || !key || request.nextUrl.pathname.startsWith('/client/')) return response;
+  const url = storageUrl;
+  const key = publishableKey;
+  const path = request.nextUrl.pathname;
+  // The legacy bearer-link portal has no login; refresh only the new client session routes.
+  const viewingClientSession = path === '/client/sign-in' || path === '/client/projects' || path.startsWith('/client/projects/');
+  if (!url || !key || (path.startsWith('/client/') && !viewingClientSession)) return response;
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll: () => request.cookies.getAll(),
@@ -55,4 +65,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ['/', '/sign-in', '/mfa', '/office', '/channels', '/templates', '/templates/fill/:path*', '/enquiries', '/questions', '/follow-ups', '/answers', '/projects/:path*', '/sourcing', '/sourcing/:path*', '/book', '/bookings', '/bookings/:path*', '/booking/:path*', '/customers', '/own.site', '/integrations', '/preview', '/client/:path*'] };
+export const config = { matcher: ['/', '/sign-in', '/mfa', '/security', '/office', '/brief', '/finance', '/finance/:path*', '/growth', '/growth/:path*', '/search', '/records/:path*', '/knowledge', '/handoffs', '/templates', '/templates/library', '/templates/fill/:path*', '/enquiries', '/questions', '/follow-ups', '/follow-ups/:path*', '/answers', '/projects/:path*', '/sourcing', '/sourcing/:path*', '/book', '/bookings', '/bookings/:path*', '/booking/:path*', '/customers', '/customers/:path*', '/own.site', '/integrations', '/integrations/:path*', '/preview', '/approvals', '/team', '/channels', '/studio/:path*', '/client/:path*', '/api/files/:path*', '/api/quotes/:path*', '/api/documents/:path*', '/api/export'] };

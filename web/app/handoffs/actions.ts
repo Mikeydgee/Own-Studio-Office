@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
+import { startAgentWorkNow } from '../../lib/agent-wake';
 import { validateHandoff } from '../../lib/handoffs';
 import type { Agent } from '../../lib/studio';
 
@@ -50,5 +51,6 @@ export async function sendHandoff(_previous: HandoffFormState, form: FormData): 
   if (error || !created) {
     return { error: 'The handoff could not be queued. This task may already have an open handoff, or the chain may have reached its safety limit.' };
   }
+  if (typeof created === 'string') startAgentWorkNow(created);
   redirect(`/?task=${created}&notice=handoff-sent#review`);
 }

@@ -1,0 +1,40 @@
+# Own Studio Desk — implementation and rollout plan
+
+**Goal:** Let John run normal studio work through Robin without micromanagement, while keeping clients, projects, money and approvals directly visible and trustworthy.
+
+**Baseline:** GitHub `web` commit `2c011e7d9d5a1c642afffddd1b0d8b45e1910a30`. Its earlier queue/briefing/mobile fixes are in a ready Vercel preview and not in production. Treat each new change as unverified until its own regression tests and the combined suite pass. Node 24, Next.js, Supabase/PGlite and Playwright are the existing web stack.
+
+## Phase 0 — control the rollout
+
+- Use the verified `web` baseline, six isolated working copies, separate migration ranges, and an integration branch. Respect any new work already on `web`; no force push. Keep client data, production credentials, real emails, purchases and calendars out of development and automated tests.
+- Add `web` to push-triggered CI; keep browser and migration checks visible, with deployment/promotion separate. Verify staging is genuinely isolated: separate database and test roles, mail/push disabled or test destinations, test calendar only, synthetic records. A successful Vercel build is not an authenticated test.
+- Preserve current authentication/MFA, roles, old links and record access. New UI and behaviour defaults off for the production tenant. No role permission changes or general auto-send as part of this release.
+
+## Phase 1 — six Astra 6.3 Ultra workstreams
+
+| Workstream | Changes | Proof before merge |
+| --- | --- | --- |
+| **1. Finance** | Use dated receipts/credit events instead of putting a cumulative amount on the latest date. Scope both income and expenses to the selected project; reject ambiguous amounts. Add an exceptions view or explicit status where historical allocation is unknown. | Paid in two months is reported in those months; credits lower balances; two projects never mix; export agrees; unknown historical splits are flagged, not guessed; retries do not double-book a payment. |
+| **2. Bookings and calendar** | Query requests, upcoming bookings and sync exceptions independently of historical pagination. Report calendar unavailable or partly checked instead of showing a clear diary on failure. | Over 100 historical bookings cannot hide a pending request or upcoming booking. A per-calendar error, missing scope and timeout are distinct from a verified empty diary. |
+| **3. Jobs and enquiry sync** | Defer over-budget jobs without starving eligible ones; separate claimed, completed, deferred and failed. Reconcile multi-page enquiry backlogs with per-feed progress and honest error/lag reporting. | An old budget-blocked task does not consume the run. A 51-plus enquiry backlog drains across restarts. Duplicate replay does not duplicate leads or external actions. |
+| **4. Client approvals and handover** | Record the version, quantity and finish actually shown to the client; require fresh approval after a material edit. Preserve historic decisions. Use one sign-off contract, record London completion date, and generate follow-up work once. | A stale approval never authorises a changed item. Delivery-only edit does not reset it. Unknown snags are not zero. Portal and staff sign-off yield equivalent dates and aftercare; no backfill from speculation. |
+| **5. Robin-first Desk** | Reuse one owner conversation and composer. Keep Desk, Projects, Clients and Finance visible with the existing Own wordmark, typography and palette. Show up to three real open decisions beside chat and a compact expandable row on mobile. | Open/read does not dismiss a decision. Deep links, security/role gates, keyboard flow, narrow viewports and returning to an existing unsent draft work. Keep previous home one switch away. |
+| **6. UK project context and autonomy** | Share a concise project brief across Robin and specialist prompts. Separate verified facts, provisional assumptions and real blockers. Do reversible work and internal handoffs independently. Label assumptions, link affected outputs and never treat them as measured facts or approval. | A missing ceiling height can produce an internal concept; a correction flags dependent work; fitted work waits for measurement. Period home, sloped loft and differing jurisdictions get context-appropriate results. No unauthorised send, issue or expenditure. |
+
+**Merge order:** data/operational fixes first; introduce shared project context and desktop/mobile home behind the pilot switch after the verified read models exist. Merge migration and app changes in dependency order. Each patch has its own regression; re-run full verification on the integrated commit, not only the six separate branches.
+
+## Phase 2 — integrated test evidence
+
+- Run `npm ci`, `npm run typecheck`, `npm test`, `npm run db:check`, `npm run build` and Playwright in `web/`. Test migrations both on a clean database and a sanitised, representative prior schema, including historic records that lack trustworthy dates. Independently verify the exact reviewed commit plus migration versions; no unreported skips.
+- Use two fictional projects: a Nottingham residential/eDesign enquiry with missing dimensions, and a project with a calendar outage, changed procurement approval, split receipt and client sign-off. Repeat through owner, staff and client accounts. Verify read boundaries using fixtures, realistic role checks, scoped record links, unsuccessful reads, cancellation, retried work and rollback. Never use a real customer to test.
+- For real signed-in checks, validate browser/phone keyboard, 320/390/768/1440px, keyboard-only review, sign-in/session expiry, browser return to unsent drafts and readable status. Separate a notification that has been queued from confirmation that an external action took place. Keep unrelated desktop queues/memory out of the web pilot unless there is an independently verified bridge.
+- Record timings and counts at baseline and in pilot: interruptions per routine job, time and clicks to source records and approvals, outcomes and missed deadlines, reconciliation, recoverability, and agent errors. Safety gates: zero unauthorised actions, duplicate sends, concealed failures, approvals for the wrong revision or cross-role disclosures. Return a clear pass/hold register for everything else.
+
+## Phase 3 — isolated preview, owner pilot, then live
+
+1. Keep CI-only review on `own/studio-desk-rollout`, with Git-triggered Vercel deployments disabled for that branch. First run against disposable fixture services with live integrations off. If the current Vercel project cannot verify isolation, stop before connecting live services; use an approved separate staging workspace. No hidden infra or paid-service setup.
+2. Pilot with the owner account only, behind a server-evaluated switch. Test two representative jobs with John when he's available; do not contact him on Mike's behalf without approval. Use test staff/client accounts for role checks and compare against the current workflow. Keep one conversation and one source of truth. Record what real accounts and workflows have not been tested.
+3. Promote only after the exact build, data migration impact, signed-in tests and rollback are verified. Validate backup and migration compatibility before any data change; no destructive rollback or guessed historical reconstruction. Turn the pilot off immediately if incorrect money, a lost decision, a cross-role disclosure or an unauthorised external action is observed. The previous tested build remains the fallback. Verify the live alias and monitoring separately after a promotion.
+4. Call it fit for purpose only when John can take an enquiry through concept and handover while independently tracing records, money and decisions. “Best in class” requires observed improvement against his current workflow; it isn’t something a CI badge can certify.
+
+**Tracking:** each workstream produces a patch, reproducible test evidence and unresolved items; the integration/release lead owns branch verification, staging, rollback evidence and a go/no-go report. The production target is not in this plan's completed column.

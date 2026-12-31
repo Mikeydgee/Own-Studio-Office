@@ -111,10 +111,11 @@ export async function slackListChannels(token?: string): Promise<SlackChannel[]>
   return channels;
 }
 
-export async function slackCreateChannel(name: string, token?: string): Promise<string> {
+/** Create a public channel, or a private one for an owner-only channel. Private creation needs groups:write. */
+export async function slackCreateChannel(name: string, options: { private?: boolean } = {}, token?: string): Promise<string> {
   const config = requireConfig();
   const data = await slackCall<{ ok: true; channel?: { id?: string; name?: string } }>('conversations.create', token ?? config.botToken,
-    { body: { name, is_private: false } });
+    { body: { name, is_private: Boolean(options.private) } });
   const id = data.channel?.id;
   if (!id || !slackChannelIdPattern.test(id)) throw new SlackApiError('invalid_channel');
   return id;

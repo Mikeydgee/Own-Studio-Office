@@ -9,6 +9,12 @@ export const siteChecks = {
   seo_canonical: { category: 'SEO', title: 'Check the homepage canonical URL', action: 'Set the canonical homepage URL to the intended public website address.' },
   seo_robots: { category: 'SEO', title: 'Review the robots file', action: 'Check that robots.txt publishes crawl instructions for the public marketing site.' },
   seo_sitemap: { category: 'SEO', title: 'Publish a readable public sitemap', action: 'List the intended public marketing pages in a valid sitemap and reference it from robots.txt.' },
+  seo_noindex: { category: 'SEO', title: 'Allow search engines to index the homepage', action: 'Remove the noindex robots meta tag or X-Robots-Tag header from the public homepage.' },
+  seo_robots_blocked: { category: 'SEO', title: 'Stop blocking the whole site in robots.txt', action: 'Remove the Disallow: / rule so search engines can crawl the public pages.' },
+  seo_robots_sitemap: { category: 'SEO', title: 'Reference the sitemap in robots.txt', action: 'Add an absolute Sitemap: line to robots.txt that points at the public sitemap.' },
+  seo_sitemap_urls: { category: 'SEO', title: 'Use valid public URLs in the sitemap', action: 'List absolute https URLs on the Own. website in the sitemap, with no query strings.' },
+  seo_service_crawl: { category: 'SEO', title: 'Make a service page easy to crawl', action: 'Link a public service page from the homepage and make sure it loads without a noindex tag.' },
+  seo_local_business: { category: 'SEO', title: 'Add LocalBusiness structured data', action: 'Add valid JSON-LD with LocalBusiness or ProfessionalService details for the studio.' },
   customer_viewport: { category: 'Customer experience', title: 'Check the homepage on phones', action: 'Set a responsive viewport and test enquiry and navigation controls on a narrow screen.' },
   customer_alt: { category: 'Customer experience', title: 'Review images missing alt attributes', action: 'Describe images that carry information. Mark decorative images with empty alt attributes.' },
   customer_language: { category: 'Customer experience', title: 'Set the homepage language', action: 'Set the page language so assistive technology can read the homepage correctly.' }

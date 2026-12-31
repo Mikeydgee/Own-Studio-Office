@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 
@@ -7,7 +8,7 @@ const hooks = registerHooks({
     return specifier === 'server-only' ? { url: 'data:text/javascript,', shortCircuit: true } : next(specifier, context);
   }
 });
-const { sendApprovedMail } = await import('../lib/approved-mail.ts');
+const { sendApprovedMail, sendApprovedMailStep } = await import('../lib/approved-mail.ts');
 const { outboundConfigured, outboundProblem } = await import('../lib/config.ts');
 hooks.deregister();
 
@@ -38,23 +39,40 @@ function chain(result: QueryResult) {
   return query;
 }
 
-function fakeDb(suppression: { reason: string } | null = null, claimed: Record<string, unknown> = mail) {
+const approvedPdf = '%PDF-fixture';
+const approvedDigest = createHash('sha256').update(approvedPdf).digest('hex');
+
+function fakeDb(suppression: { reason: string } | null = null, claimed: Record<string, unknown> = mail,
+  options: { pdf?: string; quoteVersion?: number; followupStatus?: string; start?: boolean; ack?: boolean } = {}) {
   const updates: Record<string, unknown>[] = [];
   const rpcCalls: string[] = [];
   return {
     updates, rpcCalls,
-    rpc: async (name: string) => {
+    rpc: async (name: string, args?: { p_provider?: string }) => {
       rpcCalls.push(name);
-      return name === 'studio_claim_mail' ? { data: [claimed], error: null } : { data: null, error: null };
+      if (name === 'studio_claim_mail') return { data: [claimed], error: null };
+      if (name === 'studio_start_mail_dispatch') return { data: options.start ?? true, error: null };
+      if (name === 'studio_ack_mail_dispatch') {
+        if (options.ack === false) return { data: false, error: null };
+        updates.push({ status: 'sent', provider_id: args?.p_provider, failure_reason: null });
+        return { data: true, error: null };
+      }
+      throw new Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {
+      if (table === 'studio_tasks') return chain({ data: { approval_revision: 'revision-now' }, error: null });
       if (table === 'studio_members') return chain({ data: { user_id: mail.approved_by }, error: null });
       if (table === 'studio_email_suppressions') return chain({ data: suppression, error: null });
-      if (table === 'studio_quote_documents') return chain({ data: { storage_path: 'quotes/x/y.pdf', version: 3 }, error: null });
+      if (table === 'studio_quote_documents') return chain({ data: {
+        storage_path: 'quotes/x/y.pdf', version: options.quoteVersion ?? 3, sha256: approvedDigest
+      }, error: null });
+      if (table === 'studio_followups') return chain({ data: { status: options.followupStatus ?? 'contacted' }, error: null });
       if (table === 'studio_outbox') {
         const query = {
           update(payload: Record<string, unknown>) { updates.push(payload); return query; },
           eq() { return query; },
+          select() { return query; },
+          maybeSingle: async () => ({ data: { id: mail.id }, error: null }),
           then: (resolve: (value: QueryResult) => unknown, reject?: (reason: unknown) => unknown) =>
             Promise.resolve({ data: null, error: null } as QueryResult).then(resolve, reject)
         };
@@ -62,7 +80,7 @@ function fakeDb(suppression: { reason: string } | null = null, claimed: Record<s
       }
       throw new Error(`Unexpected table ${table}`);
     },
-    storage: { from: () => ({ download: async () => ({ data: new Blob([Buffer.from('%PDF-fixture')]), error: null }) }) }
+    storage: { from: () => ({ download: async () => ({ data: new Blob([Buffer.from(options.pdf ?? approvedPdf)]), error: null }) }) }
   };
 }
 
@@ -151,7 +169,7 @@ test('a retried email sends the claimed row with the same provider request', asy
   });
 
   assert.equal(await sendApprovedMail({ db: db as never, mail: retryRow }), true);
-  assert.deepEqual(db.rpcCalls, []);
+  assert.deepEqual(db.rpcCalls, ['studio_start_mail_dispatch', 'studio_ack_mail_dispatch']);
   assert.ok(request);
   assert.equal(request.idempotency, `studio-mail/${retryRow.id}`);
   assert.equal(request.body.from, 'Own. Studio Desk <desk@ownsupport.co.uk>');
@@ -235,4 +253,102 @@ test('a missing sending key is reported instead of a silent send', async (t) => 
   assert.equal(await sendApprovedMail({ db: db as never }), false);
   assert.equal(called, false);
   assert.equal(db.updates.length, 0);
+});
+
+
+test('a blocked recipient does not delay the next eligible approved email', async (t) => {
+  useSenderEnv(t);
+  const { drainWorker } = await import('../lib/worker-run.ts');
+  const blocked = fakeDb({ reason: 'bounced' });
+  const eligible = fakeDb();
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    requests++;
+    return Response.json({ id: 'eligible-provider-id' });
+  });
+  const work = [blocked, eligible];
+  const result = await drainWorker(() => {
+    const next = work.shift();
+    return next ? sendApprovedMailStep({ db: next as never }) : Promise.resolve('idle');
+  }, 'client_mail');
+  assert.deepEqual(result, { count: 1, deferred: 1 });
+  assert.equal(blocked.updates[0].status, 'attention');
+  assert.equal(eligible.updates[0].provider_id, 'eligible-provider-id');
+  assert.equal(requests, 1);
+});
+
+
+test('an approved message whose task or sender revision changed is held before any provider call', async (t) => {
+  useSenderEnv(t);
+  const approval = { revision: 'revision-before', recipient: mail.recipient, subject: mail.subject, body: mail.body,
+    mailbox: null, sender: 'Own. Studio Desk <desk@ownsupport.co.uk>' };
+  const db = fakeDb(null, { ...mail, task_id: 'task-fixture', approval_snapshot: approval });
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async () => { requests++; return Response.json({ id: 'unexpected' }); });
+  assert.equal(await sendApprovedMailStep({ db: db as never }), 'deferred');
+  assert.equal(db.updates[0].status, 'attention');
+  assert.equal(requests, 0);
+});
+
+
+test('firm quote dispatch sends the approved PDF and refuses changed bytes or revision', async (t) => {
+  useSenderEnv(t);
+  const approval = { kind: 'quote', sourceId: mail.quote_document_id, version: 3, artifactSha256: approvedDigest,
+    recipient: mail.recipient, subject: mail.subject, body: mail.body, mailbox: null };
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async (_input: URL | string, init: RequestInit) => {
+    requests++;
+    const body = JSON.parse(String(init.body));
+    assert.equal(Buffer.from(body.attachments[0].content, 'base64').toString(), approvedPdf);
+    return Response.json({ id: 'approved-provider-id' });
+  });
+  for (const changed of [{ pdf: '%PDF-unapproved-content' }, { quoteVersion: 4 }]) {
+    const held = fakeDb(null, { ...mail, approval_snapshot: approval }, changed);
+    assert.equal(await sendApprovedMailStep({ db: held as never }), 'deferred');
+    assert.equal(held.updates[0].status, 'attention');
+  }
+  assert.equal(requests, 0);
+  const valid = fakeDb(null, { ...mail, approval_snapshot: approval });
+  assert.equal(await sendApprovedMailStep({ db: valid as never }), 'done');
+  assert.equal(requests, 1);
+});
+
+test('closing a reviewed aftercare follow-up holds it before dispatch', async (t) => {
+  useSenderEnv(t);
+  const followupId = '7d08bfdf-757f-46cd-b491-b6649aa1ebde';
+  const approval = { kind: 'followup', sourceId: followupId,
+    recipient: mail.recipient, subject: mail.subject, body: mail.body, mailbox: null };
+  const db = fakeDb(null, { ...mail, quote_document_id: null, followup_id: followupId, approval_snapshot: approval },
+    { followupStatus: 'closed' });
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async () => { requests++; return Response.json({ id: 'unexpected' }); });
+  assert.equal(await sendApprovedMailStep({ db: db as never }), 'deferred');
+  assert.match(String(db.updates[0].failure_reason), /follow-up is closed/i);
+  assert.equal(requests, 0);
+});
+
+
+test('provider acceptance without an exact persisted acknowledgement is not counted as sent', async (t) => {
+  useSenderEnv(t);
+  let attempted = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    attempted++;
+    return Response.json({ id: 'maybe-accepted' });
+  });
+  const claimed = fakeDb(null, mail, { ack: false });
+  await assert.rejects(sendApprovedMailStep({ db: claimed as never }), /acceptance could not be verified/);
+  assert.equal(attempted, 1);
+  assert.deepEqual(claimed.updates, []);
+  const stale = fakeDb(null, mail, { start: false });
+  assert.equal(await sendApprovedMailStep({ db: stale as never }), 'deferred');
+  assert.equal(attempted, 1);
+});
+
+test('an ambiguous transport does not write a false refusal or receipt', async (t) => {
+  useSenderEnv(t);
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('fixture timeout'); });
+  const db = fakeDb();
+  await assert.rejects(sendApprovedMailStep({ db: db as never }), /outcome unknown/);
+  assert.deepEqual(db.rpcCalls, ['studio_claim_mail', 'studio_start_mail_dispatch']);
+  assert.deepEqual(db.updates, []);
 });

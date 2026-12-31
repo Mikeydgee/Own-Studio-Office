@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireMember } from '../../../lib/access';
@@ -12,15 +13,40 @@ import { ClientPortalPanel, type PortalDecisionRow, type PortalUpdateRow } from 
 import type { PortalProject } from '../../../lib/client-portal';
 import { DrawingIssues, drawingPageSize } from '../drawing-issues';
 import { DecisionRegister, decisionPageSize } from '../decision-register';
+import { IssuedDocuments, type IssuedDelivery, type IssuedRow } from '../issued-documents';
+import { ProjectCostsAndOrders, ProjectDecisionHistory, ProjectStatusOverview, decisionHistorySize, projectCostListSize,
+  type ProjectExpenseRow, type ProjectOrderRow } from '../project-context';
+import type { ProjectBlocker, ProjectOutcome } from '../project-context-data';
+import { featureVisible } from '../../../lib/rollout/flags';
+import { assessScopeChange, confirmScopeSignal, lockScopeBaseline } from './scope-actions';
 
 export const dynamic = 'force-dynamic';
 
+type EnquirySummaryRow = { id: string; reference: string; contact_name: string | null };
+
+const scopeNotices: Record<string, string> = {
+  'baseline-saved': 'Scope baseline locked.',
+  'baseline-conflict': 'That baseline version already exists.',
+  'baseline-required': 'Lock an accepted scope baseline before assessing a change.',
+  'scope-assessed': 'Change request assessed against the locked baseline.',
+  'scope-confirmed': 'Scope classification and hold confirmed by John.',
+  disabled: 'F14 is not enabled for this user.',
+  denied: 'Only John can lock a baseline or confirm a hold.',
+  invalid: 'Check the scope request fields.',
+  failed: 'The scope record could not be saved.'
+};
+
+const decisionDetails = `id,title,detail,kind,needed_by,blocks_work,cost_impact_pence,programme_days,status,
+  outcome_evidence,outcome_on,version,drawing:studio_drawing_issues!studio_decision_project_drawing(id,drawing_ref,revision,voided_at)`;
+
 export default async function ProjectDetail({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string; drawing?: string; issues?: string;
-    decisions?: string; decisionNotice?: string; decisionDrawing?: string; portal?: string }>
+    decisions?: string; decisionNotice?: string; decisionDrawing?: string; portal?: string;
+    focusDecision?: string; decisionHistory?: string }>
 }) {
-  const { db, owner } = await requireMember();
-  const [{ id }, { notice, drawing, issues, decisions, decisionNotice, decisionDrawing, portal }] = await Promise.all([params, searchParams]);
+  const { db, owner, uid, aal } = await requireMember();
+  const [{ id }, { notice, drawing, issues, decisions, decisionNotice, decisionDrawing, portal, focusDecision, decisionHistory }] =
+    await Promise.all([params, searchParams]);
   if (!isEnquiryId(id)) notFound();
   const drawingPage = issues && /^\d{1,6}$/.test(issues) ? Number(issues) : 0;
   const firstIssue = drawingPage * drawingPageSize;
@@ -28,19 +54,23 @@ export default async function ProjectDetail({ params, searchParams }: {
   const firstDecision = decisionPage * decisionPageSize;
   const activeDrawings = () => db.from('studio_drawing_issues').select('id,drawing_ref,revision,voided_at')
     .eq('project_id', id).is('voided_at', null);
-  const [project, activity, review, clientLink, drawingIssues, decisionRows, drawingOptions, selectedDrawing, portalUpdates, portalDecisions, enquiries] = await Promise.all([
+  const expenses = db.from('studio_expenses').select('id,supplier,document_date,amount_pence,status')
+    .eq('project_id', id).is('voided_at', null)
+    .order('document_date', { ascending: false }).order('id').limit(projectCostListSize);
+  const [project, activity, review, clientLink, drawingIssues, decisionRows, drawingOptions, selectedDrawing,
+    portalUpdates, portalDecisions, enquiriesResult, issuedDocuments, blockers, outcomes, focus, expenseRows, orderRows] = await Promise.all([
     db.from('studio_projects').select('*').eq('id', id).maybeSingle(),
     db.from('studio_project_activity').select('id,actor,text,created_at')
       .eq('project_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(8),
     db.from('studio_tasks').select('id,status,project_proposal,project_version')
       .eq('project_id', id).in('status', ['queued', 'running', 'review', 'failed'])
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
-    owner ? db.from('studio_client_links').select('next_step').eq('project_id', id).maybeSingle() : null,
-    db.from('studio_drawing_issues').select('id,drawing_ref,revision,issued_on,email_subject,voided_at').eq('project_id', id)
+    owner ? db.from('studio_client_links').select('next_step').eq('project_id', id)
+      .is('revoked_at', null).gt('expires_at', new Date().toISOString()).maybeSingle() : null,
+    db.from('studio_drawing_issues').select('id,drawing_ref,revision,issued_on,email_subject,voided_at,issue_purpose,survey_room').eq('project_id', id)
       .order('issued_on', { ascending: false }).order('recorded_at', { ascending: false }).order('id', { ascending: false })
       .range(firstIssue, firstIssue + drawingPageSize),
-    db.from('studio_project_decisions').select(`id,title,detail,kind,needed_by,blocks_work,cost_impact_pence,programme_days,status,
-      outcome_evidence,outcome_on,version,drawing:studio_drawing_issues!studio_decision_project_drawing(id,drawing_ref,revision,voided_at)`)
+    db.from('studio_project_decisions').select(decisionDetails)
       .eq('project_id', id).order('resolved_at', { ascending: false, nullsFirst: true }).order('blocks_work', { ascending: false })
       .order('needed_by', { ascending: true, nullsFirst: false }).order('created_at', { ascending: false }).order('id', { ascending: false })
       .range(firstDecision, firstDecision + decisionPageSize).overrideTypes<ProjectDecision[], { merge: false }>(),
@@ -50,38 +80,135 @@ export default async function ProjectDetail({ params, searchParams }: {
       .eq('project_id', id).order('created_at', { ascending: false }).limit(20),
     db.from('studio_project_decisions').select('id,title,status,client_visible,needed_by')
       .eq('project_id', id).eq('status', 'open').order('created_at', { ascending: false }).limit(50),
-    getEnquiries().catch(() => [])
+    getEnquiries().then((rows) => ({ rows, ok: true })).catch(() => ({ rows: [] as EnquirySummaryRow[], ok: false })),
+    db.from('studio_issued_documents')
+      .select('id,number,template_title,version,status,issued_on,sent_at,client_name,client_email,created_at')
+      .eq('project_id', id).order('created_at', { ascending: false }).limit(100),
+    db.from('studio_project_decisions').select('id,title,detail,status,blocks_work,needed_by')
+      .eq('project_id', id).eq('status', 'open').eq('blocks_work', true)
+      .order('needed_by', { ascending: true, nullsFirst: false }).order('created_at', { ascending: false })
+      .order('id', { ascending: false }).limit(1).overrideTypes<ProjectBlocker[], { merge: false }>(),
+    db.from('studio_project_decisions').select('id,title,status,kind,outcome_evidence,outcome_on,resolved_at,resolved_by')
+      .eq('project_id', id).neq('status', 'open').order('resolved_at', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: false }).limit(decisionHistorySize).overrideTypes<ProjectOutcome[], { merge: false }>(),
+    isEnquiryId(focusDecision) ? db.from('studio_project_decisions').select(decisionDetails)
+      .eq('project_id', id).eq('id', focusDecision).maybeSingle<ProjectDecision>() : null,
+    (owner ? expenses : expenses.eq('submitted_by', uid)).overrideTypes<ProjectExpenseRow[], { merge: false }>(),
+    db.from('studio_sourcing_items').select('id,title,supplier,status,order_ref,expected_on,delivery_confirmed_on')
+      .eq('project_id', id).is('voided_at', null).in('status', ['ordered', 'delivered', 'installed'])
+      .order('committed_on', { ascending: false, nullsFirst: false }).order('id').limit(projectCostListSize)
+      .overrideTypes<ProjectOrderRow[], { merge: false }>()
   ]);
+  const documentRows = (issuedDocuments.data ?? []) as Omit<IssuedRow, 'delivery'>[];
+  const deliveries = documentRows.length
+    ? await db.from('studio_outbox').select('document_id,status,provider_id,sent_at,failure_reason,recipient')
+      .in('document_id', documentRows.map((row) => row.id)).overrideTypes<
+        ({ document_id: string } & IssuedDelivery)[], { merge: false }>()
+    : { data: [] as ({ document_id: string } & IssuedDelivery)[], error: null };
   if (project.error || activity.error || review.error) {
     return <Shell active="projects" owner={owner}><p className="notice" role="alert">The project could not be loaded. Check the Studio Desk database and refresh.</p></Shell>;
   }
   if (!project.data) notFound();
+  const record = project.data as Project;
+  const scopeEnabled = featureVisible('F14', { uid, role: owner ? 'owner' : 'staff', owner, enabled: true, aal }, process.env);
+  const scopeBaselineResult = scopeEnabled ? await db.from('studio_scope_baseline').select('*')
+    .eq('project_id', id).order('version', { ascending: false }).limit(1).maybeSingle() : null;
+  const scopeSignalsResult = scopeEnabled ? await db.from('studio_scope_signal').select('*')
+    .eq('project_id', id).order('created_at', { ascending: false }).limit(50) : null;
+  const scopeBaseline = scopeBaselineResult?.data ?? null;
+  const scopeSignals = (scopeSignalsResult?.data ?? []) as Record<string, unknown>[];
   return <Shell active="projects" owner={owner}>
-    <ProjectOverview project={project.data as Project} activity={(activity.data ?? []) as ProjectActivity[]}
-      review={review.data as ProjectReview | null} model={modelConfigured()} owner={owner} notice={notice} />
+    <ProjectOverview project={record} activity={(activity.data ?? []) as ProjectActivity[]}
+      review={review.data as ProjectReview | null} model={modelConfigured()} owner={owner} notice={notice}
+      statusPanel={<ProjectStatusOverview project={record} blockers={blockers.error ? null : blockers.data ?? []} />} />
+    <Link className="button secondary" href={`/projects/${id}/promises`}>Client promises and due dates</Link>
+    <Link className="button secondary" href={`/projects/${id}/time`}>Labour capture</Link>
+    <Link className="text-link" href={`/projects/${id}/updates`}>Weekly client updates</Link>
+    <Link className="text-link" href={`/projects/${id}/permissions`}>Asset permissions</Link>
+    <Link className="text-link" href={`/projects/${id}/design-context`}>Design evidence and measurements</Link>
     <DecisionRegister project={id} entries={decisionRows.error ? null : decisionRows.data ?? []} drawings={drawingOptions.data ?? []}
-      preferred={selectedDrawing?.data ?? null} owner={owner} notice={decisionNotice} page={decisionPage} />
-    <section className="panel" id="procurement">
-      <div className="panel-heading">
-        <div><p className="eyebrow">Procurement</p><h2>Furniture and finishes</h2></div>
-        <Link className="button secondary" href={`/sourcing?project=${id}`}>Open schedule</Link>
-      </div>
-      <p className="integration-note">Track quantities, finishes, samples, orders, expected delivery and installation for this project.</p>
-    </section>
-    <section className="panel" id="costs">
-      <div className="panel-heading">
-        <div><p className="eyebrow">Finance</p><h2>Project costs</h2></div>
-        <Link className="button secondary" href={`/finance?project=${id}`}>Open finance</Link>
-      </div>
-      <p className="integration-note">Submit a receipt or review what has been committed, invoiced and paid for this project.</p>
-    </section>
+      preferred={selectedDrawing?.data ?? null} owner={owner} notice={decisionNotice} page={decisionPage}
+      focused={focus?.data ?? null} focusRequested={Boolean(focusDecision)} />
+    <ProjectDecisionHistory project={id} viewer={uid} outcomes={outcomes.error ? null : outcomes.data ?? []}
+      expanded={decisionHistory === '1'} />
+    <ProjectCostsAndOrders project={id} owner={owner} expenses={expenseRows.error ? null : expenseRows.data ?? []}
+      orders={orderRows.error ? null : orderRows.data ?? []} />
+    <IssuedDocuments unavailable={Boolean(issuedDocuments.error)}
+      documents={issuedDocuments.error ? null : documentRows.map((row) => ({
+        ...row, delivery: (deliveries.data ?? []).find((entry) => entry.document_id === row.id) ?? null
+      }))} />
     <DrawingIssues project={id} issues={drawingIssues.error ? null : drawingIssues.data ?? []} owner={owner} notice={drawing} page={drawingPage} />
     <ClientPortalPanel project={project.data as unknown as PortalProject}
       updates={portalUpdates.error ? null : (portalUpdates.data ?? []) as PortalUpdateRow[]}
       decisions={(portalDecisions.data ?? []) as PortalDecisionRow[]}
-      enquiries={(enquiries as { id: string; reference: string; contact_name: string | null }[])
+      enquiries={enquiriesResult.rows
         .map(({ id: enquiryId, reference, contact_name }) => ({ id: enquiryId, reference, contact_name }))}
+      enquiriesUnavailable={!enquiriesResult.ok}
       sourceEnquiryId={(project.data as { source_enquiry_id?: string | null }).source_enquiry_id ?? null}
       owner={owner} notice={portal} linkStep={clientLink?.data?.next_step} />
+    {scopeEnabled && <section className="panel" id="scope">
+      <div className="panel-heading"><h2>Agreed scope and change signals</h2>
+        <span className="status">{scopeBaseline ? `Baseline v${String(scopeBaseline.version)}` : 'No baseline'}</span></div>
+      {notice && scopeNotices[notice] && <p className="notice" role="status">{scopeNotices[notice]}</p>}
+      {scopeBaselineResult?.error || scopeSignalsResult?.error ? <p role="alert">Scope records are unavailable.</p> : null}
+      {scopeBaseline ? <div className="stack">
+        <p>Locked baseline v{String(scopeBaseline.version)} · quote {String(scopeBaseline.quote_ref ?? '—')} · {scopeBaseline.locked_at ? 'locked' : 'not locked'}.</p>
+        <p className="muted">Rooms: {Array.isArray(scopeBaseline.rooms) && scopeBaseline.rooms.length ? (scopeBaseline.rooms as string[]).join(', ') : 'None'} · Deliverables: {Array.isArray(scopeBaseline.deliverables) && scopeBaseline.deliverables.length ? (scopeBaseline.deliverables as string[]).join(', ') : 'None'}</p>
+      </div> : <p className="empty">No scope baseline is locked for this project.</p>}
+      {owner && <details className="project-source" open={!scopeBaseline}>
+        <summary>Lock a scope baseline</summary>
+        <form className="stack" action={lockScopeBaseline}>
+          <input type="hidden" name="project" value={id} />
+          <div className="form-grid">
+            <label>Version<input name="version" type="number" min={1} required defaultValue={scopeBaseline ? Number(scopeBaseline.version) + 1 : 1} /></label>
+            <label>Accepted quote reference<input name="quote_ref" required maxLength={200} /></label>
+            <label>Revision allowance<input name="revision_allowance" type="number" min={0} defaultValue={2} /></label>
+          </div>
+          <label>Rooms (comma separated)<input name="rooms" placeholder="Kitchen, Utility" /></label>
+          <label>Deliverables (comma separated)<input name="deliverables" placeholder="Layout drawings, Lighting plan" /></label>
+          <label>Exclusions (comma separated)<input name="exclusions" placeholder="Structural work" /></label>
+          <button className="button secondary">Lock baseline</button>
+        </form>
+      </details>}
+      {scopeBaseline && <details className="project-source">
+        <summary>Assess a change request</summary>
+        <form className="stack" action={assessScopeChange}>
+          <input type="hidden" name="project" value={id} />
+          <input type="hidden" name="baseline_version" value={String(scopeBaseline.version)} />
+          <input type="hidden" name="request_ref" value={`request:${randomUUID()}`} />
+          <label>Request text<textarea name="text" rows={2} maxLength={2000} required /></label>
+          <div className="form-grid">
+            <label>Rooms requested<input name="rooms" placeholder="Dining room" /></label>
+            <label>Deliverables requested<input name="deliverables" placeholder="Joinery drawings" /></label>
+            <label>Estimated impact (pence)<input name="amount_pence" type="number" min={0} /></label>
+          </div>
+          <label className="checkbox"><input type="checkbox" name="is_revision" value="yes" /> This is a revision round</label>
+          <label className="checkbox"><input type="checkbox" name="is_studio_error" value="yes" /> Correction of a studio error (non-chargeable)</label>
+          {owner && <label className="checkbox"><input type="checkbox" name="confirm_hold" value="yes" /> Confirm a commercial hold if this is a possible extra</label>}
+          <button className="button secondary">Assess change</button>
+        </form>
+      </details>}
+      {scopeSignals.length > 0 && <ul className="enquiry-list">{scopeSignals.map((signal) => <li key={String(signal.id)}>
+        <div className="enquiry-row">
+          <div><small>{String(signal.disposition)} · v{String(signal.revision ?? 1)}</small><strong>{String(signal.source_ref)}</strong></div>
+          <div><small>Hold work</small><strong>{signal.hold_work ? 'Yes' : 'No'}</strong></div>
+          <div><small>Estimated impact</small><strong>{signal.estimated_impact_pence === null || signal.estimated_impact_pence === undefined ? '—' : `£${(Number(signal.estimated_impact_pence) / 100).toFixed(2)}`}</strong></div>
+          <div><small>Clauses</small><strong>{Array.isArray(signal.clause_refs) ? (signal.clause_refs as string[]).join(', ') : '—'}</strong></div>
+        </div>
+        {owner && <form className="stack" action={confirmScopeSignal}>
+          <input type="hidden" name="project" value={id} />
+          <input type="hidden" name="signal" value={String(signal.id)} />
+          <div className="form-grid">
+            <label>Classification<select name="disposition" defaultValue={String(signal.disposition)}>
+              <option value="in_scope">In scope</option><option value="possible_extra">Possible extra</option>
+              <option value="unclear">Unclear</option><option value="dismissed">Dismissed</option>
+              <option value="scope_change">Scope change</option><option value="non_chargeable">Non-chargeable</option>
+            </select></label>
+            <label className="checkbox"><input type="checkbox" name="hold_work" value="yes" defaultChecked={Boolean(signal.hold_work)} /> Hold work</label>
+          </div>
+          <button className="button secondary">Confirm classification</button>
+        </form>}
+      </li>)}</ul>}
+    </section>}
   </Shell>;
 }

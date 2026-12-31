@@ -13,14 +13,22 @@ import { SearchView } from '../search/view';
 import { ProjectIndex, ProjectOverview } from '../projects/views';
 import type { Project } from '../../lib/project';
 import { Shell } from '../shell';
+import { RobinHome } from '../robin-home';
+import { MichaelChat } from '../michael-chat/chat';
+import { sampleChatFollowUps } from '../../lib/chat-followups';
+import type { ChatMessage } from '../../lib/chat';
+import { showWorkQueue } from '../../lib/robin-home';
 import { sampleEnabled } from '../../lib/web-security';
 import { studioAuthConfigured } from '../../lib/config';
 import type { Enquiry, Task } from '../../lib/studio';
+import type { Handoff, HandoffMapTasks } from '../../lib/handoffs';
+import type { TaskQuestion } from '../../lib/task-questions';
 import type { OfficeWork } from '../../lib/office';
 import type { Campaign, GrowthReviewRecord, Opportunity, SocialPost } from '../../lib/growth';
 import type { WeeklyBrief } from '../../lib/brief';
 import { demoCustomer } from '../../lib/customer';
 import { demoSearch } from '../../lib/search';
+import { searchScope } from '../../lib/search-target';
 import type { EnquiryWatch } from '../growth/view';
 import { demoWaitingCount, loadDemoQuestions, loadDraftKnowledge } from '../../lib/question-data';
 import { demoDueFollowupCount, getFollowupRepository, loadDemoFollowups } from '../../lib/followup-data';
@@ -41,7 +49,90 @@ const tasks: Task[] = [
     title: 'Prepare the weekly money review', detail: 'Summarise cash position and flag supplier bills that need attention.' },
   { ...fixture, id: 'sample-site', lane: 'Commercial', agent: 'nick', status: 'review',
     title: 'Review the portal release notes', detail: 'Confirm that the sample project flows and notification templates have been checked.',
-    result: 'The preview is ready for John to review. Confirm the intended release window and rollback plan.' }
+    result: 'The preview is ready for John to review. Confirm the intended release window and rollback plan.' },
+  { ...fixture, id: 'sample-handoff-michael', lane: 'Home', agent: 'michael', status: 'done',
+    title: 'Ceiling height needed for the bedroom',
+    detail: 'The ceiling height is confirmed. The sample brief is ready for the detail check.',
+    created_at: '2026-12-09T10:30:00Z' },
+  { ...fixture, id: 'sample-handoff-return', lane: 'Home', agent: 'michael', status: 'review',
+    title: 'Lighting check ready for review',
+    detail: 'Holly Daze checked the window and lighting plan. John must review the result before the brief is closed.',
+    created_at: '2026-12-10T11:30:00Z' },
+  { ...fixture, id: 'sample-handoff-nick', lane: 'Commercial', agent: 'nick', status: 'done',
+    title: 'Check the portal release date',
+    detail: 'Kent C Strait checked the portal release date. The request is complete on the digital desk.',
+    created_at: '2026-12-09T12:00:00Z' }
+];
+
+const sampleHandoffs: Handoff[] = [
+  {
+    id: 'sample-hop-pam', chain_id: 'sample-chain-a', parent_id: null,
+    source_task_id: 'sample-brief', task_id: 'sample-handoff-michael', hop: 1,
+    from_agent: 'pam', to_agent: 'michael', subject: 'Ceiling height needed for the bedroom',
+    message: 'The measured plan has the wall lengths and window positions, but the ceiling height is missing. Please ask John to confirm it before the layout check.',
+    payload: { task_id: 'sample-brief', reference: 'ED-024', summary: 'Ceiling height is the only missing measurement.' },
+    exception_reason: null, sensitive: false, status: 'completed', created_by: null,
+    created_at: '2026-12-09T09:30:00Z', accepted_at: '2026-12-09T09:35:00Z', completed_at: '2026-12-09T10:30:00Z'
+  },
+  {
+    id: 'sample-hop-meredith', chain_id: 'sample-chain-a', parent_id: 'sample-hop-pam',
+    source_task_id: 'sample-handoff-michael', task_id: 'sample-sourcing', hop: 2,
+    from_agent: 'michael', to_agent: 'meredith', subject: 'Check the window and lighting plan',
+    message: 'Use the confirmed ceiling height. Check the window position and the lighting plan, then return the result to Robin Banks.',
+    payload: { task_id: 'sample-handoff-michael', reference: 'ED-024', summary: 'Check the window position and lighting plan against the new height.' },
+    exception_reason: null, sensitive: false, status: 'accepted', created_by: null,
+    created_at: '2026-12-09T10:40:00Z', accepted_at: '2026-12-09T10:45:00Z', completed_at: null
+  },
+  {
+    id: 'sample-hop-return', chain_id: 'sample-chain-a', parent_id: 'sample-hop-meredith',
+    source_task_id: 'sample-sourcing', task_id: 'sample-handoff-return', hop: 3,
+    from_agent: 'meredith', to_agent: 'michael', subject: 'Lighting check ready for review',
+    message: 'The window and lighting check is complete. The sample brief is ready for John to review.',
+    payload: { task_id: 'sample-sourcing', summary: 'The window and lighting check is ready for John to review.' },
+    exception_reason: null, sensitive: false, status: 'queued', created_by: null,
+    created_at: '2026-12-10T11:30:00Z', accepted_at: null, completed_at: null
+  },
+  {
+    id: 'sample-hop-nick', chain_id: 'sample-chain-b', parent_id: null,
+    source_task_id: 'sample-brief', task_id: 'sample-handoff-nick', hop: 1,
+    from_agent: 'pam', to_agent: 'nick', subject: 'Check the portal release date',
+    message: 'Confirm the portal release date before the sample brief is closed.',
+    payload: { task_id: 'sample-brief', reference: 'ED-024', summary: 'Confirm the portal release date.' },
+    exception_reason: 'Kent C Strait owns the portal release check and the date is needed for the sample brief.',
+    sensitive: false, status: 'completed', created_by: null,
+    created_at: '2026-12-09T11:00:00Z', accepted_at: '2026-12-09T11:05:00Z', completed_at: '2026-12-09T12:00:00Z'
+  }
+];
+
+const sampleTaskQuestion: TaskQuestion = {
+  id: 'sample-task-question', task_id: 'sample-brief', asked_by: 'pam',
+  question: 'Which curtain heading did the client choose: pencil pleat or wave? The window plan is ready, but the heading changes the fabric quantity.',
+  status: 'waiting', answer: null,
+  asked_at: '2026-12-10T12:00:00Z', answered_at: null
+};
+
+const sampleAnsweredQuestion: TaskQuestion = {
+  id: 'sample-answered-question', task_id: 'sample-site', asked_by: 'nick',
+  question: 'Which portal release window should the client see: 17 or 18 December?',
+  status: 'answered', answer: 'Use the 18 December window. The client confirmed it in the release note.',
+  asked_at: '2026-12-10T09:00:00Z', answered_at: '2026-12-10T10:00:00Z'
+};
+
+const sampleChatMessages: ChatMessage[] = [
+  {
+    id: 'sample-chat-owner', author: 'owner', state: 'sent', attachments: [],
+    body: 'What is next for the bedroom brief?', created_at: '2026-12-10T09:10:00Z'
+  },
+  {
+    id: 'sample-chat-robin', author: 'michael', state: 'sent', attachments: [],
+    body: 'The bedroom brief still needs the ceiling height before the layout check. The curtain heading also needs a choice.',
+    created_at: '2026-12-10T09:10:30Z', followUpKind: 'blocker',
+    suggestions: [
+      { label: 'Ask Pam for the brief', prompt: 'Show me what the bedroom brief still needs before the layout check, and who is waiting on it.' },
+      { label: 'Chase the ceiling height', prompt: 'Draft a short message to the client to ask for the bedroom ceiling height so the layout check can start.' },
+      { label: 'Compare curtain headings', prompt: 'Compare pencil pleat and wave curtain headings for the bedroom and tell me what each means for the fabric quantity.' }
+    ]
+  }
 ];
 
 const officeSampleTime = new Date('2026-12-10T10:00:00Z');
@@ -168,27 +259,40 @@ const sampleProject: Project = {
   description: 'A considered refresh of a family home, opening up the ground floor and bringing warmth and texture into the rooms used most often.',
   rooms: ['Kitchen', 'Living room', 'Garden room'], location: 'West Bridgford, Nottingham',
   budget: '£74,000', budget_label: 'Interiors and joinery', start_date: '2026-10-06', target_date: null,
-  client_name: 'Alex Sample', client_company: null, team: ['John Neal — Design Director', 'Meredith — Project Supervisor'],
+  client_name: 'Alex Sample', client_company: null, team: ['John Neal — Design Director', 'Holly Daze — Project Supervisor'],
   current_stage: 3, progress: 58, status: 'active', open_snags: 1, renders_url: null, signoff_status: null,
   signoff_note: null, source_ref: 'ENQ-024', source_brief: 'Refresh the kitchen, living room and garden room. Allow £74,000 for interiors and joinery.',
   version: 1
 };
 
 export default async function Preview({ searchParams }: {
-  searchParams: Promise<DashboardParams & { project?: string; q?: string; name?: string; email?: string }>;
+  searchParams: Promise<DashboardParams & { project?: string; q?: string; kind?: string; name?: string; email?: string }>;
 }) {
   if (!sampleEnabled(process.env.NODE_ENV, process.env.STUDIO_DEMO_ENABLED, studioAuthConfigured())) notFound();
   await syncFollowups(await getFollowupRepository());
   const params = await searchParams;
+  if (params.view === 'desk') return <Shell active="today" owner preview inlineChat>
+    <RobinHome sample waiting={{ reviewTasks: 2, documents: 0, templates: 0, questions: 1, followups: 1 }}
+      conversation={<MichaelChat initial={sampleChatMessages} presentation="inline" sample draftScope="sample"
+        initialFollowUps={sampleChatFollowUps} />} />
+  </Shell>;
+  const chainIds = new Set(sampleHandoffs
+    .filter((row) => row.source_task_id === params.task || row.task_id === params.task)
+    .map((row) => row.chain_id));
+  const selectedHandoffs = params.task ? sampleHandoffs.filter((row) => chainIds.has(row.chain_id)) : [];
+  const sampleHandoffTasks: HandoffMapTasks = Object.fromEntries(
+    tasks.map(({ id, title, status, agent }) => [id, { id, title, status, agent }])
+  );
   const view = params.view ?? '';
   const active = ['integrations', 'office', 'enquiries', 'questions', 'follow-ups', 'projects',
     'growth', 'brief', 'search', 'customer'].includes(view) ? view : 'today';
+  const focusedQueue = active === 'today' && showWorkQueue(true, 'true', params);
   const shellActive = (active === 'customer' ? 'customers' : active) as ComponentProps<typeof Shell>['active'];
   const demoBoard = active === 'questions' ? await loadDemoQuestions() : null;
   const demoKnowledge = active === 'questions' ? await loadDraftKnowledge(null) : [];
   const demoFollowups = active === 'follow-ups' ? await loadDemoFollowups() : [];
-  const waitingQuestions = active === 'today' ? await demoWaitingCount() : 0;
-  const dueFollowups = active === 'today' ? await demoDueFollowupCount('2026-12-11') : 0;
+  const waitingQuestions = active === 'today' && !focusedQueue ? await demoWaitingCount() : 0;
+  const dueFollowups = active === 'today' && !focusedQueue ? await demoDueFollowupCount('2026-12-11') : 0;
   const pastAnswers = (demoBoard ?? []).flatMap((question) => question.status === 'answered' && question.answer
     ? [{ question: question.question, answer: question.answer }] : []);
   const drafts: Record<string, AnswerDraft> = Object.fromEntries((demoBoard ?? [])
@@ -197,7 +301,7 @@ export default async function Preview({ searchParams }: {
       [question.id, suggestAnswer(question.question, question.category, demoKnowledge, pastAnswers)]));
   return <Shell active={shellActive} owner preview>
     {active === 'brief' ? <BriefView brief={sampleBrief} notice={params.notice} emailReady={false} />
-      : active === 'search' ? <SearchView groups={demoSearch(params.q ?? '')} query={params.q ?? ''} owner action="/preview?view=search" />
+      : active === 'search' ? <SearchView groups={demoSearch(params.q ?? '', searchScope(params.kind, true))} query={params.q ?? ''} scope={searchScope(params.kind, true)} owner action="/preview?view=search" />
       : active === 'customer' ? (params.name || params.email
         ? <CustomerView profile={demoCustomer(params.name ?? 'Alex Sample')} today="2026-12-11"
           searchPath="/preview?view=search" lookupPath="/preview?view=customer" />
@@ -215,7 +319,11 @@ export default async function Preview({ searchParams }: {
       : active === 'growth' ? <GrowthView opportunities={opportunities} campaigns={campaigns} socialPosts={socialPosts}
         reviewFocus={reviewFocus} watch={watch} feedAvailable today="2026-12-11" preview />
       : active === 'office' ? <OfficeView work={officeWork} owner now={officeSampleTime} preview />
-      : <Dashboard tasks={tasks} mail={[]} params={params} owner model={false} outbound={false} preview handoffs={[]}
+      : <Dashboard tasks={tasks} complete={tasks.filter((task) => task.status === 'done')} focusedQueue={focusedQueue}
+        queuePage={typeof params.page === 'string' && /^\d{1,5}$/.test(params.page) ? Math.max(1, Number(params.page)) : 1} mail={[]} params={params} owner model={false} outbound={false} preview
+        handoffs={selectedHandoffs} handoffTasks={sampleHandoffTasks}
+        taskQuestions={{ 'sample-brief': sampleTaskQuestion, 'sample-site': sampleAnsweredQuestion }}
+        waitingTaskQuestions={[{ ...sampleTaskQuestion, task_title: 'Review the bedroom brief', task_agent: 'pam', task_status: 'review' }]}
         briefing={{ reviewTasks: 2, reviewTitle: 'Review the bedroom brief', pendingDocuments: 1,
           pendingTemplates: 1, waitingQuestions, dueFollowups, openOpportunities: 3, openPipelinePence: 6_850_000,
           dueOpportunities: 2, liveCampaigns: 2, siteIdeas: 3, sentThisWeek: 7, completedThisWeek: 5 }} />}

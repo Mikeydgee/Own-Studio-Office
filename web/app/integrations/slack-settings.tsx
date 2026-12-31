@@ -18,6 +18,9 @@ const notices: Record<string, { text: string; bad?: boolean }> = {
   connected: { text: 'Slack accepted the bot token. The workspace connection is ready.' },
   linked: { text: 'Slack channels are linked to the internal channels. New messages sync both ways.' },
   partial: { text: 'Some Slack channels were linked. Check the unlinked rows and try again, or link a channel ID by hand.' },
+  invite: { text: 'The private Slack channel already exists, so invite the Desk bot to it first. In Slack, open the private channel, add the Desk bot, then select Create and link Slack channels again.', bad: true },
+  'partial-invite': { text: 'Some Slack channels were linked. Invite the Desk bot to each existing private channel in Slack, then select Create and link Slack channels again.', bad: true },
+  'private-scope': { text: 'Oscar’s channel is owner-only and needs a private Slack channel. Add the groups:write scope to the Slack app, or invite the Desk bot to the existing private #oscar channel, then link its channel ID by hand.', bad: true },
   failed: { text: 'Slack channels could not be created. Check that the app can manage channels and try again.', bad: true },
   saved: { text: 'Channel link saved.' },
   'invalid-channel': { text: 'Enter a Slack channel ID that starts with C or G, for example C0123456789.', bad: true },
@@ -25,7 +28,7 @@ const notices: Record<string, { text: string; bad?: boolean }> = {
   unavailable: { text: 'Slack could not complete the request. Check the token scopes and try again.', bad: true }
 };
 
-const scopes = ['chat:write', 'chat:write.customize', 'channels:read', 'channels:manage', 'channels:history', 'groups:history', 'im:history', 'im:read', 'files:read', 'users:read'];
+const scopes = ['chat:write', 'chat:write.customize', 'channels:read', 'channels:manage', 'channels:history', 'groups:read', 'groups:history', 'groups:write', 'im:history', 'im:read', 'files:read', 'users:read'];
 
 export async function SlackSettings({ settings, channels, notice, unavailable, deskUrl }: {
   settings?: SettingsStatus; channels: SlackChannelRow[]; notice?: string; unavailable?: boolean; deskUrl?: string;
@@ -73,6 +76,7 @@ export async function SlackSettings({ settings, channels, notice, unavailable, d
         </li>;
       })}
     </ul>
+    <p className="muted">Private Slack channels stay hidden from the app until the Desk bot is invited. For a private channel, add the bot to it in Slack, then select Create and link Slack channels again or paste the channel ID. The bot creates Oscar’s owner-only channel as private when the app has the groups:write scope.</p>
 
     {configured && <details className="integration-settings" open={workspace === null}>
       <summary>Slack channels in the workspace</summary>
@@ -84,12 +88,12 @@ export async function SlackSettings({ settings, channels, notice, unavailable, d
     <details className="integration-settings">
       <summary>Slack app setup</summary>
       <ol className="slack-setup-steps">
-        <li>Create a Slack app in the Ownsupport workspace and add a bot. Bot token scopes: <code>{scopes.join(', ')}</code>.</li>
+        <li>Create a Slack app in the Ownsupport workspace and add a bot. Bot token scopes: <code>{scopes.join(', ')}</code>. The groups:read and groups:write scopes let the bot see and create private channels; Oscar’s owner-only channel is private.</li>
         <li>Turn on Event Subscriptions and set the Request URL to <code>{eventUrl}</code>. Subscribe to <code>message.channels</code>, <code>message.groups</code> and <code>message.im</code>.</li>
         <li>Install the app to the workspace. Paste the bot token and signing secret below. Add John’s Slack member ID so his direct messages and Oscar’s owner-only channel accept his posts. In Slack, open your profile, select More, then Copy member ID.</li>
         <li>Optional: to give an agent a separate Slack app, paste that agent’s bot token in its own field. Messages from that bot then use the agent’s own bot identity. Without a separate token, the shared Desk bot posts as the agent with its name and avatar.</li>
         <li>Save the settings in Vercel and deploy. Then select Create and link Slack channels. A channel named studio, michael, pam, meredith, oscar, nick, iris or angela is reused when it already exists.</li>
-        <li>Invite the Desk bot to each linked channel. Messages in Slack then appear under Channels, and replies from the Desk appear in Slack.</li>
+        <li>Invite the Desk bot to each linked channel. For a private channel, open it in Slack and add the bot as a member first; Slack then shows the channel to the app. Messages in Slack appear under Channels, and replies from the Desk appear in Slack.</li>
       </ol>
       <p><a className="text-link" href="https://api.slack.com/apps" target="_blank" rel="noreferrer">Slack app dashboard <ArrowUpRight size={13} aria-hidden /></a></p>
       <SettingsFields group="slack" settings={settings} title="Enter Slack settings" />

@@ -1,4 +1,5 @@
 import { requireMember } from '../../lib/access';
+import { studioSupabaseSettings } from '../../lib/config';
 import { isChannelSlug, type ChannelSlug } from '../../lib/channels';
 import type { Agent } from '../../lib/studio';
 import { RefreshWorkspace } from '../refresh-workspace';
@@ -42,10 +43,13 @@ export default async function Channels({ searchParams }: { searchParams: Promise
     (files[file.message_id] ??= []).push(file);
   }
   const pending = [...new Set(((turnData ?? []) as { agent: Agent; status: string }[]).map((turn) => turn.agent))];
+  // The browser needs only the public storage address and publishable key for direct uploads.
+  const { url: supabaseUrl, publishableKey } = studioSupabaseSettings();
 
   return <Shell active="channels" owner={owner}>
     <RefreshWorkspace interval={pending.length ? 5000 : 20_000} />
     <ChannelsView channels={channels} selected={selected} messages={messages} files={files}
-      pending={pending} notice={notice} unavailable={Boolean(channelError || messageError)} owner={owner} />
+      pending={pending} notice={notice} unavailable={Boolean(channelError || messageError)} owner={owner}
+      supabaseUrl={supabaseUrl} publishableKey={publishableKey} />
   </Shell>;
 }

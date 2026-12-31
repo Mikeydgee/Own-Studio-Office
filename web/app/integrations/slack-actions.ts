@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
 import { channelDef, isChannelSlug } from '../../lib/channels';
-import { slackAuthTest, slackChannelIdPattern, slackConfig, slackCreateChannel, slackListChannels } from '../../lib/slack';
+import { SlackApiError, slackAuthTest, slackChannelIdPattern, slackConfig, slackCreateChannel, slackListChannels } from '../../lib/slack';
 
 function back(notice: string): never {
   redirect(`/integrations?slack=${notice}`);
@@ -27,7 +27,12 @@ export async function checkSlackConnection() {
   }
 }
 
-/** Create one Slack channel per internal channel (or reuse the matching name) and link it. */
+/**
+ * Create one Slack channel per internal channel (or reuse the matching name)
+ * and link it. Owner-only channels (Oscar) are created as private channels.
+ * Slack hides an existing private channel until the bot is invited, so a
+ * name clash is reported as a clear invite hint.
+ */
 export async function createSlackChannels() {
   const { db } = await owner();
   if (!slackConfig()) back('setup');
@@ -42,21 +47,31 @@ export async function createSlackChannels() {
   }
   let linked = 0;
   let failed = 0;
+  let invite = 0;
+  let privateScope = 0;
   for (const row of channels) {
     if (row.slack_channel_id || !isChannelSlug(row.slug)) continue;
-    const name = channelDef(row.slug).slackChannelName;
+    const def = channelDef(row.slug);
+    const name = def.slackChannelName;
     let id = existing.find((channel) => channel.name.toLowerCase() === name)?.id ?? null;
     if (!id) {
       try {
-        id = await slackCreateChannel(name);
-      } catch {
-        failed += 1;
+        id = await slackCreateChannel(name, { private: def.ownerOnly });
+      } catch (caught) {
+        const code = caught instanceof SlackApiError ? caught.code : '';
+        if (code === 'name_taken') invite += 1;
+        else if (def.ownerOnly && code === 'missing_scope') privateScope += 1;
+        else failed += 1;
         continue;
       }
     }
     const { data: saved, error: saveError } = await db.rpc('studio_set_channel_slack', { p_channel: row.id, p_slack: id });
     if (saveError || !saved) { failed += 1; continue; }
     linked += 1;
+  }
+  if (invite || privateScope) {
+    if (linked) back('partial-invite');
+    back(privateScope && !invite ? 'private-scope' : 'invite');
   }
   if (failed) back(linked ? 'partial' : 'failed');
   back(linked ? 'linked' : 'saved');

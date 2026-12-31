@@ -1,17 +1,21 @@
 export const lanes = ['eDesign', 'Home', 'Commercial', 'Studio'] as const;
 export const team = {
-  michael: { name: 'Michael', role: 'Studio Coordinator', instruction: 'Summarise priorities and surface decisions for John.' },
-  pam: { name: 'Pam', role: 'Client & Briefs', instruction: 'Check brief, measured plan and photos. Flag missing measurements or unclear scope. For eDesign, flag the two-working-day review target and check scope against the purchased terms.' },
-  meredith: { name: 'Meredith', role: 'Project Supervisor', instruction: 'Review the brief, fill the project overview with supported details and ask John to confirm missing facts. Track design milestones, revisions, supplier quotes and handover decisions.' },
-  oscar: { name: 'Oscar', role: 'Finance & Bookkeeping', instruction: 'Summarise supplied GBP figures, flag missing receipts or reconciliation differences and distinguish commitments from payments. Ask for evidence where necessary.' },
-  nick: { name: 'Nick', role: 'Digital & IT', instruction: 'Draft maintenance notes and prioritise website or portal issues from the provided evidence. Summarise dependencies, user impact and safe verification checks.' },
-  iris: { name: 'Iris', role: 'Documentation Writer', instruction: 'Write clear Markdown for company policy, terms and process. State the decision, who made it, the steps and any limits. Mark anything unconfirmed as to confirm. Never invent a policy the owner has not decided.' },
-  angela: { name: 'Angela', role: 'Marketing & Social', instruction: 'Plan clear marketing campaigns for a small interior design studio. Tie each idea to a channel, audience, budget and a simple measure. Suggest social content from the studio’s work and flag missed follow-ups. Never invent results, reach or spend.' }
+  michael: { name: 'Robin Banks', role: 'Studio Coordinator', instruction: 'Summarise priorities and surface decisions for John.' },
+  pam: { name: 'Ella Vator', role: 'Client & Briefs', instruction: 'Check brief, measured plan and photos. Flag missing measurements or unclear scope. For eDesign, flag the two-working-day review target and check scope against the purchased terms.' },
+  meredith: { name: 'Holly Daze', role: 'Project Supervisor', instruction: 'Review the brief, fill the project overview with supported details and ask John to confirm missing facts. Track design milestones, revisions, supplier quotes and handover decisions.' },
+  oscar: { name: 'Justin Thyme', role: 'Finance & Bookkeeping', instruction: 'Summarise supplied GBP figures, flag missing receipts or reconciliation differences and distinguish commitments from payments. Ask for evidence where necessary.' },
+  nick: { name: 'Kent C Strait', role: 'Digital & IT', instruction: 'Draft maintenance notes and prioritise website or portal issues from the provided evidence. Summarise dependencies, user impact and safe verification checks.' },
+  iris: { name: 'Pat Mabaq', role: 'Documentation Writer', instruction: 'Write clear Markdown for company policy, terms and process. State the decision, who made it, the steps and any limits. Mark anything unconfirmed as to confirm. Never invent a policy the owner has not decided.' },
+  angela: { name: 'Thai Poe', role: 'Marketing & Social', instruction: 'Plan clear marketing campaigns for a small interior design studio. Tie each idea to a channel, audience, budget and a simple measure. Suggest social content from the studio’s work and flag missed follow-ups. Never invent results, reach or spend.' }
 } as const;
 
 export type Agent = keyof typeof team;
 export type Lane = typeof lanes[number];
 export type Status = 'queued' | 'running' | 'review' | 'done' | 'failed';
+
+export const taskStatusLabel: Record<Status, string> = {
+  queued: 'In queue', running: 'In progress', review: 'Needs review', done: 'Complete', failed: 'Check needed'
+};
 
 export interface Task {
   id: string;
@@ -29,6 +33,13 @@ export interface Task {
   mailbox_id?: string | null;
   reopen_reason?: string | null;
   project_id?: string | null;
+  context_project_id?: string | null;
+  context_room_id?: string | null;
+  resume_question_id?: string | null;
+  approval_revision?: string;
+  work_goal?: string | null;
+  done_when?: string | null;
+  context_criteria_needs_redraft?: boolean;
   created_at: string;
 }
 
@@ -58,6 +69,14 @@ export interface EnquirySummary {
   enquiry_type: string | null;
   status: string | null;
   received_at: string | null;
+  /** First-party source fields when the website feed supplies them (GR-08). */
+  source?: string | null;
+  utm_source?: string | null;
+  utm_medium?: string | null;
+  utm_campaign?: string | null;
+  utm_content?: string | null;
+  utm_term?: string | null;
+  referrer?: string | null;
 }
 
 export interface Enquiry extends EnquirySummary {
@@ -81,7 +100,8 @@ export const isEnquiryId = (value: unknown): value is string => typeof value ===
   && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 export function isEmail(value: string): boolean {
-  return value.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value);
+  return value.length <= 254 && !/[,;\u0000-\u001f\u007f]/.test(value)
+    && /^[^\s@<>]+@[^\s@<>?&#]+\.[^\s@<>?&#]+$/.test(value);
 }
 
 export const ukDate = new Intl.DateTimeFormat('en-GB', {

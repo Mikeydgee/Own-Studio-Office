@@ -1,6 +1,6 @@
 import 'server-only';
 import { isBookingKind } from './booking';
-import { newBookingToken } from './booking-token';
+import { bookingTokenHash, newBookingToken } from './booking-token';
 import { createBookingEvent, deleteBookingEvent, type BookingCalendarEvent } from './calendar-booking';
 import { googleCalendarConfig } from './google-calendar';
 import { systemClient } from './supabase';
@@ -19,8 +19,6 @@ export interface BookingWorkflowRow {
   cancelled_via?: string | null;
   calendar_sync_at?: string | null;
   calendar_move_at?: string | null;
-  manage_token?: string | null;
-  manage_token_expires_at?: string | null;
   requested_starts_at?: string | null;
   reschedule_status?: string | null;
 }
@@ -53,21 +51,43 @@ export interface BookingRescheduleResult {
 const columns = 'id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,created_at,cancelled_via,calendar_sync_at,calendar_move_at';
 
 /**
- * Return a valid client manage token, or create one for this booking. The API
- * reschedule route and the staff confirmation path share this plumbing, so a
- * booking always uses the same client-scoped RPC and its exact rules.
+ * Issue one fresh client manage token and store only its hash. The raw token
+ * goes into the client link; rotation means an older link stops working. The
+ * API reschedule route and the staff confirmation path share this plumbing.
  */
-export async function ensureBookingManageToken(
-  row: Pick<BookingWorkflowRow, 'id' | 'manage_token' | 'manage_token_expires_at'>
-): Promise<string | null> {
-  const expires = row.manage_token_expires_at ? Date.parse(row.manage_token_expires_at) : NaN;
-  if (row.manage_token && Number.isFinite(expires) && expires > Date.now()) return row.manage_token;
+export async function issueBookingManageToken(bookingId: string): Promise<string | null> {
   const token = newBookingToken();
   const { error } = await systemClient().from('studio_bookings').update({
-    manage_token: token,
+    manage_token_hash: bookingTokenHash(token),
     manage_token_expires_at: new Date(Date.now() + 180 * 86_400_000).toISOString()
-  }).eq('id', row.id);
+  }).eq('id', bookingId);
   return error ? null : token;
+}
+
+export interface BookingManageTokenState {
+  hash: string | null;
+  expires_at: string | null;
+}
+
+/** Read the current manage token hash so a failed send can restore the old link. */
+export async function readBookingManageTokenState(bookingId: string): Promise<BookingManageTokenState | null> {
+  const { data, error } = await systemClient().from('studio_bookings')
+    .select('manage_token_hash,manage_token_expires_at')
+    .eq('id', bookingId).maybeSingle();
+  if (error || !data) return null;
+  return {
+    hash: (data as { manage_token_hash?: string | null }).manage_token_hash ?? null,
+    expires_at: (data as { manage_token_expires_at?: string | null }).manage_token_expires_at ?? null
+  };
+}
+
+/** Put the previous manage token back when no email carried the new link. */
+export async function restoreBookingManageToken(bookingId: string, state: BookingManageTokenState): Promise<void> {
+  const { error } = await systemClient().from('studio_bookings').update({
+    manage_token_hash: state.hash,
+    manage_token_expires_at: state.expires_at
+  }).eq('id', bookingId);
+  if (error) console.error('booking manage token restore failed', bookingId, error.message ?? error);
 }
 
 function calendarBooking(row: BookingWorkflowRow): BookingCalendarEvent | null {
@@ -152,9 +172,9 @@ export async function cancelBooking(row: BookingWorkflowRow): Promise<BookingMut
 }
 
 /**
- * Request a different offered time through the same token-scoped RPC and
- * trigger used by the client self-service link. The API route supplies a
- * server-side manage token, so it never exposes that token to the caller. This
+ * Request a different offered time through the same rules and trigger used by
+ * the client self-service link. The service-role helper works by booking id,
+ * so the owner API never rotates or exposes the client's manage token. This
  * function never queues client mail; the request webhook fires in the trigger.
  */
 export async function requestBookingReschedule(
@@ -163,11 +183,9 @@ export async function requestBookingReschedule(
   if (row.status === 'cancelled') {
     return { ok: false, code: 'cancelled', requested_starts_at: null };
   }
-  const token = await ensureBookingManageToken(row);
-  if (!token) return { ok: false, code: 'failed', requested_starts_at: null };
 
-  const { data, error } = await systemClient().rpc('studio_booking_request_reschedule', {
-    p_token: token, p_starts_at: startsAt
+  const { data, error } = await systemClient().rpc('studio_booking_request_reschedule_by_id', {
+    p_booking: row.id, p_starts_at: startsAt
   });
   if (error) return { ok: false, code: 'failed', requested_starts_at: null };
   if (data === null || data === undefined) {

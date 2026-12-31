@@ -1,14 +1,19 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-// The raw token is stored on the booking and used by the token-scoped RPCs.
-// The public link adds a server-only HMAC signature, so a modified token is
-// refused before any database lookup.
+// The database stores only the SHA-256 hash of the raw token. The token-scoped
+// RPCs hash the supplied token before comparing it. The public link adds a
+// server-only HMAC signature, so a modified token is refused before any database lookup.
 export function bookingLinkSecret() {
   return (process.env.STUDIO_BOOKING_LINK_SECRET || process.env.SUPABASE_SECRET_KEY || '').trim();
 }
 
 export function newBookingToken() {
   return randomBytes(32).toString('hex');
+}
+
+/** The value kept in studio_bookings.manage_token_hash. */
+export function bookingTokenHash(raw: string) {
+  return createHash('sha256').update(raw).digest('hex');
 }
 
 export function bookingTokenSignature(raw: string, secret = bookingLinkSecret()) {

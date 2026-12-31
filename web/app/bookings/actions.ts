@@ -1,14 +1,23 @@
 'use server';
 
+import { randomUUID } from 'node:crypto';
+import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
+import { featureVisible } from '../../lib/rollout/flags';
+import { extractBrief } from '../../lib/rollout/f11-consultation';
+import { sha256 } from '../../lib/rollout/shared';
 import {
   bookingCalendarAction, bookingEmailBody, bookingEmailSubject, bookingRescheduleEmailBody,
   bookingRescheduleEmailSubject, isBookingKind, type BookingEmailKind, type BookingRescheduleDecision
 } from '../../lib/booking';
 import { bookingManagePath } from '../../lib/booking-token';
-import { cancelBooking, confirmBooking, ensureBookingManageToken } from '../../lib/booking-workflow';
+import { isClosureDate } from '../../lib/booking-closures';
+import {
+  cancelBooking, confirmBooking, issueBookingManageToken, readBookingManageTokenState, restoreBookingManageToken,
+  type BookingManageTokenState
+} from '../../lib/booking-workflow';
 import { createBookingEvent, deleteBookingEvent, moveBookingEvent, repairBookingEvent } from '../../lib/calendar-booking';
 import { outboundProblem } from '../../lib/config';
 import { googleCalendarConfig } from '../../lib/google-calendar';
@@ -25,8 +34,6 @@ interface BookingRow {
   notes: string | null;
   status: string;
   calendar_event_id: string | null;
-  manage_token: string | null;
-  manage_token_expires_at: string | null;
   requested_starts_at: string | null;
   reschedule_status: string | null;
 }
@@ -90,24 +97,41 @@ async function requestOrigin() {
   return `${proto === 'https' ? 'https' : 'http'}://${host}`;
 }
 
-async function confirmationManageUrl(booking: BookingRow) {
+interface RotatedManageUrl {
+  url: string;
+  previous: BookingManageTokenState;
+}
+
+/**
+ * Rotate the client link and keep the old hash. The caller restores the old
+ * hash unless a new email with the new link is actually queued, so a failed or
+ * repeated send never kills the client's current link.
+ */
+async function confirmationManageUrl(booking: BookingRow): Promise<RotatedManageUrl | null> {
   const origin = await requestOrigin();
   if (!origin) return null;
-  const token = await ensureBookingManageToken(booking);
+  const previous = await readBookingManageTokenState(booking.id);
+  if (!previous) return null;
+  const token = await issueBookingManageToken(booking.id);
   if (!token) return null;
   const path = bookingManagePath(token);
-  return path ? `${origin}${path}` : null;
+  if (!path) {
+    await restoreBookingManageToken(booking.id, previous);
+    return null;
+  }
+  return { url: `${origin}${path}`, previous };
 }
 
 async function queueBookingEmail(db: StudioDb, booking: BookingRow, kind: BookingEmailKind) {
   if (!isBookingKind(booking.kind) || outboundProblem()) return false;
   const subject = bookingEmailSubject({ kind: booking.kind, status: kind });
   let body: string;
+  let rotated: RotatedManageUrl | null = null;
   if (kind === 'confirmed') {
-    const manageUrl = await confirmationManageUrl(booking);
-    if (!manageUrl) return false;
+    rotated = await confirmationManageUrl(booking);
+    if (!rotated) return false;
     body = bookingEmailBody({
-      name: booking.name, kind: booking.kind, starts_at: booking.starts_at, status: kind, manage_url: manageUrl
+      name: booking.name, kind: booking.kind, starts_at: booking.starts_at, status: kind, manage_url: rotated.url
     });
   } else {
     body = bookingEmailBody({
@@ -118,14 +142,19 @@ async function queueBookingEmail(db: StudioDb, booking: BookingRow, kind: Bookin
     const { data, error } = await db.rpc('studio_queue_booking_email', {
       booking: booking.id, email_kind: kind, q_subject: subject, q_body: body
     });
-    if (error) return false;
-    if (data) return true;
-    // A second click found the one-shot email already queued. Treat that as
-    // success, so the owner is not told to fix a working connection.
-    const { data: existing } = await systemClient().from('studio_tasks')
-      .select('id').eq('source_event', `booking-mail:${booking.id}:${kind}`).maybeSingle();
-    return Boolean(existing);
+    const queuedNow = !error && Boolean(data);
+    let success = queuedNow;
+    if (!success && !error) {
+      // A second click found the one-shot email already queued. Treat that as
+      // success, so the owner is not told to fix a working connection.
+      const { data: existing } = await systemClient().from('studio_tasks')
+        .select('id').eq('source_event', `booking-mail:${booking.id}:${kind}`).maybeSingle();
+      success = Boolean(existing);
+    }
+    if (!queuedNow && rotated) await restoreBookingManageToken(booking.id, rotated.previous);
+    return success;
   } catch {
+    if (rotated) await restoreBookingManageToken(booking.id, rotated.previous);
     return false;
   }
 }
@@ -280,7 +309,7 @@ export async function updateBooking(form: FormData) {
 
   const db = systemClient();
   const { data, error } = await db.from('studio_bookings')
-    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,manage_token,manage_token_expires_at')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,requested_starts_at,reschedule_status')
     .eq('id', id).maybeSingle();
   const booking = data as BookingRow | null;
   if (error || !booking) redirect('/bookings?notice=missing');
@@ -299,6 +328,53 @@ export async function updateBooking(form: FormData) {
   redirect(`/bookings?notice=confirmed&calendar=${result.event_id ? '1' : '0'}&email=${emailQueued ? '1' : '0'}`);
 }
 
+/** BQ-22: queue the missing booking email again after the owner fixes email setup. */
+export async function retryBookingEmail(form: FormData) {
+  const { db: sessionDb, owner } = await requireMember();
+  if (!owner) redirect('/bookings?notice=denied');
+  const id = String(form.get('booking') ?? '');
+  if (!isEnquiryId(id)) redirect('/bookings?notice=invalid');
+  const db = systemClient();
+  const { data, error } = await db.from('studio_bookings')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,requested_starts_at,reschedule_status')
+    .eq('id', id).maybeSingle();
+  const booking = data as BookingRow | null;
+  if (error || !booking) redirect('/bookings?notice=missing');
+  if (booking.status !== 'confirmed' && booking.status !== 'cancelled') {
+    redirect('/bookings?notice=booking-email-pending');
+  }
+  const kind: BookingEmailKind = booking.status;
+  const { data: existing, error: existingError } = await db.from('studio_tasks')
+    .select('id').eq('source_event', `booking-mail:${booking.id}:${kind}`).maybeSingle();
+  if (existingError) redirect('/bookings?notice=booking-email-failed');
+  if (existing) redirect('/bookings?notice=booking-email-exists');
+  if (outboundProblem()) redirect('/bookings?notice=booking-email-setup');
+  const queued = await queueBookingEmail(sessionDb, booking, kind);
+  redirect(`/bookings?notice=${queued ? 'booking-email-queued' : 'booking-email-failed'}`);
+}
+
+/** J-14: the owner can close or reopen one day in the booking diary. */
+export async function setBookingClosure(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/bookings?notice=denied#booking-closures');
+  const date = String(form.get('date') ?? '').trim();
+  const note = String(form.get('note') ?? '').trim();
+  if (!isClosureDate(date) || note.length > 120) redirect('/bookings?notice=closure-invalid#booking-closures');
+  const { data, error } = await db.rpc('studio_booking_closure_set', {
+    p_date: date, p_note: note || null
+  });
+  redirect(`/bookings?notice=${error || data !== true ? 'closure-failed' : 'closure-saved'}#booking-closures`);
+}
+
+export async function removeBookingClosure(form: FormData) {
+  const { db, owner } = await requireMember();
+  if (!owner) redirect('/bookings?notice=denied#booking-closures');
+  const date = String(form.get('date') ?? '').trim();
+  if (!isClosureDate(date)) redirect('/bookings?notice=closure-invalid#booking-closures');
+  const { data, error } = await db.rpc('studio_booking_closure_remove', { p_date: date });
+  redirect(`/bookings?notice=${error || data !== true ? 'closure-failed' : 'closure-removed'}#booking-closures`);
+}
+
 export async function decideReschedule(form: FormData) {
   const { db: sessionDb, owner } = await requireMember();
   if (!owner) redirect('/bookings?notice=denied');
@@ -312,7 +388,7 @@ export async function decideReschedule(form: FormData) {
 
   const db = systemClient();
   const { data, error } = await db.from('studio_bookings')
-    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,manage_token,manage_token_expires_at,requested_starts_at,reschedule_status')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,requested_starts_at,reschedule_status')
     .eq('id', id).maybeSingle();
   const booking = data as BookingRow | null;
   if (error || !booking) redirect('/bookings?notice=missing');
@@ -323,16 +399,16 @@ export async function decideReschedule(form: FormData) {
     && booking.requested_starts_at !== null
     && Date.parse(booking.requested_starts_at) === expected
     && outboundProblem() === null;
-  const manageUrl = canMail ? await confirmationManageUrl(booking) : null;
-  const queueMail = Boolean(canMail && manageUrl);
+  const rotated = canMail ? await confirmationManageUrl(booking) : null;
+  const queueMail = Boolean(canMail && rotated);
   const requestedAt = booking.requested_starts_at ?? new Date(expected).toISOString();
   const subject = queueMail
     ? bookingRescheduleEmailSubject(booking.kind, emailDecision)
     : '';
-  const body = queueMail && manageUrl
+  const body = queueMail && rotated
     ? bookingRescheduleEmailBody({
       name: booking.name, kind: booking.kind, decision: emailDecision,
-      original_starts_at: booking.starts_at, requested_starts_at: requestedAt, manage_url: manageUrl
+      original_starts_at: booking.starts_at, requested_starts_at: requestedAt, manage_url: rotated.url
     })
     : '';
 
@@ -345,7 +421,13 @@ export async function decideReschedule(form: FormData) {
     p_queue_mail: queueMail
   });
   const result = (resultData as RescheduleDecisionResult[] | null)?.[0];
-  if (resultError || !result) redirect('/bookings?notice=failed');
+  if (resultError || !result) {
+    if (rotated) await restoreBookingManageToken(id, rotated.previous);
+    redirect('/bookings?notice=failed');
+  }
+  // A refused request or an action that queued no email must leave the
+  // client's existing link working.
+  if (rotated && result.mail_queued !== true) await restoreBookingManageToken(id, rotated.previous);
 
   if (result.outcome === 'accepted') {
     const newStart = result.starts_at ?? requestedAt;
@@ -399,7 +481,7 @@ export async function createBookingCalendarEvent(form: FormData) {
 
   const db = systemClient();
   const { data, error } = await db.from('studio_bookings')
-    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,manage_token,manage_token_expires_at')
+    .select('id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,requested_starts_at,reschedule_status')
     .eq('id', id).maybeSingle();
   const booking = data as BookingRow | null;
   if (error || !booking) redirect('/bookings?notice=missing');
@@ -424,4 +506,92 @@ export async function createBookingCalendarEvent(form: FormData) {
   const { error: saveError } = await db.from('studio_bookings')
     .update({ calendar_event_id: eventId }).eq('id', id);
   redirect(`/bookings?notice=${saveError ? 'failed' : 'calendar-created'}`);
+}
+
+function rolloutActor(member: { uid: string; owner: boolean; aal?: string | null }) {
+  return { uid: member.uid, role: member.owner ? 'owner' as const : 'staff' as const, owner: member.owner, enabled: true, aal: member.aal ?? null };
+}
+
+export async function captureConsultation(form: FormData) {
+  const member = await requireMember();
+  const { db } = member;
+  if (!featureVisible('F11', rolloutActor(member))) redirect('/bookings?notice=feature-off#consultations');
+  const bookingRaw = String(form.get('booking') ?? '').trim();
+  const bookingId = isEnquiryId(bookingRaw) ? bookingRaw : null;
+  const notes = String(form.get('notes') ?? '').trim();
+  const consentRef = String(form.get('consent_ref') ?? '').trim();
+  if (!notes || !consentRef) redirect('/bookings?notice=consultation-failed#consultations');
+  const sourceHash = sha256({ bookingId, notes, consentRef }).slice(0, 32);
+  const { data: existingConsultation } = await db.from('studio_consultation').select('*')
+    .eq('source_hash', sourceHash).eq('consent_ref', consentRef).maybeSingle();
+  const consultationId = existingConsultation?.id ?? randomUUID();
+  const { data: existingBrief } = existingConsultation
+    ? await db.from('studio_brief_revision').select('*').eq('consultation_id', consultationId).order('version', { ascending: false }).limit(1).maybeSingle()
+    : { data: null };
+  const transcript = String(form.get('transcript') ?? '').trim();
+  const audioPresent = Boolean(transcript);
+  const permissionRecorded = form.get('permission_recorded') === 'yes';
+  const providerApproved = form.get('provider_approved') === 'yes';
+  const retentionDays = Number(form.get('retention_days') ?? 7);
+  const surveyConfirmed = form.get('survey_confirmed') === 'yes';
+  const surveyRoom = String(form.get('survey_room') ?? '').trim().toLowerCase();
+  const surveyDimensions = String(form.get('survey_dimensions') ?? '').trim();
+  const surveyEvidence = surveyConfirmed && surveyRoom && surveyDimensions
+    ? { confirmed: true, rooms: { [surveyRoom]: { dimensionsVerified: true, dimensions: surveyDimensions } } }
+    : null;
+  const existing = existingBrief ? {
+    sourceHash, consentRef, version: existingBrief.version,
+    draft: { rooms: existingBrief.rooms ?? [], facts: existingBrief.facts ?? {}, citations: [] },
+    gaps: existingBrief.gaps ?? [], state: existingConsultation?.state ?? 'review'
+  } : null;
+  const result = extractBrief(consultationId, sourceHash, consentRef, {
+    notes,
+    permission: {
+      recorded: permissionRecorded, purpose: 'consultation', retentionDays,
+      participantsConsented: form.get('participants_consented') === 'yes', providerApproved
+    },
+    audio: audioPresent ? {
+      present: true, transcriptStatus: 'ok', transcript, providerApproved, scanPassed: true
+    } : null,
+    surveyEvidence, existing, now: new Date().toISOString()
+  });
+  if (!result.ok && !result.draft) redirect('/bookings?notice=consultation-failed#consultations');
+  const { error: consultError } = await db.from('studio_consultation').upsert({
+    id: consultationId, booking_id: bookingId, source_hash: sourceHash, consent_ref: consentRef,
+    permission_ref: consentRef, state: result.state, recorded_at: new Date().toISOString(), updated_at: new Date().toISOString()
+  }, { onConflict: 'source_hash,consent_ref' });
+  if (consultError) redirect('/bookings?notice=consultation-failed#consultations');
+  if (result.ok && result.draft) {
+    const { error: briefError } = await db.from('studio_brief_revision').upsert({
+      consultation_id: consultationId, version: result.version, rooms: result.draft.rooms,
+      facts: result.draft.facts, gaps: result.gaps, updated_at: new Date().toISOString()
+    }, { onConflict: 'consultation_id,version' });
+    if (briefError) redirect('/bookings?notice=consultation-failed#consultations');
+  }
+  revalidatePath('/bookings');
+  revalidatePath('/enquiries');
+  redirect('/bookings?notice=consultation-saved#consultations');
+}
+
+export async function approveBrief(form: FormData) {
+  const member = await requireMember();
+  const { db, owner, uid } = member;
+  if (!owner) redirect('/bookings?notice=denied#consultations');
+  if (!featureVisible('F11', rolloutActor(member))) redirect('/bookings?notice=feature-off#consultations');
+  const briefId = String(form.get('brief') ?? '');
+  const consultationId = String(form.get('consultation') ?? '');
+  if (!isEnquiryId(briefId) || !isEnquiryId(consultationId)) redirect('/bookings?notice=invalid#consultations');
+  const { data: brief } = await db.from('studio_brief_revision').select('id,gaps').eq('id', briefId).eq('consultation_id', consultationId).maybeSingle();
+  if (!brief) redirect('/bookings?notice=brief-failed#consultations');
+  const gaps = Array.isArray(brief.gaps) ? brief.gaps as Array<{ blocking?: boolean; resolved?: boolean }> : [];
+  if (gaps.some((gap) => gap.blocking !== false && !gap.resolved)) redirect('/bookings?notice=brief-failed#consultations');
+  const { error } = await db.from('studio_brief_revision').update({
+    approved_by: uid, approved_at: new Date().toISOString(), updated_at: new Date().toISOString()
+  }).eq('id', briefId);
+  if (!error) {
+    await db.from('studio_consultation').update({ state: 'approved', approved_by: uid, updated_at: new Date().toISOString() }).eq('id', consultationId);
+  }
+  revalidatePath('/bookings');
+  revalidatePath('/enquiries');
+  redirect(`/bookings?notice=${error ? 'brief-failed' : 'brief-approved'}#consultations`);
 }

@@ -125,3 +125,24 @@ test('the owner briefing names customers to follow up before growth work', () =>
     'You have 1 work decision, 2 customer questions to answer, 5 customers to follow up and 2 leads to follow up.');
   assert.equal(ownerBriefing({ ...counts, dueFollowups: 0 }).some((item) => item.key === 'followups'), false);
 });
+
+import { writingContext, suggestedBody } from '../lib/followup-writing.ts';
+import { isEmail } from '../lib/studio.ts';
+
+test('AI sees only the reason and filtered note and cannot replace the greeting or signature', () => {
+  const item = { ...row({}), detail: 'Kitchen plan a@example.com https://example.com' };
+  assert.deepEqual(JSON.parse(writingContext(item)), { reason: item.reason, note: 'Kitchen plan [omitted] [omitted]' });
+  const template = followupDraft(item).body;
+  const body = suggestedBody(template, 'How is the kitchen working for you?');
+  assert.ok(body?.startsWith('Hello Sample,'));
+  assert.ok(body?.includes('With best wishes,'));
+  assert.ok(body?.endsWith(template.slice(template.lastIndexOf('\n\n'))));
+  for (const bad of ['', 'www.example.com', 'foo@example.com', 'Hi\nBcc: somebody', '<script>', 'a'.repeat(801)])
+    assert.equal(suggestedBody(template, bad), null);
+});
+
+test('a single recipient cannot add mail headers or extra addresses', () => {
+  assert.equal(isEmail('hello+design@example.co.uk'), true);
+  for (const bad of ['a@example.com?bcc=other', 'a,b@example.com', 'a\u0000@example.com'])
+    assert.equal(isEmail(bad), false);
+});

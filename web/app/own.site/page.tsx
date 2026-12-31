@@ -19,7 +19,7 @@ const notices = {
   'scan-unavailable': 'The website checks could not complete. The previous results are still available.',
   held: 'Suggestion held for later.',
   dismissed: 'Suggestion hidden from future scans.',
-  requested: 'Implementation requested. Nick’s work item is ready. Attach the website pull request once the change is prepared.',
+  requested: 'Implementation requested. Kent C Strait’s work item is ready. Attach the website pull request once the change is prepared.',
   linked: 'Pull request linked. The Desk will check Vercel for its preview.',
   checked: 'Preview status checked.',
   approved: 'This commit’s preview has been approved. Open its pull request in GitHub when you’re ready to release.',
@@ -52,7 +52,7 @@ function Suggestion({ item, previewMatches, canConnect }: { item: SiteSuggestion
       <button className="button secondary" name="decision" value="dismiss">Don’t show again</button>
     </form> : <>
       <div className="project-buttons project-action">
-        {item.task_id && <Link className="text-link" href={`/?task=${item.task_id}#review`}>Nick’s work item</Link>}
+        {item.task_id && <Link className="text-link" href={`/?task=${item.task_id}#review`}>Kent C Strait’s work item</Link>}
         {canConnect && item.state === 'requested' && canPrepareSitePatch(item.code) && <form action={prepareSitePreview}>
           {code}<button className="button secondary">Prepare draft preview</button>
         </form>}

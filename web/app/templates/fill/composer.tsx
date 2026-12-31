@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useActionState, useState } from 'react';
 import {
   emailUseCases, hasInvalidMergeToken, mergeFieldLabel, mergeFields, suggestedMergeFields
 } from '../../../lib/email-template';
@@ -9,6 +9,7 @@ import {
   fillCopy, missingFields, projectValues, protectedField, sharedRegion, type DocumentLayout, type ProjectContext
 } from '../../../lib/template-fields';
 import { createTemplate } from '../actions';
+import { issueTemplateDocument, type IssueState } from '../document-actions';
 
 interface Props {
   templateKey: string;
@@ -21,12 +22,6 @@ interface Props {
   layout: DocumentLayout | null;
 }
 
-async function asset(key: string, format: 'font' | 'pdf') {
-  const response = await fetch(`/templates/library?key=${key}&format=${format}`);
-  if (!response.ok || response.redirected) throw new Error('Could not load the master. Check your session and try again.');
-  return new Uint8Array(await response.arrayBuffer());
-}
-
 export function Composer({ templateKey, title, subject, body, today, projects, security, layout }: Props) {
   const [projectId, setProjectId] = useState('');
   const [topic, setTopic] = useState(subject);
@@ -34,10 +29,9 @@ export function Composer({ templateKey, title, subject, body, today, projects, s
   const [regions, setRegions] = useState<Record<string, string>>({});
   const defaults = { today };
   const [values, setValues] = useState<Record<string, string>>(defaults);
-  const [visual, setVisual] = useState<File>();
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
   const [copyNotice, setCopyNotice] = useState('');
+  const [issueState, issueForm, issuing] = useActionState<IssueState, FormData>(
+    issueTemplateDocument, { error: '' });
   const fields = Object.values(layout?.fields ?? {});
   const parts = [topic, copy, ...Object.values(regions)];
   const emailTokens = mergeFields(topic, copy);
@@ -58,40 +52,11 @@ export function Composer({ templateKey, title, subject, body, today, projects, s
   const useCase = templateKey === 'quotation' ? 'quote' : templateKey.includes('appointment') ? 'consultation' : 'general';
 
   function chooseProject(id: string) {
-    if ((projectId || visual || Object.keys(regions).length || JSON.stringify(values) !== JSON.stringify(defaults)) && !window.confirm('Clear the previous field values, PDF entries and image for this project change? The email wording will stay.')) return;
+    if ((projectId || Object.keys(regions).length || JSON.stringify(values) !== JSON.stringify(defaults)) && !window.confirm('Clear the previous field values and PDF entries for this project change? The email wording will stay.')) return;
     setRegions({});
-    setVisual(undefined);
-    setNotice('');
     const project = projects.find((item) => item.id === id);
     setProjectId(id);
     setValues({ ...defaults, ...projectValues(project) });
-  }
-
-  async function download() {
-    if (!layout) return;
-    setBusy(true);
-    setNotice('');
-    try {
-      if (Object.values(documentValues).some((value) => value.includes('{{'))) {
-        throw new Error('Fill or remove the remaining PDF placeholders.');
-      }
-      if (visual && visual.size > 8_000_000) throw new Error('Choose an image under 8 MB.');
-      const [{ fillPdf }, master, font, image] = await Promise.all([
-        import('../../../lib/fill-pdf'), asset(templateKey, 'pdf'), asset(templateKey, 'font'), visual?.arrayBuffer()
-      ]);
-      const bytes = await fillPdf(layout, master, font, documentValues, image && new Uint8Array(image));
-      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }));
-      const link = document.createElement('a');
-      link.href = url;
-      const filename = values.attachment_name?.trim();
-      link.download = filename && /^[^/\\]+\.pdf$/i.test(filename) ? filename : layout.file;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Could not create the PDF.');
-    } finally {
-      setBusy(false);
-    }
   }
 
   return <>
@@ -111,7 +76,7 @@ export function Composer({ templateKey, title, subject, body, today, projects, s
           <label>Message<textarea value={copy} rows={12} maxLength={10000} onChange={(e) => setCopy(e.target.value)} /></label>
           <details><summary>Suggested fields</summary><p className="prose">{suggestedMergeFields.map((key) => '{{' + key + '}}').join(' ')}</p></details>
           {security && <p className="notice">Account messages are for review. The authentication provider supplies one-time codes and reset links. Keep passwords out of templates.</p>}
-          {layout && <p className="muted">Download and check the completed PDF separately before attaching it to an email.</p>}
+          {layout && <p className="muted">The studio fills the master PDF on the server, files the exact copy and emails that copy to the client.</p>}
           {!security && !blocked && <details><summary>Save reusable email for review</summary>
             <form action={createTemplate} className="stack">
               <input type="hidden" name="subject" value={topic} />
@@ -131,7 +96,6 @@ export function Composer({ templateKey, title, subject, body, today, projects, s
           <h2>PDF fields</h2>
           <a className="text-link" href={`/templates/library?key=${templateKey}&format=pdf`} target="_blank" rel="noreferrer">View blank layout</a>
           <p>Leave unused regions blank. Enter amounts and totals as they should appear.</p>
-          {layout.image && <label>16:9 concept image<input key={projectId} type="file" accept="image/jpeg,image/png" onChange={(e) => setVisual(e.target.files?.[0])} /></label>}
           {fields.map(({ id, label, box, size }) => {
             const shared = sharedRegion(id, emailTokens);
             return <div key={id}><label>{label}
@@ -147,10 +111,23 @@ export function Composer({ templateKey, title, subject, body, today, projects, s
             }}>Use shared {mergeFieldLabel(shared).toLowerCase()}</button>}
             </div>;
           })}
-          <button className="button" onClick={download} disabled={busy || !Object.values(documentValues).some((v) => v.trim())}>
-            {busy ? 'Preparing PDF…' : 'Download filled PDF'}
-          </button>
-          <p role="status">{notice}</p>
+          <form action={issueForm} className="stack">
+            <input type="hidden" name="key" value={templateKey} />
+            <input type="hidden" name="project" value={projectId} />
+            <input type="hidden" name="subject" value={heading} />
+            <input type="hidden" name="body" value={rendered} />
+            <input type="hidden" name="values" value={JSON.stringify(documentValues)} />
+            <label>Client email<input name="recipient" type="email" required maxLength={254} autoComplete="email" /></label>
+            {layout.image && <label>16:9 concept image<input type="file" name="visual" accept="image/jpeg,image/png" required /></label>}
+            <label className="checkbox"><input type="checkbox" name="confirmed" value="yes" required /> I have checked the PDF values and the email.</label>
+            {!projectId && <p className="notice">Choose a project under shared values. The filed document needs a project.</p>}
+            {issueState.error && <p className="notice" role="alert">{issueState.error}</p>}
+            <button className="button" disabled={issuing || !projectId || blocked || invalid || !heading.trim() || !rendered.trim()
+              || heading.includes('{{') || rendered.includes('{{') || Object.values(documentValues).some((v) => v.includes('{{'))}>
+              {issuing ? 'Filing and sending…' : 'File and send PDF'}
+            </button>
+            <p className="muted">The client gets the email with this PDF attached. The same copy stays in the project register.</p>
+          </form>
         </section>}
       </div>
       <div className="stack">

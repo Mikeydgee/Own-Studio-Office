@@ -4,6 +4,7 @@ import { decisionKinds, decisionOutcomes, type DrawingReference, type ProjectDec
 import { showProjectDate } from '../../lib/project';
 import { londonTime } from '../../lib/studio-time';
 import { resolveProjectDecision, saveProjectDecision } from './actions';
+import { projectDecisionHistoryHref } from './project-context-data';
 
 export const decisionPageSize = 15;
 const pounds = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', signDisplay: 'exceptZero' });
@@ -69,29 +70,36 @@ function OutcomeForm({ project, id, version, today }: { project: string; id: str
   </form>;
 }
 
-export function DecisionRegister({ project, entries, drawings, preferred, owner, notice, page }: {
+export function DecisionRegister({ project, entries, drawings, preferred, owner, notice, page, focused, focusRequested }: {
   project: string; entries: ProjectDecision[] | null; drawings: DrawingReference[]; preferred: DrawingReference | null;
-  owner: boolean; notice?: string; page: number;
+  owner: boolean; notice?: string; page: number; focused?: ProjectDecision | null; focusRequested?: boolean;
 }) {
   const today = londonTime().date;
   const pageUrl = (number: number) => `/projects/${project}?decisions=${number}#decisions`;
+  const visibleEntries = entries?.slice(0, decisionPageSize) ?? [];
+  const orderedEntries = focused ? [focused, ...visibleEntries.filter(({ id }) => id !== focused.id)] : visibleEntries;
   return <section className="panel project-card" id="decisions" aria-labelledby="decisions-title">
     <div className="panel-heading"><h2 id="decisions-title">Decisions and changes</h2></div>
     <div className="project-card-body">
       {notice && Object.hasOwn(notices, notice) && <p className="notice" role={['created', 'saved', 'closed', 'duplicate'].includes(notice) ? 'status' : 'alert'}>
         {notices[notice as keyof typeof notices]}
       </p>}
-      {entries === null ? <p role="status">The decisions register is unavailable.</p> : <>
+      {focusRequested && !focused && <p role="status">That decision record could not be opened for this project.</p>}
+      {entries === null ? <p role="status">The decisions register is unavailable.</p> :
         <details className="project-source" open={Boolean(preferred) || notice === 'invalid'}>
           <summary>Add a decision or scope change</summary>
           <DecisionFields project={project} drawings={drawings} preferred={preferred} />
-        </details>
-        {entries.length ? <ul className="project-activity" aria-label="Project decisions">
-          {entries.slice(0, decisionPageSize).map((entry) => {
+        </details>}
+        {orderedEntries.length ? <ul className="project-activity" aria-label="Project decisions">
+          {orderedEntries.map((entry) => {
             const { id, status, needed_by, cost_impact_pence, programme_days, drawing } = entry;
             const overdue = status === 'open' && needed_by && needed_by < today;
             const blocked = status === 'open' && entry.blocks_work;
             return <li key={id} id={`decision-${id}`}>
+              {focused?.id === id && <Link className="text-link" href={status === 'open'
+                ? `/projects/${project}#decisions` : projectDecisionHistoryHref(project)}>
+                {status === 'open' ? 'Back to open decisions' : 'Back to decision history'}
+              </Link>}
               <div className="project-buttons"><strong>{entry.title}</strong>
                 <span className="status" data-status={blocked || overdue ? 'attention' : status === 'approved' ? 'done' : undefined}>
                   {status === 'open' ? (blocked ? 'Blocking work' : 'Open') : decisionOutcomes[status]}
@@ -114,12 +122,11 @@ export function DecisionRegister({ project, entries, drawings, preferred, owner,
               </details>}
             </li>;
           })}
-        </ul> : <p className="muted">{page ? 'There are no decisions on this page.' : 'No project decisions recorded yet.'}</p>}
-        {(page > 0 || entries.length > decisionPageSize) && <nav className="project-buttons project-action" aria-label="Decision pages">
+        </ul> : entries !== null && <p className="muted">{page ? 'There are no decisions on this page.' : 'No project decisions recorded yet.'}</p>}
+        {entries && (page > 0 || entries.length > decisionPageSize) && <nav className="project-buttons project-action" aria-label="Decision pages">
           {page > 0 && <Link className="text-link" href={pageUrl(page - 1)}>Previous decisions</Link>}
           {entries.length > decisionPageSize && <Link className="text-link" href={pageUrl(page + 1)}>More decisions</Link>}
         </nav>}
-      </>}
     </div>
   </section>;
 }

@@ -1,0 +1,16 @@
+.queue-assignee {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  padding: 12px clamp(12px, 3vw, 22px);
+  border-bottom: 1px solid var(--rule);
+}
+.queue-assignee label {
+  min-width: 0;
+  flex: 0 1 15rem;
+}
+.queue-assignee select {
+  width: 100%;
+  min-height: 44px;
+}

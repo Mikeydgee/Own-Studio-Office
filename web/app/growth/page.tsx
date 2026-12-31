@@ -2,21 +2,24 @@ import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
 
 import { enquiryFeedConfigured, getEnquiries } from '../../lib/enquiries';
-import { syncEnquiryLeads } from '../../lib/enquiry-lead-sync';
 import {
   londonToday, type Campaign, type GrowthReviewRecord, type Opportunity, type SocialPost
 } from '../../lib/growth';
 import { Shell } from '../shell';
 import { GrowthView, enquiryWatch, type PipelineWatchRow } from './view';
+import { GrowthRolloutPage, isGrowthRolloutView } from './rollout-page';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Growth({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
+export default async function Growth({ searchParams }: { searchParams: Promise<{ notice?: string; view?: string; project?: string; month?: string; code?: string }> }) {
+  const params = await searchParams;
+  if (isGrowthRolloutView(params.view)) {
+    return <GrowthRolloutPage view={params.view} params={params} />;
+  }
   const { db, owner } = await requireMember();
   if (!owner) redirect('/?notice=denied');
-  const { notice } = await searchParams;
+  const { notice } = params;
   const today = londonToday();
-  await syncEnquiryLeads(today);
   const feed = getEnquiries()
     .then((rows) => ({ rows, ok: true }))
     .catch(() => ({ rows: [], ok: false }));
@@ -30,7 +33,9 @@ export default async function Growth({ searchParams }: { searchParams: Promise<{
       .select('enquiry_id,status,status_changed_at,quote_pence,quote_sent_on').limit(500),
     feed
   ]);
-  const watch = enquiryWatch(feedResult.rows, (pipeline.data ?? []) as PipelineWatchRow[], today);
+  const watch = feedResult.ok && !pipeline.error
+    ? enquiryWatch(feedResult.rows, (pipeline.data ?? []) as PipelineWatchRow[], today)
+    : [];
 
   return <Shell active="growth" owner>
     <GrowthView
@@ -42,7 +47,7 @@ export default async function Growth({ searchParams }: { searchParams: Promise<{
       reviewFocus={(review.data ?? null) as GrowthReviewRecord | null}
       watch={watch}
       feedAvailable={feedResult.ok && enquiryFeedConfigured()}
-      unavailable={Boolean(opportunities.error || campaigns.error || social.error || review.error)}
+      unavailable={Boolean(opportunities.error || campaigns.error || social.error || review.error || pipeline.error) || !feedResult.ok}
     />
   </Shell>;
 }

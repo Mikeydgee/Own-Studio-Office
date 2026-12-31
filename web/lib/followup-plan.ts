@@ -197,6 +197,7 @@ export function planAutomaticFollowups(
       continue;
     }
 
+    if (!Object.hasOwn(quietAfterDays, status.status)) continue;
     const threshold = quietAfterDays[status.status as keyof typeof quietAfterDays];
     if (!threshold) continue;
     const changedOn = londonDay(status.status_changed_at);
@@ -225,6 +226,7 @@ export function planAutomaticFollowups(
   }
 
   const sorted = candidates.sort((a, b) =>
+    Number(b.reason === 'reply') - Number(a.reason === 'reply') ||
     a.due_on.localeCompare(b.due_on) || a.source.localeCompare(b.source) || a.source_id.localeCompare(b.source_id));
   const automaticToday = existing
     .filter((row) => isAutomatic(row) && row.status === 'open' && row.due_on <= today).length;

@@ -3,13 +3,15 @@ import {
   bookingApiError, bookingApiJson, bookingApiRescheduleView, bookingApiView, bookingRescheduleError,
   parseRescheduleApiInput
 } from '../../../../../../lib/booking-api-contract';
+import { loadBookingClosures } from '../../../../../../lib/booking-closures';
 import { requestBookingReschedule, type BookingWorkflowRow } from '../../../../../../lib/booking-workflow';
+import { systemClient } from '../../../../../../lib/supabase';
 import { isEnquiryId } from '../../../../../../lib/studio';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const WORKFLOW_FIELDS = 'id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,created_at,cancelled_via,calendar_sync_at,calendar_move_at,manage_token,manage_token_expires_at';
+const WORKFLOW_FIELDS = 'id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,created_at,cancelled_via,calendar_sync_at,calendar_move_at';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return withBookingApi(request, 'bookings:reschedule', async ({ db, ownerId }) => {
@@ -28,7 +30,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     } catch {
       return bookingApiError(400, 'invalid_json', 'Send a valid JSON object.');
     }
-    const parsed = parseRescheduleApiInput(value);
+    const closures = await loadBookingClosures(systemClient());
+    if (closures.unavailable) {
+      return bookingApiError(500, 'database_error', 'Availability could not be read.');
+    }
+    const parsed = parseRescheduleApiInput(value, new Date(), closures.dates);
     if (!parsed.ok) {
       return bookingApiError(400, 'invalid_input', parsed.problem.message, parsed.problem.field);
     }

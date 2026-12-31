@@ -1,8 +1,8 @@
 import Link from 'next/link';
-import { ArrowUpRight, FileText, Hash, Paperclip, Users } from 'lucide-react';
-import { mediaKind, messageAuthorLabel, messageFileCount, messageMediaTypes, type ChannelSlug } from '../../lib/channels';
+import { ArrowUpRight, Hash, Paperclip, Users } from 'lucide-react';
+import { mediaKind, messageAuthorLabel, messageFileCount, type ChannelSlug } from '../../lib/channels';
 import { team, type Agent } from '../../lib/studio';
-import { postChannelMessage } from './actions';
+import { ChannelComposer } from './composer';
 
 export interface ChannelRow {
   id: string;
@@ -53,7 +53,6 @@ const notices: Record<string, { text: string; bad?: boolean }> = {
 
 const timestamp = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' });
 const fileSize = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.ceil(bytes / 1024))} KB`;
-const fileAccept = messageMediaTypes.join(',');
 
 function authorRole(message: ChannelMessageRow) {
   if (message.author_kind === 'agent' && message.author_agent) return team[message.author_agent].role;
@@ -62,9 +61,9 @@ function authorRole(message: ChannelMessageRow) {
   return 'Studio Desk';
 }
 
-export function ChannelsView({ channels, selected, messages, files, pending, notice, unavailable, owner }: {
+export function ChannelsView({ channels, selected, messages, files, pending, notice, unavailable, owner, supabaseUrl, publishableKey }: {
   channels: ChannelRow[]; selected: ChannelRow; messages: ChannelMessageRow[]; files: Record<string, ChannelFileRow[]>;
-  pending: Agent[]; notice?: string; unavailable?: boolean; owner: boolean;
+  pending: Agent[]; notice?: string; unavailable?: boolean; owner: boolean; supabaseUrl?: string; publishableKey?: string;
 }) {
   const current = notices[notice ?? ''];
   return <>
@@ -139,19 +138,9 @@ export function ChannelsView({ channels, selected, messages, files, pending, not
           {pending.map((agent) => team[agent].name).join(' and ')} {pending.length === 1 ? 'is' : 'are'} preparing a reply…
         </p>}
 
-        <form action={postChannelMessage} className="stack channel-composer" encType="multipart/form-data">
-          <input type="hidden" name="channel" value={selected.id} />
-          <input type="hidden" name="slug" value={selected.slug} />
-          <label>Message {selected.kind === 'team' ? 'the studio team' : team[selected.agent!].name}
-            <textarea name="body" rows={3} maxLength={8000} placeholder={selected.kind === 'team' ? 'Ask the team or mention an agent with @name…' : `Write to ${team[selected.agent!].name}…`} />
-          </label>
-          <label className="channel-file-input">
-            <FileText size={15} aria-hidden /> Attach images, documents or videos
-            <input type="file" name="files" multiple accept={fileAccept} />
-            <small className="muted">Up to {messageFileCount} files, 25 MB each. Files upload to the site storage and open from this chat.</small>
-          </label>
-          <button className="button">Send message</button>
-        </form>
+        <ChannelComposer channelId={selected.id} slug={selected.slug} kind={selected.kind}
+          agentName={selected.agent ? team[selected.agent].name : selected.name}
+          supabaseUrl={supabaseUrl} publishableKey={publishableKey} />
       </section>
     </div>
   </>;

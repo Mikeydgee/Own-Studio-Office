@@ -3,8 +3,8 @@ import { createHmac } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import {
-  channelDefs, chatReplyPrompt, mediaTypeForUpload, messageFile, messageFileLimit, parseChatReply,
-  replyAgentsFor, slackFileMediaType, slackMessageText, slackSignatureValid, slackToPlain
+  channelDefs, channelUploadPath, chatReplyPrompt, isChannelUploadPath, mediaTypeForUpload, messageFile, messageFileLimit,
+  parseChatReply, replyAgentsFor, slackFileMediaType, slackMessageText, slackSignatureValid, slackToPlain, validateUploadRequests
 } from '../lib/channels.ts';
 import { integrationSettings, integrationValues } from '../lib/integration-settings.ts';
 import { team } from '../lib/studio.ts';
@@ -14,7 +14,7 @@ const hooks = registerHooks({
     return specifier === 'server-only' ? { url: 'data:text/javascript,', shortCircuit: true } : next(specifier, context);
   }
 });
-const { slackPostMessage } = await import('../lib/slack.ts');
+const { slackCreateChannel, slackPostMessage } = await import('../lib/slack.ts');
 hooks.deregister();
 
 test('each agent has one internal channel and the studio team has a shared room', () => {
@@ -116,7 +116,30 @@ test('a chat reply accepts an optional handoff under the handoff route rule', ()
   assert.equal(parseChatReply(JSON.stringify({ reply: '' }), 'pam'), null);
   assert.equal(parseChatReply('   ', 'pam'), null);
   assert.match(chatReplyPrompt('oscar', 'Oscar'), /Never hand off to oscar/);
-  assert.match(chatReplyPrompt('pam', 'Pam'), /Pam, Client & Briefs/);
+  assert.match(chatReplyPrompt('pam', 'Pam'), new RegExp(`${team.pam.name}, Client & Briefs`));
+});
+
+test('direct browser uploads use channel-scoped storage paths and checked limits', () => {
+  const channelA = '10000000-0000-4000-8000-000000000001';
+  const channelB = '10000000-0000-4000-8000-000000000002';
+  const path = channelUploadPath(channelA);
+  assert.match(path, /^own\/[a-f0-9]{64}\/[a-f0-9]{64}$/);
+  assert.equal(isChannelUploadPath(channelA, path), true);
+  assert.equal(isChannelUploadPath(channelB, path), false);
+  assert.equal(isChannelUploadPath(channelA, `${path}/extra`), false);
+  assert.notEqual(channelUploadPath(channelA), path);
+
+  const accepted = validateUploadRequests([
+    { name: 'plan.png', type: 'image/png', size: 1200 },
+    { name: 'walkthrough.MOV', type: '', size: messageFileLimit }
+  ]);
+  assert.equal(accepted.problem, null);
+  assert.deepEqual(accepted.files.map((file) => file.media), ['image/png', 'video/quicktime']);
+  assert.deepEqual(validateUploadRequests([{ name: 'notes.txt', type: 'text/plain', size: messageFileLimit + 1 }]).problem, 'toolarge');
+  assert.deepEqual(validateUploadRequests(Array.from({ length: 6 }, () => ({ name: 'a.png', type: 'image/png', size: 10 }))).problem, 'toomany');
+  assert.deepEqual(validateUploadRequests([{ name: 'archive.zip', type: 'application/zip', size: 10 }]).problem, 'badfile');
+  assert.deepEqual(validateUploadRequests([{ name: '../a.png', type: 'image/png', size: 0 }]).problem, 'badfile');
+  assert.equal(validateUploadRequests('not-a-list').problem, 'badfile');
 });
 
 test('Slack settings validate tokens, the signing secret and agent bot tokens', () => {
@@ -158,7 +181,7 @@ test('Slack posts use the agent identity, an agent bot token and reply threads',
   assert.equal(calls[0].url, 'https://slack.com/api/chat.postMessage');
   assert.equal(calls[0].auth, 'Bearer xoxb-shared-shared-shared-1234');
   assert.equal(calls[0].body.channel, 'C0D0XQ43XB5');
-  assert.equal(calls[0].body.username, 'Michael · Own. Desk');
+  assert.equal(calls[0].body.username, `${team.michael.name} · Own. Desk`);
   assert.equal(calls[0].body.icon_emoji, ':necktie:');
 
   await slackPostMessage({ channel: 'C0D1T85ZMX', text: 'Pam reply', agent: 'pam', threadTs: '1796766200.000050' });
@@ -170,4 +193,33 @@ test('Slack posts use the agent identity, an agent bot token and reply threads',
   assert.equal(calls[2].auth, 'Bearer xoxb-shared-shared-shared-1234');
   assert.equal(calls[2].body.username, undefined);
   await assert.rejects(slackPostMessage({ channel: 'not-a-channel', text: 'x' }), /invalid_channel/);
+});
+
+test('private Slack channels are created as private and a name clash reports the invite hint', async (t) => {
+  const keys = ['STUDIO_SLACK_BOT_TOKEN', 'STUDIO_SLACK_SIGNING_SECRET'];
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  Object.assign(process.env, {
+    STUDIO_SLACK_BOT_TOKEN: 'xoxb-shared-shared-shared-1234', STUDIO_SLACK_SIGNING_SECRET: 'e'.repeat(32)
+  });
+  t.after(() => {
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key];
+    }
+  });
+  const calls: { url: string; body: Record<string, unknown> }[] = [];
+  let reply: Record<string, unknown> = { ok: true, channel: { id: 'G0D1D95LW6N' } };
+  t.mock.method(globalThis, 'fetch', async (input: URL | string, init: RequestInit) => {
+    calls.push({ url: String(input), body: JSON.parse(String(init.body)) as Record<string, unknown> });
+    return Response.json(reply);
+  });
+
+  assert.equal(await slackCreateChannel('oscar', { private: true }), 'G0D1D95LW6N');
+  assert.equal(calls[0].url, 'https://slack.com/api/conversations.create');
+  assert.deepEqual(calls[0].body, { name: 'oscar', is_private: true });
+  await slackCreateChannel('pam');
+  assert.deepEqual(calls[1].body, { name: 'pam', is_private: false });
+
+  reply = { ok: false, error: 'name_taken' };
+  await assert.rejects(slackCreateChannel('oscar', { private: true }), (error: unknown) =>
+    error instanceof Error && (error as Error & { code?: string }).code === 'name_taken');
 });

@@ -40,7 +40,7 @@ export function PublicAnswers({ answers, all, term, category, unavailable }: {
         <span>Studio help</span>
       </Link>
       <div className="answers-top-links">
-        <span>{answers.length} {answers.length === 1 ? 'answer' : 'answers'}</span>
+        {!unavailable && <span>{answers.length} {answers.length === 1 ? 'answer' : 'answers'}</span>}
         <a href="https://www.own-id.co.uk/" target="_blank" rel="noreferrer">Studio website <ArrowUpRight size={13} aria-hidden /></a>
       </div>
     </header>
@@ -71,14 +71,14 @@ export function PublicAnswers({ answers, all, term, category, unavailable }: {
         {(term || active) && <Link className="answers-clear" href={clearHref}><ArrowLeft size={13} aria-hidden /> Clear filters</Link>}
       </div>
 
-      {term && <p className="answers-summary" role="status">
+      {term && !unavailable && <p className="answers-summary" role="status">
         {answers.length ? `${answers.length} ${answers.length === 1 ? 'answer' : 'answers'} for “${term}”` : `No answers match “${term}”`}
         {active && <> in {questionCategories[active as QuestionCategory].toLowerCase()}</>}.
       </p>}
 
       {unavailable && <p role="alert" className="notice answers-notice">The answers could not be loaded just now. Please try again.</p>}
 
-      {groups.length ? <div className="answers-groups">
+      {!unavailable && (groups.length ? <div className="answers-groups">
         {groups.map((group) => <section className="answers-group" key={group.category} aria-labelledby={`group-${group.category}`}>
           <div className="answers-group-head">
             <h2 id={`group-${group.category}`}>{group.label}</h2>
@@ -91,7 +91,7 @@ export function PublicAnswers({ answers, all, term, category, unavailable }: {
         <h2>{term ? 'No answer for that yet.' : 'Nothing here yet.'}</h2>
         <p>{term ? 'Try a shorter word, or look through all the topics.' : 'Approved customer questions will appear here.'}</p>
         <Link className="button" href="/answers">See every answer</Link>
-      </section>}
+      </section>)}
 
       <footer className="answers-footer">
         <div>

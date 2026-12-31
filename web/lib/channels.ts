@@ -1,6 +1,17 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { validateHandoff, type HandoffRequest } from './handoffs.ts';
+import {
+  cleanFileName, isMessageMediaType, messageFileLimit, type MessageMediaType
+} from './channel-media.ts';
 import { team, type Agent } from './studio.ts';
+
+export {
+  cleanFileName, isMessageMediaType, mediaKind, messageFileCount, messageFileLimit, messageMediaTypes,
+  mediaTypeForUpload, slackFileMediaType, validateUploadRequests
+} from './channel-media.ts';
+export type {
+  ChannelFileProblem, ChannelUploadMeta, ChannelUploadRequest, ChannelUploadTicket, MessageMediaType
+} from './channel-media.ts';
 
 export const channelSlugs = ['studio', 'michael', 'pam', 'meredith', 'oscar', 'nick', 'iris', 'angela'] as const;
 export type ChannelSlug = typeof channelSlugs[number];
@@ -125,28 +136,18 @@ export function slackToPlain(input: string): string {
     .trim();
 }
 
-export const messageFileLimit = 25 * 1024 * 1024;
-export const messageFileCount = 5;
-
-export const messageMediaTypes = [
-  'image/png', 'image/jpeg', 'image/webp', 'image/gif',
-  'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain',
-  'video/mp4', 'video/webm', 'video/quicktime'
-] as const;
-export type MessageMediaType = typeof messageMediaTypes[number];
-
-export function isMessageMediaType(value: unknown): value is MessageMediaType {
-  return typeof value === 'string' && (messageMediaTypes as readonly string[]).includes(value);
+/** Storage folder for one channel. Direct browser uploads may only use this prefix. */
+export function channelUploadPrefix(channelId: string): string {
+  return createHash('sha256').update(`channel:${channelId}`).digest('hex');
 }
 
-export function mediaKind(media: string): 'image' | 'video' | 'document' {
-  if (media.startsWith('image/')) return 'image';
-  if (media.startsWith('video/')) return 'video';
-  return 'document';
+/** A fresh storage path for one browser upload. The Desk signs this path before the browser uploads. */
+export function channelUploadPath(channelId: string): string {
+  return `own/${channelUploadPrefix(channelId)}/${createHash('sha256').update(randomUUID()).digest('hex')}`;
 }
 
-export function cleanFileName(name: string): string {
-  return name.replace(/[\p{Cc}\p{Cf}/\\]/gu, '_').trim().slice(0, 180);
+export function isChannelUploadPath(channelId: string, path: unknown): path is string {
+  return typeof path === 'string' && new RegExp(`^own/${channelUploadPrefix(channelId)}/[a-f0-9]{64}$`).test(path);
 }
 
 function mediaSignature(media: MessageMediaType, content: Buffer): boolean {
@@ -173,29 +174,6 @@ export function messageFile(name: unknown, media: unknown, content: Buffer): Cha
   if (typeof name !== 'string' || !isMessageMediaType(media) || !content.length || content.length > messageFileLimit) return null;
   const clean = cleanFileName(name);
   return clean && mediaSignature(media, content) ? { name: clean, mediaType: media, content } : null;
-}
-
-const slackFileTypes: Record<string, MessageMediaType> = {
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
-  pdf: 'application/pdf', txt: 'text/plain', text: 'text/plain', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  word: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-};
-
-/** Choose a supported media type for a Slack file, from its MIME type or extension. */
-export function slackFileMediaType(mimetype: unknown, filetype: unknown, name: unknown): MessageMediaType | null {
-  if (isMessageMediaType(mimetype)) return mimetype;
-  const type = typeof filetype === 'string' ? filetype.toLowerCase() : '';
-  if (slackFileTypes[type]) return slackFileTypes[type];
-  const extension = typeof name === 'string' ? name.toLowerCase().split('.').pop() ?? '' : '';
-  return slackFileTypes[extension] ?? null;
-}
-
-/** Choose a supported media type for a browser upload from the declared type or file extension. */
-export function mediaTypeForUpload(name: string, declared: string): MessageMediaType | null {
-  if (isMessageMediaType(declared)) return declared;
-  const extension = name.toLowerCase().split('.').pop() ?? '';
-  return slackFileTypes[extension] ?? null;
 }
 
 export interface ChatReply {

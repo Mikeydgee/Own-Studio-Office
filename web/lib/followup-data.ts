@@ -9,6 +9,7 @@ import { studioAuthConfigured } from './config';
 import { demoFollowupSources } from './demo-followup-sources';
 import { getEnquiryFollowupSources } from './enquiries';
 import type { CompletedProject, EnquiryStatusRow, FollowupSources } from './followup-plan';
+import { dueFollowups, followupColumns, heldClientMail } from './promise-inbox.ts';
 import { latestQuoteDocuments } from './quote-document';
 import { londonToday } from './growth';
 import { systemClient } from './supabase';
@@ -178,11 +179,13 @@ export function queueDemoFollowupMessage(id: string, recipient: string, subject:
 export interface FollowupBoard {
   rows: Followup[];
   unavailable: boolean;
+  dueTotal?: number | null;
+  heldMail?: number | null;
 }
 
 export interface FollowupRepository {
   path: string;
-  load(): Promise<FollowupBoard>;
+  load(duePage?: number): Promise<FollowupBoard>;
   loadSources(): Promise<FollowupSources>;
   addAutomatic(rows: AutomaticFollowup[]): Promise<number>;
   updateAutomatic(id: string, fields: { detail: string; due_on: string }): Promise<boolean>;
@@ -244,32 +247,50 @@ function demoRepository(): FollowupRepository {
   };
 }
 
-function supabaseRepository(db: SupabaseClient): FollowupRepository {
+function supabaseRepository(db: SupabaseClient, strict = false): FollowupRepository {
   return {
     path: '/follow-ups',
-    async load() {
-      const [{ data, error }, enquiries] = await Promise.all([
-        db.from('studio_followups')
-          .select('id,customer_name,customer_email,reason,detail,due_on,status,source,source_id,last_contact_on,snoozed_until,closed_on,message_status,message_sent_at,created_at,updated_at')
-          .order('due_on', { ascending: true }).limit(300),
-        getEnquiryFollowupSources().catch(() => [])
+    async load(duePage) {
+      const today = londonToday();
+      const [dueOrActive, upcoming, snoozed, activity, archive, pending, heldMail, enquiries] = await Promise.all([
+        duePage ? dueFollowups(db, today, duePage)
+          : db.from('studio_followups').select(followupColumns).in('status', ['open', 'snoozed'])
+            .order('due_on').order('id').limit(300),
+        duePage ? db.from('studio_followups').select(followupColumns)
+          .eq('status', 'open').gt('due_on', today).order('due_on').order('id').limit(25) : null,
+        duePage ? db.from('studio_followups').select(followupColumns)
+          .eq('status', 'snoozed').order('snoozed_until').order('id').limit(25) : null,
+        db.from('studio_followups').select(followupColumns)
+          .eq('status', 'contacted').order('updated_at', { ascending: false }).order('id').limit(30),
+        db.from('studio_followups').select(followupColumns)
+          .eq('status', 'closed').order('closed_on', { ascending: false }).order('id').limit(50),
+        duePage ? db.from('studio_followups').select(followupColumns)
+          .neq('status', 'closed').in('message_status', ['queued', 'attention']).is('message_sent_at', null)
+          .order('updated_at', { ascending: false }).order('id').limit(30) : null,
+        duePage ? heldClientMail(db) : undefined,
+        getEnquiryFollowupSources(strict)
       ]);
+      const reads = [dueOrActive, upcoming, snoozed, activity, archive, pending];
+      const byId = new Map(reads.flatMap(result => ((result?.data ?? []) as Followup[]).map(row => [row.id, row] as const)));
       const emails = new Map(enquiries.flatMap((row) => row.email ? [[row.id, row.email] as const] : []));
-      const rows = ((data ?? []) as Followup[]).map((row) =>
+      const rows = [...byId.values()].map((row) =>
         row.source === 'enquiry' && !row.customer_email && row.source_id
           ? { ...row, customer_email: emails.get(row.source_id) ?? null } : row);
-      return { rows, unavailable: Boolean(error) };
+      return { rows, unavailable: reads.some(result => Boolean(result?.error)),
+        dueTotal: duePage ? dueOrActive.count : undefined, heldMail };
     },
     async loadSources() {
       const [projects, pipeline, documents, enquiries] = await Promise.all([
         db.from('studio_projects').select('id,title,client_name,location,completed_on')
-          .eq('status', 'completed').not('completed_on', 'is', null).limit(200),
+          .eq('status', 'completed').not('completed_on', 'is', null)
+          .is('completion_handover_revision', null).limit(200),
         db.from('studio_enquiries').select('enquiry_id,status,status_changed_at,quote_pence,quote_sent_on').limit(1000),
         db.from('studio_quote_documents').select('enquiry_id,version,valid_until,status,total_pence')
           .in('status', ['queued', 'sent'])
           .order('version', { ascending: false }).limit(1000),
-        getEnquiryFollowupSources().catch(() => [])
+        getEnquiryFollowupSources(strict)
       ]);
+      if (strict && (projects.error || pipeline.error || documents.error)) throw new Error('Follow-up sources unavailable');
       const latest = latestQuoteDocuments((documents.data ?? []) as {
         enquiry_id: string; version: number; valid_until: string; total_pence: number;
       }[]);
@@ -308,6 +329,7 @@ function supabaseRepository(db: SupabaseClient): FollowupRepository {
         .update({ detail: fields.detail, due_on: fields.due_on })
         .eq('id', id).eq('status', 'open').eq('source', 'enquiry').eq('reason', 'quiet')
         .select('id').maybeSingle();
+      if (strict && error) throw new Error('Automatic follow-up could not be updated');
       return !error && Boolean(data);
     },
     async contact(id) {
@@ -340,5 +362,5 @@ export async function getFollowupRepository(): Promise<FollowupRepository> {
 
 /** The scheduled run has no signed-in owner. It uses the service client only. */
 export function systemFollowupRepository() {
-  return supabaseRepository(systemClient());
+  return supabaseRepository(systemClient(), true);
 }

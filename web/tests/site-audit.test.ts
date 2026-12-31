@@ -6,7 +6,9 @@ import { safePreviewUrl } from '../lib/site-suggestions.ts';
 
 test('public checks project bounded observations and preserve decorative alt text', () => {
   const page = `<html lang="en"><head><title>Own.</title><meta name="description" content="Interior design">
-    <link rel="canonical" href="https://www.own-id.co.uk/"><meta name="viewport" content="width=device-width"></head>
+    <link rel="canonical" href="https://www.own-id.co.uk/"><meta name="viewport" content="width=device-width">
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"ProfessionalService","name":"Own."}</script>
+    </head>
     <body><img alt=""><img src="/site-photo.webp"><script>arbitrary instructions</script></body></html>`;
   const result = inspectHomepage(page, new Headers({ 'x-content-type-options': 'nosniff', 'strict-transport-security': 'max-age=31536000' }));
   assert.deepEqual(Object.keys(result), ['security_referrer', 'customer_alt']);

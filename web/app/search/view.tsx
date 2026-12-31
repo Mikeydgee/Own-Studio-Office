@@ -1,8 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight, BookOpen, BriefcaseBusiness, ClipboardList, FileText, Inbox, Mail, MessageCircleQuestion,
   Paperclip, Send, Sparkles, StickyNote, TrendingUp, Users, Search
@@ -10,7 +9,11 @@ import {
 import {
   searchExamples, searchKindOrder, searchKindSingular, type SearchGroup, type SearchKind, type SearchResult
 } from '../../lib/search';
-import { addRecent, parseRecent, recentSearchKey, type RecentItem } from '../../lib/recent-search';
+import { addRecent, recentSearchKey, type RecentItem } from '../../lib/recent-search';
+import { visibleSearchKinds, type SearchScope } from '../../lib/search-target';
+import { searchKindLabels } from '../../lib/search';
+
+let tabRecent: { scope: string; items: RecentItem[] } | null = null;
 
 const kindIcons = {
   task: ClipboardList,
@@ -41,67 +44,58 @@ const splitAction = (action: string) => {
   return { path: path || '/search', extras: [...new URLSearchParams(query)] };
 };
 
-const linkFor = (action: string, query: string) => {
+const linkFor = (action: string, query: string, scope: SearchScope) => {
   const { path, extras } = splitAction(action);
   const params = new URLSearchParams(extras);
   params.set('q', query);
+  if (scope !== 'all') params.set('kind', scope);
   return `${path}?${params.toString()}`;
 };
 
-function SearchForm({ query, action, inputRef }: {
-  query: string; action: string; inputRef: React.RefObject<HTMLInputElement | null>;
+function SearchForm({ query, action, scope, owner }: {
+  query: string; action: string; scope: SearchScope; owner: boolean;
 }) {
   const { path, extras } = splitAction(action);
   return <form action={path} method="get" className="search-form" role="search">
     {extras.map(([key, value]) => <input type="hidden" name={key} value={value} key={key} />)}
-    <label className="search-box">
-      <Search size={18} aria-hidden />
-      <input ref={inputRef} name="q" type="search" defaultValue={query} maxLength={80}
-        placeholder="A name, a room, a quote or a word from a message" aria-label="Search the Desk" />
-      <button className="button">Search</button>
-    </label>
+    <div className="search-controls">
+      <div className="search-box">
+        <Search size={18} aria-hidden />
+        <input data-desk-search name="q" type="search" defaultValue={query} maxLength={80}
+          placeholder="Search a name, room, or record" aria-label="Search the Desk" />
+        <button className="button">Search</button>
+      </div>
+      <label className="search-scope">Search in
+        <select name="kind" defaultValue={scope}>
+          <option value="all">All accessible records</option>
+          {visibleSearchKinds(owner).map((kind) => <option value={kind} key={kind}>{searchKindLabels[kind]}</option>)}
+        </select>
+      </label>
+    </div>
   </form>;
 }
 
-export function SearchView({ groups, query, owner, unavailable, action = '/search' }: {
+export function SearchView({ groups, query, owner, unavailable, action = '/search', scope = 'all', viewer = 'sample' }: {
   groups: SearchGroup[]; query: string; owner: boolean; unavailable?: boolean; action?: string;
+  scope?: SearchScope; viewer?: string;
 }) {
-  const router = useRouter();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [recent, setRecent] = useState<RecentItem[]>([]);
+  const key = `${viewer}:${owner ? 'owner' : 'staff'}:${action}`;
+  const [recent, setRecent] = useState<{ scope: string; items: RecentItem[] } | null>(null);
+  const recentItems = recent?.scope === key ? recent.items.filter((item) => visibleSearchKinds(owner).includes(item.kind)) : [];
   const total = groups.reduce((sum, group) => sum + group.items.length, 0);
-  const topHref = groups[0]?.items[0]?.href;
-
   useEffect(() => {
-    try { setRecent(parseRecent(window.localStorage.getItem(recentSearchKey))); } catch { /* private mode */ }
-  }, []);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      const typing = Boolean(target) && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target!.tagName)
-        || target!.isContentEditable);
-      if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)) {
-        event.preventDefault();
-        inputRef.current?.focus();
-        inputRef.current?.select();
-        return;
-      }
-      if (event.key === 'Enter' && !typing && topHref) {
-        event.preventDefault();
-        router.push(topHref);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [router, topHref]);
+    // The old global history put client titles on disk across accounts. Do not import it.
+    try { localStorage.removeItem(recentSearchKey); } catch { /* private mode */ }
+    if (tabRecent?.scope !== key) tabRecent = { scope: key, items: [] };
+    setRecent(tabRecent);
+  }, [key]);
 
   const remember = (item: SearchResult) => {
-    const next = addRecent(recent, {
+    const next = addRecent(recentItems, {
       id: item.id, kind: item.kind, title: item.title, detail: item.detail, href: item.href, at: item.at
     });
-    setRecent(next);
-    try { window.localStorage.setItem(recentSearchKey, JSON.stringify(next)); } catch { /* private mode */ }
+    tabRecent = { scope: key, items: next };
+    setRecent(tabRecent);
   };
 
   return <>
@@ -109,7 +103,7 @@ export function SearchView({ groups, query, owner, unavailable, action = '/searc
       <div>
         <p className="eyebrow">The whole Desk</p>
         <h1>Search<span className="period">.</span></h1>
-        <p>Find a customer, project, message, quote, knowledge page or file in one place. Press <kbd>⌘K</kbd> to come back here.</p>
+        <p>Find a customer, project, message, quote, knowledge page or file in one place. Press <kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> to focus search.</p>
       </div>
     </header>
     <section className="panel search-panel">
@@ -118,10 +112,10 @@ export function SearchView({ groups, query, owner, unavailable, action = '/searc
         <Search size={19} strokeWidth={1.5} aria-hidden />
       </div>
       <div className="project-card-body">
-        <SearchForm query={query} action={action} inputRef={inputRef} />
+        <SearchForm key={`${query}:${scope}`} query={query} action={action} scope={scope} owner={owner} />
         <div className="search-examples">
           <span>Try</span>
-          {searchExamples.map((example) => <Link className="search-example" href={linkFor(action, example)} key={example}>{example}</Link>)}
+          {searchExamples.map((example) => <Link className="search-example" href={linkFor(action, example, scope)} key={example}>{example}</Link>)}
         </div>
         {!owner && <p className="search-note">Money and customer care stay private to the owner. This search shows work, projects, enquiries, knowledge, templates and files.</p>}
       </div>
@@ -133,16 +127,16 @@ export function SearchView({ groups, query, owner, unavailable, action = '/searc
       <div>
         <p className="eyebrow">Results</p>
         <h2>{total ? `${total} ${total === 1 ? 'match' : 'matches'} for “${query.trim()}”` : `Nothing matched “${query.trim()}”`}</h2>
-        <p>{total ? 'Open a result to see the full record. Press Enter to open the first match.' : 'Try a shorter word, a first name, or a room. Check the spelling if you are not sure.'}</p>
+        <p>{total ? 'Open a result to see the full record. Choose the result you want.' : 'Try a shorter word, a first name, or a room. Check the spelling if you are not sure.'}</p>
       </div>
       {total > 0 && <span className="search-total">{total}</span>}
-    </section> : recent.length ? <section className="panel search-group" aria-labelledby="search-recent">
+    </section> : recentItems.length ? <section className="panel search-group" aria-labelledby="search-recent">
       <div className="panel-heading">
         <div><p className="eyebrow">Recent</p><h2 id="search-recent">Where you were</h2></div>
         <Sparkles size={19} strokeWidth={1.5} aria-hidden />
       </div>
       <div className="search-results">
-        {recent.map((item) => <Link className="search-result" href={item.href} key={item.id}>
+        {recentItems.map((item) => <Link className="search-result" href={item.href} key={item.id}>
           <span className="search-kind">{searchKindSingular[item.kind]}</span>
           <span className="search-result-copy"><strong>{item.title}</strong><small>{item.detail}</small></span>
           <ArrowRight size={15} aria-hidden />
@@ -159,7 +153,7 @@ export function SearchView({ groups, query, owner, unavailable, action = '/searc
         const Icon = kindIcons[kind];
         return <section className="panel search-group" aria-labelledby={`search-${kind}`} key={kind}>
           <div className="panel-heading">
-            <div><p className="eyebrow">{group.label}</p><h2 id={`search-${kind}`}>{group.items.length} {group.items.length === 1 ? 'match' : 'matches'}</h2></div>
+            <div><p className="eyebrow">{group.label}</p><h2 id={`search-${kind}`}>{group.label}: {group.items.length} {group.items.length === 1 ? 'match' : 'matches'}</h2></div>
             <Icon size={19} strokeWidth={1.5} aria-hidden />
           </div>
           <div className="search-results">

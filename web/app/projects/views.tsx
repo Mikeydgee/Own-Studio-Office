@@ -1,10 +1,13 @@
 import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { enquiryIntakeFingerprint } from '../../lib/studio-operations';
 import { ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardList, Compass, DraftingCompass, Hammer, Image as ImageIcon, KeyRound, MessageSquare, Pencil, Plus } from 'lucide-react';
 import {
-  fields, isDateField, isListField, projectQuestions, projectStatus, projectTypes, showProjectDate, stages,
+  fields, isDateField, isListField, projectQuestions, projectStatus, projectTypeFromEnquiry, projectTypes, showProjectDate, stages,
   type Field, type Project, type ProjectActivity, type ProjectReview
 } from '../../lib/project';
 import type { Enquiry } from '../../lib/studio';
+import { recordedStageMarker } from './project-context-data';
 import { answerProjectQuestion, createProject, projectSignoff, queueProjectReview, reviewProjectDraft, saveProject } from './actions';
 
 const icons = [Compass, Pencil, DraftingCompass, ImageIcon, Check, Hammer, KeyRound];
@@ -14,16 +17,20 @@ const notices: Record<string, string> = {
   answered: 'Your answer was saved to the project.',
   applied: 'Reviewed details were added to the project.',
   dismissed: 'Brief review closed.',
-  queued: 'Meredith will review the brief.',
+  queued: 'Holly Daze will review the brief.',
   'already-queued': 'This project already has a brief review in progress.',
   'queue-failed': 'The brief review could not be queued. You can try again from the project.',
   'signoff-requested': 'Sign-off marked as requested.',
   signed: 'Final sign-off recorded.',
+  'document-issued': 'Document filed and queued. The client email carries the stored PDF.',
   'signoff-blocked': 'Confirm that all snags are closed and check the current sign-off status.',
   changed: 'The project changed while you were working. Review the latest details and try again.',
   invalid: 'Check the fields, dates and lengths before continuing.',
   failed: 'The project could not be saved.',
   source: 'The source enquiry could not be opened.',
+  'source-changed': 'Review and confirm the current enquiry details before creating the project. The source may have changed.',
+  'intake-held': 'The verified intake could not be saved. Check for an existing project before retrying.',
+  'intake-existing': 'A project already exists for this enquiry. The existing project was opened without creating a duplicate.',
   model: 'Connect the model to run an automated brief review.',
   owner: 'A studio owner can answer these questions.'
 };
@@ -64,32 +71,38 @@ export function ProjectIndex({ rows, preview, unavailable, notice }: {
 }
 
 export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry | null; model: boolean; notice?: string }) {
-  const type = (enquiry?.enquiry_type ?? '').toLowerCase();
-  const initialType = /e[- _]?design/.test(type) ? 'eDesign'
-    : /commercial|retail|hospitality|workplace/.test(type) ? 'Commercial'
-    : /residential|home/.test(type) ? 'Residential' : '';
+  const initialType = projectTypeFromEnquiry(enquiry?.enquiry_type);
+  const typeNeedsSelection = Boolean(enquiry && !initialType);
   return <>
     <header className="page-heading"><div>
       <Link className="text-link project-return" href="/projects"><ArrowLeft size={15} aria-hidden /> Projects</Link>
       <h1>New project<span className="period">.</span></h1>
-      <p>{enquiry ? `From enquiry ${enquiry.reference}. Review the brief before creating the project.` : 'Start with a project title, type and the brief you want Meredith to review.'}</p>
+      <p>{enquiry ? `From enquiry ${enquiry.reference}. Review the brief before creating the project.` : 'Start with a project title, type and the brief you want Holly Daze to review.'}</p>
     </div></header>
     <ProjectNotice notice={notice} />
     <section className="panel work-form">
       <div className="panel-heading"><h2>Project brief</h2></div>
       <form className="stack" action={createProject}>
-        {enquiry && <input type="hidden" name="enquiry" value={enquiry.id} />}
+        {enquiry && <>
+          <input type="hidden" name="enquiry" value={enquiry.id} />
+          <input type="hidden" name="source_fingerprint" value={enquiryIntakeFingerprint(enquiry)} />
+          <label className="checkbox"><input name="confirm_source" type="checkbox" required value="yes" /> I checked the source enquiry reference and brief.</label>
+        </>}
         <label>Project title<input name="title" required maxLength={160} /></label>
         <div className="form-grid">
-          <label>Project type<select name="project_type" required defaultValue={initialType}>
-            <option value="" disabled>Choose a project type</option>
-            {projectTypes.map((type) => <option key={type}>{type}</option>)}
-          </select></label>
+          <div>
+            <label>Project type<select name="project_type" required defaultValue={initialType}
+              aria-describedby={typeNeedsSelection ? 'project-type-source-hint' : undefined}>
+              <option value="" disabled>Choose a project type</option>
+              {projectTypes.map((type) => <option key={type}>{type}</option>)}
+            </select></label>
+            {typeNeedsSelection && <p className="muted" id="project-type-source-hint">The enquiry does not specify one project type. Choose the correct type before saving.</p>}
+          </div>
           <label>Client<input name="client_name" maxLength={160} defaultValue={enquiry?.contact_name ?? ''} /></label>
           <label>Client company<input name="client_company" maxLength={160} defaultValue={enquiry?.company ?? ''} /></label>
         </div>
         <label>Brief<textarea name="source_brief" maxLength={8000} rows={7} defaultValue={enquiry?.brief?.slice(0, 8000) ?? ''} /></label>
-        {model && <label className="checkbox"><input type="checkbox" name="ask_supervisor" value="yes" defaultChecked /> Ask Meredith to review this brief</label>}
+        {model && <label className="checkbox"><input type="checkbox" name="ask_supervisor" value="yes" defaultChecked /> Ask Holly Daze to review this brief</label>}
         <button className="button">Create project</button>
       </form>
     </section>
@@ -109,10 +122,11 @@ function Panel({ title, children, id, aside }: {
   </section>;
 }
 
-function StagePipeline({ project }: { project: Project }) {
-  return <ol className="stage-pipeline" aria-label="Design stages">
+function StagePipeline({ project, recordedOnly }: { project: Project; recordedOnly?: boolean }) {
+  return <ol className="stage-pipeline" aria-label={recordedOnly ? 'Design stages with the recorded stage marked' : 'Design stages'}>
     {stages.map(([label, description], index) => {
-      const state = project.status === 'completed' || index < project.current_stage ? 'done' : index === project.current_stage ? 'current' : 'future';
+      const state = recordedOnly ? recordedStageMarker(project.current_stage, index)
+        : project.status === 'completed' || index < project.current_stage ? 'done' : index === project.current_stage ? 'current' : 'future';
       const Icon = icons[index];
       const stage = <><span className="stage-dot"><Icon aria-hidden size={16} /></span><span>{label}</span></>;
       return <li key={label} data-stage={state} aria-current={state === 'current' ? 'step' : undefined} title={description}>
@@ -144,6 +158,7 @@ function SignOff({ project, owner, preview }: { project: Project; owner: boolean
     : 'Record updates to the design stages as the project progresses.');
   return <Panel title="Final sign-off" id="sign-off" aside={<span className="status" data-status={signed ? 'done' : 'review'}>{label}</span>}>
     <p>{message}</p>
+    {signed && project.completed_on && <p className="muted">Completed on {showProjectDate(project.completed_on)}.</p>}
     {!signed && !clean && <p className="project-warning"><CircleAlert aria-hidden size={16} />{project.open_snags === null ? 'Confirm the open snag count before requesting sign-off.' :
       `${project.open_snags} open ${project.open_snags === 1 ? 'snag' : 'snags'}. Resolve them before sign-off.`}</p>}
     {!preview && !signed && clean && (project.signoff_status === 'pending' && owner
@@ -201,9 +216,9 @@ function Supervisor({ project, review, model, owner, preview }: {
   const prompts = projectQuestions(project, proposal);
   const isSigned = project.signoff_status === 'signed';
   const canQueue = Boolean(project.source_brief && model && !isSigned && (!review || review.status === 'failed'));
-  return <Panel title="Project Supervisor" id="supervisor" aside={<span className="status">Meredith</span>}>
+  return <Panel title="Project Supervisor" id="supervisor" aside={<span className="status">Holly Daze</span>}>
     {project.source_ref && <p className="muted">Enquiry {project.source_ref}</p>}
-    {review?.status === 'queued' || review?.status === 'running' ? <p>Meredith is reviewing the brief.</p> : null}
+    {review?.status === 'queued' || review?.status === 'running' ? <p>Holly Daze is reviewing the brief.</p> : null}
     {review?.status === 'failed' && <p className="project-warning">The brief review failed. You can queue it again.</p>}
     {review?.status === 'review' && <>
       <h3>Details found in the brief</h3>
@@ -240,9 +255,9 @@ function Supervisor({ project, review, model, owner, preview }: {
   </Panel>;
 }
 
-export function ProjectOverview({ project, activity, review, notice, owner, model, preview }: {
+export function ProjectOverview({ project, activity, review, notice, owner, model, preview, statusPanel }: {
   project: Project; activity: ProjectActivity[]; review: ProjectReview | null;
-  notice?: string; owner: boolean; model: boolean; preview?: boolean;
+  notice?: string; owner: boolean; model: boolean; preview?: boolean; statusPanel?: ReactNode;
 }) {
   const signed = project.signoff_status === 'signed';
   const facts = [
@@ -256,8 +271,9 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
       <Link className="text-link project-return" href={preview ? '/preview?view=projects' : '/projects'}><ArrowLeft size={15} aria-hidden /> Projects</Link>
       <p className="eyebrow">{project.project_type} · {project.status}</p>
       <h1>{project.title}</h1><p>{[project.location, stages[project.current_stage]?.[0]].filter(Boolean).join(' · ')}</p>
-    </div></header>
+    </div>{!preview && <Link className="button secondary" href={`/projects/${project.id}/operations`}>Survey and operations</Link>}</header>
     <ProjectNotice notice={notice} />
+    {statusPanel}
     <div className="project-overview">
       <div className="project-column">
         <Panel title="About this project" aside={<span className="status">{project.project_type}</span>}>
@@ -265,9 +281,9 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
           {project.rooms.length > 0 && <ul className="room-list" aria-label="Rooms in scope">
             {project.rooms.map((room, index) => <li className="status" key={`${room}-${index}`}>{room}</li>)}
           </ul>}
-          <StagePipeline project={project} />
-          <div className="project-progress"><progress max={100} value={project.progress} aria-label="Project progress" />
-            <small>{project.progress}% complete</small></div>
+          <StagePipeline project={project} recordedOnly={Boolean(statusPanel)} />
+          {!statusPanel && <div className="project-progress"><progress max={100} value={project.progress} aria-label="Project progress" />
+            <small>{project.progress}% complete</small></div>}
         </Panel>
         <Panel title="Key facts"><dl className="project-facts">{facts.map(([label, text]) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}</dl></Panel>
         <Supervisor project={project} review={review} model={model} owner={owner} preview={preview} />
