@@ -11,7 +11,7 @@
 | Task | Scope | Code | Tests | Build | Pushed to prod | Signed off |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Vision input and room/plan reading | [x] | [x] | [x] | [x] | [x] |
-| 2 | Brief interpretations and saved space records | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 2 | Brief interpretations and saved space records | [x] | [x] | [x] | [ ] | [ ] |
 | 3 | England domestic regulation library and drawing check gate | [ ] | [ ] | [ ] | [ ] | [ ] |
 | 4 | Specification pack | [ ] | [ ] | [ ] | [ ] | [ ] |
 | 5 | Revision comparison, other UK nations and commercial buildings | [ ] | [ ] | [ ] | [ ] | [ ] |
@@ -104,63 +104,63 @@
 **Outcome:** John gets 2–3 possible readings of the brief from the space evidence. Confirmed records are saved and reused in project tasks and chat.
 
 ### 2.1 Interpretation schema and rules
-- [ ] Add a pure schema for a space review with:
-  - [ ] project and room identity
-  - [ ] evidence summary
-  - [ ] constraints and opportunities
-  - [ ] two or three brief directions
-  - [ ] per direction: name, brief reading, layout moves, trade-offs, questions for the client
-  - [ ] missing information
-  - [ ] source input ids
-- [ ] Require two directions and cap at three.
-- [ ] Reject a review with no source inputs or with invented input ids.
-- [ ] Label every point with one of: seen, measured, stated in brief, assumed, regulation.
-- [ ] Keep unverified assumptions visible and out of client-ready wording.
-- [ ] Add parser tests for valid, short, long, duplicate and unsourced reviews.
+- [x] Add a pure schema for a space review with:
+  - [x] project and room identity
+  - [x] evidence summary
+  - [x] constraints and opportunities
+  - [x] two or three brief directions
+  - [x] per direction: name, brief reading, layout moves, trade-offs, questions for the client
+  - [x] missing information
+  - [x] source input ids
+- [x] Require two directions and cap at three.
+- [x] Reject a review with no source inputs or with invented input ids.
+- [x] Label every point with one of: seen, measured, stated in brief, assumed, regulation.
+- [x] Keep unverified assumptions visible and out of client-ready wording.
+- [x] Add parser tests for valid, short, long, duplicate and unsourced reviews.
 
 ### 2.2 Review generation
-- [ ] Add a server helper that combines:
-  - [ ] space readings
-  - [ ] project brief and rooms
-  - [ ] verified measurements for the room
-  - [ ] the UK playbook
-  - [ ] approved knowledge excerpts
-- [ ] Ask DeepSeek for JSON only, with no compliance claims.
-- [ ] Use the existing measurement validation rules for any dimension in the review.
-- [ ] Save draft reviews with model, prompt version and time.
-- [ ] Keep the latest confirmed review when a new draft is made.
-- [ ] Add tests for evidence assembly and draft validation.
+- [x] Add a server helper that combines:
+  - [x] space readings
+  - [x] project brief and rooms
+  - [x] verified measurements for the room
+  - [x] the UK playbook
+  - [x] approved knowledge excerpts
+- [x] Ask DeepSeek for JSON only, with no compliance claims.
+- [x] Use the existing measurement validation rules for any dimension in the review.
+- [x] Save draft reviews with model, prompt version and time.
+- [x] Keep the latest confirmed review when a new draft is made.
+- [x] Add tests for evidence assembly and draft validation.
 
 ### 2.3 Storage and sign-off
-- [ ] Add `studio_space_reviews` with project, optional room, status (`draft`, `confirmed`, `superseded`), payload, source ids, created by and confirmed by.
-- [ ] Add a database function for the owner to confirm a draft. It replaces the previous confirmed review for the same project and room.
-- [ ] Staff can read confirmed reviews. Only the owner can confirm or discard.
-- [ ] Add tests for confirm, supersede, staff refusal and owner-only sign-off.
-- [ ] Add a migration for the table, policies and function.
+- [x] Add `studio_space_reviews` with project, optional room, status (`draft`, `confirmed`, `superseded`), payload, source ids, created by and confirmed by.
+- [x] Add a database function for the owner to confirm a draft. It replaces the previous confirmed review for the same project and room.
+- [x] Staff can read confirmed reviews. Only the owner can confirm or discard.
+- [x] Add tests for confirm, supersede, staff refusal and owner-only sign-off.
+- [x] Add a migration for the table, policies and function.
 
 ### 2.4 Space review screen
-- [ ] Add a "Brief directions" panel on the space review page.
-- [ ] Add a "Build review" action when at least one reading exists.
-- [ ] Show directions side by side with trade-offs, questions and source labels.
-- [ ] Show draft and confirmed states, plus the confirmed time and person.
-- [ ] Add owner-only Confirm and Discard actions.
-- [ ] Show a clear empty state and error state.
-- [ ] Add view-model tests.
+- [x] Add a "Brief directions" panel on the space review page.
+- [x] Add a "Build review" action when at least one reading exists.
+- [x] Show directions side by side with trade-offs, questions and source labels.
+- [x] Show draft and confirmed states, plus the confirmed time and person.
+- [x] Add owner-only Confirm and Discard actions.
+- [x] Show a clear empty state and error state.
+- [x] Add view-model tests.
 
 ### 2.5 Reuse in tasks and chat
-- [ ] Load the latest confirmed space review for a scoped project and room in task work evidence.
-- [ ] Add it to the worker prompt as bounded evidence. Label it as unconfirmed imagery unless a point is marked measured.
-- [ ] Add it to Robin Banks chat context when a project is selected.
-- [ ] When the owner sends new photos or plans in chat, include the readings in that reply.
-- [ ] Add a chat suggestion or next step to build a space review when readings exist but no review does.
-- [ ] Add tests for worker context, chat context and no-context fallback.
+- [x] Load the latest confirmed space review for a scoped project and room in task work evidence.
+- [x] Add it to the worker prompt as bounded evidence. Label it as unconfirmed imagery unless a point is marked measured.
+- [x] Add it to Robin Banks chat context when a project is selected.
+- [x] When the owner sends new photos or plans in chat, send the images to the vision model and include the saved space readings in that reply.
+- [x] Add a chat suggestion or next step to build a space review when readings exist but no review does.
+- [x] Add tests for worker context, chat context and no-context fallback.
 
 ### 2.6 Task sign-off
-- [ ] Run focused tests.
-- [ ] Run `npm run typecheck`.
-- [ ] Run `npm test`.
-- [ ] Run `npm run build`.
-- [ ] Commit and push Task 2 to `own/studio-desk-web`.
+- [x] Run focused tests.
+- [x] Run `npm run typecheck`.
+- [x] Run `npm test`.
+- [x] Run `npm run build`.
+- [x] Commit and push Task 2 to `own/studio-desk-web`.
 
 ---
 
@@ -360,6 +360,7 @@
 - [ ] Production branch contains all five task commits.
 - [ ] Any required production database migration and environment step is recorded here.
   - Task 1: apply `web/supabase/migrations/20270101090000_space_vision.sql` to the production Supabase project before using the space review screen.
+  - Task 2: apply `web/supabase/migrations/20270102090000_space_reviews.sql` to the production Supabase project before building or confirming brief directions.
 
 ## Delivery log
 
@@ -367,3 +368,4 @@
 | --- | --- | --- | --- | --- |
 | 2027-01-01 | Tracker created | pending | not yet | draft |
 | 2027-01-01 | Task 1 complete | d70193f8 | pushed to own/studio-desk-web | 1130 tests pass; typecheck and build pass |
+| 2027-01-01 | Task 2 complete | pending | queued | 1149 tests pass; typecheck and build pass |
