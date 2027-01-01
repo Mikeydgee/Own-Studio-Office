@@ -105,8 +105,19 @@ alter table public.studio_files add constraint studio_files_bytes_check check (b
 create index studio_files_message on public.studio_files (message_id);
 grant select (message_id) on public.studio_files to authenticated;
 
--- The studio-files bucket already allows these types and 25 MB files from
--- 20261213220000_chat_review_fixes.sql, so channel files reuse it as is.
+-- The studio-files bucket already allows many of these types from
+-- 20261213220000_chat_review_fixes.sql. Raise its size and add the channel
+-- types without removing the other types the bucket accepts.
+update storage.buckets
+set file_size_limit = greatest(coalesce(file_size_limit, 0), 26214400),
+    allowed_mime_types = case when allowed_mime_types is null then null else (
+      select array_agg(distinct mime order by mime)
+      from unnest(allowed_mime_types || array['application/pdf',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain',
+        'video/mp4', 'video/webm', 'video/quicktime']) as mime
+    ) end
+where id = 'studio-files';
 
 -- One membership check reads the channel visibility rule for messages, turns
 -- and channel files. Finance stays owner-only.
