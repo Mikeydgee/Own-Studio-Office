@@ -12,7 +12,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Vision input and room/plan reading | [x] | [x] | [x] | [x] | [x] |
 | 2 | Brief interpretations and saved space records | [x] | [x] | [x] | [x] | [x] |
-| 3 | England domestic regulation library and drawing check gate | [x] | [x] | [x] | [ ] | [ ] |
+| 3 | England domestic regulation library and drawing check gate | [x] | [x] | [x] | [x] | [x] |
 | 4 | Specification pack | [ ] | [ ] | [ ] | [ ] | [ ] |
 | 5 | Revision comparison, other UK nations and commercial buildings | [ ] | [ ] | [ ] | [ ] | [ ] |
 
@@ -370,4 +370,4 @@
 | 2027-01-01 | Tracker created | pending | not yet | draft |
 | 2027-01-01 | Task 1 complete | d70193f8 | pushed to own/studio-desk-web | 1130 tests pass; typecheck and build pass |
 | 2027-01-01 | Task 2 complete | 1c835982 | pushed to own/studio-desk-web | 1149 tests pass; typecheck and build pass |
-| 2027-01-01 | Task 3 complete | pending | queued | 1182 tests pass; typecheck and build pass |
+| 2027-01-01 | Task 3 complete | 404f3eaf | pushed to own/studio-desk-web | 1182 tests pass; typecheck and build pass |
