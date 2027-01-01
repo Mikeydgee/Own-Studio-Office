@@ -1369,9 +1369,9 @@ a.feed-blocker:hover{background:var(--blush)}
 .channel-list a[aria-current='page']{background:var(--blush);border-left-color:var(--clay)}
 .channel-list a>span:nth-child(2){display:grid;gap:1px;min-width:0}
 .channel-list strong{font-weight:600}
-.channel-list small{color:var(--soft);font-size:11px}
+.channel-list small{color:var(--soft);font-size:12px}
 .channel-list .initial{width:30px;height:30px;font-size:1.05rem}
-.channel-slack-mark{margin-left:auto;font-size:9px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--soft);border:1px solid var(--rule);padding:2px 5px}
+.channel-slack-mark{margin-left:auto;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--soft);border:1px solid var(--rule);padding:2px 5px}
 .channel-slack-mark[data-linked='true']{background:#e5eadf;color:#3a4e36;border-color:#c6d3bd}
 .channel-room-head{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;padding:18px 20px;border-bottom:1px solid var(--rule)}
 .channel-room-head h2{display:flex;align-items:center;gap:8px;font-size:1.9rem}
@@ -1384,13 +1384,13 @@ a.feed-blocker:hover{background:var(--blush)}
 .channel-bubble{min-width:0;flex:1;display:grid;gap:6px}
 .channel-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 9px;font-size:12px;color:var(--soft)}
 .channel-meta strong{color:var(--ink);font-weight:600}
-.channel-meta time{margin-left:auto;font-size:11px}
-.channel-tag{font-size:9px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;padding:1px 5px;background:var(--linen);color:var(--walnut)}
+.channel-meta time{margin-left:auto;font-size:12px}
+.channel-tag{font-size:12px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;padding:1px 5px;background:var(--linen);color:var(--walnut)}
 .channel-tag[data-bad='true']{background:var(--blush);color:#794528}
 .channel-bubble .prose{margin-top:0;font-size:14px}
 .channel-files{list-style:none;margin:0;padding:0;display:grid;gap:5px}
 .channel-files li{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 9px;border:1px solid var(--rule);background:var(--paper);font-size:13px}
-.channel-files small{font-size:11px}
+.channel-files small{font-size:12px}
 .channel-links{display:flex;flex-wrap:wrap;gap:5px 14px;font-size:12px}
 .channel-pending{padding:10px 20px;border-top:1px solid var(--rule);background:var(--blush);color:#794528;font-size:13px}
 .channel-composer{border-top:1px solid var(--rule);padding:16px 20px;background:var(--plaster)}
@@ -1401,7 +1401,7 @@ a.feed-blocker:hover{background:var(--blush)}
 .slack-channel-list{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:0;border-top:1px solid var(--rule)}
 .slack-channel-list li{display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid var(--rule)}
 .slack-channel-name{display:grid;gap:2px;min-width:0}
-.slack-channel-name small{font-size:11px}
+.slack-channel-name small{font-size:12px}
 .slack-channel-link{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .slack-channel-link input{width:150px;border:1px solid #978a78;background:var(--card);padding:8px 9px;border-radius:0}
 .slack-channel-link code,.slack-workspace-channels code,.slack-setup-steps code{font-size:12px;background:var(--linen);padding:1px 5px;overflow-wrap:anywhere}

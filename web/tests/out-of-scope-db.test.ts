@@ -155,7 +155,8 @@ test('out-of-scope drafts save, approve once, raise the invoice and reach the cl
     }>(`studio_project_out_of_scope_approve($1)`, [proposalId]);
     assert.equal(approved.email_status, 'queued');
     assert.equal(approved.invoice_reference, 'VAR-00001');
-    assert.equal(iso(approved.due_on), '2027-01-06');
+    const issuedOn = (await db.query<{ issued_on: string }>('select issued_on from studio_income where id=$1', [approved.invoice_id])).rows[0].issued_on;
+    assert.equal((Date.parse(iso(approved.due_on)) - Date.parse(iso(issuedOn))) / 86_400_000, 7, 'invoice is due 7 days after issue');
 
     const row = (await db.query<{
       status: string; fee_pence: number; invoice_id: string; scope_request_id: string; email_status: string;
@@ -182,8 +183,10 @@ test('out-of-scope drafts save, approve once, raise the invoice and reach the cl
     assert.equal(invoice.customer, 'Sam Client');
     assert.equal(invoice.project_id, project);
     assert.match(invoice.notes, /Additional fee for an out-of-scope request: Master Bedroom is not included/);
-    assert.equal(iso(invoice.issued_on), '2026-12-30');
-    assert.equal(iso(invoice.due_on), '2027-01-06');
+    const issuedToday = (await db.query<{ today: string }>("select (now() at time zone 'Europe/London')::date::text as today")).rows[0].today;
+    assert.equal(iso(invoice.issued_on), issuedToday);
+    assert.equal((Date.parse(iso(invoice.due_on)) - Date.parse(iso(invoice.issued_on))) / 86_400_000, 7, 'invoice is due 7 days after issue');
+    const dueLabel = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso(invoice.due_on)}T00:00:00Z`));
 
     const scopeRow = (await db.query<{
       disposition: string; status: string; further_payment_pence: number; invoice_id: string; email_status: string; outbox_id: string | null;
@@ -202,7 +205,7 @@ test('out-of-scope drafts save, approve once, raise the invoice and reach the cl
     assert.match(outbox.body, /This request is outside the agreed scope\. Master Bedroom is not included/);
     assert.match(outbox.body, /Additional works agreement - Maple House bedroom/);
     assert.match(outbox.body, /Edited by staff before approval/);
-    assert.match(outbox.body, /Invoice VAR-00001 is due by 6 January 2027/);
+    assert.match(outbox.body, new RegExp(`Invoice VAR-00001 is due by ${dueLabel}`));
     assert.match(outbox.body, /£1,500/);
     assert.match(outbox.body, /accept the separate agreement in writing/);
     assert.match(outbox.body, /\/client\/projects\/20000000-0000-4000-8000-000000000001/);
@@ -241,7 +244,7 @@ test('out-of-scope drafts save, approve once, raise the invoice and reach the cl
     assert.deepEqual(contracts[0].covers, ['Additional design work for the Master Bedroom']);
     assert.equal(contracts[0].fee_pence, 150000);
     assert.equal(contracts[0].invoice_reference, 'VAR-00001');
-    assert.equal(iso(contracts[0].invoice_due_on), '2027-01-06');
+    assert.equal(iso(contracts[0].invoice_due_on), iso(invoice.due_on));
     assert.equal(await sql(`studio_client_out_of_scope_contracts($1)`, [otherProject]), null);
     const hidden = await db.query('select * from studio_out_of_scope_proposals');
     assert.equal(hidden.rows.length, 0, 'RLS hides every draft from the client');

@@ -1,0 +1,368 @@
+# AI drawing review delivery tracker
+
+**Goal:** deliver all five tasks below in order, with every component implemented, tested and signed off. A task is done only when its full section is checked, the web test suite and typecheck pass, the production build passes, and the task is committed and pushed to the production branch.
+
+**Production branch:** `own/studio-desk-web`
+**Working branch:** `freebuff/6081d0e86a8f506fb132713a`
+**Status values:** `[ ]` not started · `[~]` in progress · `[x]` done and signed off · `[!]` blocked (reason recorded)
+
+## Sign-off
+
+| Task | Scope | Code | Tests | Build | Pushed to prod | Signed off |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Vision input and room/plan reading | [x] | [x] | [x] | [ ] | [ ] |
+| 2 | Brief interpretations and saved space records | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 3 | England domestic regulation library and drawing check gate | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 4 | Specification pack | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 5 | Revision comparison, other UK nations and commercial buildings | [ ] | [ ] | [ ] | [ ] | [ ] |
+
+## Shared rules
+
+- [ ] Work only on files owned by the active task or subagent.
+- [ ] Add a numbered Supabase migration for every schema or function change.
+- [ ] Keep client data private. Use the `studio-files` bucket, signed access and row level security.
+- [ ] Treat image text, plans, files and model output as untrusted data.
+- [ ] Never call an image reading a measured fact. Only verified measurements become dimensions.
+- [ ] Never say a plan is compliant. Use "may not comply" or "needs checking", with the source.
+- [ ] Do not change the default DeepSeek model or the existing text-only path.
+- [ ] Run `npm run typecheck`, focused tests, `npm test` and `npm run build` in `web/` before sign-off.
+- [ ] Update this file after every completed component.
+- [ ] Commit and push each task to `own/studio-desk-web` only after its full section is checked.
+
+---
+
+## Task 1 — Vision input and room/plan reading
+
+**Outcome:** DeepSeek can read client room photos and floor plans. A saved space reading is linked to a project and room. No compliance conclusion is made in this task.
+
+### 1.1 Model input
+- [x] Add an optional image input type to the shared model layer. It carries bytes, a safe media type and a short label.
+- [x] Accept only JPEG, PNG and WebP images, checked by file bytes, not filename or declared type.
+- [x] Send images as `image_url` content blocks with a `data:` URL. Keep text-only requests unchanged.
+- [x] Allow the vision path only for a vision-capable DeepSeek model. Reject other configured models with a clear error.
+- [x] Cap images per request at 8 and each image at 12 MB.
+- [x] Add at least 1,100 tokens per image to the usage reservation estimate.
+- [x] Add a clear provider failure reason for refused image requests.
+- [x] Add unit tests for the request shape, capability check, byte checks and budget estimate.
+
+### 1.2 Upload and storage
+- [x] Add `studio_space_inputs` with project, optional room, uploader, file path, name, media type, bytes, kind and timestamps.
+- [x] Kind is `room-photo` or `plan`.
+- [x] Plan inputs record whether the drawing appears measured, unmeasured or unknown after reading.
+- [x] Store files under `projects/<project>/space/<uuid>.<ext>` in `studio-files`.
+- [x] Add row level security: staff read, owner delete, service role full access.
+- [x] Add a migration with policies, indexes and grants.
+- [x] Add a server action to upload a photo or plan for a project and room.
+- [x] Add a server action to delete an input, owner only.
+- [x] Add a private route to open an input file for signed-in staff.
+- [x] Add unit tests for upload validation and migration checks.
+
+### 1.3 DeepSeek reading pass
+- [x] Add a pure schema and parser for a space reading:
+  - [x] file kind, summary, observed items, services, materials, constraints, opportunities, unclear items
+  - [x] room type and probable use
+  - [x] plan fields: measured status, rooms, walls, openings, stairs, dimensions, scale, north arrow
+  - [x] every item carries a status: seen, not visible or unclear
+- [x] Store dimensions as text plus source label. Do not turn them into measured facts.
+- [x] Add a server helper that loads an image, checks bytes, and runs the DeepSeek reading pass.
+- [x] Use a detailed prompt for plans: measure nothing from pixels; report illegible text as unclear.
+- [x] Save the reading as JSON on the input, with model, error and reading time.
+- [x] Make reading failures visible to John and retryable. Do not save an empty reading as success.
+- [x] Add tests for the reading parser, plan classification and rejected model output.
+
+### 1.4 Project space review screen
+- [x] Add `/projects/[id]/space-review` with a link from the project page.
+- [x] Show project title, room picker, upload form and existing inputs.
+- [x] Show each input with file name, kind, room, status and reading summary.
+- [x] Show observed items and unclear items in separate plain lists.
+- [x] Show plan classification as measured, unmeasured or unknown.
+- [x] Add a "Run reading" button and a retry path.
+- [x] Add owner-only delete with a confirmation step.
+- [x] Follow the existing Own. page, panel and dialog patterns.
+- [x] Add pure view-model tests for missing, failed and complete readings.
+
+### 1.5 Chat image path
+- [x] When an owner chat message has approved image files, send up to 4 of them to the vision model.
+- [x] Include a short note for each image with its file name and attachment order.
+- [x] Keep non-image files on the current text extraction path.
+- [x] Update the Robin Banks prompt so it can use image readings when images are present.
+- [x] Keep the "cannot see" wording only when no readable image is present.
+- [x] Add a clear fallback message when the configured model cannot read images.
+- [x] Add tests for chat image selection and prompt changes.
+
+### 1.6 Task sign-off
+- [x] Run focused tests.
+- [x] Run `npm run typecheck`.
+- [x] Run `npm test`.
+- [x] Run `npm run build`.
+- [x] Commit and push Task 1 to `own/studio-desk-web`.
+
+---
+
+## Task 2 — Brief interpretations and saved space records
+
+**Outcome:** John gets 2–3 possible readings of the brief from the space evidence. Confirmed records are saved and reused in project tasks and chat.
+
+### 2.1 Interpretation schema and rules
+- [ ] Add a pure schema for a space review with:
+  - [ ] project and room identity
+  - [ ] evidence summary
+  - [ ] constraints and opportunities
+  - [ ] two or three brief directions
+  - [ ] per direction: name, brief reading, layout moves, trade-offs, questions for the client
+  - [ ] missing information
+  - [ ] source input ids
+- [ ] Require two directions and cap at three.
+- [ ] Reject a review with no source inputs or with invented input ids.
+- [ ] Label every point with one of: seen, measured, stated in brief, assumed, regulation.
+- [ ] Keep unverified assumptions visible and out of client-ready wording.
+- [ ] Add parser tests for valid, short, long, duplicate and unsourced reviews.
+
+### 2.2 Review generation
+- [ ] Add a server helper that combines:
+  - [ ] space readings
+  - [ ] project brief and rooms
+  - [ ] verified measurements for the room
+  - [ ] the UK playbook
+  - [ ] approved knowledge excerpts
+- [ ] Ask DeepSeek for JSON only, with no compliance claims.
+- [ ] Use the existing measurement validation rules for any dimension in the review.
+- [ ] Save draft reviews with model, prompt version and time.
+- [ ] Keep the latest confirmed review when a new draft is made.
+- [ ] Add tests for evidence assembly and draft validation.
+
+### 2.3 Storage and sign-off
+- [ ] Add `studio_space_reviews` with project, optional room, status (`draft`, `confirmed`, `superseded`), payload, source ids, created by and confirmed by.
+- [ ] Add a database function for the owner to confirm a draft. It replaces the previous confirmed review for the same project and room.
+- [ ] Staff can read confirmed reviews. Only the owner can confirm or discard.
+- [ ] Add tests for confirm, supersede, staff refusal and owner-only sign-off.
+- [ ] Add a migration for the table, policies and function.
+
+### 2.4 Space review screen
+- [ ] Add a "Brief directions" panel on the space review page.
+- [ ] Add a "Build review" action when at least one reading exists.
+- [ ] Show directions side by side with trade-offs, questions and source labels.
+- [ ] Show draft and confirmed states, plus the confirmed time and person.
+- [ ] Add owner-only Confirm and Discard actions.
+- [ ] Show a clear empty state and error state.
+- [ ] Add view-model tests.
+
+### 2.5 Reuse in tasks and chat
+- [ ] Load the latest confirmed space review for a scoped project and room in task work evidence.
+- [ ] Add it to the worker prompt as bounded evidence. Label it as unconfirmed imagery unless a point is marked measured.
+- [ ] Add it to Robin Banks chat context when a project is selected.
+- [ ] When the owner sends new photos or plans in chat, include the readings in that reply.
+- [ ] Add a chat suggestion or next step to build a space review when readings exist but no review does.
+- [ ] Add tests for worker context, chat context and no-context fallback.
+
+### 2.6 Task sign-off
+- [ ] Run focused tests.
+- [ ] Run `npm run typecheck`.
+- [ ] Run `npm test`.
+- [ ] Run `npm run build`.
+- [ ] Commit and push Task 2 to `own/studio-desk-web`.
+
+---
+
+## Task 3 — England domestic regulation library and drawing check gate
+
+**Outcome:** The studio has a versioned England domestic regulation library, drawing uploads, cited checks, an owner sign-off gate before client issue, annotations and regulation advice in chat. Output is decision support, not a compliance certificate.
+
+### 3.1 Regulation library
+- [ ] Add `studio_regulation_sources` with nation, building scope, use scope, topic, part, title, version label, effective date, status, official URL, summary, last checked and approval state.
+- [ ] Add RLS: staff read approved sources, owner manages, service role full access.
+- [ ] Seed approved England domestic sources for the main Approved Documents used by interior work: structure, fire, sound, ventilation, sanitation, drainage, combustion, falls and impact, energy, access, overheating, electrical and security.
+- [ ] Store an official GOV.UK link for each source. Do not copy long copyrighted text.
+- [ ] Add source search and matching by topic, keywords, nation and building use.
+- [ ] Add an owner UI to review and update source version and last-checked date.
+- [ ] Add tests for source validation, URL checks and retrieval.
+
+### 3.2 Numeric rule pack
+- [ ] Add a small, cited rule pack for England domestic work. Each rule states inputs, threshold, unit, source and version.
+- [ ] Cover stair rise, stair going, headroom, balustrade height, escape window opening, door clear width and ventilation provision.
+- [ ] A rule returns `pass`, `fail`, `needs check` or `not enough information`.
+- [ ] Rules never run on unverified values.
+- [ ] Show the exact input value, limit and source with every result.
+- [ ] Add unit tests for pass, fail and missing-input cases.
+
+### 3.3 Regulation advice in chat
+- [ ] Detect regulation questions in Robin Banks chat.
+- [ ] Retrieve up to 4 matching approved sources and include short summaries with version labels.
+- [ ] Tell the model to cite the source label and version, use cautious wording and ask for nation, building use and work type when missing.
+- [ ] Add a clear "not in the library" reply path. Do not invent a rule.
+- [ ] Add tests for routing, citations and missing-jurisdiction refusal.
+
+### 3.4 Drawing uploads
+- [ ] Add `studio_drawing_files` linked to an existing drawing issue, with project, revision, file path, name, media type, bytes, check status and uploaded by.
+- [ ] Accept PDF, JPEG, PNG and WebP up to 25 MB.
+- [ ] Verify PDF and image signatures by bytes.
+- [ ] Store files under `drawings/<project>/<uuid>.<ext>`.
+- [ ] Add staff read and owner delete policies.
+- [ ] Add upload, delete and private preview actions and routes.
+- [ ] Link drawings from the project drawing issue list.
+- [ ] Add tests for upload validation and migration checks.
+
+### 3.5 Drawing check
+- [ ] Add `studio_drawing_checks` with drawing file, status (`queued`, `running`, `complete`, `failed`, `signed-off`), findings JSON, summary, model and timestamps.
+- [ ] Add `studio_drawing_findings` rows with severity, topic, finding, why it matters, suggested action, source label, source URL and confidence.
+- [ ] Read the drawing with the vision pass plus PDF text. Extract PDF text only when a text layer exists; keep the image path for visual reading.
+- [ ] Run matching numeric rules when values exist on the drawing.
+- [ ] Ask DeepSeek for only evidence-backed findings, each tied to a source in the library or stated as a drawing quality issue.
+- [ ] Separate building regulation flags from drawing quality flags.
+- [ ] Validation rejects findings with no topic, no action or an unknown source.
+- [ ] Save failed checks as failed, with a retry path. Never fail open.
+- [ ] Add tests for findings parsing, rule merge, duplicate removal and failure handling.
+
+### 3.6 Pre-issue gate
+- [ ] A drawing file starts unchecked and cannot be issued to the client until its check is complete and the owner has signed it off.
+- [ ] High-severity open findings block sign-off until the owner records a reason or marks the finding resolved.
+- [ ] Owner override records who, when and why.
+- [ ] Staff can read checks and findings but cannot sign off or override.
+- [ ] Add a server gate that blocks issued documents and client publication for a project with an unchecked or blocked active drawing.
+- [ ] Call the gate from the document issue action and the client publication path that carries drawings.
+- [ ] Show the gate state on the project page and drawing screen.
+- [ ] Add tests for blocked send, owner override, staff refusal and clear pass.
+
+### 3.7 Annotations
+- [ ] Add `studio_drawing_annotations` with drawing file, x and y in 0–1000, kind (`issue`, `question`, `check`, `note`), text, status and author.
+- [ ] Validate coordinates and text length.
+- [ ] Show the drawing with an overlay of numbered markers.
+- [ ] Owner and staff can add a mark by clicking the drawing and typing the note.
+- [ ] Owner can edit, resolve or delete a mark.
+- [ ] Add an export route that creates a flattened PDF copy with markers and a legend. Keep the original unchanged.
+- [ ] Add tests for bounds, PDF output and revision link.
+
+### 3.8 Regulation and drawing screen
+- [ ] Add `/projects/[id]/drawings` with drawing upload, checks, findings and annotations.
+- [ ] Add `/knowledge/regulations` or extend Knowledge with the regulation library.
+- [ ] Add clear wording: "Decision support. Check with building control or an approved inspector."
+- [ ] Add empty, failed, loading and complete states.
+- [ ] Add view-model tests.
+
+### 3.9 Task sign-off
+- [ ] Run focused tests.
+- [ ] Run `npm run typecheck`.
+- [ ] Run `npm test`.
+- [ ] Run `npm run build`.
+- [ ] Commit and push Task 3 to `own/studio-desk-web`.
+
+---
+
+## Task 4 — Specification pack
+
+**Outcome:** John can generate, edit, approve and export a specification pack from approved project and material data.
+
+### 4.1 Material library
+- [ ] Add `studio_materials` with project (optional), name, supplier, code, finish, fire rating, fire source, slip rating, slip source, care notes, installation notes, source URL and approval state.
+- [ ] Only approved material records can enter a specification pack.
+- [ ] Add owner CRUD and staff read access.
+- [ ] Add validation for ratings, URLs and text lengths.
+- [ ] Add tests for validation and approval state.
+
+### 4.2 Spec generation
+- [ ] Add a pure pack builder with sections:
+  - [ ] project and revision information
+  - [ ] drawing and space references
+  - [ ] finishes and materials schedule
+  - [ ] technical specification
+  - [ ] contractor installation notes
+  - [ ] exclusions, assumptions and open information
+- [ ] Pull sourcing items from the project schedule, excluding voided items.
+- [ ] Pull confirmed space review and verified measurements when present.
+- [ ] Include material ratings only from approved material records with a source.
+- [ ] Mark every unknown item "to confirm". Never invent a rating, product code or dimension.
+- [ ] Add optional DeepSeek drafting for plain technical and installation text. Deterministic output must still work without the model.
+- [ ] Add tests for every section, exclusions, voided items and unapproved material removal.
+
+### 4.3 Storage and approval
+- [ ] Add `studio_spec_packs` with project, version, status (`draft`, `approved`, `superseded`), payload, sources, created by, approved by and timestamps.
+- [ ] Owner can generate, edit and approve. Staff can read.
+- [ ] Approving a new pack supersedes the previous approved pack for the project.
+- [ ] Block approval when a required source is missing or contains an unresolved assumption without a warning label.
+- [ ] Add tests for approval, supersede and staff refusal.
+- [ ] Add a migration for tables, policies and functions.
+
+### 4.4 Specification screen and PDF
+- [ ] Add `/projects/[id]/specification`.
+- [ ] Show draft packs, approved pack and source list.
+- [ ] Add owner controls to generate, edit each section, approve and archive.
+- [ ] Add a clean print/PDF export using `pdf-lib` with page numbers and a draft or approved stamp.
+- [ ] Link the specification from the project page.
+- [ ] Add empty, failed and complete states.
+- [ ] Add tests for the PDF output and screen view models.
+
+### 4.5 Task sign-off
+- [ ] Run focused tests.
+- [ ] Run `npm run typecheck`.
+- [ ] Run `npm test`.
+- [ ] Run `npm run build`.
+- [ ] Commit and push Task 4 to `own/studio-desk-web`.
+
+---
+
+## Task 5 — Revision comparison, other UK nations and commercial buildings
+
+**Outcome:** The studio can compare plan revisions, carry forward annotations, and use regulation packs for Wales, Scotland, Northern Ireland and commercial buildings.
+
+### 5.1 Revision comparison
+- [ ] Compare two drawing files for the same project.
+- [ ] Produce an added, removed and changed list for rooms, dimensions, openings and drawing labels.
+- [ ] Compare two space readings when no drawing files exist.
+- [ ] Show missing revisions and identical revisions clearly.
+- [ ] Add tests for added, removed, changed and empty comparisons.
+
+### 5.2 Annotation carry-forward
+- [ ] When a new revision is checked, copy open annotations to the new drawing.
+- [ ] Match marks by nearby room label, kind and similar text.
+- [ ] Mark copied marks as carried and unmatched old marks as stale.
+- [ ] Keep the old drawing and its marks unchanged.
+- [ ] Add tests for matched, unmatched and resolved marks.
+
+### 5.3 Other UK nations
+- [ ] Add regulation sources for Wales, Scotland and Northern Ireland. Store official devolved government links and version labels.
+- [ ] Add matching by nation. Never use an England source for another nation.
+- [ ] Expand jurisdiction labels if needed while keeping existing stored values valid.
+- [ ] Add playbooks for each nation that point to the correct handbook or approved document set.
+- [ ] Add tests that prove England sources never answer a Scottish, Welsh or Northern Irish question.
+
+### 5.4 Commercial and wider building inputs
+- [ ] Add optional design input fields: building use, work type, storey count and building height.
+- [ ] Add commercial building use checks: access, escape, fire safety, ventilation and sanitation topics.
+- [ ] Keep house-only rules out of commercial checks.
+- [ ] Ask for missing building use or height when a rule needs it.
+- [ ] Update the design inputs form, validation and RPC.
+- [ ] Add tests for commercial rules, missing height and house-only exclusion.
+
+### 5.5 Revision and multi-nation screen
+- [ ] Add a revision comparison panel on `/projects/[id]/drawings`.
+- [ ] Show carried-forward and stale annotation counts.
+- [ ] Update the regulation library screen to filter by nation and building use.
+- [ ] Show the active regulation pack on the project design context page.
+- [ ] Add tests for the view models.
+
+### 5.6 Task sign-off
+- [ ] Run focused tests.
+- [ ] Run `npm run typecheck`.
+- [ ] Run `npm test`.
+- [ ] Run `npm run build`.
+- [ ] Commit and push Task 5 to `own/studio-desk-web`.
+
+---
+
+## Final release sign-off
+
+- [ ] All five tasks marked done in the sign-off table.
+- [ ] All checklist items checked.
+- [ ] Full `npm test` passes in `web/`.
+- [ ] `npm run typecheck` passes.
+- [ ] `npm run build` passes.
+- [ ] Tracker has no open item.
+- [ ] Production branch contains all five task commits.
+- [ ] Any required production database migration and environment step is recorded here.
+
+## Delivery log
+
+| Date | Task | Commit | Prod push | Check result |
+| --- | --- | --- | --- | --- |
+| 2027-01-01 | Tracker created | pending | not yet | draft |
+| 2027-01-01 | Task 1 complete | pending | queued | 1130 tests pass; typecheck and build pass |

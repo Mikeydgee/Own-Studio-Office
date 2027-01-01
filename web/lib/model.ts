@@ -1,37 +1,61 @@
 import 'server-only';
-import { monthlyTokenCap } from './config';
-import { buildModelRequest, modelErrorReason, readModelReply, resolveModelSettings } from './ai-providers';
-import { systemClient } from './supabase';
+import { monthlyTokenCap } from './config.ts';
+import {
+  buildModelRequest, estimateModelUsage, modelErrorReason, modelSupportsVision, readModelReply, resolveModelSettings,
+  type ModelImageInput
+} from './ai-providers.ts';
+import { systemClient } from './supabase.ts';
+import { VISION_IMAGES_PER_REQUEST, VISION_IMAGE_LIMIT, visionImageType } from './vision-image.ts';
 
 export class ModelBudgetReached extends Error {}
 export class ModelUnavailable extends Error {}
 
 export async function generateText(
-  taskId: string, system: string, content: string, maxTokens: number, json = true
+  taskId: string, system: string, content: string, maxTokens: number, json = true, images: ModelImageInput[] = []
 ): Promise<string> {
   const settings = resolveModelSettings(process.env);
   if (!settings) throw new Error('AI provider is not configured');
+  if (images.length) {
+    if (!modelSupportsVision(settings)) {
+      throw new ModelUnavailable('The configured model cannot read images. Use DeepSeek deepseek-flash.');
+    }
+    if (images.length > VISION_IMAGES_PER_REQUEST) {
+      throw new ModelUnavailable(`Send up to ${VISION_IMAGES_PER_REQUEST} images in one request.`);
+    }
+    for (const image of images) {
+      if (!image.data.length) throw new ModelUnavailable('An image is empty.');
+      if (image.data.length > VISION_IMAGE_LIMIT) throw new ModelUnavailable('Each image must be 12 MB or smaller.');
+      if (visionImageType(image.data) !== image.mediaType) {
+        throw new ModelUnavailable('Each image must be a valid JPEG, PNG or WebP file.');
+      }
+    }
+  }
+  const request = buildModelRequest(settings, system, content, maxTokens, json, images);
   const db = systemClient();
   const cap = monthlyTokenCap();
-  const estimate = Buffer.byteLength(system + content, 'utf8') + maxTokens + 2048;
+  const estimate = estimateModelUsage(system, content, maxTokens, images.length);
   const { data: reservation, error } = await db.rpc('studio_reserve_usage', { task: taskId, estimate, monthly_cap: cap });
   if (error) throw new Error('Model usage could not be reserved');
   if (!reservation) throw new ModelBudgetReached();
 
-  const request = buildModelRequest(settings, system, content, maxTokens, json);
   let parsed: ReturnType<typeof readModelReply> = null;
   let reason = 'empty reply';
+  let imageRefused = false;
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
       const reply = await fetch(request.url, {
         method: 'POST',
         headers: request.headers,
-        signal: AbortSignal.timeout(25_000),
+        signal: AbortSignal.timeout(images.length ? 45_000 : 25_000),
         body: JSON.stringify(request.body)
       });
       if (!reply.ok) {
         const detail = await reply.json().then(modelErrorReason).catch(() => null);
         reason = `status ${reply.status}${detail ? ` (${detail})` : ''}`;
+        if (images.length && reply.status === 400) {
+          imageRefused = true;
+          break;
+        }
       } else {
         parsed = readModelReply(settings, await reply.json());
         if (parsed?.text) break;
@@ -49,7 +73,9 @@ export async function generateText(
     const { error: releaseError } = await db.rpc('studio_release_usage', { reservation });
     if (releaseError) console.error('Studio Desk model reservation could not be released');
     console.error('Studio Desk model reply unavailable', { task: taskId, reason });
-    throw new ModelUnavailable('AI produced no draft');
+    throw new ModelUnavailable(imageRefused
+      ? 'The model could not read the supplied images. Check they are JPEG, PNG or WebP under 12 MB and try again.'
+      : 'AI produced no draft');
   }
   if (parsed.usage) {
     const { data: saved, error: usageError } = await db.rpc('studio_finish_usage', {

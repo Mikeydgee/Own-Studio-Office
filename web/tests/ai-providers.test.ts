@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aiBaseUrl, buildModelRequest, deepSeekFlashModel, readModelReply, resolveModelSettings } from '../lib/ai-providers.ts';
+import {
+  aiBaseUrl, buildModelRequest, deepSeekFlashModel, estimateModelUsage, modelSupportsVision, readModelReply,
+  resolveModelSettings, VisionNotSupportedError, type ModelImageInput
+} from '../lib/ai-providers.ts';
 import { integrationValues } from '../lib/integration-settings.ts';
 
 test('model settings resolve for every provider family, including the legacy Anthropic keys', () => {
@@ -90,6 +93,43 @@ test('replies and usage are read from both wire formats', () => {
   assert.deepEqual(readModelReply(openai, { choices: [{ message: { content: [{ type: 'text', text: 'parts' }] } }] }), { text: 'parts' });
   assert.equal(readModelReply(openai, { choices: [] }), null);
   assert.equal(readModelReply(openai, { choices: [{ message: { content: '   ' } }] }), null);
+});
+
+test('DeepSeek Flash accepts image blocks and other models are refused before use', () => {
+  const flash = resolveModelSettings({ STUDIO_AI_PROVIDER: 'deepseek', STUDIO_AI_API_KEY: 'sk-test-1234' });
+  const pro = resolveModelSettings({ STUDIO_AI_PROVIDER: 'deepseek', STUDIO_AI_API_KEY: 'sk-test-1234', STUDIO_AI_MODEL: 'deepseek-v4-pro' });
+  const openai = resolveModelSettings({ STUDIO_AI_PROVIDER: 'openai', STUDIO_AI_API_KEY: 'sk-test-1234' });
+  assert.ok(flash && pro && openai);
+  assert.equal(modelSupportsVision(flash), true);
+  assert.equal(modelSupportsVision({ provider: 'deepseek', model: 'deepseek-flash-2027' }), true);
+  assert.equal(modelSupportsVision(pro), false);
+  assert.equal(modelSupportsVision(openai), false);
+
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('image')]);
+  const image: ModelImageInput = { mediaType: 'image/png', data: png, label: 'Kitchen corner' };
+  const request = buildModelRequest(flash, 'system', 'What do you see?', 400, true, [image]);
+  const messages = request.body.messages as { role: string; content: unknown }[];
+  assert.equal(messages[0].role, 'system');
+  assert.equal(messages[1].role, 'user');
+  assert.ok(Array.isArray(messages[1].content));
+  const parts = messages[1].content as { type: string; text?: string; image_url?: { url: string; detail: string } }[];
+  assert.equal(parts.length, 2);
+  assert.equal(parts[0].type, 'text');
+  assert.match(parts[0].text ?? '', /Image 1 - Kitchen corner/);
+  assert.match(parts[0].text ?? '', /What do you see\?/);
+  assert.equal(parts[1].type, 'image_url');
+  assert.equal(parts[1].image_url?.url, `data:image/png;base64,${png.toString('base64')}`);
+  assert.equal(parts[1].image_url?.detail, 'original');
+  assert.deepEqual(request.body.thinking, { type: 'disabled' });
+  assert.deepEqual(request.body.response_format, { type: 'json_object' });
+
+  assert.throws(() => buildModelRequest(pro, 'system', 'content', 400, true, [image]), VisionNotSupportedError);
+  assert.throws(() => buildModelRequest(flash, 'system', 'content', 400, true, [
+    { ...image, data: Buffer.from('not an image')
+  }] as ModelImageInput[]), /valid JPEG, PNG or WebP/);
+
+  const text = estimateModelUsage('system', 'content', 400, 0);
+  assert.equal(estimateModelUsage('system', 'content', 400, 2), text + 2200);
 });
 
 test('the model form accepts a provider and rejects unknown names or unsafe URLs', () => {

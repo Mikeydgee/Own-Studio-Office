@@ -1,3 +1,5 @@
+import { cleanImageLabel, visionImageType, VISION_IMAGE_LIMIT, VISION_IMAGES_PER_REQUEST, VISION_TOKENS_PER_IMAGE, type VisionMediaType } from './vision-image.ts';
+
 /**
  * Provider-neutral model settings.
  *
@@ -146,6 +148,31 @@ export function resolveModelSettings(env: Record<string, string | undefined>): M
   };
 }
 
+export interface ModelImageInput {
+  mediaType: VisionMediaType;
+  data: Buffer;
+  label?: string;
+}
+
+export class VisionNotSupportedError extends Error {}
+
+/** Conservative usage estimate for a text request, plus 1,100 tokens for each image. */
+export function estimateModelUsage(system: string, content: string, maxTokens: number, imageCount = 0): number {
+  return Buffer.byteLength(system + content, 'utf8') + maxTokens + 2048 + Math.max(0, imageCount) * VISION_TOKENS_PER_IMAGE;
+}
+
+/** Only DeepSeek Flash models in this build accept image content blocks. */
+export function modelSupportsVision(settings: Pick<ModelSettings, 'provider' | 'model'>): boolean {
+  return settings.provider === 'deepseek' && settings.model.trim().toLowerCase().startsWith('deepseek-flash');
+}
+
+function imageContent(images: ModelImageInput[]): { type: 'image_url'; image_url: { url: string; detail: 'original' } }[] {
+  return images.map((image) => ({
+    type: 'image_url' as const,
+    image_url: { url: `data:${image.mediaType};base64,${image.data.toString('base64')}`, detail: 'original' as const }
+  }));
+}
+
 export interface ModelRequest {
   url: string;
   headers: Record<string, string>;
@@ -153,8 +180,23 @@ export interface ModelRequest {
 }
 
 export function buildModelRequest(
-  settings: ModelSettings, system: string, content: string, maxTokens: number, json = true
+  settings: ModelSettings, system: string, content: string, maxTokens: number, json = true, images: ModelImageInput[] = []
 ): ModelRequest {
+  if (images.length) {
+    if (!modelSupportsVision(settings)) {
+      throw new VisionNotSupportedError('The configured model cannot read images. Use DeepSeek deepseek-flash.');
+    }
+    if (images.length > VISION_IMAGES_PER_REQUEST) {
+      throw new Error(`Send up to ${VISION_IMAGES_PER_REQUEST} images in one request.`);
+    }
+    for (const image of images) {
+      if (!image.data.length) throw new Error('An image is empty.');
+      if (image.data.length > VISION_IMAGE_LIMIT) throw new Error('Each image must be 12 MB or smaller.');
+      if (visionImageType(image.data) !== image.mediaType) {
+        throw new Error('Each image must be a valid JPEG, PNG or WebP file.');
+      }
+    }
+  }
   if (settings.format === 'anthropic') {
     return {
       url: `${settings.baseUrl}/messages`,
@@ -171,6 +213,10 @@ export function buildModelRequest(
       }
     };
   }
+  const labels = images.map((image, index) => `Image ${index + 1}${cleanImageLabel(image.label) ? ` - ${cleanImageLabel(image.label)}` : ''}`).join('\n');
+  const userContent = images.length
+    ? [{ type: 'text', text: labels ? `${labels}\n\n${content}` : content }, ...imageContent(images)]
+    : content;
   return {
     url: `${settings.baseUrl}/chat/completions`,
     headers: {
@@ -180,7 +226,7 @@ export function buildModelRequest(
     body: {
       model: settings.model,
       [settings.maxTokensField]: maxTokens,
-      messages: [{ role: 'system', content: system }, { role: 'user', content }],
+      messages: [{ role: 'system', content: system }, { role: 'user', content: userContent }],
       // DeepSeek refuses json_object unless the prompt asks for JSON, so a plain
       // text request (the connection test) leaves the format out.
       ...(settings.provider === 'deepseek'
