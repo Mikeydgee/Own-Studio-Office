@@ -199,7 +199,8 @@
     "20261230174000_accounts_fixes.sql": "0294d31c941a4617f4397e1a43cdb708df6bc0fd480e2d2cae12655793b87d60",
     "20261230176000_web_measurement.sql": "0152b3897d7d96de8fe9ead730c5ca39264b5e676a29db25d888d164fc75cb54",
     "20261230178000_session_gate_policies.sql": "32dd12965e0a3e6b13a2a7134f68df1474376c4feb12209d9e3f672e4b6ebe87",
-    "20261230180000_out_of_scope_proposals.sql": "8d9d68e267eac0bc297d3fe9d55027390cb73eebf1756412d4b970f290fc1d87"
+    "20261230180000_out_of_scope_proposals.sql": "8d9d68e267eac0bc297d3fe9d55027390cb73eebf1756412d4b970f290fc1d87",
+    "20261231090000_studio_channels.sql": "18ba1653f601088282a9e858d4c3e06c025aaff0ddd85001f3c7a8ae5659006d"
   },
   "waivedMigrations": {},
   "migrations": {
@@ -393,7 +394,8 @@
     "20261230174000_accounts_fixes.sql": "0294d31c941a4617f4397e1a43cdb708df6bc0fd480e2d2cae12655793b87d60",
     "20261230176000_web_measurement.sql": "0152b3897d7d96de8fe9ead730c5ca39264b5e676a29db25d888d164fc75cb54",
     "20261230178000_session_gate_policies.sql": "32dd12965e0a3e6b13a2a7134f68df1474376c4feb12209d9e3f672e4b6ebe87",
-    "20261230180000_out_of_scope_proposals.sql": "8d9d68e267eac0bc297d3fe9d55027390cb73eebf1756412d4b970f290fc1d87"
+    "20261230180000_out_of_scope_proposals.sql": "8d9d68e267eac0bc297d3fe9d55027390cb73eebf1756412d4b970f290fc1d87",
+    "20261231090000_studio_channels.sql": "18ba1653f601088282a9e858d4c3e06c025aaff0ddd85001f3c7a8ae5659006d"
   },
   "flagDefaults": {
     "F01": "live",
