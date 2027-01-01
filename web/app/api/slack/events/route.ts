@@ -3,6 +3,7 @@ import { limitedBody } from '../../../../lib/attachment-input.ts';
 import { saveSlackFiles, type SlackFileRef } from '../../../../lib/channel-files.ts';
 import { messageBodyLimit, replyAgentsFor, slackSignatureValid, slackToPlain, isChannelSlug, type ChannelSlug } from '../../../../lib/channels.ts';
 import { slackAgentForBotUser, slackConfig, slackUserName, slackTimestampPattern, type SlackConfig } from '../../../../lib/slack.ts';
+import { deliverSlackReplyNow } from '../../../../lib/slack-sync.ts';
 import { systemClient } from '../../../../lib/supabase.ts';
 
 export const dynamic = 'force-dynamic';
@@ -101,6 +102,12 @@ async function handleSlackEvent(config: SlackConfig, envelope: SlackEnvelope) {
       agents.map((agent) => ({ message_id: messageId, channel_id: channel.id, agent }))
     );
     if (turnError && turnError.code !== '23505') console.error('Studio Desk Slack reply could not be queued');
+    if (!turnError) {
+      // Reply right away. Anything left queued or failed goes to the 12-minute worker.
+      await deliverSlackReplyNow(messageId).catch(() => {
+        console.error('Studio Desk could not send an instant Slack reply');
+      });
+    }
   }
 }
 

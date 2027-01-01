@@ -1,6 +1,8 @@
 import 'server-only';
 import { slackMessageText } from './channels.ts';
+import { replyToChatTurns } from './chat-replies.ts';
 import { slackConfig, slackPostMessage } from './slack.ts';
+import { runSlackReplyNow } from './slack-instant.ts';
 import type { Agent } from './studio.ts';
 import { systemClient } from './supabase.ts';
 
@@ -55,4 +57,36 @@ export async function postPendingSlackMessages() {
   });
   if (finishError) throw new Error('Slack delivery result could not be recorded');
   return ok;
+}
+
+/**
+ * Reply to a new Slack message at once, after the events route has stored it.
+ * The scheduled worker still picks up anything this bounded run leaves behind.
+ */
+export async function deliverSlackReplyNow(messageId: string) {
+  const db = systemClient();
+  return runSlackReplyNow(messageId, {
+    async turnState(id) {
+      const { data, error } = await db.from('studio_chat_turns').select('status').eq('message_id', id);
+      if (error) throw new Error('Chat turn state unavailable');
+      const rows = (data ?? []) as { status: string }[];
+      return {
+        queued: rows.some((row) => row.status === 'queued'),
+        running: rows.some((row) => row.status === 'running')
+      };
+    },
+    makeReply: () => replyToChatTurns(),
+    async outboundState(id) {
+      const { data, error } = await db.from('studio_messages')
+        .select('slack_sync,slack_attempts').eq('reply_to', id).eq('author_kind', 'agent');
+      if (error) throw new Error('Slack reply state unavailable');
+      const rows = (data ?? []) as { slack_sync: string; slack_attempts: number | null }[];
+      return {
+        replied: rows.length > 0,
+        pending: rows.some((row) => row.slack_sync === 'queued' || row.slack_sync === 'sending'),
+        attempts: rows.reduce((total, row) => total + (row.slack_attempts ?? 0), 0)
+      };
+    },
+    postOutbound: () => postPendingSlackMessages()
+  });
 }
