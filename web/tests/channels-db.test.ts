@@ -8,9 +8,9 @@ const ids = {
   staff: '10000000-0000-4000-8000-000000000002'
 };
 
-// The channels migration runs on the live schema, which has 190 earlier
+// The channels migrations run on the live schema, which has 190 earlier
 // migrations. This minimal fixture holds the tables the channels SQL touches,
-// so the test can install only that migration and check its policies and RPCs.
+// so the test can install only these migrations and check its policies and RPCs.
 async function install() {
   const db = new PGlite();
   await db.exec(`
@@ -110,8 +110,9 @@ async function install() {
     grant select on public.studio_members, public.studio_tasks, public.studio_handoffs, public.studio_events to authenticated, service_role;
     grant all on public.studio_members, public.studio_tasks, public.studio_handoffs, public.studio_events, public.studio_runs to service_role;
   `);
-  const migration = await readFile(new URL('../supabase/migrations/20261231090000_studio_channels.sql', import.meta.url), 'utf8');
-  await db.exec(migration);
+  for (const name of ['20261231090000_studio_channels.sql', '20270101090000_slack_dm_group_replies.sql']) {
+    await db.exec(await readFile(new URL(`../supabase/migrations/${name}`, import.meta.url), 'utf8'));
+  }
   await db.query("insert into studio_members(user_id, role) values ($1,'owner'), ($2,'staff')", [ids.owner, ids.staff]);
   return db;
 }
@@ -394,6 +395,62 @@ test('linked Slack channels queue outbound messages, retry failures and keep fil
       "select file_size_limit,allowed_mime_types from storage.buckets where id='studio-files'")).rows[0];
     assert.equal(Number(bucket.file_size_limit), 26214400);
     assert.ok(bucket.allowed_mime_types.includes('video/mp4'));
+  } finally {
+    await db.close();
+  }
+});
+
+test('Slack DM and group DM replies return to the same Slack conversation', async () => {
+  const db = await install();
+  try {
+    const studio = (await db.query<{ id: string }>("select id from studio_channels where slug='studio'")).rows[0].id;
+    const inbound = async (slackChannel: string, ts: string, body: string) => {
+      const id = (await db.query<{ id: string }>(
+        "insert into studio_messages(channel_id,author_kind,author_slack_user,author_name,body,source,slack_channel_id,slack_ts,slack_sync) values ($1,'slack','U0D0XQ12FDH','Sam',$3,'slack',$2,$4,'received') returning id",
+        [studio, slackChannel, body, ts])).rows[0].id;
+      // The events route queues the reply turn as well as storing the message.
+      await db.query("insert into studio_chat_turns(message_id,channel_id,agent) values ($1,$2,'michael')", [id, studio]);
+      return id;
+    };
+    const replyTo = async (text: string) => {
+      await assume(db, 'service_role');
+      const turn = (await db.query<{ id: string; claim_token: string; agent: string }>('select id,claim_token,agent from studio_claim_chat_turn()')).rows[0];
+      assert.equal(turn.agent, 'michael');
+      return (await db.query<{ id: string }>('select studio_finish_chat_turn($1,$2,$3) as id', [turn.id, turn.claim_token, text])).rows[0].id;
+    };
+
+    // A direct message to the Desk bot arrives in the Studio team room, which is not linked to Slack.
+    await inbound('D0D0XQ12FDH', '1796766600.000400', 'Can you check the hallway?');
+    const dmReply = await replyTo('Yes, I will check the hallway.');
+    assert.deepEqual((await db.query<{ slack_sync: string; slack_channel_id: string; slack_thread_ts: string }>(
+      'select slack_sync,slack_channel_id,slack_thread_ts from studio_messages where id=$1', [dmReply])).rows[0],
+      { slack_sync: 'queued', slack_channel_id: 'D0D0XQ12FDH', slack_thread_ts: '1796766600.000400' });
+    const claimed = (await db.query<{ id: string; slack_claim_token: string; slack_channel_id: string }>(
+      'select id,slack_claim_token,slack_channel_id from studio_claim_slack_message()')).rows[0];
+    assert.equal(claimed.id, dmReply);
+    assert.equal(claimed.slack_channel_id, 'D0D0XQ12FDH');
+    assert.equal((await db.query<{ ok: boolean }>(
+      "select studio_finish_slack_message($1,$2,true,'1796766610.000500',null) as ok", [claimed.id, claimed.slack_claim_token])).rows[0].ok, true);
+    assert.deepEqual((await db.query<{ slack_sync: string; slack_channel_id: string; slack_ts: string }>(
+      'select slack_sync,slack_channel_id,slack_ts from studio_messages where id=$1', [dmReply])).rows[0],
+      { slack_sync: 'sent', slack_channel_id: 'D0D0XQ12FDH', slack_ts: '1796766610.000500' });
+
+    // A group DM (message.mpim) arrives in the Studio team room too. Its reply returns to the group DM.
+    await inbound('C0D0X1GRP01', '1796766700.000600', 'Group question about the tiles.');
+    const groupReply = await replyTo('I will send the tile samples.');
+    assert.deepEqual((await db.query<{ slack_sync: string; slack_channel_id: string; slack_thread_ts: string }>(
+      'select slack_sync,slack_channel_id,slack_thread_ts from studio_messages where id=$1', [groupReply])).rows[0],
+      { slack_sync: 'queued', slack_channel_id: 'C0D0X1GRP01', slack_thread_ts: '1796766700.000600' });
+    const groupClaim = (await db.query<{ id: string; slack_channel_id: string }>(
+      'select id,slack_channel_id from studio_claim_slack_message()')).rows[0];
+    assert.equal(groupClaim.id, groupReply);
+    assert.equal(groupClaim.slack_channel_id, 'C0D0X1GRP01');
+
+    // A Desk message in the unlinked Studio room still stays off Slack.
+    await assume(db, 'authenticated', ids.owner, 'aal2', 'john@ownsupport.co.uk');
+    const deskMessage = (await db.query<{ id: string }>(
+      "select studio_post_message($1,'Studio only for now.','[]'::jsonb) as id", [studio])).rows[0].id;
+    assert.equal((await db.query<{ slack_sync: string }>('select slack_sync from studio_messages where id=$1', [deskMessage])).rows[0].slack_sync, 'none');
   } finally {
     await db.close();
   }

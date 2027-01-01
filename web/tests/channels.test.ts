@@ -159,7 +159,7 @@ test('Slack settings validate tokens, the signing secret and agent bot tokens', 
   assert.equal(integrationValues('slack', bad).problems.length, 3);
 });
 
-test('Slack posts use the agent identity, an agent bot token and reply threads', async (t) => {
+test('Slack posts use the agent identity, an agent bot token, reply threads and DM targets', async (t) => {
   const keys = ['STUDIO_SLACK_BOT_TOKEN', 'STUDIO_SLACK_SIGNING_SECRET', 'STUDIO_SLACK_BOT_TOKEN_PAM'];
   const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   Object.assign(process.env, {
@@ -192,6 +192,15 @@ test('Slack posts use the agent identity, an agent bot token and reply threads',
   await slackPostMessage({ channel: 'C0D17MU5V36', text: 'From John' });
   assert.equal(calls[2].auth, 'Bearer xoxb-shared-shared-shared-1234');
   assert.equal(calls[2].body.username, undefined);
+
+  // Replies to direct messages and group DMs post to the Slack conversation ID.
+  await slackPostMessage({ channel: 'D0D0XQ12FDH', text: 'DM reply', agent: 'michael', threadTs: '1796766200.000050' });
+  assert.equal(calls[3].body.channel, 'D0D0XQ12FDH');
+  assert.equal(calls[3].body.thread_ts, '1796766200.000050');
+  await slackPostMessage({ channel: 'G0D0X1GRP01', text: 'Group DM reply', agent: 'pam' });
+  assert.equal(calls[4].body.channel, 'G0D0X1GRP01');
+  await slackPostMessage({ channel: 'C0D0X1GRP01', text: 'Modern group DM reply' });
+  assert.equal(calls[5].body.channel, 'C0D0X1GRP01');
   await assert.rejects(slackPostMessage({ channel: 'not-a-channel', text: 'x' }), /invalid_channel/);
 });
 

@@ -28,7 +28,7 @@ const notices: Record<string, { text: string; bad?: boolean }> = {
   unavailable: { text: 'Slack could not complete the request. Check the token scopes and try again.', bad: true }
 };
 
-const scopes = ['chat:write', 'chat:write.customize', 'channels:read', 'channels:manage', 'channels:history', 'groups:read', 'groups:history', 'groups:write', 'im:history', 'im:read', 'files:read', 'users:read'];
+const scopes = ['chat:write', 'chat:write.customize', 'channels:read', 'channels:manage', 'channels:history', 'groups:read', 'groups:history', 'groups:write', 'im:history', 'im:read', 'mpim:history', 'mpim:read', 'files:read', 'users:read'];
 
 export async function SlackSettings({ settings, channels, notice, unavailable, deskUrl }: {
   settings?: SettingsStatus; channels: SlackChannelRow[]; notice?: string; unavailable?: boolean; deskUrl?: string;
@@ -45,7 +45,7 @@ export async function SlackSettings({ settings, channels, notice, unavailable, d
       <span className="status" data-status={configured ? 'done' : 'queued'}>{configured ? 'Configured' : 'Setup required'}</span>
     </div>
     <h2>Slack channels</h2>
-    <p>Each internal channel can mirror to one Slack channel. Every agent posts with its own bot name and avatar, so Slack shows one bot per agent. John can talk to the team in any linked Slack channel or in a direct message to the Desk bot. Images, documents and videos shared in Slack upload to the site storage and open from the channel.</p>
+    <p>Each internal channel can mirror to one Slack channel. Every agent posts with its own bot name and avatar, so Slack shows one bot per agent. Anyone in the workspace can send a direct message to the Desk bot. A group DM that includes the Desk bot, or a private channel that includes it, comes into the Studio team room. Agent replies go back to the same Slack channel, direct message or group DM. Images, documents and videos shared in Slack upload to the site storage and open from the channel.</p>
     {current && <p className="notice" role={current.bad ? 'alert' : 'status'}>{current.text}</p>}
     {unavailable && <p role="alert">Channel links are unavailable. Apply the channels migration, then refresh.</p>}
     {configured ? <div className="project-buttons project-action">
@@ -89,8 +89,9 @@ export async function SlackSettings({ settings, channels, notice, unavailable, d
       <summary>Slack app setup</summary>
       <ol className="slack-setup-steps">
         <li>Create a Slack app in the Ownsupport workspace and add a bot. Bot token scopes: <code>{scopes.join(', ')}</code>. The groups:read and groups:write scopes let the bot see and create private channels; Oscar’s owner-only channel is private.</li>
-        <li>Turn on Event Subscriptions and set the Request URL to <code>{eventUrl}</code>. Subscribe to <code>message.channels</code>, <code>message.groups</code> and <code>message.im</code>.</li>
-        <li>Install the app to the workspace. Paste the bot token and signing secret below. Add John’s Slack member ID so his direct messages and Oscar’s owner-only channel accept his posts. In Slack, open your profile, select More, then Copy member ID.</li>
+        <li>Turn on Event Subscriptions and set the Request URL to <code>{eventUrl}</code>. Subscribe to <code>message.channels</code>, <code>message.groups</code>, <code>message.im</code> and <code>message.mpim</code>.</li>
+        <li>In the Slack app, open App Home and turn on the Messages tab (Allow users to send Slash commands and messages from the messages tab) so people can send direct messages to the Desk bot. To bring in a group DM, add the Desk bot to that group DM in Slack.</li>
+        <li>Install the app to the workspace. Paste the bot token and signing secret below. Add John’s Slack member ID so his posts show as John and Oscar’s owner-only channel accepts his posts. In Slack, open your profile, select More, then Copy member ID.</li>
         <li>Optional: to give an agent a separate Slack app, paste that agent’s bot token in its own field. Messages from that bot then use the agent’s own bot identity. Without a separate token, the shared Desk bot posts as the agent with its name and avatar.</li>
         <li>Save the settings in Vercel and deploy. Then select Create and link Slack channels. A channel named studio, michael, pam, meredith, oscar, nick, iris or angela is reused when it already exists.</li>
         <li>Invite the Desk bot to each linked channel. For a private channel, open it in Slack and add the bot as a member first; Slack then shows the channel to the app. Messages in Slack appear under Channels, and replies from the Desk appear in Slack.</li>

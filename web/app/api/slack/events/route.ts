@@ -27,15 +27,28 @@ async function routeDestination(config: SlackConfig, envelope: SlackEnvelope, ev
   const slackChannel = typeof event.channel === 'string' ? event.channel : '';
   const user = typeof event.user === 'string' ? event.user : '';
   if (!slackChannel || !user) return null;
+  const isOwner = Boolean(config.ownerSlackId && user === config.ownerSlackId);
   if (event.channel_type === 'im') {
-    // John's direct messages to a Desk bot come into the team chat, or into an
-    // agent's own channel for that agent's own bot.
-    if (!config.ownerSlackId || user !== config.ownerSlackId) return null;
-    const botUser = envelope.authorizations?.find((item) => item.is_bot !== false)?.user_id;
+    // Any workspace member can send a direct message to a Desk bot. A DM to an
+    // agent's own bot goes to that agent's channel; a DM to the shared bot goes
+    // to the Studio team channel. Agent replies return to the same DM.
+    const botUser = envelope.authorizations?.find((item) => item.is_bot === true)?.user_id
+      ?? envelope.authorizations?.[0]?.user_id;
     const agent = typeof botUser === 'string' ? await slackAgentForBotUser(botUser).catch(() => null) : null;
     const slug: ChannelSlug = agent ?? 'studio';
     const { data } = await db.from('studio_channels').select('id,slug,kind,agent,owner_only')
       .eq('slug', slug).eq('kind', agent ? 'agent' : 'team').maybeSingle();
+    if (!data) return null;
+    const channel = data as { id: string; slug: ChannelSlug; kind: string; agent: string | null; owner_only: boolean };
+    // Oscar's owner-only channel accepts only John's direct messages.
+    if (channel.owner_only && !isOwner) return null;
+    return { channel };
+  }
+  if (event.channel_type === 'mpim') {
+    // A group DM that includes the Desk bot comes into the Studio team channel.
+    // Agent replies return to that group DM.
+    const { data } = await db.from('studio_channels').select('id,slug,kind,agent,owner_only')
+      .eq('slug', 'studio').eq('kind', 'team').maybeSingle();
     return data ? { channel: data as { id: string; slug: ChannelSlug; kind: string; agent: string | null; owner_only: boolean } } : null;
   }
   if (event.channel_type !== 'channel' && event.channel_type !== 'group') return null;
@@ -45,7 +58,7 @@ async function routeDestination(config: SlackConfig, envelope: SlackEnvelope, ev
   const channel = data as { id: string; slug: string; kind: string; agent: string | null; owner_only: boolean };
   if (!isChannelSlug(channel.slug)) return null;
   // Oscar's finance channel accepts Slack messages only from John.
-  if (channel.owner_only && (!config.ownerSlackId || user !== config.ownerSlackId)) return null;
+  if (channel.owner_only && !isOwner) return null;
   return { channel: { ...channel, slug: channel.slug } };
 }
 

@@ -31,6 +31,8 @@ export function slackConfig(): SlackConfig | null {
 export const slackConfigured = () => slackConfig() !== null;
 
 export const slackChannelIdPattern = /^[CG][A-Z0-9]{6,}$/;
+// Channel, private channel, group DM (G or modern C prefix) and DM (D prefix) IDs.
+export const slackConversationIdPattern = /^[CDG][A-Z0-9]{6,}$/;
 export const slackTimestampPattern = /^\d{10,16}\.\d{1,9}$/;
 
 export class SlackApiError extends Error {
@@ -123,7 +125,7 @@ export async function slackCreateChannel(name: string, options: { private?: bool
 
 export async function slackPostMessage(input: { channel: string; text: string; agent?: Agent | null; threadTs?: string | null }): Promise<string> {
   const config = requireConfig();
-  if (!slackChannelIdPattern.test(input.channel)) throw new SlackApiError('invalid_channel');
+  if (!slackConversationIdPattern.test(input.channel)) throw new SlackApiError('invalid_channel');
   if (!input.text.trim()) throw new SlackApiError('no_text');
   const dedicated = Boolean(input.agent && config.agentTokens[input.agent]);
   const token = dedicated && input.agent ? config.agentTokens[input.agent]! : config.botToken;

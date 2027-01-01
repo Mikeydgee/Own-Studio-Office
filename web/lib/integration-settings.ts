@@ -145,7 +145,7 @@ export const integrationSettings = {
   slack: [
     field('STUDIO_SLACK_BOT_TOKEN', 'Slack bot token for the Desk bot', slackBotToken, { ...secret, maxLength: 260 }),
     field('STUDIO_SLACK_SIGNING_SECRET', 'Slack signing secret', slackSigningSecret, { ...secret, maxLength: 128 }),
-    field('STUDIO_SLACK_OWNER_SLACK_ID', 'John’s Slack member ID (optional)', slackMemberId, { maxLength: 20 }),
+    field('STUDIO_SLACK_OWNER_SLACK_ID', 'John’s Slack member ID (optional; names his posts and gates Oscar’s channel)', slackMemberId, { maxLength: 20 }),
     field('STUDIO_SLACK_BOT_TOKEN_MICHAEL', 'Michael bot token (optional)', slackBotToken, { ...secret, maxLength: 260 }),
     field('STUDIO_SLACK_BOT_TOKEN_PAM', 'Pam bot token (optional)', slackBotToken, { ...secret, maxLength: 260 }),
     field('STUDIO_SLACK_BOT_TOKEN_MEREDITH', 'Meredith bot token (optional)', slackBotToken, { ...secret, maxLength: 260 }),

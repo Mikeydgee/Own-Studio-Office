@@ -10,14 +10,17 @@ interface ClaimedMessage {
   author_kind: string;
   author_agent: Agent | null;
   body: string;
+  slack_channel_id: string | null;
   slack_thread_ts: string | null;
   slack_claim_token: string;
 }
 
 /**
- * Send one queued Desk message to its linked Slack channel. Agent messages use
- * the agent's own bot identity. A failed send is recorded on the message and
- * retried on a later run until the attempt limit.
+ * Send one queued Desk message to Slack. A reply to a Slack message goes back
+ * to that conversation (channel, direct message or group DM); other messages
+ * go to the channel's linked Slack channel. Agent messages use the agent's own
+ * bot identity. A failed send is recorded on the message and retried on a
+ * later run until the attempt limit.
  */
 export async function postPendingSlackMessages() {
   if (!slackConfig()) return false;
@@ -35,10 +38,11 @@ export async function postPendingSlackMessages() {
       db.from('studio_channels').select('slack_channel_id').eq('id', message.channel_id).maybeSingle(),
       db.from('studio_files').select('name').eq('message_id', message.id).order('name').limit(5)
     ]);
-    if (channelError || !channel?.slack_channel_id) throw new Error('The channel is not linked to Slack.');
+    const destination = message.slack_channel_id ?? channel?.slack_channel_id ?? null;
+    if (channelError || !destination) throw new Error('The channel is not linked to Slack.');
     const text = slackMessageText(message.body, (files.data ?? []) as { name: string }[]);
     ts = await slackPostMessage({
-      channel: channel.slack_channel_id, text,
+      channel: destination, text,
       agent: message.author_kind === 'agent' ? message.author_agent : null,
       threadTs: message.slack_thread_ts
     });
