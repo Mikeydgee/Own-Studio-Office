@@ -10,7 +10,7 @@
 
 | Task | Scope | Code | Tests | Build | Pushed to prod | Signed off |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Vision input and room/plan reading | [x] | [x] | [x] | [ ] | [ ] |
+| 1 | Vision input and room/plan reading | [x] | [x] | [x] | [x] | [x] |
 | 2 | Brief interpretations and saved space records | [ ] | [ ] | [ ] | [ ] | [ ] |
 | 3 | England domestic regulation library and drawing check gate | [ ] | [ ] | [ ] | [ ] | [ ] |
 | 4 | Specification pack | [ ] | [ ] | [ ] | [ ] | [ ] |
@@ -359,10 +359,11 @@
 - [ ] Tracker has no open item.
 - [ ] Production branch contains all five task commits.
 - [ ] Any required production database migration and environment step is recorded here.
+  - Task 1: apply `web/supabase/migrations/20270101090000_space_vision.sql` to the production Supabase project before using the space review screen.
 
 ## Delivery log
 
 | Date | Task | Commit | Prod push | Check result |
 | --- | --- | --- | --- | --- |
 | 2027-01-01 | Tracker created | pending | not yet | draft |
-| 2027-01-01 | Task 1 complete | pending | queued | 1130 tests pass; typecheck and build pass |
+| 2027-01-01 | Task 1 complete | d70193f8 | pushed to own/studio-desk-web | 1130 tests pass; typecheck and build pass |
