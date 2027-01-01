@@ -1,7 +1,7 @@
 import { after } from 'next/server';
 import { limitedBody } from '../../../../lib/attachment-input.ts';
 import { saveSlackFiles, type SlackFileRef } from '../../../../lib/channel-files.ts';
-import { messageBodyLimit, replyAgentsFor, slackSignatureValid, slackToPlain, isChannelSlug, type ChannelSlug } from '../../../../lib/channels.ts';
+import { messageBodyLimit, replyAgentsFor, slackInboundBody, slackSignatureValid, slackToPlain, isChannelSlug, type ChannelSlug } from '../../../../lib/channels.ts';
 import { slackAgentForBotUser, slackConfig, slackUserName, slackTimestampPattern, type SlackConfig } from '../../../../lib/slack.ts';
 import { deliverSlackReplyNow } from '../../../../lib/slack-sync.ts';
 import { systemClient } from '../../../../lib/supabase.ts';
@@ -72,8 +72,8 @@ async function handleSlackEvent(config: SlackConfig, envelope: SlackEnvelope) {
   const user = typeof event.user === 'string' && /^[UW][A-Z0-9]{4,}$/.test(event.user) ? event.user : null;
   if (!ts || !user) return;
   const files = Array.isArray(event.files) ? event.files as SlackFileRef[] : [];
-  const body = slackToPlain(typeof event.text === 'string' ? event.text : '').slice(0, messageBodyLimit);
-  if (!body && !files.length) return;
+  const plain = slackToPlain(typeof event.text === 'string' ? event.text : '');
+  if (!plain && !files.length) return;
 
   const destination = await routeDestination(config, envelope, event);
   if (!destination) return;
@@ -81,9 +81,10 @@ async function handleSlackEvent(config: SlackConfig, envelope: SlackEnvelope) {
   const db = systemClient();
   const display = await slackUserName(user).catch(() => null);
   const authorName = (display || (user === config.ownerSlackId ? 'John (Slack)' : 'Slack member')).slice(0, 80);
+  const initialBody = plain.slice(0, messageBodyLimit);
   const { data: inserted, error } = await db.from('studio_messages').insert({
     channel_id: channel.id, author_kind: 'slack', author_slack_user: user, author_name: authorName,
-    body, source: 'slack', slack_channel_id: typeof event.channel === 'string' ? event.channel : null, slack_ts: ts, slack_sync: 'received'
+    body: initialBody, source: 'slack', slack_channel_id: typeof event.channel === 'string' ? event.channel : null, slack_ts: ts, slack_sync: 'received'
   }).select('id').maybeSingle();
   if (error) {
     // Slack retries can repeat an event. The unique (channel, ts) index keeps one copy.
@@ -93,8 +94,16 @@ async function handleSlackEvent(config: SlackConfig, envelope: SlackEnvelope) {
   if (!inserted) return;
   const messageId = (inserted as { id: string }).id;
 
+  let unsaved: string[] = [];
   if (files.length) {
-    await saveSlackFiles({ channelId: channel.id, messageId, files }).catch(() => undefined);
+    const saved = await saveSlackFiles({ channelId: channel.id, messageId, files }).catch(() => null);
+    unsaved = saved ? saved.unsaved : ['Some files could not be saved'];
+  }
+  // Long text is cut, and files the Desk cannot keep get a note in the message.
+  const body = slackInboundBody(plain, unsaved);
+  if (body !== initialBody) {
+    const { error: bodyError } = await db.from('studio_messages').update({ body }).eq('id', messageId);
+    if (bodyError) console.error('Studio Desk Slack message note could not be saved');
   }
   const agents = replyAgentsFor(channel.slug, body);
   if (agents.length) {

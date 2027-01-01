@@ -78,6 +78,28 @@ test('a failed Slack send is not retried here and stays queued for the worker', 
   assert.equal(posted, 1);
 });
 
+test('a message that mentions several agents gets every reply before it reports sent', async () => {
+  const time = clock();
+  let queued = 2;
+  let made = 0;
+  let posted = 0;
+  const steps: SlackInstantSteps = {
+    now: time.now, sleep: time.sleep,
+    turnState: async () => ({ queued: queued > 0, running: false }),
+    makeReply: async () => {
+      if (queued <= 0) return false;
+      queued -= 1;
+      made += 1;
+      return true;
+    },
+    outboundState: async () => ({ pending: posted < made, replied: made > 0, attempts: 0 }),
+    postOutbound: async () => { posted += 1; return true; }
+  };
+  assert.equal(await runSlackReplyNow('m1', steps), 'sent');
+  assert.equal(made, 2);
+  assert.equal(posted, 2);
+});
+
 test('no reply is started when the time budget is already spent', async () => {
   let made = 0;
   let posted = 0;

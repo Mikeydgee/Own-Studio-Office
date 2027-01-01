@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { validateHandoff, type HandoffRequest } from './handoffs.ts';
 import {
-  cleanFileName, isMessageMediaType, messageFileLimit, type MessageMediaType
+  cleanFileName, isMessageMediaType, messageFileCount, messageFileLimit, slackFileMediaType, type MessageMediaType
 } from './channel-media.ts';
 import { team, type Agent } from './studio.ts';
 
@@ -134,6 +134,44 @@ export function slackToPlain(input: string): string {
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
     .trim();
+}
+
+export interface SlackAttachmentRef {
+  name?: unknown; mimetype?: unknown; filetype?: unknown; size?: unknown;
+  url_private_download?: unknown; url_private?: unknown; mode?: unknown; is_external?: unknown;
+}
+
+/** Why a Slack file cannot be saved to the Desk, or null when it can be tried. */
+export function slackAttachmentProblem(file: SlackAttachmentRef, index = 0): string | null {
+  const rawName = typeof file.name === 'string' && file.name.trim() ? file.name : 'file';
+  const name = cleanFileName(rawName).slice(0, 80) || 'file';
+  if (index >= messageFileCount) return `${name} (only ${messageFileCount} files are kept per message)`;
+  if (file.is_external === true) return `${name} (shared from another service)`;
+  if (file.mode === 'tombstone' || file.mode === 'hidden_by_limit') return `${name} (not available)`;
+  if (!slackFileMediaType(file.mimetype, file.filetype, file.name)) return `${name} (unsupported file type)`;
+  const url = typeof file.url_private_download === 'string' ? file.url_private_download
+    : typeof file.url_private === 'string' ? file.url_private : null;
+  if (!url) return `${name} (not available)`;
+  if (typeof file.size === 'number' && file.size > messageFileLimit) return `${name} (larger than 25 MB)`;
+  return null;
+}
+
+/** Plain Desk text for an inbound Slack message, with notes for cut text and unsaved files. */
+export function slackInboundBody(text: string, unsaved: string[] = [], limit = messageBodyLimit): string {
+  const clean = text.trim();
+  const cutNote = '[Message cut short. Ask in Slack for the rest.]';
+  const shown = unsaved.slice(0, 8);
+  let notes = unsaved.length
+    ? `Not saved from Slack: ${shown.join('; ')}${unsaved.length > shown.length ? `; and ${unsaved.length - shown.length} more` : ''}.`
+    : '';
+  if (notes.length > limit - 100) notes = `${notes.slice(0, Math.max(0, limit - 103)).trimEnd()} …`;
+  let body = clean;
+  const room = limit - (notes ? notes.length + (clean ? 2 : 0) : 0);
+  if (body.length > room) {
+    const tail = clean ? `\n\n${cutNote}` : '';
+    body = `${clean.slice(0, Math.max(0, room - tail.length)).trimEnd()}${tail}`;
+  }
+  return [body, notes].filter(Boolean).join('\n\n').slice(0, limit).trim();
 }
 
 /** Storage folder for one channel. Direct browser uploads may only use this prefix. */

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ArrowUpRight, Hash, Paperclip, Users } from 'lucide-react';
 import { mediaKind, messageAuthorLabel, messageFileCount, type ChannelSlug } from '../../lib/channels';
+import { pendingReplyCopy, slackMessageBadges } from '../../lib/slack-status';
 import { team, type Agent } from '../../lib/studio';
 import { ChannelComposer } from './composer';
 
@@ -28,6 +29,15 @@ export interface ChannelMessageRow {
   handoff_id: string | null;
   task_id: string | null;
   slack_sync: string;
+  slack_attempts: number | null;
+}
+
+export interface ChannelTurnRow {
+  message_id: string;
+  agent: Agent;
+  status: string;
+  attempts: number;
+  created_at: string;
 }
 
 export interface ChannelFileRow {
@@ -61,8 +71,9 @@ function authorRole(message: ChannelMessageRow) {
   return 'Studio Desk';
 }
 
-export function ChannelsView({ channels, selected, messages, files, pending, notice, unavailable, owner, supabaseUrl, publishableKey }: {
+export function ChannelsView({ channels, selected, messages, files, turns, activeTurns, pending, notice, unavailable, owner, supabaseUrl, publishableKey }: {
   channels: ChannelRow[]; selected: ChannelRow; messages: ChannelMessageRow[]; files: Record<string, ChannelFileRow[]>;
+  turns: Record<string, ChannelTurnRow[]>; activeTurns: ChannelTurnRow[];
   pending: Agent[]; notice?: string; unavailable?: boolean; owner: boolean; supabaseUrl?: string; publishableKey?: string;
 }) {
   const current = notices[notice ?? ''];
@@ -101,6 +112,7 @@ export function ChannelsView({ channels, selected, messages, files, pending, not
         <ol className="channel-messages" aria-live="polite">
           {messages.map((message) => {
             const attached = files[message.id] ?? [];
+            const badges = slackMessageBadges(message, turns[message.id] ?? []);
             return <li key={message.id} className="channel-message" data-author={message.author_kind}>
               <div className="channel-avatar" aria-hidden>{messageAuthorLabel(message).slice(0, 1)}</div>
               <div className="channel-bubble">
@@ -108,8 +120,7 @@ export function ChannelsView({ channels, selected, messages, files, pending, not
                   <strong>{messageAuthorLabel(message)}</strong>
                   <span>{authorRole(message)}</span>
                   {message.source === 'slack' && <span className="channel-tag">Slack</span>}
-                  {message.author_kind === 'agent' && message.slack_sync === 'sent' && <span className="channel-tag">Sent to Slack</span>}
-                  {message.author_kind === 'agent' && message.slack_sync === 'failed' && <span className="channel-tag" data-bad="true">Slack failed</span>}
+                  {badges.map((badge) => <span key={badge.label} className="channel-tag" data-bad={badge.bad ? 'true' : undefined} title={badge.note}>{badge.label}</span>)}
                   <time dateTime={message.created_at}>{timestamp.format(new Date(message.created_at))}</time>
                 </div>
                 {message.body && <p className="prose">{message.body}</p>}
@@ -135,7 +146,7 @@ export function ChannelsView({ channels, selected, messages, files, pending, not
         </ol>
 
         {pending.length > 0 && <p className="channel-pending" role="status">
-          {pending.map((agent) => team[agent].name).join(' and ')} {pending.length === 1 ? 'is' : 'are'} preparing a reply…
+          {pendingReplyCopy(pending, activeTurns)}
         </p>}
 
         <ChannelComposer channelId={selected.id} slug={selected.slug} kind={selected.kind}

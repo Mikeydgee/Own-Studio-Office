@@ -110,7 +110,9 @@ async function install() {
     grant select on public.studio_members, public.studio_tasks, public.studio_handoffs, public.studio_events to authenticated, service_role;
     grant all on public.studio_members, public.studio_tasks, public.studio_handoffs, public.studio_events, public.studio_runs to service_role;
   `);
-  for (const name of ['20261231090000_studio_channels.sql', '20270101090000_slack_dm_group_replies.sql']) {
+  for (const name of [
+    '20261231090000_studio_channels.sql', '20270101090000_slack_dm_group_replies.sql', '20270101100000_slack_followups.sql'
+  ]) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${name}`, import.meta.url), 'utf8'));
   }
   await db.query("insert into studio_members(user_id, role) values ($1,'owner'), ($2,'staff')", [ids.owner, ids.staff]);
@@ -451,6 +453,88 @@ test('Slack DM and group DM replies return to the same Slack conversation', asyn
     const deskMessage = (await db.query<{ id: string }>(
       "select studio_post_message($1,'Studio only for now.','[]'::jsonb) as id", [studio])).rows[0].id;
     assert.equal((await db.query<{ slack_sync: string }>('select slack_sync from studio_messages where id=$1', [deskMessage])).rows[0].slack_sync, 'none');
+  } finally {
+    await db.close();
+  }
+});
+
+test('Slack bursts and multi-agent mentions get one threaded reply each', async () => {
+  const db = await install();
+  try {
+    const studio = (await db.query<{ id: string }>("select id from studio_channels where slug='studio'")).rows[0].id;
+    await assume(db, 'authenticated', ids.owner, 'aal2', 'john@ownsupport.co.uk');
+    assert.equal((await db.query<{ ok: boolean }>("select studio_set_channel_slack($1,'C0D0X1TEAM') as ok", [studio])).rows[0].ok, true);
+
+    await assume(db, 'service_role');
+    const inbound = async (slackChannel: string, ts: string, body: string, agents: string[]) => {
+      const id = (await db.query<{ id: string }>(
+        "insert into studio_messages(channel_id,author_kind,author_slack_user,author_name,body,source,slack_channel_id,slack_ts,slack_sync) values ($1,'slack','U0D0XQ12FDH','John',$3,'slack',$2,$4,'received') returning id",
+        [studio, slackChannel, body, ts])).rows[0].id;
+      for (const agent of agents) {
+        await db.query('insert into studio_chat_turns(message_id,channel_id,agent) values ($1,$2,$3)', [id, studio, agent]);
+      }
+      return id;
+    };
+    const first = await inbound('C0D0X1TEAM', '1796767000.000700', '@pam @meredith @nick please check', ['pam', 'meredith', 'nick']);
+    const direct = await inbound('D0D0XQ12FDH', '1796767001.000800', 'Quick question by direct message', ['michael']);
+    const second = await inbound('C0D0X1TEAM', '1796767002.000900', 'What is next for the studio?', ['michael']);
+
+    // A repeated turn for the same message and agent is refused, so no reply doubles.
+    await assert.rejects(db.query(
+      "insert into studio_chat_turns(message_id,channel_id,agent) values ($1,$2,'pam')", [first, studio]), /duplicate key|unique/i);
+
+    const expected = new Map<string, { channel: string; ts: string }>([
+      [first, { channel: 'C0D0X1TEAM', ts: '1796767000.000700' }],
+      [direct, { channel: 'D0D0XQ12FDH', ts: '1796767001.000800' }],
+      [second, { channel: 'C0D0X1TEAM', ts: '1796767002.000900' }]
+    ]);
+    const replies: { id: string; message: string }[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      const turn = (await db.query<{ id: string; claim_token: string; agent: string; message_id: string }>(
+        'select id,claim_token,agent,message_id from studio_claim_chat_turn()')).rows[0];
+      assert.ok(turn, 'a queued turn is claimed');
+      const replyId = (await db.query<{ id: string }>('select studio_finish_chat_turn($1,$2,$3) as id',
+        [turn.id, turn.claim_token, `Reply from ${turn.agent}`])).rows[0].id;
+      assert.ok(replyId);
+      replies.push({ id: replyId, message: turn.message_id });
+    }
+    assert.equal((await db.query('select id from studio_claim_chat_turn()')).rows.length, 0);
+    assert.equal(replies.length, 5);
+
+    const destinations = new Map<string, { channel: string | null; thread: string | null }>();
+    for (const reply of replies) {
+      const row = (await db.query<{ slack_sync: string; slack_channel_id: string | null; slack_thread_ts: string | null }>(
+        'select slack_sync,slack_channel_id,slack_thread_ts from studio_messages where id=$1', [reply.id])).rows[0];
+      const target = expected.get(reply.message)!;
+      assert.equal(row.slack_channel_id, target.channel);
+      assert.equal(row.slack_thread_ts, target.ts);
+      assert.equal(row.slack_sync, 'queued');
+      destinations.set(reply.id, { channel: row.slack_channel_id, thread: row.slack_thread_ts });
+    }
+
+    const sent = new Map<string, string>();
+    for (let index = 0; index < 5; index += 1) {
+      const claimed = (await db.query<{ id: string; slack_claim_token: string; slack_channel_id: string | null; slack_thread_ts: string | null }>(
+        'select id,slack_claim_token,slack_channel_id,slack_thread_ts from studio_claim_slack_message()')).rows[0];
+      assert.ok(claimed, 'a queued Slack reply is claimed');
+      assert.equal(sent.has(claimed.id), false, 'no reply is sent twice');
+      assert.deepEqual({ channel: claimed.slack_channel_id, thread: claimed.slack_thread_ts }, destinations.get(claimed.id));
+      const ts = `1796767100.000${index + 1}`;
+      await db.query('select studio_finish_slack_message($1,$2,true,$3,null)', [claimed.id, claimed.slack_claim_token, ts]);
+      sent.set(claimed.id, ts);
+    }
+    assert.equal((await db.query('select id from studio_claim_slack_message()')).rows.length, 0);
+    for (const reply of replies) {
+      assert.equal((await db.query<{ slack_sync: string }>('select slack_sync from studio_messages where id=$1', [reply.id])).rows[0].slack_sync, 'sent');
+    }
+
+    // Failed sends and failed turns can be marked once for the owner alert email.
+    await db.query("update studio_messages set slack_sync='failed', slack_error='Slack refused' where id=$1", [replies[0].id]);
+    await db.query("update studio_chat_turns set status='failed', error='Model failed' where message_id=$1 and agent='nick'", [first]);
+    assert.equal((await db.query<{ count: number }>(
+      "select count(*)::int as count from studio_messages where slack_sync='failed' and slack_alerted_at is null")).rows[0].count, 1);
+    assert.equal((await db.query<{ count: number }>(
+      "select count(*)::int as count from studio_chat_turns where status='failed' and alerted_at is null")).rows[0].count, 1);
   } finally {
     await db.close();
   }

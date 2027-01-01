@@ -14,6 +14,7 @@ import { refreshSitePreviews, siteReleaseConfig } from '../../../lib/site-releas
 import { sendApprovedMailStep } from '../../../lib/approved-mail';
 import { replyToChatTurns } from '../../../lib/chat-replies';
 import { postPendingSlackMessages } from '../../../lib/slack-sync';
+import { sendSlackFailureAlerts } from '../../../lib/slack-alerts';
 import { sendWebhook } from '../../../lib/webhook';
 import { runTask } from '../../../lib/worker';
 import { draftStep, drainWorker, trackWork, workerFailures } from '../../../lib/worker-run';
@@ -64,7 +65,7 @@ export async function GET(request: Request) {
     }
     return rolloutRun.count;
   }, 'rollout');
-  const [reviews, mail, notices, push, webhooks, chats, slack, files, followups, leadOutcome, pruned, digest, brief, previews, rolloutOutcome] = await Promise.all([
+  const [reviews, mail, notices, push, webhooks, chats, slack, files, followups, leadOutcome, pruned, digest, brief, previews, rolloutOutcome, alerts] = await Promise.all([
     drainWorker(() => runTask().then(draftStep), 'reviews', { deadline }),
     drainWorker(() => sendApprovedMailStep(), 'client_mail', { deadline }),
     weeklyBrief.then(() => drainWorker(() => sendOwnerNudge(), 'owner_mail', { deadline })),
@@ -87,9 +88,10 @@ export async function GET(request: Request) {
       await refreshSitePreviews();
       return sendOwnerNudge('site_preview');
     }, 'site_previews'),
-    rollout
+    rollout,
+    trackWork(() => sendSlackFailureAlerts(), 'alerts')
   ]);
-  const errors = workerFailures([reviews, mail, notices, push, webhooks, chats, slack, files, followups, leadOutcome, pruned, digest, brief, previews, rolloutOutcome]);
+  const errors = workerFailures([reviews, mail, notices, push, webhooks, chats, slack, files, followups, leadOutcome, pruned, digest, brief, previews, rolloutOutcome, alerts]);
   const { data: finished, error: finishError } = await db.rpc('studio_finish_run', {
     run, errors, reviewed_count: reviews.count, sent_count: mail.count, notified_count: notices.count
   });
@@ -102,7 +104,7 @@ export async function GET(request: Request) {
   return Response.json({
     ok: errors.length === 0, failures: errors,
     reviews: reviews.count, budgetDeferred: reviews.deferred, sent: mail.count, mailHeld: mail.deferred, notified: notices.count,
-    pushed: push.count, webhooks: webhooks.count, replies: chats.count, slack: slack.count, expiredFiles: files.count, followups: followups.count,
+    pushed: push.count, webhooks: webhooks.count, replies: chats.count, slack: slack.count, alerts: alerts.count, expiredFiles: files.count, followups: followups.count,
     leads: leadOutcome.count, enquiryRowsScanned: leadOutcome.scanned, enquiryScanRemaining: leadOutcome.scanRemaining,
     weeklyBrief: brief.count, prunedSessionMeta: pruned.count, accessDigest: digest.count,
     rolloutJobs: rolloutOutcome.count,
