@@ -36,6 +36,7 @@ import { billingState, workflowProgress, type CompletionCode, type WorkflowKey, 
 import { ensureProjectWorkflow, syncProjectWorkflow } from '../../../lib/project-workflow-server';
 import { ProjectWorkflowSummary, type WorkflowSummaryBill } from './workflow/summary';
 import { assessScopeChange, confirmScopeSignal, lockScopeBaseline } from './scope-actions';
+import { drawingGateForProject } from '../../../lib/drawing-gate-server';
 import styles from '../projects.module.css';
 
 export const dynamic = 'force-dynamic';
@@ -155,6 +156,7 @@ export default async function ProjectDetail({ params, searchParams }: {
   }
   if (!project.data) notFound();
   const record = project.data as Project;
+  const drawingGate = await drawingGateForProject(db, id);
 
   const scopeEnabled = featureVisible('F14', { uid, role: owner ? 'owner' : 'staff', owner, enabled: true, aal }, process.env);
   const scopeBaselineResult = scopeEnabled ? await db.from('studio_scope_baseline').select('*')
@@ -270,6 +272,7 @@ export default async function ProjectDetail({ params, searchParams }: {
 
   return <Shell active="projects" owner={owner}>
     <RefreshWorkspace />
+    {!drawingGate.ok && <p className="notice" role="alert">{drawingGate.message} <Link className="text-link" href={`/projects/${id}/drawings`}>Open drawings and checks</Link>.</p>}
     <ProjectOverview project={record} activity={(activity.data ?? []) as ProjectActivity[]}
       review={reviewRow} model={modelConfigured()} owner={owner} notice={notice}
       attention={attention} panel={initialPanel}
@@ -285,6 +288,7 @@ export default async function ProjectDetail({ params, searchParams }: {
     <Link className="text-link" href={`/projects/${id}/permissions`}>Asset permissions</Link>
     <Link className="text-link" href={`/projects/${id}/design-context`}>Design evidence and measurements</Link>
     <Link className="text-link" href={`/projects/${id}/space-review`}>Photos, plans and space review</Link>
+    <Link className="text-link" href={`/projects/${id}/drawings`}>Drawings, checks and annotations</Link>
     <DecisionRegister project={id} entries={decisionRows.error ? null : decisionRows.data ?? []}
       drawings={drawingOptions.data ?? []} preferred={selectedDrawing?.data ?? null}
       owner={owner} notice={decisionNotice} page={decisionPage} today={today}

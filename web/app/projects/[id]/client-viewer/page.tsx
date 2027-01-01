@@ -40,11 +40,12 @@ const messages: Record<string, string> = {
   'trace-linked': 'Existing commercial quote linked. No invoice, order, payment or message was created.',
   'handover-invalid': 'Handover was not published. Confirm the verified contact, close client work and check the current revision.',
   'handover-published': 'Handover published for acknowledgment. No email was sent.',
-  'grant-invalid': 'Access was not granted. Check the client email and use a future expiry within one year. An existing account must have a verified email and must not be a studio member.'
+  'grant-invalid': 'Access was not granted. Check the client email and use a future expiry within one year. An existing account must have a verified email and must not be a studio member.',
+  'gate-blocked': 'Not published or issued. A drawing check has not been signed off. Open Drawings and complete the check first.'
 };
 
 const alertMessages = new Set([
-  'grant-unpublished', 'invalid', 'estimate-invalid', 'trace-invalid', 'handover-invalid', 'grant-invalid'
+  'grant-unpublished', 'invalid', 'estimate-invalid', 'trace-invalid', 'handover-invalid', 'grant-invalid', 'gate-blocked'
 ]);
 
 function MilestoneForm({ project, item }: { project: string; item?: ClientMilestone }) {

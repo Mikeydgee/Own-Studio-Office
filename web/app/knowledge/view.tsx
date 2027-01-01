@@ -515,6 +515,7 @@ export function KnowledgeView({
         <p>Policy, terms and process notes that every agent reads. Only an approved version reaches an agent.</p>
       </div>
       <div className={styles.headActions}>
+        <Link className="button secondary" href="/knowledge/regulations">Regulation library</Link>
         <button type="button" className="button secondary" onClick={(event) => openDialog({ documentId: null, writerId: null, panel: 'ask' }, event.currentTarget)}>
           <Sparkles size={15} aria-hidden /> Ask Pat Mabaq
         </button>

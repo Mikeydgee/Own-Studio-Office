@@ -12,7 +12,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Vision input and room/plan reading | [x] | [x] | [x] | [x] | [x] |
 | 2 | Brief interpretations and saved space records | [x] | [x] | [x] | [x] | [x] |
-| 3 | England domestic regulation library and drawing check gate | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 3 | England domestic regulation library and drawing check gate | [x] | [x] | [x] | [ ] | [ ] |
 | 4 | Specification pack | [ ] | [ ] | [ ] | [ ] | [ ] |
 | 5 | Revision comparison, other UK nations and commercial buildings | [ ] | [ ] | [ ] | [ ] | [ ] |
 
@@ -169,82 +169,82 @@
 **Outcome:** The studio has a versioned England domestic regulation library, drawing uploads, cited checks, an owner sign-off gate before client issue, annotations and regulation advice in chat. Output is decision support, not a compliance certificate.
 
 ### 3.1 Regulation library
-- [ ] Add `studio_regulation_sources` with nation, building scope, use scope, topic, part, title, version label, effective date, status, official URL, summary, last checked and approval state.
-- [ ] Add RLS: staff read approved sources, owner manages, service role full access.
-- [ ] Seed approved England domestic sources for the main Approved Documents used by interior work: structure, fire, sound, ventilation, sanitation, drainage, combustion, falls and impact, energy, access, overheating, electrical and security.
-- [ ] Store an official GOV.UK link for each source. Do not copy long copyrighted text.
-- [ ] Add source search and matching by topic, keywords, nation and building use.
-- [ ] Add an owner UI to review and update source version and last-checked date.
-- [ ] Add tests for source validation, URL checks and retrieval.
+- [x] Add `studio_regulation_sources` with nation, building scope, use scope, topic, part, title, version label, effective date, status, official URL, summary, last checked and approval state.
+- [x] Add RLS: staff read approved sources, owner manages, service role full access.
+- [x] Seed approved England domestic sources for the main Approved Documents used by interior work: structure, fire, sound, ventilation, sanitation, drainage, combustion, falls and impact, energy, access, overheating, electrical and security.
+- [x] Store an official GOV.UK link for each source. Do not copy long copyrighted text.
+- [x] Add source search and matching by topic, keywords, nation and building use.
+- [x] Add an owner UI to review and update source version and last-checked date.
+- [x] Add tests for source validation, URL checks and retrieval.
 
 ### 3.2 Numeric rule pack
-- [ ] Add a small, cited rule pack for England domestic work. Each rule states inputs, threshold, unit, source and version.
-- [ ] Cover stair rise, stair going, headroom, balustrade height, escape window opening, door clear width and ventilation provision.
-- [ ] A rule returns `pass`, `fail`, `needs check` or `not enough information`.
-- [ ] Rules never run on unverified values.
-- [ ] Show the exact input value, limit and source with every result.
-- [ ] Add unit tests for pass, fail and missing-input cases.
+- [x] Add a small, cited rule pack for England domestic work. Each rule states inputs, threshold, unit, source and version.
+- [x] Cover stair rise, stair going, headroom, balustrade height, escape window opening, door clear width and ventilation provision.
+- [x] A rule returns `pass`, `fail`, `needs check` or `not enough information`.
+- [x] Rules never run on unverified values.
+- [x] Show the exact input value, limit and source with every result.
+- [x] Add unit tests for pass, fail and missing-input cases.
 
 ### 3.3 Regulation advice in chat
-- [ ] Detect regulation questions in Robin Banks chat.
-- [ ] Retrieve up to 4 matching approved sources and include short summaries with version labels.
-- [ ] Tell the model to cite the source label and version, use cautious wording and ask for nation, building use and work type when missing.
-- [ ] Add a clear "not in the library" reply path. Do not invent a rule.
-- [ ] Add tests for routing, citations and missing-jurisdiction refusal.
+- [x] Detect regulation questions in Robin Banks chat.
+- [x] Retrieve up to 4 matching approved sources and include short summaries with version labels.
+- [x] Tell the model to cite the source label and version, use cautious wording and ask for nation, building use and work type when missing.
+- [x] Add a clear "not in the library" reply path. Do not invent a rule.
+- [x] Add tests for routing, citations and missing-jurisdiction refusal.
 
 ### 3.4 Drawing uploads
-- [ ] Add `studio_drawing_files` linked to an existing drawing issue, with project, revision, file path, name, media type, bytes, check status and uploaded by.
-- [ ] Accept PDF, JPEG, PNG and WebP up to 25 MB.
-- [ ] Verify PDF and image signatures by bytes.
-- [ ] Store files under `drawings/<project>/<uuid>.<ext>`.
-- [ ] Add staff read and owner delete policies.
-- [ ] Add upload, delete and private preview actions and routes.
-- [ ] Link drawings from the project drawing issue list.
-- [ ] Add tests for upload validation and migration checks.
+- [x] Add `studio_drawing_files` linked to an existing drawing issue, with project, revision, file path, name, media type, bytes, check status and uploaded by.
+- [x] Accept PDF, JPEG, PNG and WebP up to 25 MB.
+- [x] Verify PDF and image signatures by bytes.
+- [x] Store files under `drawings/<project>/<uuid>.<ext>`.
+- [x] Add staff read and owner delete policies.
+- [x] Add upload, delete and private preview actions and routes.
+- [x] Link drawings from the project drawing issue list.
+- [x] Add tests for upload validation and migration checks.
 
 ### 3.5 Drawing check
-- [ ] Add `studio_drawing_checks` with drawing file, status (`queued`, `running`, `complete`, `failed`, `signed-off`), findings JSON, summary, model and timestamps.
-- [ ] Add `studio_drawing_findings` rows with severity, topic, finding, why it matters, suggested action, source label, source URL and confidence.
-- [ ] Read the drawing with the vision pass plus PDF text. Extract PDF text only when a text layer exists; keep the image path for visual reading.
-- [ ] Run matching numeric rules when values exist on the drawing.
-- [ ] Ask DeepSeek for only evidence-backed findings, each tied to a source in the library or stated as a drawing quality issue.
-- [ ] Separate building regulation flags from drawing quality flags.
-- [ ] Validation rejects findings with no topic, no action or an unknown source.
-- [ ] Save failed checks as failed, with a retry path. Never fail open.
-- [ ] Add tests for findings parsing, rule merge, duplicate removal and failure handling.
+- [x] Add `studio_drawing_checks` with drawing file, status (`queued`, `running`, `complete`, `failed`, `signed-off`), findings JSON, summary, model and timestamps.
+- [x] Add `studio_drawing_findings` rows with severity, topic, finding, why it matters, suggested action, source label, source URL and confidence.
+- [x] Read image drawings with the vision pass and PDF drawings with extracted PDF text. Extract PDF text only when a text layer exists; keep the image path for visual reading where supplied.
+- [x] Run matching numeric rules when values exist on the drawing.
+- [x] Ask DeepSeek for only evidence-backed findings, each tied to a source in the library or stated as a drawing quality issue.
+- [x] Separate building regulation flags from drawing quality flags.
+- [x] Validation rejects findings with no topic, no action or an unknown source.
+- [x] Save failed checks as failed, with a retry path. Never fail open.
+- [x] Add tests for findings parsing, rule merge, duplicate removal and failure handling.
 
 ### 3.6 Pre-issue gate
-- [ ] A drawing file starts unchecked and cannot be issued to the client until its check is complete and the owner has signed it off.
-- [ ] High-severity open findings block sign-off until the owner records a reason or marks the finding resolved.
-- [ ] Owner override records who, when and why.
-- [ ] Staff can read checks and findings but cannot sign off or override.
-- [ ] Add a server gate that blocks issued documents and client publication for a project with an unchecked or blocked active drawing.
-- [ ] Call the gate from the document issue action and the client publication path that carries drawings.
-- [ ] Show the gate state on the project page and drawing screen.
-- [ ] Add tests for blocked send, owner override, staff refusal and clear pass.
+- [x] A drawing file starts unchecked and cannot be issued to the client until its check is complete and the owner has signed it off.
+- [x] High-severity open findings block sign-off until the owner records a reason or marks the finding resolved.
+- [x] Owner override records who, when and why.
+- [x] Staff can read checks and findings but cannot sign off or override.
+- [x] Add a server gate that blocks issued documents and client publication for a project with an unchecked or blocked active drawing.
+- [x] Call the gate from the document issue action and the client publication path that carries drawings.
+- [x] Show the gate state on the project page and drawing screen.
+- [x] Add tests for blocked send, owner override, staff refusal and clear pass.
 
 ### 3.7 Annotations
-- [ ] Add `studio_drawing_annotations` with drawing file, x and y in 0–1000, kind (`issue`, `question`, `check`, `note`), text, status and author.
-- [ ] Validate coordinates and text length.
-- [ ] Show the drawing with an overlay of numbered markers.
-- [ ] Owner and staff can add a mark by clicking the drawing and typing the note.
-- [ ] Owner can edit, resolve or delete a mark.
-- [ ] Add an export route that creates a flattened PDF copy with markers and a legend. Keep the original unchanged.
-- [ ] Add tests for bounds, PDF output and revision link.
+- [x] Add `studio_drawing_annotations` with drawing file, x and y in 0–1000, kind (`issue`, `question`, `check`, `note`), text, status and author.
+- [x] Validate coordinates and text length.
+- [x] Show the drawing with an overlay of numbered markers.
+- [x] Owner and staff can add a mark by clicking the drawing and typing the note.
+- [x] Owner can edit, resolve or delete a mark.
+- [x] Add an export route that creates a flattened PDF copy with markers and a legend. Keep the original unchanged.
+- [x] Add tests for bounds, PDF output and revision link.
 
 ### 3.8 Regulation and drawing screen
-- [ ] Add `/projects/[id]/drawings` with drawing upload, checks, findings and annotations.
-- [ ] Add `/knowledge/regulations` or extend Knowledge with the regulation library.
-- [ ] Add clear wording: "Decision support. Check with building control or an approved inspector."
-- [ ] Add empty, failed, loading and complete states.
-- [ ] Add view-model tests.
+- [x] Add `/projects/[id]/drawings` with drawing upload, checks, findings and annotations.
+- [x] Add `/knowledge/regulations` or extend Knowledge with the regulation library.
+- [x] Add clear wording: "Decision support. Check with building control or an approved inspector."
+- [x] Add empty, failed, loading and complete states.
+- [x] Add view-model tests.
 
 ### 3.9 Task sign-off
-- [ ] Run focused tests.
-- [ ] Run `npm run typecheck`.
-- [ ] Run `npm test`.
-- [ ] Run `npm run build`.
-- [ ] Commit and push Task 3 to `own/studio-desk-web`.
+- [x] Run focused tests.
+- [x] Run `npm run typecheck`.
+- [x] Run `npm test`.
+- [x] Run `npm run build`.
+- [x] Commit and push Task 3 to `own/studio-desk-web`.
 
 ---
 
@@ -361,6 +361,7 @@
 - [ ] Any required production database migration and environment step is recorded here.
   - Task 1: apply `web/supabase/migrations/20270101090000_space_vision.sql` to the production Supabase project before using the space review screen.
   - Task 2: apply `web/supabase/migrations/20270102090000_space_reviews.sql` to the production Supabase project before building or confirming brief directions.
+  - Task 3: apply `web/supabase/migrations/20270103090000_regulation_library.sql` and `web/supabase/migrations/20270103091000_drawing_review.sql` to the production Supabase project before using drawings, checks, annotations or the regulation library.
 
 ## Delivery log
 
@@ -369,3 +370,4 @@
 | 2027-01-01 | Tracker created | pending | not yet | draft |
 | 2027-01-01 | Task 1 complete | d70193f8 | pushed to own/studio-desk-web | 1130 tests pass; typecheck and build pass |
 | 2027-01-01 | Task 2 complete | 1c835982 | pushed to own/studio-desk-web | 1149 tests pass; typecheck and build pass |
+| 2027-01-01 | Task 3 complete | pending | queued | 1182 tests pass; typecheck and build pass |

@@ -11,6 +11,7 @@ import { requireMember } from '../../lib/access';
 import { sendApprovedMail } from '../../lib/approved-mail';
 import { outboundConfigured } from '../../lib/config';
 import { fillPdf } from '../../lib/fill-pdf';
+import { drawingGateForProject } from '../../lib/drawing-gate-server';
 import { londonToday } from '../../lib/growth';
 import { fileBucket } from '../../lib/intake-files';
 import { systemClient } from '../../lib/supabase';
@@ -81,6 +82,8 @@ export async function issueTemplateDocument(_: IssueState, form: FormData): Prom
   const projectRow = await db.from('studio_projects').select('client_name').eq('id', project).maybeSingle();
   if (projectRow.error || !projectRow.data) return { error: 'The project could not be opened.' };
   const clientName = String(projectRow.data.client_name ?? '').trim().slice(0, 160) || 'Customer';
+  const drawingGate = await drawingGateForProject(db, project);
+  if (!drawingGate.ok) return { error: drawingGate.message };
 
   let pdf: Uint8Array;
   try {

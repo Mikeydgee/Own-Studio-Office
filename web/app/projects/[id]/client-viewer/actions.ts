@@ -10,6 +10,7 @@ import { formRevision } from '../../../../lib/record-revision';
 import { isFinanceDate } from '../../../../lib/finance';
 import { isEmail } from '../../../../lib/studio';
 import { systemClient } from '../../../../lib/supabase';
+import { drawingGateForProject } from '../../../../lib/drawing-gate-server';
 
 const value = (form: FormData, field: string) => String(form.get(field) ?? '').trim();
 const adminPath = (id: string, status: string) => `/projects/${id}/client-viewer?status=${status}`;
@@ -23,6 +24,10 @@ async function ownerOfViewer(form: FormData) {
 
 export async function saveClientSummary(form: FormData) {
   const { db, project } = await ownerOfViewer(form);
+  if (value(form, 'intent') === 'publish') {
+    const gate = await drawingGateForProject(db, project);
+    if (!gate.ok) redirect(adminPath(project, 'gate-blocked'));
+  }
   const { data, error } = await db.rpc('studio_client_viewer_publish', {
     p_project: project, p_title: value(form, 'title'), p_summary: value(form, 'summary'),
     p_next_step: value(form, 'next_step'), p_actor: value(form, 'actor'),
@@ -90,6 +95,10 @@ export async function issueReview(form: FormData) {
   const response = value(form, 'by');
   if ((review && (!isUuid(review) || prior === null)) || (request && !isUuid(request))
     || amount === undefined || (response && !isFinanceDate(response))) redirect(adminPath(project,'invalid'));
+  if (value(form, 'drawing')) {
+    const gate = await drawingGateForProject(db, project);
+    if (!gate.ok) redirect(adminPath(project, 'gate-blocked'));
+  }
   const { data, error } = await db.rpc('studio_client_issue_review', {
     p_project: project, p_review: review || null, p_prior: prior, p_request: request || null,
     p_title: value(form,'title'), p_scope: value(form,'scope'), p_drawing: value(form,'drawing'),

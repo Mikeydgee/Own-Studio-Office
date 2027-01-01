@@ -82,6 +82,7 @@ export function DrawingIssues({ project, issues, owner, notice, page, initialPan
         {notices[notice as keyof typeof notices]}
       </p>}
       <p className="muted">Log each DWG emailed to the client. The register is staff-only and never appears on the public client link.</p>
+      <p><Link className="button secondary" href={`/projects/${project}/drawings`}>Open drawings and checks</Link></p>
       {issues === null ? <p role="status" className="notice">The drawing issue log is unavailable. Refresh the project and try again.</p>
         : issues.length ? <ul className={styles.cardList} aria-label="Drawing revisions emailed to the client">
           {issues.slice(0, drawingPageSize).map((issue) => <li key={issue.id} id={`drawing-issue-${issue.id}`} className={styles.card} data-tone={issue.voided_at ? 'info' : 'clear'}>
