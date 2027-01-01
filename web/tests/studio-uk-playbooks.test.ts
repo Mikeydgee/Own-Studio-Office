@@ -12,7 +12,10 @@ test('geography and work type select the relevant adopted guidance, not a UK def
     const selected = ukPlaybook({ jurisdiction, building: 'new-home', stage: 2 });
     assert.equal(selected.references.length, 1);
     assert.ok(selected.references.every((item) => !['england-ndss','london-d6'].includes(item.key)));
+    assert.ok(selected.references.every((item) => !/^https:\/\/(www\.)?gov\.uk\//.test(item.url)));
   }
+  assert.equal(ukPlaybook({ jurisdiction: 'england-other', building: 'commercial', stage: 2 }).references[0]?.key, 'england-commercial');
+  assert.equal(ukPlaybook({ jurisdiction: 'scotland', building: 'commercial', stage: 2 }).references[0]?.url.includes('non-domestic-april-2026'), true);
   assert.deepEqual(ukPlaybook({ jurisdiction: null, building: null, stage: 1 }).references, []);
 });
 

@@ -1,4 +1,14 @@
 export type RegulationNation = 'england' | 'wales' | 'scotland' | 'northern-ireland';
+
+/** Map stored project jurisdiction labels to the regulation library nation. */
+export function nationForJurisdiction(jurisdiction: string | null | undefined): RegulationNation | null {
+  const key = typeof jurisdiction === 'string' ? jurisdiction.trim().toLowerCase().replaceAll('_', '-') : '';
+  if (['england', 'england-other', 'england-london', 'london', 'greater-london'].includes(key)) return 'england';
+  if (key === 'scotland' || key === 'scottish') return 'scotland';
+  if (key === 'wales' || key === 'welsh' || key === 'wales-other') return 'wales';
+  if (key === 'northern-ireland' || key === 'northern ireland' || key === 'ni') return 'northern-ireland';
+  return null;
+}
 export type RegulationBuildingScope = 'domestic' | 'commercial' | 'all';
 export type RegulationUseScope = 'residential' | 'commercial' | 'all';
 export type RegulationStatus = 'current' | 'superseded' | 'withdrawn';
@@ -291,8 +301,17 @@ function formatNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(4)));
 }
 
-/** Evaluate all rules. Missing or unverified inputs never produce pass or fail. */
-export function runNumericRules(inputs: Record<string, RuleInput | undefined>): RuleResult[] {
+/**
+ * Evaluate domestic numeric rules. Missing or unverified inputs never produce
+ * pass or fail. A commercial or non-domestic building receives no house-only
+ * rules at all.
+ */
+export function runNumericRules(
+  inputs: Record<string, RuleInput | undefined>,
+  options: { building?: string | null } = {}
+): RuleResult[] {
+  const building = typeof options.building === 'string' ? options.building.trim().toLowerCase() : '';
+  if (building === 'commercial' || building === 'other' || building === 'non-domestic') return [];
   return englandDomesticRules.map((rule) => {
     const base = {
       id: rule.id, title: rule.title, limit: rule.limit, unit: rule.unit,

@@ -3,6 +3,9 @@ import { notFound } from 'next/navigation';
 import { requireMember } from '../../../../lib/access';
 import { drawingSupportNotice } from '../../../../lib/drawing-gate';
 import { drawingReviewView, type DrawingAnnotationRow, type DrawingCheckRow, type DrawingFindingRow, type DrawingFileRow, type DrawingIssueView } from '../../../../lib/drawing-review-view';
+import { drawingsRevisionView, type DrawingsRevisionView } from '../../../../lib/drawings-revision-view';
+import { revisionComparisonFor } from '../../../../lib/revision-compare-server';
+import { readAnnotationCarrySummary } from '../../../../lib/annotation-carry-server';
 import { isEnquiryId } from '../../../../lib/studio';
 import { Shell } from '../../../shell';
 import {
@@ -69,12 +72,54 @@ function FindingList({ title, findings, project, owner }: {
   </section>;
 }
 
+function RevisionComparisonPanel({ view, project }: { view: DrawingsRevisionView; project: string }) {
+  const selectedFrom = view.fromId || view.options.find((option) => option.selected)?.id || '';
+  const selectedTo = view.toId || [...view.options].reverse().find((option) => option.selected)?.id || '';
+  return <section className="panel integration stack" aria-labelledby="revision-comparison-title">
+    <div className="panel-heading">
+      <div><p className="eyebrow">{view.modeLabel}</p><h2 id="revision-comparison-title">Revision comparison</h2></div>
+      <span className="status">{view.statusLabel}</span>
+    </div>
+    <p className="muted">Compare two drawing revisions, or two space readings when no drawing files exist. Added, removed and changed items are shown without changing the old revision.</p>
+    {view.options.length > 0 && <form method="get" action={`/projects/${project}/drawings`} className="form-grid">
+      <label>From revision<select name="from" defaultValue={selectedFrom}>
+        <option value="">Choose a revision</option>
+        {view.options.map((option) => <option key={`from-${option.id}`} value={option.id}>{option.label}</option>)}
+      </select></label>
+      <label>To revision<select name="to" defaultValue={selectedTo}>
+        <option value="">Choose a revision</option>
+        {view.options.map((option) => <option key={`to-${option.id}`} value={option.id}>{option.label}</option>)}
+      </select></label>
+      <div><button className="button secondary">Compare revisions</button></div>
+    </form>}
+    {!view.ok && <p className="notice" role="alert">{view.error}</p>}
+    {view.ok && view.empty && <p className="empty">{view.summary}</p>}
+    {view.ok && !view.empty && <p className="notice" role={view.status === 'missing' ? 'alert' : 'status'}>{view.summary}</p>}
+    {view.ok && view.missing.length > 0 && <ul>{view.missing.map((item) => <li key={item}>{item}</li>)}</ul>}
+    {view.ok && view.status === 'different' && <>
+      <p className="muted">{view.counts.added} added · {view.counts.removed} removed · {view.counts.changed} changed</p>
+      <div className="form-grid">{view.categorySections.map((section) => <section key={section.key} className="stack" aria-label={section.label}>
+        <h3>{section.label}</h3>
+        {section.empty
+          ? <p className="muted">No changes.</p>
+          : <dl className="proposal-list">
+            {section.added.map((row) => <div key={`added-${row.key}`}><dt>Added · {row.label}</dt><dd>{row.after}</dd></div>)}
+            {section.removed.map((row) => <div key={`removed-${row.key}`}><dt>Removed · {row.label}</dt><dd>{row.before}</dd></div>)}
+            {section.changed.map((row) => <div key={`changed-${row.key}`}><dt>Changed · {row.label}</dt><dd>{row.before} → {row.after}</dd></div>)}
+          </dl>}
+      </section>)}</div>
+    </>}
+    {view.modeLabel === 'Space readings' && <p className="muted">Space readings are unconfirmed observations, not measured facts. Treat differences as items to check.</p>}
+    <p className="muted" role="status">{view.carryLabel}</p>
+  </section>;
+}
+
 export default async function ProjectDrawings({ params, searchParams }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ notice?: string }>;
+  searchParams: Promise<{ notice?: string; from?: string; to?: string }>;
 }) {
   const { db, owner } = await requireMember();
-  const [{ id }, { notice }] = await Promise.all([params, searchParams]);
+  const [{ id }, { notice, from, to }] = await Promise.all([params, searchParams]);
   if (!isEnquiryId(id)) notFound();
 
   const [project, issues, files] = await Promise.all([
@@ -110,6 +155,13 @@ export default async function ProjectDrawings({ params, searchParams }: {
   const findingRows = recordsUnavailable ? [] : (findings.data ?? []) as DrawingFindingRow[];
   const annotationRows = recordsUnavailable ? [] : (annotations.data ?? []) as DrawingAnnotationRow[];
   const view = drawingReviewView({ files: fileRows, checks: checkRows, findings: findingRows, annotations: annotationRows, issues: issueRows });
+  const [comparisonResult, carryResult] = await Promise.all([
+    revisionComparisonFor(db, id, from ?? null, to ?? null)
+      .catch(() => ({ ok: false as const, error: 'Revision comparison could not be loaded. Apply the migration and refresh.' })),
+    readAnnotationCarrySummary(db, id)
+      .catch(() => ({ ok: false, carried: 0, stale: 0, error: 'Carry counts are unavailable.' }))
+  ]);
+  const revisionView = drawingsRevisionView({ comparison: comparisonResult, carries: carryResult, fromId: from ?? null, toId: to ?? null });
   const activeIssues = issueRows.filter((issue) => !issue.voided_at);
   const message = notice ? notices[notice] : undefined;
 
@@ -130,6 +182,8 @@ export default async function ProjectDrawings({ params, searchParams }: {
       <p role={view.gate.ok ? 'status' : 'alert'}>{view.gate.message}</p>
       <p className="muted">{view.counts.total} files · {view.counts.signedOff} signed off · {view.counts.complete} awaiting sign-off · {view.counts.running} checking · {view.counts.failed} failed · {view.counts.unchecked} unchecked · {view.counts.openHigh} open high-severity findings.</p>
     </section>
+
+    <RevisionComparisonPanel view={revisionView} project={id} />
 
     {owner && <section className="panel integration stack" aria-labelledby="drawing-upload-title">
       <h2 id="drawing-upload-title">Upload a drawing file</h2>

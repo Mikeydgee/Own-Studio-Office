@@ -5,6 +5,7 @@ import { requireMember } from '../../../../lib/access';
 import { isEnquiryId } from '../../../../lib/studio';
 import { measurementLabels } from '../../../../lib/studio-work-evidence';
 import { projectBuildingTypes, ukJurisdictions } from '../../../../lib/studio-uk-playbooks';
+import { validateCommercialInputs, type CommercialDesignInputs } from '../../../../lib/commercial-checks';
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
 const url = (id: string, status: string) => `/projects/${id}/design-context?status=${status}`;
@@ -16,8 +17,33 @@ export async function saveProjectDesignInputs(form: FormData) {
   const building = field(form, 'building');
   if (!isEnquiryId(target)) redirect('/projects');
   if (!owner || !Object.hasOwn(ukJurisdictions, nation) || !Object.hasOwn(projectBuildingTypes, building)) redirect(url(target, 'invalid'));
+
+  const buildingUse = field(form, 'building_use') || null;
+  const workType = field(form, 'work_type') || null;
+  const storeyRaw = field(form, 'storey_count');
+  const heightRaw = field(form, 'building_height');
+  let storeyCount: number | null = null;
+  if (storeyRaw) {
+    if (!/^\d{1,3}$/.test(storeyRaw)) redirect(url(target, 'invalid'));
+    storeyCount = Number(storeyRaw);
+  }
+  let buildingHeightM: number | null = null;
+  if (heightRaw) {
+    if (!/^\d{1,4}(?:\.\d{1,2})?$/.test(heightRaw)) redirect(url(target, 'invalid'));
+    buildingHeightM = Number(heightRaw);
+  }
+  const commercialInputs: CommercialDesignInputs = { buildingUse, workType, storeyCount, buildingHeightM };
+  if (validateCommercialInputs(commercialInputs).length) redirect(url(target, 'invalid'));
+
   const { data, error } = await db.rpc('studio_set_design_inputs', {
-    target, nation, building, atypical: form.get('atypical') === 'yes'
+    target,
+    nation,
+    building,
+    atypical: form.get('atypical') === 'yes',
+    building_use: buildingUse,
+    work_type: workType,
+    storey_count: storeyCount,
+    building_height: buildingHeightM
   });
   redirect(url(target, !error && data ? 'saved' : 'invalid'));
 }

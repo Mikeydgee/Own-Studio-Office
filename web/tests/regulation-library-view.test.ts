@@ -46,6 +46,8 @@ test('regulation library view accepts camelCase rows and maps labels', () => {
   assert.equal(view.rows[0].buildingLabel, 'Commercial');
   assert.equal(view.rows[0].approvalLabel, 'Waiting for approval');
   assert.equal(view.counts.pending, 1);
+  assert.equal(view.nationCounts.scotland, 1);
+  assert.equal(view.nationCounts.england, 0);
 });
 
 test('regulation library view skips broken rows and unsafe links without throwing', () => {
@@ -62,7 +64,7 @@ test('regulation library view skips broken rows and unsafe links without throwin
   assert.equal(regulationLibraryView('bad').empty, true);
 });
 
-test('regulation filters select nation, building and approval', () => {
+test('regulation filters select nation, building, use and approval', () => {
   const view = regulationLibraryView([
     base,
     { ...base, id: '10000000-0000-4000-8000-000000000004', nation: 'wales', approval_state: 'pending' },
@@ -73,4 +75,15 @@ test('regulation filters select nation, building and approval', () => {
   assert.equal(filterRegulationRows(view.rows, { building: 'commercial' }).length, 1);
   assert.equal(filterRegulationRows(view.rows, { approval: 'approved' }).length, 1);
   assert.equal(filterRegulationRows(view.rows, { nation: 'scotland' }).length, 0);
+  assert.equal(view.nationCounts.england, 2);
+  assert.equal(view.nationCounts.wales, 1);
+  assert.equal(view.nationCounts.scotland, 0);
+  assert.equal(view.nationCounts['northern-ireland'], 0);
+  const mixed = regulationLibraryView([
+    base, { ...base, id: '10000000-0000-4000-8000-000000000006', use_scope: 'commercial', building_scope: 'all' },
+    { ...base, id: '10000000-0000-4000-8000-000000000007', use_scope: 'all', building_scope: 'all' }
+  ]);
+  assert.equal(filterRegulationRows(mixed.rows, { use: 'residential' }).length, 2);
+  assert.equal(filterRegulationRows(mixed.rows, { use: 'commercial' }).length, 2);
+  assert.equal(filterRegulationRows(mixed.rows, { use: 'commercial', nation: 'wales' }).length, 0);
 });

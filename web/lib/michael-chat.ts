@@ -542,12 +542,16 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
         building: buildingType === 'commercial' ? 'commercial' : buildingType ? 'domestic' : null
       });
       if (adviceContext.isRegulation) {
-        const found = await searchApprovedRegulationSources(db, {
-          nation: adviceContext.nation ?? undefined,
-          building: adviceContext.building ?? 'all',
-          query: latestOwner,
-          limit: 4
-        });
+        // Never search without a resolved nation: an England source must not
+        // answer a question for Scotland, Wales or Northern Ireland.
+        const found = adviceContext.nation
+          ? await searchApprovedRegulationSources(db, {
+            nation: adviceContext.nation,
+            building: adviceContext.building ?? 'all',
+            query: latestOwner,
+            limit: 4
+          })
+          : { sources: [], error: false };
         if (!found.error && adviceContext.missing.length === 0 && found.sources.length === 0) {
           const body = notInLibraryReply([]).slice(0, chatBodyLimit);
           const { error: saveError } = await db.from('studio_chat_messages').update({

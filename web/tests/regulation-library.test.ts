@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  allowedOfficialUrl, englandDomesticRules, formatRuleResult, runNumericRules,
+  allowedOfficialUrl, englandDomesticRules, formatRuleResult, nationForJurisdiction, runNumericRules,
   searchRegulationSources, validateRegulationSource,
   type RegulationSource, type RegulationSourceInput
 } from '../lib/regulation-library.ts';
@@ -128,4 +128,24 @@ test('missing or unverified rule inputs never produce pass or fail', () => {
   assert.match(rise?.note ?? '', /not verified/i);
   const wrongUnit = runNumericRules({ stairRiseMm: { value: 200, unit: 'cm', verified: true } });
   assert.equal(wrongUnit.find((result) => result.id === 'stair-rise')?.status, 'needs check');
+});
+
+test('commercial buildings get no house-only numeric rules and jurisdiction labels map strictly', () => {
+  const inputs = {
+    stairRiseMm: { value: 200, unit: 'mm', verified: true, source: 'survey' },
+    guardHeightInternalMm: { value: 900, unit: 'mm', verified: true, source: 'survey' }
+  };
+  assert.deepEqual(runNumericRules(inputs, { building: 'commercial' }), []);
+  assert.deepEqual(runNumericRules(inputs, { building: 'non-domestic' }), []);
+  assert.equal(runNumericRules(inputs, { building: 'domestic' }).length, englandDomesticRules.length);
+  assert.equal(nationForJurisdiction('england-other'), 'england');
+  assert.equal(nationForJurisdiction('england-london'), 'england');
+  assert.equal(nationForJurisdiction('scotland'), 'scotland');
+  assert.equal(nationForJurisdiction('wales'), 'wales');
+  assert.equal(nationForJurisdiction('northern-ireland'), 'northern-ireland');
+  assert.equal(nationForJurisdiction('unknown'), null);
+  assert.equal(allowedOfficialUrl('https://www.gov.wales/building-regulations-approved-documents'), true);
+  assert.equal(allowedOfficialUrl('https://www.gov.scot/publications/building-standards-technical-handbook-domestic-april-2026-pdf'), true);
+  assert.equal(allowedOfficialUrl('https://www.finance-ni.gov.uk/publications/technical-booklet-e'), true);
+  assert.equal(allowedOfficialUrl('https://www.gov.wales.evil.example/x'), false);
 });

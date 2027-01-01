@@ -36,6 +36,7 @@ export interface RegulationLibraryRow {
 export interface RegulationLibraryView {
   rows: RegulationLibraryRow[];
   counts: { total: number; approved: number; pending: number; archived: number };
+  nationCounts: Record<RegulationNationKey | 'unknown', number>;
   empty: boolean;
   hasInvalid: boolean;
 }
@@ -119,23 +120,29 @@ export function regulationLibraryView(rows: unknown): RegulationLibraryView {
   out.sort((a, b) => a.nationLabel.localeCompare(b.nationLabel) || a.part.localeCompare(b.part)
     || a.versionLabel.localeCompare(b.versionLabel) || a.id.localeCompare(b.id));
   const counts = { total: out.length, approved: 0, pending: 0, archived: 0 };
+  const nationCounts: Record<RegulationNationKey | 'unknown', number> = {
+    england: 0, wales: 0, scotland: 0, 'northern-ireland': 0, unknown: 0
+  };
   for (const row of out) {
+    nationCounts[row.nation] += 1;
     if (row.approvalState === 'approved') counts.approved += 1;
     else if (row.approvalState === 'pending') counts.pending += 1;
     else if (row.approvalState === 'archived') counts.archived += 1;
   }
-  return { rows: out, counts, empty: out.length === 0, hasInvalid: out.length < source.length };
+  return { rows: out, counts, nationCounts, empty: out.length === 0, hasInvalid: out.length < source.length };
 }
 
 export function filterRegulationRows(rows: RegulationLibraryRow[], filter: {
-  nation?: string | null; building?: string | null; approval?: string | null;
+  nation?: string | null; building?: string | null; use?: string | null; approval?: string | null;
 }): RegulationLibraryRow[] {
   const nation = filter.nation?.trim() ?? '';
   const building = filter.building?.trim() ?? '';
+  const use = filter.use?.trim() ?? '';
   const approval = filter.approval?.trim() ?? '';
   return rows.filter((row) => {
     if (nation && row.nation !== nation) return false;
     if (building && building !== 'all' && row.buildingScope !== building && row.buildingScope !== 'all') return false;
+    if (use && use !== 'all' && row.useScope !== use && row.useScope !== 'all') return false;
     if (approval && row.approvalState !== approval) return false;
     return true;
   });

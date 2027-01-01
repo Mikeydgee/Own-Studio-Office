@@ -14,7 +14,7 @@
 | 2 | Brief interpretations and saved space records | [x] | [x] | [x] | [x] | [x] |
 | 3 | England domestic regulation library and drawing check gate | [x] | [x] | [x] | [x] | [x] |
 | 4 | Specification pack | [x] | [x] | [x] | [x] | [x] |
-| 5 | Revision comparison, other UK nations and commercial buildings | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 5 | Revision comparison, other UK nations and commercial buildings | [x] | [x] | [x] | [ ] | [ ] |
 
 ## Shared rules
 
@@ -305,46 +305,46 @@
 **Outcome:** The studio can compare plan revisions, carry forward annotations, and use regulation packs for Wales, Scotland, Northern Ireland and commercial buildings.
 
 ### 5.1 Revision comparison
-- [ ] Compare two drawing files for the same project.
-- [ ] Produce an added, removed and changed list for rooms, dimensions, openings and drawing labels.
-- [ ] Compare two space readings when no drawing files exist.
-- [ ] Show missing revisions and identical revisions clearly.
-- [ ] Add tests for added, removed, changed and empty comparisons.
+- [x] Compare two drawing files for the same project.
+- [x] Produce an added, removed and changed list for rooms, dimensions, openings and drawing labels.
+- [x] Compare two space readings when no drawing files exist.
+- [x] Show missing revisions and identical revisions clearly.
+- [x] Add tests for added, removed, changed and empty comparisons.
 
 ### 5.2 Annotation carry-forward
-- [ ] When a new revision is checked, copy open annotations to the new drawing.
-- [ ] Match marks by nearby room label, kind and similar text.
-- [ ] Mark copied marks as carried and unmatched old marks as stale.
-- [ ] Keep the old drawing and its marks unchanged.
-- [ ] Add tests for matched, unmatched and resolved marks.
+- [x] When a new revision is checked, copy open annotations to the new drawing.
+- [x] Match marks by nearby room label, kind and similar text.
+- [x] Mark copied marks as carried and unmatched old marks as stale.
+- [x] Keep the old drawing and its marks unchanged.
+- [x] Add tests for matched, unmatched and resolved marks.
 
 ### 5.3 Other UK nations
-- [ ] Add regulation sources for Wales, Scotland and Northern Ireland. Store official devolved government links and version labels.
-- [ ] Add matching by nation. Never use an England source for another nation.
-- [ ] Expand jurisdiction labels if needed while keeping existing stored values valid.
-- [ ] Add playbooks for each nation that point to the correct handbook or approved document set.
-- [ ] Add tests that prove England sources never answer a Scottish, Welsh or Northern Irish question.
+- [x] Add regulation sources for Wales, Scotland and Northern Ireland. Store official devolved government links and version labels.
+- [x] Add matching by nation. Never use an England source for another nation.
+- [x] Expand jurisdiction labels if needed while keeping existing stored values valid.
+- [x] Add playbooks for each nation that point to the correct handbook or approved document set.
+- [x] Add tests that prove England sources never answer a Scottish, Welsh or Northern Irish question.
 
 ### 5.4 Commercial and wider building inputs
-- [ ] Add optional design input fields: building use, work type, storey count and building height.
-- [ ] Add commercial building use checks: access, escape, fire safety, ventilation and sanitation topics.
-- [ ] Keep house-only rules out of commercial checks.
-- [ ] Ask for missing building use or height when a rule needs it.
-- [ ] Update the design inputs form, validation and RPC.
-- [ ] Add tests for commercial rules, missing height and house-only exclusion.
+- [x] Add optional design input fields: building use, work type, storey count and building height.
+- [x] Add commercial building use checks: access, escape, fire safety, ventilation and sanitation topics.
+- [x] Keep house-only rules out of commercial checks.
+- [x] Ask for missing building use or height when a rule needs it.
+- [x] Update the design inputs form, validation and RPC.
+- [x] Add tests for commercial rules, missing height and house-only exclusion.
 
 ### 5.5 Revision and multi-nation screen
-- [ ] Add a revision comparison panel on `/projects/[id]/drawings`.
-- [ ] Show carried-forward and stale annotation counts.
-- [ ] Update the regulation library screen to filter by nation and building use.
-- [ ] Show the active regulation pack on the project design context page.
-- [ ] Add tests for the view models.
+- [x] Add a revision comparison panel on `/projects/[id]/drawings`.
+- [x] Show carried-forward and stale annotation counts.
+- [x] Update the regulation library screen to filter by nation and building use.
+- [x] Show the active regulation pack on the project design context page.
+- [x] Add tests for the view models.
 
 ### 5.6 Task sign-off
-- [ ] Run focused tests.
-- [ ] Run `npm run typecheck`.
-- [ ] Run `npm test`.
-- [ ] Run `npm run build`.
+- [x] Run focused tests.
+- [x] Run `npm run typecheck`.
+- [x] Run `npm test`.
+- [x] Run `npm run build`.
 - [ ] Commit and push Task 5 to `own/studio-desk-web`.
 
 ---
@@ -363,6 +363,7 @@
   - Task 2: apply `web/supabase/migrations/20270102090000_space_reviews.sql` to the production Supabase project before building or confirming brief directions.
   - Task 3: apply `web/supabase/migrations/20270103090000_regulation_library.sql` and `web/supabase/migrations/20270103091000_drawing_review.sql` to the production Supabase project before using drawings, checks, annotations or the regulation library.
   - Task 4: apply `web/supabase/migrations/20270104090000_specification.sql` to the production Supabase project before using material records or specification packs.
+  - Task 5: apply `web/supabase/migrations/20270105090000_revision_carry_inputs.sql` and `web/supabase/migrations/20270105091000_devolved_nation_sources.sql` to the production Supabase project before using revision comparison, annotation carry-forward, devolved nation sources or the new design input fields.
 
 ## Delivery log
 
@@ -373,3 +374,4 @@
 | 2027-01-01 | Task 2 complete | 1c835982 | pushed to own/studio-desk-web | 1149 tests pass; typecheck and build pass |
 | 2027-01-01 | Task 3 complete | 404f3eaf | pushed to own/studio-desk-web | 1182 tests pass; typecheck and build pass |
 | 2027-01-01 | Task 4 complete | 9d03a515 | pushed to own/studio-desk-web | 1201 tests pass; typecheck and build pass |
+| 2027-01-01 | Task 5 complete | pending | queued | 1230 tests pass; typecheck and build pass |

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requireMember } from '../../../lib/access';
 import {
   filterRegulationRows, regulationApprovalStates, regulationBuildingScopes, regulationLibraryView,
-  regulationNations
+  regulationNations, regulationUseScopes
 } from '../../../lib/regulation-library-view';
 import { Shell } from '../../shell';
 import { updateRegulationSourceAction } from './actions';
@@ -17,7 +17,7 @@ const notices: Record<string, { text: string; error?: boolean }> = {
 };
 
 export default async function RegulationLibrary({ searchParams }: {
-  searchParams: Promise<{ notice?: string; nation?: string; building?: string; approval?: string }>;
+  searchParams: Promise<{ notice?: string; nation?: string; building?: string; use?: string; approval?: string }>;
 }) {
   const { db, owner } = await requireMember();
   const query = await searchParams;
@@ -36,6 +36,7 @@ export default async function RegulationLibrary({ searchParams }: {
   const message = query.notice && Object.hasOwn(notices, query.notice) ? notices[query.notice] : null;
   const selectedNation = Object.hasOwn(regulationNations, query.nation ?? '') ? query.nation : '';
   const selectedBuilding = Object.hasOwn(regulationBuildingScopes, query.building ?? '') ? query.building : '';
+  const selectedUse = Object.hasOwn(regulationUseScopes, query.use ?? '') ? query.use : '';
   const selectedApproval = Object.hasOwn(regulationApprovalStates, query.approval ?? '') ? query.approval : '';
   return <Shell active="knowledge" owner={owner}>
     <header className="page-heading">
@@ -52,6 +53,7 @@ export default async function RegulationLibrary({ searchParams }: {
     <section className="panel integration stack" aria-labelledby="regulation-filter-title">
       <h2 id="regulation-filter-title">Sources in the library</h2>
       <p className="muted">{view.counts.total} source{view.counts.total === 1 ? '' : 's'} · {view.counts.approved} approved · {view.counts.pending} waiting for approval · {view.counts.archived} archived</p>
+      <p className="muted">Nation coverage: {Object.entries(regulationNations).map(([key, label]) => `${label} ${view.nationCounts[key as keyof typeof regulationNations]}`).join(' · ')}</p>
       <form method="get" className="form-grid">
         <label>Nation<select name="nation" defaultValue={selectedNation}>
           <option value="">All nations</option>
@@ -60,6 +62,10 @@ export default async function RegulationLibrary({ searchParams }: {
         <label>Building scope<select name="building" defaultValue={selectedBuilding}>
           <option value="">All building scopes</option>
           {Object.entries(regulationBuildingScopes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select></label>
+        <label>Building use<select name="use" defaultValue={selectedUse}>
+          <option value="">All building uses</option>
+          {Object.entries(regulationUseScopes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
         <label>Approval<select name="approval" defaultValue={selectedApproval}>
           <option value="">All approval states</option>
