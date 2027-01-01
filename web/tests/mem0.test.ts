@@ -56,6 +56,16 @@ test('recall searches the whole desk, not one agent', () => {
   assert.equal(mem0SearchRequest(settings!, 'owner-1', '   '), null);
 });
 
+test('project recall can ask for more candidates before local filtering', () => {
+  const request = mem0SearchRequest(settings!, 'owner-1', 'oak', 32);
+  assert.equal(request?.body.top_k, 32);
+  assert.equal(mem0SearchRequest(settings!, 'owner-1', 'oak', 500)?.body.top_k, 50);
+  const many = Array.from({ length: 12 }, (_, index) => ({
+    memory: `Fact ${index}`, score: 0.9, metadata: { kind: 'fact' }
+  }));
+  assert.equal(readMem0Hits(many, 10).length, 10);
+});
+
 test('recall keeps strong facts, drops questions and returns their context', () => {
   const facts = readMem0Hits({
     results: [

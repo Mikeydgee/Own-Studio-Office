@@ -105,10 +105,10 @@ const readNotes = (data: unknown): MemoryNote[] => Array.isArray(data)
   : [];
 
 /** The newest facts from every agent, and the questions that still wait. */
-export async function readMemory(db: Pick<SupabaseClient, 'from'>): Promise<MemoryState> {
+export async function readMemory(db: Pick<SupabaseClient, 'from'>, factLimit = memoryFactLimit): Promise<MemoryState> {
   const fields = 'id,body,agent,area,subject,subject_id,approval,source,source_id';
   const factsQuery = db.from('studio_agent_memory').select(fields).eq('kind', 'fact')
-    .order('created_at', { ascending: false }).limit(memoryFactLimit);
+    .order('created_at', { ascending: false }).limit(factLimit);
   const questionsQuery = db.from('studio_agent_memory').select(fields).eq('kind', 'question')
     .is('answered_at', null).order('created_at', { ascending: false }).limit(memoryQuestionLimit);
   const [facts, questions] = await Promise.all([factsQuery, questionsQuery]);

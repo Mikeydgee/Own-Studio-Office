@@ -324,9 +324,10 @@ test('the chat reads shared memory, asks for plain text and saves the reply', as
   assert.match(source, /if \(projectId\) return;[\s\S]{0,80}remember\(db, replyId, local, \{/);
   assert.match(source, /fact: parsed.fact && !isProvisionalProjectText\(parsed.fact\) \? parsed.fact : null/);
   assert.match(source, /mem0Settings\(process\.env\)/);
-  assert.match(source, /const memoryOwner = \(await deskMemoryOwnerId\(db\)\) \?\? ownerId;/);
-  assert.match(source, /recallFacts\(settings, memoryOwner, query\)/);
-  assert.match(source, /flushMemories\(db, settings, memoryOwner\)/);
+  assert.match(source, /const memoryOwner = await deskMemoryOwnerId\(db\);/);
+  assert.doesNotMatch(source, /deskMemoryOwnerId\(db\)\) \?\? ownerId/);
+  assert.match(source, /settings && memoryOwner && query \? recallFacts\(settings, memoryOwner, query\)/);
+  assert.match(source, /if \(settings && memoryOwner\) await flushMemories\(db, settings, memoryOwner\);/);
   assert.match(source, /from: agent/);
   assert.match(source, /not already in memory/);
   assert.match(source, /already in memory/);
@@ -335,7 +336,6 @@ test('the chat reads shared memory, asks for plain text and saves the reply', as
 
 test('the worker reads shared memory and saves one fact for its agent', async () => {
   const source = await readFile(new URL('../lib/worker.ts', import.meta.url), 'utf8');
-  assert.match(source, /readMemory\(systemClient\(\)\)/);
   assert.match(source, /parseAgentMemory\(output\)/);
   assert.match(source, /saveMemory\(db, agentMemory\.body/);
   assert.match(source, /agent: task\.agent/);
@@ -346,6 +346,11 @@ test('the worker reads shared memory and saves one fact for its agent', async ()
   assert.match(source, /!reviewOnly && sections && !sections\.heldForVerification/);
   assert.match(source, /subjectId: task\.project_id \?\? scope\?\.projectId \?\? null/);
   assert.match(source, /if \(settings && owner\) await flushMemories\(db, settings, owner\);/);
+  assert.match(source, /readProjectMemoryScope\(db, scope\.projectId\)/);
+  assert.match(source, /readMemory\(systemClient\(\), workEvidence \? projectMemoryReadLimit : undefined\)/);
+  assert.match(source, /projectScope \? projectMemoryFacts\(candidates, projectScope\) : \[\]/);
+  assert.match(source, /memory: memories,/);
+  assert.doesNotMatch(source, /!workEvidence \? \{ memory: memories \}/);
   assert.doesNotMatch(source, /!reviewOnly && settings && owner/);
 });
 
@@ -419,7 +424,9 @@ test('task, chat and approval paths use one shared Mem0 owner and approval hooks
     readFile(new URL('../lib/memory-sync.ts', import.meta.url), 'utf8'),
     readFile(new URL('../app/api/cron/route.ts', import.meta.url), 'utf8')
   ]);
-  assert.match(approval, /const memoryOwner = \(await deskMemoryOwnerId\(db\)\) \?\? input\.ownerId;/);
+  assert.match(approval, /const memoryOwner = await deskMemoryOwnerId\(db\);/);
+  assert.match(approval, /if \(memoryOwner\) after\(\(\) => flushMemories\(db, settings, memoryOwner\)\);/);
+  assert.doesNotMatch(approval, /deskMemoryOwnerId\(db\)\) \?\? input\.ownerId/);
   assert.match(worker, /owner = await deskMemoryOwnerId\(db\);/);
   assert.match(chatActions, /The owner approved the email draft/);
   assert.match(studioActions, /recordApproval\(\{/);

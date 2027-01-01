@@ -37,8 +37,8 @@ export async function recordApproval(input: {
     }
     const settings = mem0Settings(process.env);
     if (settings) {
-      const memoryOwner = (await deskMemoryOwnerId(db)) ?? input.ownerId;
-      after(() => flushMemories(db, settings, memoryOwner));
+      const memoryOwner = await deskMemoryOwnerId(db);
+      if (memoryOwner) after(() => flushMemories(db, settings, memoryOwner));
     }
   } catch {
     console.error('Studio Desk approval memory could not be saved');

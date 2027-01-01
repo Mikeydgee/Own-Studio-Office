@@ -11,8 +11,13 @@ const hooks = registerHooks({
 const { syncPendingMemories } = await import('../lib/memory-sync.ts');
 hooks.deregister();
 
-function ownerDb(chat: unknown, owner: unknown) {
+function ownerDb(options: {
+  stored?: string | null; chat?: string | null; owner?: string | null; insertError?: boolean; missing?: boolean;
+} = {}) {
   const queries: string[] = [];
+  const inserted: Record<string, unknown>[] = [];
+  let stored = options.stored ?? null;
+  let chat = options.chat ?? null;
   const db = {
     from: (table: string) => {
       queries.push(table);
@@ -23,25 +28,54 @@ function ownerDb(chat: unknown, owner: unknown) {
         order() { return builder; },
         limit() { return builder; },
         async maybeSingle() {
-          return { data: table === 'studio_chat_messages' ? chat : owner, error: null };
+          if (table === 'studio_memory_scope') {
+            return {
+              data: !options.missing && stored ? { owner_user_id: stored } : null,
+              error: options.missing ? { message: 'missing table' } : null
+            };
+          }
+          if (table === 'studio_chat_messages') return { data: chat ? { owner_user_id: chat } : null, error: null };
+          return { data: options.owner ? { user_id: options.owner } : null, error: null };
+        },
+        async insert(row: Record<string, unknown>) {
+          inserted.push(row);
+          if (options.missing || options.insertError) return { error: { message: 'no' } };
+          if (stored) return { error: { code: '23505', message: 'duplicate' } };
+          stored = String(row.owner_user_id);
+          return { error: null };
         }
       };
       return builder;
     }
   } as unknown as Parameters<typeof deskMemoryOwnerId>[0];
-  return { db, queries };
+  return { db, queries, inserted, setChat(next: string | null) { chat = next; } };
 }
 
-test('the desk memory owner is the latest owner chat author', async () => {
-  const { db, queries } = ownerDb({ owner_user_id: 'owner-a' }, { user_id: 'owner-b' });
+test('the desk memory owner is stored once and another owner chat cannot switch it', async () => {
+  const { db, queries, inserted, setChat } = ownerDb({ chat: 'owner-a', owner: 'owner-b' });
   assert.equal(await deskMemoryOwnerId(db), 'owner-a');
-  assert.deepEqual(queries, ['studio_chat_messages']);
+  assert.deepEqual(inserted, [{ singleton: true, owner_user_id: 'owner-a' }]);
+  setChat('owner-c');
+  const before = queries.length;
+  assert.equal(await deskMemoryOwnerId(db), 'owner-a');
+  assert.deepEqual(queries.slice(before), ['studio_memory_scope']);
+});
+
+test('a stored desk memory owner is used without reading chat or members', async () => {
+  const { db, queries } = ownerDb({ stored: 'owner-fixed', chat: 'owner-other', owner: 'owner-b' });
+  assert.equal(await deskMemoryOwnerId(db), 'owner-fixed');
+  assert.deepEqual(queries, ['studio_memory_scope']);
 });
 
 test('the desk memory owner falls back to the first enabled owner in a stable order', async () => {
-  const { db, queries } = ownerDb(null, { user_id: 'owner-b' });
+  const { db, inserted } = ownerDb({ chat: null, owner: 'owner-b' });
   assert.equal(await deskMemoryOwnerId(db), 'owner-b');
-  assert.deepEqual(queries, ['studio_chat_messages', 'studio_members']);
+  assert.deepEqual(inserted, [{ singleton: true, owner_user_id: 'owner-b' }]);
+});
+
+test('a scope that cannot be stored is not replaced by the current chat owner', async () => {
+  const { db } = ownerDb({ chat: 'owner-a', owner: 'owner-b', insertError: true });
+  assert.equal(await deskMemoryOwnerId(db), null);
 });
 
 function pendingDb(rows: Record<string, unknown>[]) {
