@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation';
 import { requireMember } from '../lib/access';
 import { startAgentWorkNow } from '../lib/agent-wake';
+import { recordApproval } from '../lib/approval-memory';
 import { modelConfigured, outboundConfigured } from '../lib/config';
 import { getEnquiry } from '../lib/enquiries';
 import { isEnquiryId, lanes, studioDate, team, type Agent, type Lane } from '../lib/studio';
@@ -126,7 +127,7 @@ export async function deleteFinishedTask(form: FormData) {
 }
 
 export async function approveEmail(form: FormData) {
-  const { db, owner } = await requireMember();
+  const { db, owner, uid } = await requireMember();
   const id = taskId(form);
   const taskPath = `/?task=${id}`;
   if (!owner || !outboundConfigured()) redirect(`${taskPath}&notice=denied#review`);
@@ -139,6 +140,16 @@ export async function approveEmail(form: FormData) {
     body: value(form, 'body'), requestedMailbox: value(form, 'mailbox')
   });
   if (outcome === 'blocked') redirect(`/?task=${id}&notice=waiting#review`);
+  if (outcome === 'queued') {
+    const { data: task } = await db.from('studio_tasks').select('title,agent').eq('id', id).maybeSingle();
+    const subject = value(form, 'subject').slice(0, 160);
+    const label = (typeof task?.title === 'string' ? task.title.trim().slice(0, 160) : '') || subject;
+    const agent = typeof task?.agent === 'string' && Object.hasOwn(team, task.agent) ? task.agent as Agent : 'michael';
+    await recordApproval({
+      ownerId: uid, agent, area: 'document', subject: label, subjectId: id,
+      body: `The owner approved the email draft "${label}" for sending.`
+    });
+  }
   const notices: Record<string, string> = {
     queued: 'approved', duplicate: 'duplicate', stale: 'approval-stale',
     blocked: 'approval-blocked', invalid: 'invalid', denied: 'denied'

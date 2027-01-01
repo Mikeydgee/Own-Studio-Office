@@ -1,6 +1,6 @@
 export type WorkerError = 'reviews' | 'client_mail' | 'owner_mail' | 'webhooks' | 'timeout' | 'storage'
   | 'site_previews' | 'weekly_brief' | 'followups' | 'enquiry_leads' | 'session_retention' | 'access_digest'
-  | 'rollout' | 'chat' | 'slack' | 'alerts';
+  | 'rollout' | 'chat' | 'slack' | 'alerts' | 'memory';
 
 /** Work stopped because the worker run reached its elapsed budget. */
 export class WorkerTimeoutError extends Error {}
@@ -33,7 +33,8 @@ export const workerErrors: Record<WorkerError, string> = {
   rollout: 'Rollout background jobs',
   chat: 'Channel replies',
   slack: 'Slack delivery',
-  alerts: 'Failure alerts'
+  alerts: 'Failure alerts',
+  memory: 'Agent memory'
 };
 
 export function workerState(latest: WorkerRun | null, lastCompleted: WorkerRun | null, time = Date.now()) {

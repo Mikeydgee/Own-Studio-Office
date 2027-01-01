@@ -169,10 +169,20 @@ export async function saveMemory(
   return { error: Boolean(error && error.code !== '23505') };
 }
 
-/** Moves pending facts into Mem0 with their writer and context. */
+export interface MemoryFlushResult {
+  sent: number;
+  failed: boolean;
+}
+
+/**
+ * Moves pending facts into Mem0 with their writer and context. Returns how
+ * many were sent and whether Mem0 refused a fact, so the worker can report it.
+ */
 export async function flushMemories(
-  db: Pick<SupabaseClient, 'from'>, settings: Mem0Settings, ownerId: string, limit = 3
-) {
+  db: Pick<SupabaseClient, 'from'>, settings: Mem0Settings, ownerId: string, limit = 3,
+  fetcher: MemoryFetcher = fetch
+): Promise<MemoryFlushResult> {
+  let sent = 0;
   for (const note of await readPendingFacts(db, limit)) {
     const added = await saveFact(settings, ownerId, note.body, note.sourceId ?? note.id, {
       agent: note.agent,
@@ -182,15 +192,19 @@ export async function flushMemories(
       approval: note.approval,
       source: note.source,
       sourceId: note.sourceId
-    });
-    if (!added.ok) {
+    }, fetcher);
+    if (!added.ok || !added.id) {
       console.error('Studio Desk Mem0 fact could not be saved');
-      break;
+      return { sent, failed: true };
     }
-    if (!added.id) break;
     const marked = await markMem0Fact(db, note.id, added.id);
-    if (marked.error) console.error('Studio Desk Mem0 fact could not be marked');
+    if (marked.error) {
+      console.error('Studio Desk Mem0 fact could not be marked');
+      return { sent, failed: true };
+    }
+    sent += 1;
   }
+  return { sent, failed: false };
 }
 
 /** One optional memory object at the end of an agent's JSON review. */

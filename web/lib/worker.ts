@@ -23,15 +23,10 @@ import { readWorkEvidence, type WorkEvidencePack } from './studio-work-evidence-
 import { loadUnscopedDraftBackground } from './studio-work-evidence.ts';
 import { usedMeasurementDependencies } from './studio-measurement-claims.ts';
 import { mem0Settings, recallFacts, type Mem0Settings } from './mem0.ts';
+import { deskMemoryOwnerId } from './memory-owner.ts';
 import {
   isProvisionalProjectText, projectEvidencePolicy, scopedProjectBrief, studioProjectContextPilot, ukProjectSources
 } from './studio-project-context.ts';
-
-async function ownerUserId(): Promise<string | null> {
-  const { data } = await systemClient().from('studio_members')
-    .select('user_id').eq('role', 'owner').eq('enabled', true).limit(1).maybeSingle();
-  return data && typeof data.user_id === 'string' ? data.user_id : null;
-}
 
 async function alertOutcomeFailure(db: ReturnType<typeof systemClient>, taskId: string) {
   try {
@@ -167,7 +162,7 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
   const scope = parseStoredWorkContext(task.context_project_id, task.context_room_id);
 
   let owner: string | null = null;
-  const settings = scope || task.project_id ? null : mem0Settings(process.env);
+  const settings = mem0Settings(process.env);
   let result: string;
   let agentMemory: ReturnType<typeof parseAgentMemory> = null;
   let sections: StudioDraft | null = null;
@@ -177,7 +172,7 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
   let handoff: HandoffRequest | null = null;
   let projectResult: { project_proposal: Proposal; project_version: number } | undefined;
   try {
-    owner = await ownerUserId();
+    owner = await deskMemoryOwnerId(db);
     if (task.project_id) {
       const { data, error: projectError } = await db.from('studio_projects').select('*').eq('id', task.project_id).single();
       if (projectError || !data) throw new Error('Project review source unavailable');
@@ -220,7 +215,8 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
         if (body) internalMessage = { taskId: task.id, body };
       }
       const suggestedMemory = parseAgentMemory(output);
-      agentMemory = !workEvidence && !reviewOnly && sections && !sections.assumptions?.length && !sections.missing.length &&
+      agentMemory = !reviewOnly && sections && !sections.heldForVerification &&
+        !sections.assumptions?.length && !sections.missing.length &&
         suggestedMemory && !isProvisionalProjectText(suggestedMemory.body) ? suggestedMemory : null;
       handoff = sections && task.agent !== 'oscar' && !reviewOnly && !scopedHold ? parseHandoff(output, task.agent, task.title) : null;
       result = sections?.summary ?? output;
@@ -410,13 +406,13 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
         agent: task.agent,
         area: agentMemory.area,
         subject: agentMemory.subject,
-        subjectId: task.project_id ?? null,
+        subjectId: task.project_id ?? scope?.projectId ?? null,
         source: 'task',
         sourceId: task.id
       });
       if (saved.error) console.error('Studio Desk agent memory could not be saved');
     }
-    if (!reviewOnly && settings && owner) await flushMemories(db, settings, owner);
+    if (settings && owner) await flushMemories(db, settings, owner);
   } catch {
     console.error('Studio Desk agent memory could not be saved');
   }

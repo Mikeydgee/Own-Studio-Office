@@ -2,7 +2,9 @@
 
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
+import { recordApproval } from '../../lib/approval-memory';
 import { featureVisible } from '../../lib/rollout/flags';
+import { team, type Agent } from '../../lib/studio';
 import {
   approvalDecisions, decide, issueApprovalConfirmation,
   type ApprovalActor, type ApprovalConfirmation, type ApprovalDecision
@@ -86,6 +88,76 @@ async function loadApprovalSource(db: Db, subjectRef: string, requestedVersion: 
     available: data ? ['proposed', 'shortlisted'].includes(String(data.status)) : false,
     version: data ? Number(data.terms_revision ?? 1) : null, alreadyQueued: false, error: false
   };
+}
+
+const agentKey = (value: unknown): Agent =>
+  typeof value === 'string' && Object.hasOwn(team, value) ? value as Agent : 'michael';
+
+async function projectTitle(db: Db, projectId: unknown): Promise<string> {
+  if (typeof projectId !== 'string' || !/^[0-9a-f-]{36}$/i.test(projectId)) return '';
+  const { data } = await db.from('studio_projects').select('title').eq('id', projectId).maybeSingle();
+  return typeof data?.title === 'string' ? data.title.trim().slice(0, 160) : '';
+}
+
+/** Saves one owner approval from the approvals inbox as shared desk memory. */
+async function recordInboxApproval(db: Db, ownerId: string, subjectRef: string) {
+  const match = /^(task|document|email_template|variation|sourcing):([0-9a-f-]{36})$/i.exec(subjectRef);
+  if (!match) return;
+  const [, kind, id] = match;
+  if (kind === 'task') {
+    const { data } = await db.from('studio_tasks').select('title,agent').eq('id', id).maybeSingle();
+    const title = typeof data?.title === 'string' ? data.title.trim().slice(0, 160) : '';
+    if (!title) return;
+    await recordApproval({
+      ownerId, agent: agentKey(data?.agent), area: 'general', subject: title, subjectId: id,
+      body: `The owner approved the task "${title}".`
+    });
+    return;
+  }
+  if (kind === 'document') {
+    const { data } = await db.from('studio_documents').select('title,learning_project_id').eq('id', id).maybeSingle();
+    if (!data || data.learning_project_id) return;
+    const title = typeof data.title === 'string' ? data.title.trim().slice(0, 160) : '';
+    if (!title) return;
+    await recordApproval({
+      ownerId, agent: 'iris', area: 'document', subject: title, subjectId: id,
+      body: `The owner approved "${title}" for general use.`
+    });
+    return;
+  }
+  if (kind === 'email_template') {
+    const { data } = await db.from('studio_email_templates').select('name').eq('id', id).maybeSingle();
+    const name = typeof data?.name === 'string' ? data.name.trim().slice(0, 160) : '';
+    if (!name) return;
+    await recordApproval({
+      ownerId, agent: 'angela', area: 'document', subject: name, subjectId: id,
+      body: `The owner approved the email template "${name}" for sending.`
+    });
+    return;
+  }
+  if (kind === 'variation') {
+    const { data } = await db.from('studio_client_variations').select('request_text,project_id').eq('id', id).maybeSingle();
+    const project = await projectTitle(db, data?.project_id);
+    if (!project) return;
+    const label = typeof data?.request_text === 'string' ? data.request_text.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+    await recordApproval({
+      ownerId, agent: 'meredith', area: 'customer', subject: project,
+      subjectId: typeof data?.project_id === 'string' ? data.project_id : null,
+      body: `The owner accepted the client variation${label ? ` "${label}"` : ''} for "${project}".`
+    });
+    return;
+  }
+  if (kind === 'sourcing') {
+    const { data } = await db.from('studio_sourcing_items').select('title,project_id').eq('id', id).maybeSingle();
+    const project = await projectTitle(db, data?.project_id);
+    const title = typeof data?.title === 'string' ? data.title.trim().slice(0, 100) : '';
+    if (!project || !title) return;
+    await recordApproval({
+      ownerId, agent: 'oscar', area: 'customer', subject: project,
+      subjectId: typeof data?.project_id === 'string' ? data.project_id : null,
+      body: `The owner approved the sourcing item "${title}" for "${project}".`
+    });
+  }
 }
 
 export async function issueApproval(form: FormData) {
@@ -192,6 +264,7 @@ export async function decideApproval(form: FormData) {
     if (recordError && recordError.code !== '23505') redirect('/approvals?notice=failed');
     if (result.status === 'accepted') {
       await db.from('studio_approval_confirmation').update({ used_at: now }).eq('id', confirmationId).is('used_at', null);
+      if (decision === 'approve') await recordInboxApproval(db, uid, subject);
     }
     if (decision === 'snooze' && result.wakeAt) {
       await db.from('studio_approval_preference').upsert({

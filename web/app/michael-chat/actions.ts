@@ -237,7 +237,7 @@ type ChatDb = Awaited<ReturnType<typeof requireMember>>['db'];
 /** Approves the draft named by a card. The draft text and the checks come from the live task. */
 async function approveChatTaskDraft(db: ChatDb, ownerId: string, taskId: string): Promise<{ state: 'approved' | 'done'; resolution: string } | { error: string }> {
   const { data: task, error } = await db.from('studio_tasks')
-    .select('id,title,status,draft_sections,source_email,inbound_message_id,approval_revision,context_criteria_needs_redraft,project_id')
+    .select('id,title,agent,status,draft_sections,source_email,inbound_message_id,approval_revision,context_criteria_needs_redraft,project_id')
     .eq('id', taskId).maybeSingle();
   if (error || !task) return { error: 'That task could not be found.' };
   if (task.status !== 'review') {
@@ -261,6 +261,12 @@ async function approveChatTaskDraft(db: ChatDb, ownerId: string, taskId: string)
       taskId: String(task.id), revision: String(task.approval_revision ?? ''), recipient, subject, body: info.draft
     });
     if (outcome === 'queued') {
+      const label = (title || subject).slice(0, 160);
+      const agent = typeof task.agent === 'string' && Object.hasOwn(team, task.agent) ? task.agent as Agent : 'michael';
+      await recordApproval({
+        ownerId, agent, area: 'document', subject: label, subjectId: String(task.id),
+        body: `The owner approved the email draft "${label}" for sending.`
+      });
       after(async () => {
         try { await sendApprovedMail(); } catch (sendError) {
           console.error('Studio Desk chat-approved email send failed', sendError);

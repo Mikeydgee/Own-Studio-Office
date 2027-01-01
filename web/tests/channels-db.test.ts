@@ -111,7 +111,8 @@ async function install() {
     grant all on public.studio_members, public.studio_tasks, public.studio_handoffs, public.studio_events, public.studio_runs to service_role;
   `);
   for (const name of [
-    '20261231090000_studio_channels.sql', '20270101090000_slack_dm_group_replies.sql', '20270101100000_slack_followups.sql'
+    '20261231090000_studio_channels.sql', '20270101090000_slack_dm_group_replies.sql', '20270101100000_slack_followups.sql',
+    '20270101110000_memory_sync.sql'
   ]) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${name}`, import.meta.url), 'utf8'));
   }
@@ -390,7 +391,7 @@ test('linked Slack channels queue outbound messages, retry failures and keep fil
     assert.equal((await db.query('select id from studio_files where id=$1', [oscarFile])).rows.length, 1);
 
     await assume(db, 'service_role');
-    await db.query("insert into studio_runs(last_error) values (array['chat','slack']::text[])");
+    await db.query("insert into studio_runs(last_error) values (array['chat','slack','alerts','memory']::text[])");
     await assert.rejects(db.query("insert into studio_runs(last_error) values (array['unknown']::text[])"), /check constraint/i);
     await db.exec('reset role');
     const bucket = (await db.query<{ file_size_limit: string; allowed_mime_types: string[] }>(
