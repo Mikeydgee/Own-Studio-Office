@@ -41,10 +41,33 @@ export interface BookingInput {
   slot: string;
   notes: string;
 }
+export interface BookingValues {
+  name?: string; email?: string; phone?: string; kind?: string; slot?: string; notes?: string; consent?: string;
+}
+
 export interface BookingState {
   ok?: boolean;
   message?: string;
   when?: string;
+  values?: BookingValues;
+}
+
+/**
+ * Keep the visitor's typed values on every error so the form can echo them
+ * back instead of clearing the fields after a failed submit. Trims and caps
+ * each field to the same limits the validator and the database use.
+ */
+export function bookingValuesFromForm(read: (name: string) => unknown): BookingValues {
+  const text = (key: string) => String(read(key) ?? '').trim();
+  return {
+    name: text('name').slice(0, 120),
+    email: text('email').slice(0, 254),
+    phone: text('phone').slice(0, 40),
+    kind: text('kind'),
+    slot: text('slot'),
+    notes: text('notes').slice(0, 2000),
+    consent: read('consent') === 'yes' ? 'yes' : ''
+  };
 }
 
 export interface ClientBooking {
@@ -706,4 +729,16 @@ export function bookingExportOffer(input: {
   return links
     ? { available: true, reason: null, links }
     : { available: false, reason: 'The booking time is invalid. The calendar export is not available.', links: null };
+}
+
+/** Settle a slow dependency within a deadline. The timer never holds Node open. */
+export function raceTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out after ${ms} ms`)), ms);
+    timer.unref?.();
+  });
+  return Promise.race([work, deadline]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }

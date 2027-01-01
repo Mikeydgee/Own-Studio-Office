@@ -1,20 +1,21 @@
-import Link from 'next/link';
 import { requireMember } from '../../lib/access';
 import {
-  BOOKING_KINDS, bookingCalendarSync, bookingExportOffer, calendarRepairAllNotice, calendarRepairNotice,
-  formatBookingDate, isBookingKind, rescheduleDecisionNotice
+  calendarRepairAllNotice, calendarRepairNotice, formatBookingDate, rescheduleDecisionNotice
 } from '../../lib/booking';
-import { bookingDiaryHref, bookingDiaryViews, readBookingDiary, type BookingDiaryRow, type BookingDiaryView } from '../../lib/booking-diary';
-import { systemClient } from '../../lib/supabase';
-import { bookingMailEvidence } from '../../lib/commercial';
-import { featureVisible } from '../../lib/rollout/flags';
-import { formatClosureDay } from '../../lib/booking-closures';
-import { Shell } from '../shell';
-import { ConfirmSubmit } from '../confirm-submit';
+import { outboundConfigured } from '../../lib/config';
 import {
-  approveBrief, captureConsultation, decideReschedule, removeBookingClosure, repairAllBookingCalendarSync,
-  repairBookingCalendarSync, retryBookingEmail, setBookingClosure, updateBooking
-} from './actions';
+  bookingCancellationPreview, bookingConfirmationPreview, bookingReschedulePreview,
+  buildBookingDiary, parseBookingMailEvent, parseBookingRescheduleTask,
+  type BookingDiaryRow, type BookingMailRecord, type BookingPreviews
+} from '../../lib/booking-diary';
+import { bookingPreviewManageUrl, requestOrigin } from '../../lib/booking-server';
+import { formatClosureDay } from '../../lib/booking-closures';
+import { featureVisible } from '../../lib/rollout/flags';
+import { systemClient } from '../../lib/supabase';
+import { SectionTabs } from '../daybook/SectionTabs';
+import { Shell } from '../shell';
+import { approveBrief, captureConsultation, removeBookingClosure, setBookingClosure } from './actions';
+import { BookingsView, type BookingDialogPanel } from './view';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,29 +62,6 @@ const notices: Record<string, string> = {
   'feature-off': 'That feature is not enabled for this session.'
 };
 
-interface MailReceipt {
-  booking_id: string;
-  outbox_id: string;
-  mail_kind: string;
-  status: string;
-  provider_accepted: boolean;
-  sent_at: string | null;
-  delivery_status: string | null;
-  delivery_event_at: string | null;
-  approved_at: string;
-}
-
-const mailKinds: Record<string, string> = {
-  confirmed: 'Confirmation', cancelled: 'Cancellation',
-  reschedule_accepted: 'Accepted reschedule', reschedule_declined: 'Declined reschedule'
-};
-
-const mailEvidenceLabels = {
-  not_queued: 'No email queued', queued: 'Queued or sending', attention: 'Needs attention',
-  accepted: 'Provider accepted, delivery unverified', delivered: 'Provider reported delivery',
-  delayed: 'Provider reported a delay', bounced: 'Provider reported a bounce', complained: 'Provider reported a complaint'
-};
-
 const alertNotices = new Set([
   'confirmed-no-calendar', 'cancelled-calendar', 'calendar-setup', 'calendar-failed',
   'reschedule-stale', 'reschedule-conflict', 'reschedule-invalid-slot', 'reschedule-expired',
@@ -91,6 +69,7 @@ const alertNotices = new Set([
   'calendar-sync-stale', 'calendar-sync-failed', 'calendar-sync-record-failed',
   'booking-email-setup', 'booking-email-failed', 'booking-email-pending',
   'closure-invalid', 'closure-failed',
+  'consultation-failed', 'brief-failed', 'feature-off',
   'denied', 'invalid', 'missing', 'failed'
 ]);
 
@@ -104,7 +83,7 @@ function outcomeNotice(notice?: string, calendar?: string, email?: string) {
         ? 'The calendar event is saved.'
         : 'The calendar event was not created. Check the Google Calendar connection.'} ${emailOk
         ? 'The confirmation email is queued.'
-        : 'The confirmation email was not queued. Check the email setup, then use Retry confirmation email on this booking.'}`,
+        : 'The confirmation email was not queued. Check the email setup.'}`,
       tone: calendarOk && emailOk ? 'status' as const : 'alert' as const
     };
   }
@@ -120,7 +99,7 @@ function outcomeNotice(notice?: string, calendar?: string, email?: string) {
           ? 'The calendar event was removed.'
           : 'The calendar event could not be removed. Remove it in Google Calendar.'} ${emailOk
         ? 'The cancellation email is queued.'
-        : 'The cancellation email was not queued. Check the email setup, then use Retry cancellation email on this booking.'}`,
+        : 'The cancellation email was not queued. Check the email setup.'}`,
       tone: (calendarNone || calendarOk) && emailOk ? 'status' as const : 'alert' as const
     };
   }
@@ -135,92 +114,166 @@ function outcomeNotice(notice?: string, calendar?: string, email?: string) {
   return null;
 }
 
-const statusTone = (status: BookingDiaryRow['status']) =>
-  status === 'confirmed' ? 'done' : status === 'cancelled' ? 'failed' : 'attention';
+type BookingDbRow = BookingDiaryRow;
+
+interface OutboxRow {
+  task_id: string;
+  status: string;
+  failure_reason: string | null;
+  delivery_status: string | null;
+  delivery_event_at: string | null;
+  sent_at: string | null;
+}
+
+interface TaskRow {
+  id: string;
+  source_event: string;
+  status: string;
+}
+
+interface MailReceipt {
+  booking_id: string;
+  outbox_id: string;
+  mail_kind: string;
+  status: string;
+  provider_accepted: boolean;
+  sent_at: string | null;
+  delivery_status: string | null;
+  delivery_event_at: string | null;
+  approved_at: string;
+}
 
 function countParam(value?: string) {
   const number = Number(value);
   return Number.isFinite(number) && number >= 0 ? Math.trunc(number) : 0;
 }
 
+const bookingColumns = 'id,name,email,phone,kind,starts_at,notes,status,calendar_event_id,task_id,requested_starts_at,reschedule_status,reschedule_request_id,cancelled_via,calendar_cleanup_status,calendar_move_status,calendar_sync_reason,calendar_sync_at,calendar_move_at,calendar_sync_attempt_at' as const;
+
+const dialogPanels: readonly BookingDialogPanel[] = ['details', 'confirm', 'cancel', 'accept', 'decline', 'repair'];
+
 export default async function BookingsPage({ searchParams }: {
   searchParams: Promise<{
     notice?: string; calendar?: string; email?: string; result?: string;
-    synced?: string; not_connected?: string; failed?: string; view?: string; page?: string;
+    synced?: string; not_connected?: string; failed?: string;
+    booking?: string; panel?: string;
   }>;
 }) {
   const member = await requireMember();
-  const { db, owner, uid, aal } = member;
+  const { db: memberDb, owner, uid, aal } = member;
   const actor = { uid, role: owner ? 'owner' as const : 'staff' as const, owner, enabled: true, aal: aal ?? null };
   const f11 = featureVisible('F11', actor);
-  const { notice, calendar, email, result, synced, not_connected: notConnected, failed, view, page } = await searchParams;
+  const params = await searchParams;
+  const {
+    notice, calendar, email, result, synced, not_connected: notConnected, failed, booking, panel
+  } = params;
   const outcome = outcomeNotice(notice, calendar, email)
     ?? (notice === 'calendar-repaired' ? calendarRepairNotice(result) : null)
     ?? (notice === 'calendar-synced-all'
       ? calendarRepairAllNotice({ synced: countParam(synced), not_connected: countParam(notConnected), failed: countParam(failed) })
       : null)
     ?? (notice === 'calendar-sync-none' ? { text: 'No calendar repairs were available to run.', tone: 'status' as const } : null);
-  const diary = await readBookingDiary(systemClient(), { view, page });
-  const { rows, error, requestCount, repairCount } = diary;
-  const closuresResult = await systemClient().from('studio_booking_closures')
-    .select('closed_on,note').order('closed_on', { ascending: true }).limit(200);
-  const closures = (closuresResult.data ?? []) as { closed_on: string; note: string | null }[];
-  const [consultationsResult, briefsResult] = await Promise.all([
-    db.from('studio_consultation').select('*').order('created_at', { ascending: false }).limit(20),
-    db.from('studio_brief_revision').select('*').order('created_at', { ascending: false }).limit(20)
+  const noticeView = outcome ?? (notice && Object.hasOwn(notices, notice)
+    ? { text: notices[notice], tone: alertNotices.has(notice) ? 'alert' as const : 'status' as const }
+    : null);
+
+  const db = systemClient();
+  const [bookingsResult, tasksResult, consultationsResult, briefsResult, closuresResult] = await Promise.all([
+    db.from('studio_bookings').select(bookingColumns).order('starts_at', { ascending: true }).limit(100),
+    db.from('studio_tasks').select('id,source_event,status').like('source_event', 'booking-%')
+      .order('created_at', { ascending: false }).limit(500),
+    memberDb.from('studio_consultation').select('*').order('created_at', { ascending: false }).limit(20),
+    memberDb.from('studio_brief_revision').select('*').order('created_at', { ascending: false }).limit(20),
+    db.from('studio_booking_closures').select('closed_on,note').order('closed_on', { ascending: true }).limit(200)
   ]);
+  const unavailable = Boolean(bookingsResult.error);
+  const rows = (bookingsResult.data ?? []) as unknown as BookingDbRow[];
+  const tasks = (tasksResult.data ?? []) as TaskRow[];
   const consultations = (consultationsResult.data ?? []) as Record<string, unknown>[];
   const briefs = (briefsResult.data ?? []) as Record<string, unknown>[];
+  const closures = (closuresResult.data ?? []) as { closed_on: string; note: string | null }[];
   const receiptResult = owner && rows.length ? await db.rpc('studio_booking_mail_receipts', {
     p_bookings: rows.map((row) => row.id)
   }) : null;
-  const receiptsByBooking = new Map<string, MailReceipt[]>();
-  for (const receipt of (receiptResult?.data ?? []) as MailReceipt[]) {
-    const receipts = receiptsByBooking.get(receipt.booking_id) ?? [];
-    receipts.push(receipt);
-    receiptsByBooking.set(receipt.booking_id, receipts);
+  const receiptsUnavailable = Boolean(receiptResult?.error);
+  const receipts = (receiptResult?.data ?? []) as MailReceipt[];
+
+  let mailUnavailable = Boolean(tasksResult.error);
+  let mail: BookingMailRecord[] = [];
+  if (!tasksResult.error && tasks.length) {
+    const { data: outbox, error: outboxError } = await db.from('studio_outbox')
+      .select('task_id,status,failure_reason,delivery_status,delivery_event_at,sent_at')
+      .in('task_id', tasks.map((task) => task.id));
+    if (outboxError) {
+      mailUnavailable = true;
+    } else {
+      const outboxByTask = new Map(((outbox ?? []) as OutboxRow[]).map((row) => [row.task_id, row]));
+      mail = tasks.flatMap((task) => {
+        if (!parseBookingMailEvent(task.source_event)) return [];
+        const box = outboxByTask.get(task.id);
+        return [{
+          source_event: task.source_event, task_id: task.id,
+          outbox_status: box?.status ?? null, failure_reason: box?.failure_reason ?? null,
+          delivery_status: box?.delivery_status ?? null, delivery_event_at: box?.delivery_event_at ?? null,
+          sent_at: box?.sent_at ?? null
+        }];
+      });
+    }
   }
-  const emptyText = {
-    requests: 'No bookings or reschedules are awaiting a decision.',
-    upcoming: 'There are no upcoming confirmed bookings.',
-    history: 'There are no past or cancelled bookings.',
-    sync: 'No bookings are recorded as needing calendar repair.'
-  }[diary.view];
+
+  const rescheduleTasks: Record<string, string> = {};
+  for (const task of tasks) {
+    const bookingId = parseBookingRescheduleTask(task.source_event);
+    if (bookingId && task.status === 'review') rescheduleTasks[bookingId] = task.id;
+  }
+
+  const emailReady = outboundConfigured();
+  const now = Date.now();
+  const diary = buildBookingDiary(rows, mail, { now, emailReady, mailUnavailable, rescheduleTasks, owner });
+
+  // Exact email previews are prepared for the owner only. A fresh manage token
+  // is generated for the preview without touching the database; the approved
+  // action stores its hash and queues the exact link that was previewed.
+  const previews: Record<string, BookingPreviews> = {};
+  if (owner) {
+    const origin = await requestOrigin();
+    for (const row of rows) {
+      const rescheduleRequested = row.status !== 'cancelled' && row.reschedule_status === 'requested'
+        && Boolean(row.requested_starts_at);
+      const previewLink = (row.status === 'pending' || rescheduleRequested) && origin
+        ? bookingPreviewManageUrl(origin)
+        : null;
+      const manageUrl = previewLink?.url ?? null;
+      const preview: BookingPreviews = {};
+      if (previewLink) preview.manage_token = previewLink.token;
+      if (row.status !== 'cancelled') preview.cancel = bookingCancellationPreview(row);
+      if (row.status === 'pending') preview.confirm = bookingConfirmationPreview(row, manageUrl);
+      if (rescheduleRequested && row.requested_starts_at) {
+        preview.accept = bookingReschedulePreview(row, 'accepted', row.requested_starts_at, manageUrl);
+        preview.decline = bookingReschedulePreview(row, 'declined', row.requested_starts_at, manageUrl);
+      }
+      previews[row.id] = preview;
+    }
+  }
+
+  const openBooking = booking && rows.some((row) => row.id === booking) ? booking : null;
+  const requestedPanel = panel && (dialogPanels as readonly string[]).includes(panel)
+    ? panel as BookingDialogPanel : null;
+  const openPanel: BookingDialogPanel | null = openBooking
+    ? (requestedPanel === 'confirm' || requestedPanel === 'cancel' || requestedPanel === 'accept'
+      || requestedPanel === 'decline' || requestedPanel === 'repair' ? requestedPanel : 'details')
+    : panel === 'sync-all' && diary.syncPanel.needsSync > 0 ? 'sync-all' : null;
 
   return <Shell active="bookings" owner={owner}>
-    <header className="page-heading">
-      <div>
-        <p className="eyebrow">Studio diary</p>
-        <h1>Bookings<span className="period">.</span></h1>
-        <p>Consultation and site-visit requests from the public booking page.</p>
-      </div>
-      <Link className="button secondary" href="/book">Open booking page</Link>
-    </header>
-
-    {outcome && <p className="notice" role={outcome.tone}>{outcome.text}</p>}
-    {!outcome && notice && notices[notice] && <p className="notice" role={alertNotices.has(notice) ? 'alert' : 'status'}>
-      {notices[notice]}
-    </p>}
-    {error && <p className="notice" role="alert">Bookings could not be loaded. Refresh to try again.</p>}
-
-    <section className="panel calendar-sync-panel">
-      <div className="panel-heading">
-        <div>
-          <p className="eyebrow">Calendar sync</p>
-          <h2>{repairCount === null ? 'Calendar status unavailable' : repairCount > 0
-            ? `${repairCount} booking${repairCount === 1 ? '' : 's'} need${repairCount === 1 ? 's' : ''} calendar repair`
-            : 'No recorded calendar repairs needed'}</h2>
-        </div>
-        {owner && repairCount !== null && repairCount > 0 && <form action={repairAllBookingCalendarSync}>
-          <button className="button">Sync next batch</button>
-        </form>}
-      </div>
-      <p className="calendar-sync-summary">
-        {repairCount === null ? 'The Desk could not check its saved sync status. Refresh to try again. '
-          : 'Status is based on the last saved result, not a live Google Calendar check. '}
-        A repair never sends a client email.
-      </p>
-    </section>
+    <SectionTabs section="clients" active="bookings" owner={owner} />
+    <div id="booking-diary">
+      <BookingsView
+        groups={diary.groups} counts={diary.counts} syncPanel={diary.syncPanel} total={rows.length}
+        mail={mail} previews={previews} owner={owner} emailReady={emailReady}
+        receipts={receipts} receiptsUnavailable={receiptsUnavailable}
+        unavailable={unavailable} mailUnavailable={mailUnavailable} notice={noticeView}
+        openBooking={openBooking} openPanel={openPanel} />
+    </div>
 
     <section className="panel" id="booking-closures" aria-labelledby="booking-closures-title">
       <div className="panel-heading">
@@ -288,137 +341,6 @@ export default async function BookingsPage({ searchParams }: {
           </form>
         </details>
       </>}
-    </section>
-
-    <section className="panel" id="booking-diary">
-      <div className="panel-heading">
-        <div><p className="eyebrow">Diary</p><h2>{bookingDiaryViews[diary.view]}</h2></div>
-        {diary.total !== null && <span className="status">{diary.total} {diary.total === 1 ? 'booking' : 'bookings'}</span>}
-      </div>
-      <nav className="project-buttons" aria-label="Booking diary views">
-        {(Object.entries(bookingDiaryViews) as [BookingDiaryView, string][]).map(([value, label]) => (
-          <Link key={value} prefetch={false} href={bookingDiaryHref(value)} aria-current={diary.view === value ? 'page' : undefined}
-            className={diary.view === value ? 'button' : 'button secondary'}>
-            {label}{value === 'requests' && requestCount !== null ? ` (${requestCount})` : ''}
-          </Link>
-        ))}
-      </nav>
-      {!error && (rows.length ? <div className="project-card-body">
-        <ul className="project-activity">
-          {rows.map((row) => {
-            const sync = bookingCalendarSync(row);
-            const kindLabel = isBookingKind(row.kind) ? BOOKING_KINDS[row.kind] : 'Visit';
-            const mailKind = row.status === 'confirmed' ? 'confirmed' : row.status === 'cancelled' ? 'cancelled' : null;
-            const hasMail = mailKind
-              ? (receiptsByBooking.get(row.id) ?? []).some((receipt) => receipt.mail_kind === mailKind)
-              : true;
-            const calendarExport = bookingExportOffer({
-              id: row.id, status: row.status, starts_at: row.starts_at, kind: row.kind
-            });
-            return <li key={row.id}>
-            <time dateTime={row.starts_at}>{formatBookingDate(row.starts_at)}</time>
-            <p><strong>{row.name}</strong> · {kindLabel}
-              {' '}<span className="status" data-status={statusTone(row.status)}>{row.status === 'pending' ? 'To confirm' : row.status === 'confirmed' ? 'Confirmed' : 'Cancelled'}</span></p>
-            <p className="muted">{row.email}{row.phone ? ` · ${row.phone}` : ''}</p>
-            {row.notes && <p className="prose">{row.notes}</p>}
-            {owner && (receiptResult?.error ? <p role="status">Email receipt could not be checked.</p>
-              : <details><summary>Booking email receipts</summary>
-                {(receiptsByBooking.get(row.id) ?? []).length === 0
-                  ? <p>No booking email found for this entry.</p>
-                  : <ul>{(receiptsByBooking.get(row.id) ?? []).map((receipt) => {
-                    const evidence = bookingMailEvidence({ ...receipt, provider_id: receipt.provider_accepted ? 'recorded' : null });
-                    const at = evidence === 'accepted' ? receipt.sent_at : receipt.delivery_event_at;
-                    return <li key={receipt.outbox_id}>
-                      {mailKinds[receipt.mail_kind] ?? 'Booking email'} · {mailEvidenceLabels[evidence]}
-                      {at && <> · <time dateTime={at}>{formatBookingDate(at)}</time></>}
-                    </li>;
-                  })}</ul>}
-              </details>)}
-            {row.reschedule_status === 'requested' && row.requested_starts_at && <p className="notice" role="status">
-              Reschedule requested: {formatBookingDate(row.requested_starts_at)}. The client is waiting for the studio.
-            </p>}
-            {row.reschedule_status === 'accepted' && <p className="notice" role="status">
-              Reschedule accepted. The booking is at {formatBookingDate(row.starts_at)}.
-            </p>}
-            {row.reschedule_status === 'declined' && <p className="notice" role="alert">
-              Reschedule declined. The booking stays at {formatBookingDate(row.starts_at)}.
-            </p>}
-            <div className="booking-calendar-sync" data-state={sync.state}>
-              <span className="status" data-status={sync.state === 'healthy' ? 'done' : sync.state === 'not_needed' ? 'attention' : 'failed'}>
-                {sync.label}
-              </span>
-              <span className="calendar-sync-detail">{sync.detail}</span>
-              {sync.at && <span className="calendar-sync-at">Last attempt {formatBookingDate(sync.at)}</span>}
-            </div>
-            {calendarExport.available && calendarExport.links
-              ? <div className="booking-calendar-export">
-                <p className="eyebrow">Add to calendar</p>
-                <div className="booking-export-links">
-                  <a className="text-link" href={calendarExport.links.ics_path} download={calendarExport.links.ics_filename}>Download .ics</a>
-                  <a className="text-link" href={calendarExport.links.google_url} target="_blank" rel="noreferrer">Google Calendar</a>
-                  <a className="text-link" href={calendarExport.links.outlook_url} target="_blank" rel="noreferrer">Outlook</a>
-                </div>
-              </div>
-              : <p className="booking-export-unavailable">{calendarExport.reason}</p>}
-            {(row.cancelled_via === 'client' || row.task_id) && <p className="muted">
-              {row.cancelled_via === 'client' && 'Cancelled by the client'}
-              {row.cancelled_via === 'client' && row.task_id && ' · '}
-              {row.task_id && <Link className="text-link" href={`/?task=${row.task_id}#review`}>Open the studio task</Link>}
-            </p>}
-            {owner && <div className="project-buttons">
-              {sync.action && <form action={repairBookingCalendarSync}>
-                <input type="hidden" name="booking" value={row.id} />
-                <button className="button secondary">
-                  {sync.action === 'create' ? 'Create calendar event' : sync.action === 'remove' ? 'Remove calendar event' : 'Repair calendar event'}
-                </button>
-              </form>}
-              {row.status !== 'cancelled' && <>
-                {row.reschedule_status === 'requested' && row.requested_starts_at && <>
-                  <form action={decideReschedule}>
-                    <input type="hidden" name="booking" value={row.id} />
-                    <input type="hidden" name="decision" value="accept" />
-                    <input type="hidden" name="requested" value={row.requested_starts_at} />
-                    <button className="button secondary">Accept new time</button>
-                  </form>
-                  <form action={decideReschedule}>
-                    <input type="hidden" name="booking" value={row.id} />
-                    <input type="hidden" name="decision" value="decline" />
-                    <input type="hidden" name="requested" value={row.requested_starts_at} />
-                    <button className="button secondary">Decline</button>
-                  </form>
-                </>}
-                {row.status === 'pending' && <form action={updateBooking}>
-                  <input type="hidden" name="booking" value={row.id} />
-                  <button className="button secondary" name="operation" value="confirm">Confirm</button>
-                </form>}
-                <form action={updateBooking}>
-                  <input type="hidden" name="booking" value={row.id} />
-                  <ConfirmSubmit
-                    label="Cancel"
-                    question={`Cancel ${row.name}'s ${kindLabel.toLowerCase()} on ${formatBookingDate(row.starts_at)}? The client will be told.`}
-                    confirmLabel="Yes, cancel booking"
-                    keepLabel="Keep booking"
-                    submitName="operation"
-                    submitValue="cancel"
-                  />
-                </form>
-              </>}
-              {mailKind && !hasMail && receiptResult && !receiptResult.error && <form action={retryBookingEmail}>
-                <input type="hidden" name="booking" value={row.id} />
-                <button className="button secondary">
-                  {row.status === 'confirmed' ? 'Retry confirmation email' : 'Retry cancellation email'}
-                </button>
-              </form>}
-            </div>}
-          </li>;
-          })}
-        </ul>
-      </div> : <p className="empty">{diary.page > 1 ? 'There are no bookings on this page.' : emptyText}</p>)}
-      {(diary.page > 1 || diary.hasNext) && <nav className="project-buttons" aria-label="Booking pages">
-        {diary.page > 1 && <Link prefetch={false} className="button secondary" href={bookingDiaryHref(diary.view, diary.page - 1)}>Previous page</Link>}
-        <span className="muted">Page {diary.page}</span>
-        {diary.hasNext && <Link prefetch={false} className="button secondary" href={bookingDiaryHref(diary.view, diary.page + 1)}>Next page</Link>}
-      </nav>}
     </section>
   </Shell>;
 }

@@ -37,7 +37,7 @@ export default async function SavedClientPage({ params }: { params: Promise<{ id
       <div>
         <Link href="/customers" className="text-link customer-back"><ArrowLeft size={14} aria-hidden /> Back to Clients</Link>
         <p className="eyebrow">Studio-only client record</p>
-        <h1 style={{ overflowWrap: 'anywhere' }}>{client.data.display_name}<span className="period">.</span></h1>
+        <h1 style={{ overflowWrap: 'anywhere' }}>{client.data.display_name}<span className="period" aria-hidden="true" /></h1>
         {client.data.company && <p>{client.data.company}</p>}
       </div>
     </header>

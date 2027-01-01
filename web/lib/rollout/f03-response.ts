@@ -208,7 +208,7 @@ export function upsertResponse(
 
   const events: ResponseEvent[] = [];
   const hasUpdate = Boolean(context.deliveryFailed || context.acknowledged || context.firstResponse || context.call
-    || context.excludedReason || context.snoozeUntil);
+    || context.excludedReason || context.snoozeUntil || context.reevaluate);
   const duplicate = Boolean(existing);
   if (existing && !hasUpdate && !reevaluate) {
     // A different receipt for the same enquiry is a duplicate intake. Preserve

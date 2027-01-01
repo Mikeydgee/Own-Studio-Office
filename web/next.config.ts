@@ -22,30 +22,29 @@ const config: NextConfig = {
   outputFileTracingIncludes: {
     '/templates/fill/*': ['brand/emails/templates/*.txt', 'brand/documents/PDF/*.pdf', 'brand/documents/Desk/R.ttf'],
     '/client/projects/*/handover/*': ['brand/documents/Desk/R.ttf', 'brand/documents/PDF/21-project_handover.pdf'],
-    '/templates/library': ['brand/documents/Desk/R.ttf', 'brand/documents/PDF/*.pdf', 'brand/emails/templates/*.html', 'brand/emails/examples/*.json']
+    '/templates/library': ['brand/documents/Desk/R.ttf', 'brand/documents/PDF/*.pdf', 'brand/emails/templates/*.html', 'brand/emails/examples/*.json', 'brand/emails/assets/*.png']
   },
   async headers() {
-    const securityHeaders = [
-      { key: 'X-Content-Type-Options', value: 'nosniff' },
-      { key: 'X-Frame-Options', value: 'DENY' },
-      { key: 'Referrer-Policy', value: 'no-referrer' },
-      { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), publickey-credentials-get=(self), publickey-credentials-create=(self)' },
-      { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
-      { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
-      { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' }
-    ];
-    return [
-      {
-        // GR-01: every route is noindex except the two public pages and the
-        // crawl files. /booking is private and must still match this rule.
-        source: '/((?!book(?:/|$)|answers(?:/|$)|robots\\.txt$|sitemap\\.xml$).*)',
-        headers: [...securityHeaders, { key: 'X-Robots-Tag', value: 'noindex, nofollow' }]
-      },
-      {
-        source: '/(book|answers|robots\\.txt|sitemap\\.xml)',
-        headers: securityHeaders
-      }
-    ];
+    return [{
+      source: '/:path*',
+      headers: [
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'X-Frame-Options', value: 'DENY' },
+        { key: 'Referrer-Policy', value: 'no-referrer' },
+        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), publickey-credentials-get=(self), publickey-credentials-create=(self)' },
+        { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
+        { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+        { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' }
+      ]
+    }, {
+      // Private workspace, account and capability routes stay out of search
+      // indexes. Public /book, /answers and /privacy set indexable metadata
+      // themselves and are listed in robots.txt and sitemap.xml.
+      source: '/((?!book$|answers$|privacy$|robots\\.txt$|sitemap\\.xml$).*)',
+      headers: [
+        { key: 'X-Robots-Tag', value: 'noindex, nofollow' }
+      ]
+    }];
   }
 };
 

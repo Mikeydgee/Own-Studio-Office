@@ -168,7 +168,7 @@ test('SEC-09, J-15 and J-03: portal payment, soft revoke, audit, notices and ret
       project: { payment_status: string; payment_summary: { total_pence: number; settled_pence: number; outstanding_pence: number } | null }
     } }>('select * from studio_client_portal($1)', [hash])).rows[0]?.portal;
     let current = await portal();
-    assert.equal(current?.project.payment_status, 'deposit_due');
+    assert.equal(current?.project.payment_status, 'payment_due');
     assert.deepEqual(current?.project.payment_summary, {
       source: 'ledger', total_pence: 120000, settled_pence: 0, outstanding_pence: 120000
     });
@@ -185,7 +185,7 @@ test('SEC-09, J-15 and J-03: portal payment, soft revoke, audit, notices and ret
     // A manual paid status does not override an unpaid ledger.
     await db.query("update studio_income set paid_pence=0, status='due', paid_on=null where id=$1", [income]);
     await db.query("update studio_projects set payment_status='paid_in_full' where id=$1", [project]);
-    assert.equal((await portal())?.project.payment_status, 'deposit_due');
+    assert.equal((await portal())?.project.payment_status, 'payment_due');
     await db.query("update studio_projects set payment_status='deposit_due' where id=$1", [project]);
 
     // J-03: a client decision writes one notice, one activity row and one audit row.

@@ -4,7 +4,15 @@ export type SecurityEventKind =
   | 'passkey_renamed'
   | 'passkey_removed'
   | 'sign_in_failed'
-  | 'session_denied';
+  | 'session_denied'
+  | 'account_added'
+  | 'account_parked'
+  | 'account_unparked'
+  | 'account_deleted'
+  | 'access_email_queued'
+  | 'urgent_alert_queued'
+  | 'client_access_granted'
+  | 'client_access_revoked';
 
 export interface SecurityEventRow {
   id: string;
@@ -23,10 +31,20 @@ export const securityEventLabels: Record<SecurityEventKind, string> = {
   passkey_renamed: 'A passkey was renamed',
   passkey_removed: 'A passkey was removed',
   sign_in_failed: 'A sign-in attempt failed',
-  session_denied: 'A revoked session was refused'
+  session_denied: 'A revoked session was refused',
+  account_added: 'A member account was added',
+  account_parked: 'An account was parked',
+  account_unparked: 'A parked account was restored',
+  account_deleted: 'An account had its access deleted',
+  access_email_queued: 'An account access email was queued',
+  urgent_alert_queued: 'An urgent account alert was queued',
+  client_access_granted: 'Client project access was granted',
+  client_access_revoked: 'Client project access was revoked'
 };
 
-const detailKeys = new Set(['session', 'passkey_id', 'name_length', 'count', 'reason', 'target', 'surface']);
+const detailKeys = new Set([
+  'session', 'passkey_id', 'name_length', 'count', 'reason', 'target', 'surface', 'role', 'kind'
+]);
 
 /** Keep only allowed, bounded, non-sensitive detail fields. */
 export function sanitizeSecurityDetail(detail: Record<string, unknown> | null | undefined) {
@@ -64,6 +82,29 @@ export async function recordSecurityEvent(
     return !error;
   } catch {
     // The audit trail must never block the action it records.
+    return false;
+  }
+}
+
+/**
+ * Record an owner-initiated account change against the target member with the
+ * owner as actor. Uses the owner-only RPC so member histories and anomaly rule
+ * E (security setting changed by another account) can fire from real writes.
+ */
+export async function recordOwnerSecurityEvent(
+  db: RpcClient,
+  target: string,
+  event: SecurityEventKind,
+  detail: Record<string, unknown> = {}
+): Promise<boolean> {
+  try {
+    const { data, error } = await db.rpc('studio_owner_record_security_event', {
+      p_user: target,
+      p_event: event,
+      p_detail: sanitizeSecurityDetail({ ...detail, target })
+    });
+    return !error && data !== false;
+  } catch {
     return false;
   }
 }

@@ -36,11 +36,12 @@ export function PublicAnswers({ answers, all, term, category, unavailable }: {
   return <div className="answers-page">
     <header className="answers-top">
       <Link href="/answers" className="answers-brand" aria-label="Own. questions and answers">
-        <Image src="/wordmark.png" alt="Own." width={76} height={19} priority />
+        <Image src="/own-light.png" alt="Own. Interior Design" width={1200} height={406} sizes="(max-width: 680px) 100px, 128px" priority />
         <span>Studio help</span>
       </Link>
       <div className="answers-top-links">
         {!unavailable && <span>{answers.length} {answers.length === 1 ? 'answer' : 'answers'}</span>}
+        <Link href="/book">Book a visit</Link>
         <a href="https://www.own-id.co.uk/" target="_blank" rel="noreferrer">Studio website <ArrowUpRight size={13} aria-hidden /></a>
       </div>
     </header>
@@ -48,7 +49,7 @@ export function PublicAnswers({ answers, all, term, category, unavailable }: {
     <section className="answers-hero" aria-labelledby="answers-title">
       <div className="answers-hero-inner">
         <p className="eyebrow">Own. Interior Design</p>
-        <h1 id="answers-title">Your questions,<br /><em>answered.</em></h1>
+        <h1 id="answers-title">Your questions,<br /><em>answered<span className="period" aria-hidden="true" /></em></h1>
         <p className="answers-lede">How the studio works, what things cost, how long a room takes and what happens after handover. Real answers to real questions from our clients.</p>
         <form className="answers-search" action="/answers" method="get" role="search">
           {active && <input type="hidden" name="category" value={active} />}
@@ -99,12 +100,15 @@ export function PublicAnswers({ answers, all, term, category, unavailable }: {
           <h2>Ask the studio directly.</h2>
           <p>Every project starts with a conversation. Tell us about your room, your timing and what you want the space to do.</p>
         </div>
-        <a className="button answers-footer-button" href="https://www.own-id.co.uk/" target="_blank" rel="noreferrer">
-          Visit the studio website <ArrowUpRight size={16} aria-hidden />
-        </a>
+        <div className="project-buttons">
+          <Link className="button answers-footer-button" href="/book">Book a visit</Link>
+          <a className="button secondary" href="https://www.own-id.co.uk/" target="_blank" rel="noreferrer">
+            Visit the studio website <ArrowUpRight size={16} aria-hidden />
+          </a>
+        </div>
       </footer>
 
-      <p className="answers-privacy">Own. Interior Design · Nottingham · This page shows approved answers only. Customer names, email addresses and private studio notes are never published.</p>
+      <p className="answers-privacy">Own. Interior Design · Nottingham · This page shows approved answers only. Customer names, email addresses and private studio notes are never published. See the <Link href="/privacy">privacy notice</Link>.</p>
     </main>
   </div>;
 }

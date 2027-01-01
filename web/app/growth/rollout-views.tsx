@@ -55,7 +55,7 @@ export function ContentView({ projects, selectedProject, preview, packs, variant
 }) {
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Growth · F27</p><h1>Marketing pack and publishing review<span className="period">.</span></h1>
+      <div><p className="eyebrow">Growth · F27</p><h1>Marketing pack and publishing review<span className="period" aria-hidden="true" /></h1>
         <p>Staff prepare drafts. The owner approves each destination and exact content version before publication.</p></div>
     </header>
     <GrowthTabs active="content" />
@@ -195,7 +195,7 @@ export function ResultsView({ month, result, campaigns, notice, code, unavailabl
 }) {
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Growth · F28</p><h1>Campaign and referral attribution<span className="period">.</span></h1>
+      <div><p className="eyebrow">Growth · F28</p><h1>Campaign and referral attribution<span className="period" aria-hidden="true" /></h1>
         <p>Owner-only monthly enquiry cohort. First touch is unique per enquiry; rankings are suppressed below ten eligible leads.</p></div>
     </header>
     <GrowthTabs active="results" />
@@ -220,7 +220,7 @@ export function ResultsView({ month, result, campaigns, notice, code, unavailabl
           <div className="growth-figure"><dt>Spend</dt><dd>{formatPence(result.totals.spendPence)}</dd></div>
           <div className="growth-figure"><dt>Cost per acquisition</dt><dd>{formatPence(result.totals.costPerAcquisitionPence)}</dd></div>
         </dl>
-        {result.incomplete && <p className="notice" role="status">Some source feeds are incomplete; affected figures are marked unavailable.</p>}
+        {result.incomplete && <p className="notice notice--quiet" role="status">Some source feeds are incomplete; affected figures are marked unavailable.</p>}
         <div style={{ overflowX: 'auto' }}><table>
           <thead><tr><th>Rank</th><th>Channel</th><th>Leads</th><th>Qualified</th><th>Consultations</th><th>Acquired</th><th>Accepted fees</th><th>Spend</th><th>CPA</th><th>Ranking</th></tr></thead>
           <tbody>{result.channels.map((row) => <tr key={row.channel}>

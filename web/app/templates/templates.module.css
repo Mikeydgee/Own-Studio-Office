@@ -1,0 +1,652 @@
+/* Templates area: review cards, URL-backed dialogs, exact-message preview and brand library. */
+.pageActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.tile {
+  display: grid;
+  gap: 4px;
+  padding: 16px 18px;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  color: inherit;
+  min-width: 0;
+}
+a.tile:hover {
+  border-color: var(--ink);
+}
+.tile strong {
+  font: 600 clamp(1.8rem, 3vw, 2.3rem)/1 var(--serif);
+  letter-spacing: -.03em;
+}
+.tile span {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.tile small {
+  color: var(--soft);
+  line-height: 1.4;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 14px;
+}
+.card {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 18px;
+  border: 1px solid var(--rule);
+  background: var(--card);
+  min-width: 0;
+}
+.cardTarget {
+  scroll-margin-top: 90px;
+}
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.chip[data-tone='done'] {
+  background: #e5eadf;
+  border-color: #b9c7b2;
+  color: #2f4429;
+}
+.chip[data-tone='review'] {
+  background: var(--blush);
+  border-color: #dcc2b2;
+  color: #6d3e24;
+}
+.chip[data-tone='failed'] {
+  background: #f5dcd4;
+  border-color: #d9aa9a;
+  color: #6b2a1c;
+}
+.fieldChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.fieldChip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 7px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  font-size: 12px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.fieldChip code {
+  font: inherit;
+}
+.fieldChip[data-kind='custom'] {
+  border-style: dashed;
+  color: var(--ink);
+}
+.fieldChip[data-kind='protected'] {
+  background: var(--blush);
+  border-color: #d9aa9a;
+  color: #6b2a1c;
+}
+.next {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.next strong {
+  color: var(--ink);
+}
+.next span {
+  color: var(--soft);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+.actions :global(.button) {
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 12px;
+  white-space: normal;
+}
+.sampleLine {
+  font-size: 13px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.sampleLine strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.filterBar {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 14px;
+}
+.filterChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.filterChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  font-size: 12px;
+  font-weight: 600;
+}
+.filterChip:hover {
+  border-color: var(--ink);
+}
+.filterChip[aria-current='true'] {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+.filterChip small {
+  font-weight: 500;
+  opacity: .8;
+}
+.searchForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+.searchForm label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.searchForm input {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid #978a78;
+  border-radius: 0;
+  background: var(--card);
+  padding: 8px 10px;
+}
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.sectionHead h3 {
+  margin-top: 14px;
+}
+.quietLine {
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.changeNote {
+  padding: 10px 12px;
+  background: var(--paper);
+  border-left: 3px solid var(--accent);
+  overflow-wrap: anywhere;
+}
+.historyList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0;
+}
+.historyList li {
+  display: grid;
+  gap: 2px;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.historyList li:first-child {
+  border-top: 0;
+}
+.historyList small {
+  color: var(--soft);
+}
+.historyHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.sends {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.sends li {
+  display: grid;
+  gap: 2px;
+  padding: 9px 11px;
+  border: 1px solid var(--rule);
+  background: var(--card);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.sends small {
+  color: var(--soft);
+}
+.ruleList {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 5px;
+  color: var(--soft);
+}
+.ruleList strong {
+  color: var(--ink);
+}
+
+/* Native dialogs: focus trap, Escape and backdrop close, scroll lock. */
+.dialog {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  width: min(640px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  height: auto;
+  max-height: calc(100dvh - 24px);
+  overflow: visible;
+}
+.dialogWide {
+  width: min(920px, calc(100vw - 24px));
+}
+.dialog::backdrop {
+  background: rgba(30, 24, 18, 0.45);
+}
+.sheet {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  box-shadow: 0 18px 50px rgba(30, 24, 18, 0.25);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.sheetHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--rule);
+}
+.sheetHeading {
+  min-width: 0;
+}
+.sheetHeading h2 {
+  font-family: var(--serif);
+  font-size: clamp(1.35rem, 2.4vw, 1.75rem);
+  line-height: 1.15;
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.sheetMeta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.closeButton {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--rule);
+  background: var(--card);
+  cursor: pointer;
+}
+.sheetBody {
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  min-height: 0;
+}
+.dialogSection {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  min-width: 0;
+}
+.dialogSection:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.dialogSection h3 {
+  font-size: 1.3rem;
+}
+.meta {
+  color: var(--soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.compareGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.comparePane {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  background: var(--card);
+  min-width: 0;
+}
+.comparePane h4 {
+  margin: 0;
+  font: 600 12px/1.3 var(--sans);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.compareLabel {
+  font-size: 12px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.comparePane pre,
+.rawText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font: 400 13px/1.5 var(--sans);
+}
+.diff {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--rule);
+  background: var(--card);
+  font: 400 13px/1.5 var(--sans);
+  max-height: 280px;
+  overflow: auto;
+}
+.diff li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 4px;
+  padding: 3px 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.diff li[data-kind='added'] {
+  background: #e8f0e2;
+  color: #27411f;
+}
+.diff li[data-kind='removed'] {
+  background: #f7e0d8;
+  color: #6b2a1c;
+}
+.diff li[data-kind='same'] {
+  color: var(--soft);
+}
+.diffMark {
+  font-weight: 700;
+  user-select: none;
+}
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+.dialogActions :global(.button) {
+  white-space: normal;
+}
+.formError {
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--blush);
+  overflow-wrap: anywhere;
+}
+.formSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.formSplit > * {
+  min-width: 0;
+}
+.counter {
+  font-size: 12px;
+  color: var(--soft);
+  font-weight: 400;
+}
+.reviewBox {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  background: var(--card);
+  min-width: 0;
+}
+.reviewBox h3 {
+  font-size: 1.2rem;
+}
+
+/* Exact-message preview (shared with the Today send form). */
+.exactPreview {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--rule);
+  background: var(--card);
+  min-width: 0;
+}
+.exactPreview :global(.eyebrow) {
+  margin: 0;
+}
+.exactRows {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.exactRows > div {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.exactRows dt {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+.exactRows dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.exactSubject {
+  font-weight: 600;
+}
+.exactLabel {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--soft);
+  margin-top: 2px;
+}
+.exactBody {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 400 14px/1.55 var(--sans);
+}
+.missingToken {
+  background: #f7e0d8;
+  color: #6b2a1c;
+  padding: 0 2px;
+  border-bottom: 1px dashed #b0613f;
+  font: inherit;
+}
+.missingNote {
+  padding: 8px 10px;
+  background: #fbf4ee;
+  border-left: 3px solid var(--accent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.customNote {
+  font-size: 12px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+
+/* Brand library dialog. */
+.libraryTools {
+  display: grid;
+  gap: 12px;
+}
+.libraryList {
+  display: grid;
+  gap: 10px;
+}
+.libraryGroup h4 {
+  margin: 12px 0 6px;
+  font: 600 12px/1.3 var(--sans);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.libraryItem {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  background: var(--card);
+  min-width: 0;
+}
+.libraryHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.libraryHead code {
+  font: 600 12px/1.4 var(--sans);
+  color: var(--soft);
+}
+.libraryHead strong {
+  font-weight: 600;
+}
+.libraryLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.libraryLinks a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 38px;
+  padding: 5px 9px;
+  border: 1px solid var(--rule);
+  font-size: 12px;
+  font-weight: 600;
+}
+.libraryLinks a:hover {
+  border-color: var(--ink);
+  background: var(--linen);
+}
+
+@media (max-width: 760px) {
+  .formSplit,
+  .compareGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dialogActions {
+    justify-content: stretch;
+  }
+  .dialogActions :global(.button) {
+    flex: 1 1 auto;
+  }
+  .sheetHead {
+    padding: 12px 14px;
+  }
+  .sheetBody {
+    padding: 12px 14px 16px;
+  }
+  .libraryLinks a,
+  .filterChip,
+  .actions :global(.button) {
+    min-height: 44px;
+  }
+  .actions :global(.button) {
+    flex: 1 1 auto;
+  }
+  .card {
+    padding: 14px;
+  }
+  .exactRows > div {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+}
+/* Phone tap target for the dialog close button. */
+@media(max-width:680px){.closeButton{width:44px;height:44px}}

@@ -10,6 +10,17 @@ export const workQueueFilters = {
 
 type WorkListInput = { filter?: unknown; agent?: unknown; page?: unknown };
 
+/** Only known queue state from a link, for the activity page and its redirect. */
+export function activityQueueState(input: WorkListInput) {
+  const filter = typeof input.filter === 'string' && Object.hasOwn(workQueueFilters, input.filter) && input.filter !== 'all'
+    ? input.filter as keyof typeof workQueueFilters : undefined;
+  const agent = typeof input.agent === 'string' && Object.hasOwn(team, input.agent)
+    ? input.agent as Agent : undefined;
+  const pageValue = typeof input.page === 'number' ? String(input.page) : input.page;
+  const page = typeof pageValue === 'string' && /^\d{1,5}$/.test(pageValue) ? Math.max(1, Number(pageValue)) : 1;
+  return { filter, agent, page };
+}
+
 /** Owner Work/Activity links: only known queue state, never a supplied destination. */
 export function workActivityNavigation(input: WorkListInput) {
   const filter = typeof input.filter === 'string' && Object.hasOwn(workQueueFilters, input.filter)

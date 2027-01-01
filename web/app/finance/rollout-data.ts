@@ -1,5 +1,8 @@
 import type { sessionClient } from '../../lib/supabase';
 import { loadAcceptedFees } from '../../lib/rollout/accepted-fees.ts';
+import {
+  basisForQuote, indexProposalBasis, resolveVat, type ProposalBasisRow
+} from '../../lib/rollout/accepted-basis.ts';
 import { reviewDebt, type CollectionInvoice, type CollectionStep } from '../../lib/rollout/f22-collections.ts';
 import { mapAcceptedQuoteSchedules } from '../../lib/rollout/f24-reconciliation.ts';
 import { anyUnhealthy, readRows, readOne } from '../../lib/rollout/reads.ts';
@@ -215,20 +218,24 @@ export async function loadCollectionsData(db: Db, today = londonToday()) {
 }
 
 export async function loadReconcileContext(db: Db, period: string, cutoff: string) {
-  const [incomes, expenses, sourcing, anchors, promises, priorExceptions, basisRows, milestonePlans, milestoneItems] = await Promise.all([
+  const [incomes, expenses, sourcing, substitutions, anchors, promises, priorExceptions, basisRows, milestonePlans, milestoneItems] = await Promise.all([
     db.from('studio_income').select(`id,project_id,customer,reference,kind,status,amount_pence,paid_pence,credit_pence,
       issued_on,due_on,voided_at,accepted_quote_id,accepted_quote_version,accepted_milestone_sequence,
+      quote:studio_quote_documents!studio_income_accepted_quote_id_fkey(id,enquiry_id,version,total_pence),
       movements:studio_income_movements!studio_income_movements_income_id_fkey(id,kind,amount_pence,effective_on,reverses_id)`)
       .limit(500),
     db.from('studio_expenses').select('id,project_id,sourcing_item_id,supplier,reference,document_date,paid_on,amount_pence,vat_pence,status,receipt_url,voided_at')
       .limit(500),
     db.from('studio_sourcing_items').select('id,project_id,title,price_pence,quantity,status,order_ref,committed_on,terms_revision,voided_at')
       .limit(500),
+    db.from('studio_sourcing_substitutions').select('original_item,replacement_item,replacement_revision').limit(500),
     db.from('studio_cash_anchor').select('as_of,balance_pence').order('as_of', { ascending: false }).limit(500),
     db.from('studio_client_promises').select('id,project_id,title,due_on,state,evidence').limit(300),
     db.from('studio_finance_exception').select('rule,source_refs,state,material_hash,reviewer,expires_at,resolution_note')
       .order('updated_at', { ascending: false }).limit(500),
-    db.from('studio_proposal_basis').select('id,quote_id,quote_version,project_id,total_pence,state,supersedes_id')
+    db.from('studio_proposal_basis').select(`id,quote_id,quote_version,enquiry_id,project_id,line_trace,total_pence,state,
+      supersedes_id,accepted_at,policy_id,
+      policy:studio_service_policy!studio_proposal_basis_policy_id_fkey(vat_bps,tax_treatment,service)`)
       .eq('state', 'accepted').limit(500),
     db.from('studio_milestone_invoice_plans').select('quote_id,project_id,quote_version').limit(500),
     db.from('studio_milestone_invoice_items').select('quote_id,sequence,amount_pence,due_on').limit(500)
@@ -236,25 +243,47 @@ export async function loadReconcileContext(db: Db, period: string, cutoff: strin
   const incomesRead = readRows<any>(incomes, 500);
   const expensesRead = readRows<any>(expenses, 500);
   const sourcingRead = readRows<any>(sourcing, 500);
+  const substitutionsRead = readRows<any>(substitutions, 500);
   const anchorsRead = readRows<any>(anchors, 500);
   const promisesRead = readRows<any>(promises, 300);
   const priorRead = readRows<any>(priorExceptions, 500);
   const basisRead = readRows<any>(basisRows, 500);
   const plansRead = readRows<any>(milestonePlans, 500);
   const itemsRead = readRows<any>(milestoneItems, 500);
-  const invoices = incomesRead.rows.map((row: any) => ({
-    id: row.id, reference: row.reference, quoteId: row.accepted_quote_id ?? null,
-    projectId: row.project_id, customer: row.customer,
-    amountPence: row.amount_pence, issuedOn: row.issued_on, dueOn: row.due_on,
-    status: row.status, voided: Boolean(row.voided_at)
-  }));
+  // Invoice VAT follows the accepted proposal basis revision recorded on the
+  // invoice, never a later draft revision saved after acceptance.
+  const basisIndex = indexProposalBasis(basisRead.rows as ProposalBasisRow[]);
+  const invoices = incomesRead.rows.map((row: any) => {
+    const agreedVersion = Number.isInteger(row.accepted_quote_version)
+      ? Number(row.accepted_quote_version)
+      : Number.isInteger(row.quote?.version) ? Number(row.quote.version) : undefined;
+    const basis = row.accepted_quote_id
+      ? basisForQuote(basisIndex, String(row.accepted_quote_id), agreedVersion)
+      : null;
+    const vat = basis && Number.isSafeInteger(row.amount_pence)
+      ? resolveVat(Number(row.amount_pence), basis)
+      : null;
+    return {
+      id: row.id, reference: row.reference, quoteId: row.accepted_quote_id ?? null,
+      projectId: row.project_id, customer: row.customer,
+      amountPence: row.amount_pence, issuedOn: row.issued_on, dueOn: row.due_on,
+      status: row.status, voided: Boolean(row.voided_at),
+      vatBps: vat && vat.vatBps !== null ? vat.vatBps : undefined,
+      vatTreatment: vat && vat.vatTreatment !== 'unknown' ? vat.vatTreatment : undefined
+    };
+  });
   const payments = incomesRead.rows.flatMap((row: any) => (row.movements ?? []).map((movement: any) => ({
     id: movement.id, invoiceId: row.id, kind: movement.kind, amountPence: movement.amount_pence,
     effectiveOn: movement.effective_on, reference: row.reference, voided: false
   })));
+  const substitutedBy = new Map<string, string>();
+  for (const row of substitutionsRead.rows as Array<{ original_item?: string; replacement_item?: string }>) {
+    if (row.original_item && row.replacement_item) substitutedBy.set(row.original_item, row.replacement_item);
+  }
   const supplierOrders = sourcingRead.rows.map((row: any) => ({
     id: row.id, projectId: row.project_id, itemId: row.id, reference: row.order_ref,
     amountPence: (row.price_pence ?? 0) * (row.quantity ?? 1), revision: row.terms_revision,
+    substitutedBy: substitutedBy.get(row.id) ?? null,
     substituted: false, voided: Boolean(row.voided_at), orderOn: row.committed_on
   }));
   const expenseRows = expensesRead.rows.map((row: any) => ({
@@ -300,7 +329,8 @@ export async function loadReconcileContext(db: Db, period: string, cutoff: strin
     id: row.id, projectId: row.project_id, title: row.title, dueOn: row.due_on,
     state: row.state, evidenceRef: row.evidence ? 'evidence' : null
   }));
-  const prior = priorRead.rows.map((row: any) => {
+  const priorRowList = priorRead.rows;
+  const prior = priorRowList.map((row: any) => {
     const refs = Array.isArray(row.source_refs) ? row.source_refs.map(String).sort() : [];
     return {
       rule: row.rule, canonicalKey: `${row.rule}:${refs.join('|')}`, state: row.state,
@@ -320,9 +350,10 @@ export async function loadReconcileContext(db: Db, period: string, cutoff: strin
       && !itemsRead.unavailable && !itemsRead.capped
   };
   const unavailable = incomesRead.unavailable || expensesRead.unavailable || sourcingRead.unavailable
-    || anchorsRead.unavailable || promisesRead.unavailable || priorRead.unavailable
-    || basisRead.unavailable || plansRead.unavailable || itemsRead.unavailable;
-  const incomplete = Object.values(sourceHealth).some((available) => !available);
+    || substitutionsRead.unavailable || anchorsRead.unavailable || promisesRead.unavailable
+    || priorRead.unavailable || basisRead.unavailable || plansRead.unavailable || itemsRead.unavailable;
+  const incomplete = Object.values(sourceHealth).some((available) => !available)
+    || substitutionsRead.unavailable || substitutionsRead.capped;
   return {
     context: {
       invoices, payments, supplierOrders, expenses: expenseRows, acceptedQuotes,

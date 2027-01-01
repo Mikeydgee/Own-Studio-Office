@@ -2,12 +2,14 @@
 
 import { redirect } from 'next/navigation';
 import { toBasisPoints } from '../../../../lib/client-estimate';
-import { clientViewerEnabled } from '../../../../lib/client-viewer';
+import { clientViewerEnabled, ensureClientAccount } from '../../../../lib/client-viewer';
 import { isUuid } from '../../../../lib/client-portal';
 import { requireMember } from '../../../../lib/access';
 import { incomePence } from '../../../../lib/income';
 import { formRevision } from '../../../../lib/record-revision';
 import { isFinanceDate } from '../../../../lib/finance';
+import { isEmail } from '../../../../lib/studio';
+import { systemClient } from '../../../../lib/supabase';
 
 const value = (form: FormData, field: string) => String(form.get(field) ?? '').trim();
 const adminPath = (id: string, status: string) => `/projects/${id}/client-viewer?status=${status}`;
@@ -31,13 +33,29 @@ export async function saveClientSummary(form: FormData) {
 
 export async function grantClientMembership(form: FormData) {
   const { db, project } = await ownerOfViewer(form);
+  const name = value(form, 'name');
+  const email = value(form, 'email').toLowerCase();
   const date = value(form, 'expires');
-  if (!isFinanceDate(date)) redirect(adminPath(project, 'grant-invalid'));
+  const now = Date.now();
+  const expires = new Date(`${date}T23:59:59Z`).getTime();
+  if (!isFinanceDate(date) || !Number.isFinite(expires) || expires <= now || expires > now + 370 * 86400_000 ||
+    !isEmail(email) || email.length < 3 || name.length < 1 || name.length > 120)
+    redirect(adminPath(project, 'grant-invalid'));
+  const view = await db.rpc('studio_client_viewer_admin', { p_project: project });
+  if (view.error || !(view.data as { published?: boolean } | null)?.published)
+    redirect(adminPath(project, 'grant-unpublished'));
+  let account: 'created' | 'exists' | 'failed';
+  try {
+    account = await ensureClientAccount(systemClient().auth.admin, email);
+  } catch {
+    account = 'failed';
+  }
+  if (account === 'failed') redirect(adminPath(project, 'grant-invalid'));
   const { data, error } = await db.rpc('studio_client_viewer_grant', {
-    p_project: project, p_name: value(form, 'name'), p_email: value(form, 'email'),
+    p_project: project, p_name: name, p_email: email,
     p_expires: `${date}T23:59:59Z`
   });
-  redirect(adminPath(project, error || !data ? 'grant-invalid' : 'granted'));
+  redirect(adminPath(project, error || !data ? 'grant-invalid' : account === 'created' ? 'granted-new' : 'granted'));
 }
 
 export async function revokeClientMembership(form: FormData) {

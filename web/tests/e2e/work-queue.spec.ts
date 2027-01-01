@@ -2,55 +2,56 @@ import { expect, test } from '@playwright/test';
 
 const sample = 'http://127.0.0.1:3101/preview';
 
-test('390px Desk shortcut opens a focused queue and returns to the exact filter', async ({ page }) => {
+test('390px Work shortcut opens the queue and keeps the selected task in the review panel', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(sample + '?view=desk');
-  const queue = page.getByRole('navigation', { name: 'Studio records' }).getByRole('link', { name: 'Work queue' });
-  await queue.focus();
+  await page.goto(sample);
+  const phone = page.getByRole('navigation', { name: 'Primary', exact: true });
+  const work = phone.getByRole('link', { name: 'Work', exact: true });
+  await work.focus();
   await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(sample + '?view=work');
   const main = page.getByRole('main');
-  await expect(main.getByRole('heading', { level: 1, name: 'Work queue' })).toBeVisible();
-  await expect(main.getByRole('heading', { name: /Today|Your team|Live agent feed/ })).toHaveCount(0);
-  await expect(main.getByRole('link', { name: 'Needs a decision' })).toHaveCount(0);
-  await expect(main.getByRole('region', { name: 'Chat with Robin Banks' })).toHaveCount(0);
-  await expect(main.getByRole('region', { name: 'Review the bedroom brief' })).toHaveCount(0);
-  await expect(main.getByText('Agent handoffs')).toHaveCount(0);
+  await expect(main.getByRole('heading', { level: 1, name: 'Work', exact: true })).toBeVisible();
+  const tabs = main.getByRole('navigation', { name: 'Work sections' });
+  await expect(tabs.getByRole('button', { name: 'Queue', exact: true })).toHaveAttribute('aria-current', 'page');
+  const queue = main.getByRole('region', { name: 'Work queue' });
+  const filters = queue.getByRole('group', { name: 'Filter work' });
+  await expect(filters.getByRole('button', { name: /^Needs you/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(queue.getByRole('button', { name: /Review the bedroom brief/ })).toHaveAttribute('aria-current', 'true');
 
-  const decisions = main.getByRole('navigation', { name: 'Filter tasks' }).getByRole('link', { name: 'Decisions' });
-  await decisions.focus();
-  await page.keyboard.press('Enter');
-  await expect(decisions).toHaveAttribute('aria-current', 'page');
-  await main.getByLabel('Assigned to').selectOption('pam');
-  await main.getByRole('button', { name: 'Apply' }).click();
-  const row = main.getByRole('link', { name: /Review the bedroom brief/ });
-  await expect(row).toBeVisible();
-  await expect(main.getByRole('link', { name: /Review the portal release notes/ })).toHaveCount(0);
-
-  await row.focus();
-  await page.keyboard.press('Enter');
-  await expect(main.getByRole('heading', { name: 'Review the bedroom brief' })).toBeVisible();
-  await expect(main.getByRole('navigation', { name: 'Filter tasks' })).toHaveCount(0);
-  await expect(main.getByText('Agent handoffs', { exact: false })).not.toHaveCount(0);
-  const back = main.getByRole('link', { name: 'Back to filtered queue' });
-  await expect(back).toHaveAttribute('href', /filter=review&agent=pam/);
-  await back.focus();
-  await page.keyboard.press('Enter');
-  await expect(decisions).toHaveAttribute('aria-current', 'page');
-  await expect(main.getByLabel('Assigned to')).toHaveValue('pam');
-  await expect(row).toBeVisible();
+  await filters.getByRole('button', { name: 'In progress', exact: true }).click();
+  await expect(filters.getByRole('button', { name: 'In progress', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(queue.getByRole('button', { name: /Review the bedroom brief/ })).toHaveCount(0);
+  const sourcing = queue.getByRole('button', { name: /Compare lighting and joinery samples/ });
+  await sourcing.click();
+  await expect(page).toHaveURL(/[?&]item=work-sourcing(?:&|$)/);
+  const review = main.getByRole('complementary', { name: 'Work review' });
+  await expect(review.getByRole('heading', { level: 3, name: 'Compare lighting and joinery samples', exact: true })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Open project' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 });
 
-test('legacy queue URLs lead to a truthful empty or missing-task view without unrelated content', async ({ page }) => {
+test('queue links keep the exact task and tab, and unknown sample URLs fall back to Today', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(sample + '?filter=review&agent=oscar#work-queue');
+  await page.goto(sample + '?view=work&tab=office#work-queue');
   const main = page.getByRole('main');
-  await expect(main.getByRole('heading', { level: 1, name: 'Work queue' })).toBeVisible();
-  await expect(main.getByText('Nothing in this view.')).toBeVisible();
-  await expect(main.getByRole('heading', { name: /Today|Your team|Live agent feed/ })).toHaveCount(0);
+  await expect(main.getByRole('heading', { level: 1, name: 'Work', exact: true })).toBeVisible();
+  const tabs = main.getByRole('navigation', { name: 'Work sections' });
+  await expect(tabs.getByRole('button', { name: 'Office', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(main.getByRole('heading', { level: 2, name: 'In the office', exact: true })).toBeVisible();
 
-  await page.goto(sample + '?task=not-visible&filter=due&agent=pam&page=2#review');
-  await expect(main.getByText('This task is unavailable.')).toBeVisible();
-  await expect(main.getByRole('link', { name: 'Back to filtered queue' })).toHaveAttribute('href', /filter=due&agent=pam&page=2/);
-  await expect(main.getByRole('navigation', { name: 'Filter tasks' })).toHaveCount(0);
+  await tabs.getByRole('button', { name: 'Queue', exact: true }).click();
+  const row = main.getByRole('region', { name: 'Work queue' }).getByRole('button', { name: /Follow up with Sam Sample/ });
+  await row.click();
+  await expect(page).toHaveURL(/[?&]item=need-followup(?:&|$)/);
+  await expect(main.getByRole('complementary', { name: 'Work review' })
+    .getByRole('heading', { level: 3, name: 'Follow up with Sam Sample', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(sample + '?view=work&tab=office#work-queue');
+  await expect(tabs.getByRole('button', { name: 'Office', exact: true })).toHaveAttribute('aria-current', 'page');
+
+  await page.goto(sample + '?view=unknown&tab=nope&item=');
+  await expect(page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), John$/ })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Primary', exact: true })
+    .getByRole('link', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page');
 });

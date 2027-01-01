@@ -5,7 +5,6 @@ import { Radio } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { feedBlockerPresentation, type FeedItem, type StudioFeed as StudioFeedData } from '../lib/studio-feed';
 import { completeFeedTask, dismissFeedItem, reportFeedIssue, type FeedActionResult } from './feed-actions';
-import { useDialogFocus } from './dialog-focus';
 
 const timeFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
 const dayFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short' });
@@ -34,6 +33,9 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
   const [issueFor, setIssueFor] = useState<FeedItem | null>(null);
   const [issueText, setIssueText] = useState('');
   const latest = useRef(feedKey(initial.items));
+  const issueDialog = useRef<HTMLDialogElement>(null);
+  const issueTextarea = useRef<HTMLTextAreaElement>(null);
+  const issueReturnFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -77,7 +79,21 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const issueDialogRef = useDialogFocus<HTMLDivElement>(Boolean(issueFor), () => setIssueFor(null));
+  // Native <dialog>: modal focus trap, Escape close and focus return to Issue.
+  useEffect(() => {
+    const node = issueDialog.current;
+    if (!node) return;
+    if (issueFor) {
+      issueReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (!node.open) node.showModal();
+      issueTextarea.current?.focus();
+      return;
+    }
+    if (node.open) node.close();
+    const target = issueReturnFocus.current;
+    issueReturnFocus.current = null;
+    if (target?.isConnected) target.focus({ preventScroll: true });
+  }, [issueFor]);
 
   const run = async (item: FeedItem, action: () => Promise<FeedActionResult>) => {
     setBusy(item.id);
@@ -186,16 +202,17 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
         </li>)}
       </ol>
       : <p className="empty">No agent activity yet. Work appears here as the agents start.</p>}
-    {issueFor && <div className="feed-modal" role="presentation"
+    <dialog ref={issueDialog} className="feed-modal" aria-labelledby="feed-issue-title"
+      onCancel={(event) => { event.preventDefault(); setIssueFor(null); }}
       onMouseDown={(event) => { if (event.target === event.currentTarget) setIssueFor(null); }}>
-      <div ref={issueDialogRef} tabIndex={-1} className="feed-modal-card" role="dialog" aria-modal="true" aria-labelledby="feed-issue-title">
+      {issueFor && <div className="feed-modal-card">
         <p className="eyebrow">Report an issue</p>
         <h3 id="feed-issue-title">{issueFor.title}</h3>
         <p className="feed-modal-state">{issueFor.state}</p>
         <form className="stack" onSubmit={sendIssue}>
           <label>What is the issue?
-            <textarea value={issueText} onChange={(event) => setIssueText(event.target.value)}
-              rows={4} maxLength={2000} required autoFocus
+            <textarea ref={issueTextarea} value={issueText} onChange={(event) => setIssueText(event.target.value)}
+              rows={4} maxLength={2000} required
               placeholder="Say what is wrong or what Robin Banks should check." />
           </label>
           <div className="feed-modal-actions">
@@ -203,7 +220,7 @@ export function StudioFeed({ initial, unavailable }: { initial: StudioFeedData; 
             <button className="button" disabled={busy === issueFor.id || issueText.trim().length < 8}>Send to Robin Banks</button>
           </div>
         </form>
-      </div>
-    </div>}
+      </div>}
+    </dialog>
   </section>;
 }

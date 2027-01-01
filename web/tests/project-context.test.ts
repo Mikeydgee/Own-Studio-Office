@@ -9,11 +9,11 @@ const user = '20000000-0000-4000-8000-000000000003';
 test('status uses recorded stage and target but does not imply a completed milestone without a date', () => {
   const record = { current_stage: 2, progress: 40, status: 'active', target_date: '2026-12-30' } as const;
   assert.deepEqual(projectStatusContext(record, []), {
-    stage: 'Design Development', milestone: { label: 'Target completion', date: '2026-12-30' },
+    stage: 'Concept design', milestone: { label: 'Target completion', date: '2026-12-30' },
     blocker: { state: 'none' }
   });
   assert.deepEqual(projectStatusContext({ ...record, status: 'completed', completed_on: null }, null), {
-    stage: 'Design Development', milestone: null, blocker: { state: 'unavailable' }
+    stage: 'Concept design', milestone: null, blocker: { state: 'unavailable' }
   });
   assert.deepEqual(projectStatusContext({ ...record, status: 'completed', completed_on: '2026-12-18' }, [])?.milestone,
     { label: 'Completed on', date: '2026-12-18' });

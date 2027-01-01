@@ -98,7 +98,7 @@ export default async function DeskRecord({ params, searchParams }: {
   if (!record && !failed) notFound();
   return <Shell active="search" owner={owner}>
     {record ? <>
-      <header className="page-heading"><div><p>{searchKindSingular[kind]}</p><h1>{record.title}</h1></div></header>
+      <header className="page-heading"><div><p>{searchKindSingular[kind]}</p><h1>{record.title}<span className="period" aria-hidden="true" /></h1></div></header>
       <section className="panel project-card-body" aria-label="Record details">
         {record.meta && <p>{record.meta}</p>}
         {record.body && <pre className="desk-record-body">{record.body}</pre>}

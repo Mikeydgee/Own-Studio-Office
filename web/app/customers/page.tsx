@@ -1,7 +1,13 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { requireMember } from '../../lib/access';
-import { buildCustomerProfile, customerLookupFilters, customerSeedEmail, type CustomerEmail, type CustomerProject } from '../../lib/customer';
+import { outboundConfigured, outboundProblem } from '../../lib/config';
+import {
+  buildCustomerProfile, customerCandidates, customerIsAmbiguous, customerLookupFilters, customerSeedEmail,
+  searchCustomers,
+  type CustomerEmail, type CustomerNote, type CustomerProject, type CustomerSourceInput
+} from '../../lib/customer';
 import { getEnquiries } from '../../lib/enquiries';
 import type { Followup } from '../../lib/followups';
 import { londonToday, type Opportunity } from '../../lib/growth';
@@ -15,7 +21,10 @@ import { CustomerDirectory } from './directory';
 import { SavedClients } from './saved-clients';
 import { readSavedClients } from './saved-client-data';
 import { readClientDirectory } from './directory-data';
-import { CustomerView, LookupForm } from './view';
+import {
+  CustomerChooser, CustomerSearchForm, CustomerSearchResults, CustomerView, LookupForm,
+  type CustomerSourceErrors
+} from './view';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +33,12 @@ const timelineKinds = new Set<TimelineEvent['kind']>([
   'enquiry', 'meeting', 'approval', 'document', 'promise', 'message', 'payment',
   'handover', 'task', 'note', 'decision', 'variation', 'other'
 ]);
+
+interface TimelineRow {
+  id: string; project_id: string | null; client_id: string | null; enquiry_id: string | null;
+  kind: string; source_ref: string; source_id: string; occurred_at: string; title: string;
+  summary: string | null; evidence: unknown; visibility: string; revision: number;
+}
 
 interface TimelinePanelData {
   enabled: boolean;
@@ -130,38 +145,39 @@ function TimelinePanel({ data, name, email }: {
 }
 
 export default async function CustomerPage({ searchParams }: {
-  searchParams: Promise<{ name?: string; email?: string; notice?: string; project?: string; ask?: string }>;
+  searchParams: Promise<{
+    name?: string; email?: string; notice?: string; project?: string; ask?: string;
+    q?: string; panel?: string; message?: string; action?: string; task?: string;
+  }>;
 }) {
   const { db, owner, uid, aal } = await requireMember();
   if (!owner) redirect('/?notice=denied');
   const params = await searchParams;
   const name = String(params.name ?? '').trim().slice(0, 120);
   const email = String(params.email ?? '').trim().toLowerCase().slice(0, 254);
+  const query = String(params.q ?? '').trim().slice(0, 254);
+  const replyTaskId = typeof params.task === 'string' && uuidPattern.test(params.task) ? params.task : undefined;
   const today = londonToday();
   const actor = { uid, role: owner ? 'owner' as const : 'staff' as const, owner, enabled: true, aal };
   const f08 = featureVisible('F08', actor, process.env);
   const projectParam = typeof params.project === 'string' && uuidPattern.test(params.project) ? params.project : null;
   const askQuestion = typeof params.ask === 'string' ? params.ask.trim().slice(0, 500) : '';
 
-  const loadTimeline = async (projects: Array<{ id: string; title: string }>): Promise<TimelinePanelData> => {
+  const readTimelineRows = async (projectIds: string[]): Promise<{ rows: TimelineRow[]; error: boolean }> => {
+    if (!f08 || projectIds.length === 0) return { rows: [], error: false };
+    const result = await db.from('studio_timeline_event')
+      .select('id,project_id,client_id,enquiry_id,kind,source_ref,source_id,occurred_at,title,summary,evidence,visibility,revision')
+      .in('project_id', projectIds)
+      .order('occurred_at', { ascending: false }).order('id', { ascending: false }).limit(500);
+    return result.error ? { rows: [], error: true } : { rows: (result.data ?? []) as TimelineRow[], error: false };
+  };
+  const loadTimeline = (
+    projects: Array<{ id: string; title: string }>, rows: TimelineRow[], error: boolean
+  ): TimelinePanelData => {
     if (!f08) {
       return { enabled: false, projects: [], timeline: null, answer: null, question: askQuestion, selectedProjectId: null, error: false };
     }
     const projectIds = [...new Set(projects.map((project) => project.id).filter(Boolean))];
-    let rows: Array<{
-      id: string; project_id: string | null; client_id: string | null; enquiry_id: string | null;
-      kind: string; source_ref: string; source_id: string; occurred_at: string; title: string;
-      summary: string | null; evidence: unknown; visibility: string; revision: number;
-    }> = [];
-    let error = false;
-    if (projectIds.length > 0) {
-      const result = await db.from('studio_timeline_event')
-        .select('id,project_id,client_id,enquiry_id,kind,source_ref,source_id,occurred_at,title,summary,evidence,visibility,revision')
-        .in('project_id', projectIds)
-        .order('occurred_at', { ascending: false }).order('id', { ascending: false }).limit(500);
-      if (result.error) error = true;
-      else rows = (result.data ?? []) as typeof rows;
-    }
     const events: TimelineEvent[] = rows.flatMap((row) => {
       if (!row.project_id || !projectIds.includes(row.project_id)) return [];
       const evidence = row.evidence && typeof row.evidence === 'object' && !Array.isArray(row.evidence)
@@ -208,25 +224,105 @@ export default async function CustomerPage({ searchParams }: {
   };
 
   if (!name && !email) {
-    const [directory, savedClients] = await Promise.all([
-      readClientDirectory(db),
-      readSavedClients(db)
-    ]);
-    const timelineProjects = f08
-      ? await db.from('studio_projects').select('id,title').order('updated_at', { ascending: false }).limit(200)
-      : null;
-    const timelineData = await loadTimeline((timelineProjects?.data ?? []) as Array<{ id: string; title: string }>);
+    let directory: Awaited<ReturnType<typeof readClientDirectory>>;
+    let savedClients: Awaited<ReturnType<typeof readSavedClients>>;
+    let timelineData: TimelinePanelData;
+    let searchResults: ReturnType<typeof searchCustomers> = [];
+    let anyError = false;
+    let failedSources: string[] = [];
+
+    if (!query) {
+      // PERF-06: the directory view does not read every customer table.
+      const timelineProjectsPromise = f08
+        ? db.from('studio_projects').select('id,title').order('updated_at', { ascending: false }).limit(200)
+        : Promise.resolve({ data: [] as Array<{ id: string; title: string }>, error: null });
+      const [directoryRows, savedRows, timelineProjectsResult] = await Promise.all([
+        readClientDirectory(db),
+        readSavedClients(db),
+        timelineProjectsPromise
+      ]);
+      directory = directoryRows;
+      savedClients = savedRows;
+      const timelineProjects = (timelineProjectsResult?.data ?? []) as Array<{ id: string; title: string }>;
+      const timelineRead = await readTimelineRows(timelineProjects.map((project) => project.id));
+      timelineData = loadTimeline(timelineProjects, timelineRead.rows, timelineRead.error);
+    } else {
+      // Search reads every source once and keeps each failure separate, so an
+      // empty list is never shown as a clear all-clear when a read failed.
+      const [projects, questions, followups, leads, enquiriesResult, outbox, inbound, notes, directoryRows, savedRows] = await Promise.all([
+        db.from('studio_projects')
+          .select('id,title,project_type,workflow_key,client_name,status,current_stage,completed_on,updated_at')
+          .order('updated_at', { ascending: false }).limit(200),
+        db.from('studio_questions')
+          .select('id,question,public_question,asker_name,asker_email,source,category,status,answer,answered_at,reply_status,reply_sent_at,created_at,updated_at')
+          .order('created_at', { ascending: false }).limit(200),
+        db.from('studio_followups')
+          .select('id,customer_name,customer_email,reason,detail,due_on,status,source,source_id,last_contact_on,snoozed_until,closed_on,message_status,message_sent_at,created_at,updated_at')
+          .order('due_on', { ascending: false }).limit(200),
+        db.from('studio_opportunities')
+          .select('id,name,channel,stage,value_pence,contact_name,source_note,next_step,next_on,last_contact_on,lesson,outcome_on,campaign_id,source_enquiry_id,created_at,updated_at')
+          .order('updated_at', { ascending: false }).limit(200),
+        getEnquiries()
+          .then((rows) => ({ rows, error: false }))
+          .catch(() => ({ rows: [] as Awaited<ReturnType<typeof getEnquiries>>, error: true })),
+        db.from('studio_outbox')
+          .select('id,recipient,subject,body,status,failure_reason,delivery_status,approved_at,task_id')
+          .order('approved_at', { ascending: false }).limit(200),
+        db.from('studio_tasks')
+          .select('id,title,detail,status,source_email,inbound_message_id,inbound_references,created_at,source_event')
+          .like('source_event', 'resend:%').not('source_email', 'is', null)
+          .order('created_at', { ascending: false }).limit(200),
+        db.from('studio_notes')
+          .select('id,body,customer_name,customer_email,project_id,created_at')
+          .order('created_at', { ascending: false }).limit(200),
+        readClientDirectory(db),
+        readSavedClients(db)
+      ]);
+      directory = directoryRows;
+      savedClients = savedRows;
+      const enquiryRows = enquiriesResult.rows;
+      const projectRows = (projects.data ?? []) as CustomerProject[];
+      const questionRows = (questions.data ?? []) as StudioQuestion[];
+      const followupRows = (followups.data ?? []) as Followup[];
+      const leadRows = (leads.data ?? []) as Opportunity[];
+      const sourceErrors: CustomerSourceErrors = {
+        enquiries: enquiriesResult.error,
+        projects: Boolean(projects.error),
+        questions: Boolean(questions.error),
+        followups: Boolean(followups.error),
+        leads: Boolean(leads.error),
+        emails: Boolean(outbox.error || inbound.error),
+        notes: Boolean(notes.error)
+      };
+      anyError = Object.values(sourceErrors).some(Boolean);
+      const sourceInput: CustomerSourceInput = {
+        enquiries: enquiryRows, projects: projectRows, questions: questionRows, followups: followupRows, leads: leadRows
+      };
+      searchResults = searchCustomers(sourceInput, query);
+      failedSources = Object.entries(sourceErrors).filter(([, failed]) => failed).map(([key]) => key)
+        .map((key) => key === 'followups' ? 'follow-ups' : key);
+      const timelineProjects = projectRows.map((project) => ({ id: project.id, title: project.title }));
+      const timelineRead = await readTimelineRows([
+        ...new Set(timelineProjects.map((project) => project.id).filter(Boolean))
+      ]);
+      timelineData = loadTimeline(timelineProjects, timelineRead.rows, timelineRead.error);
+    }
+
     return <Shell active="customers" owner>
       <header className="page-heading customer-head">
-        <div><p className="eyebrow">Studio records</p><h1>Clients<span className="period">.</span></h1>
-          <p>Manage saved contacts, browse project clients, or look up contact history.</p>
+        <div><p className="eyebrow">Studio records</p><h1>Clients<span className="period" aria-hidden="true" /></h1>
+          <p>Find a customer by name or email, manage saved contacts, or browse project clients. Search and the opened record stay in the URL.</p>
         </div>
         <Link href="/customers/client/new" className="button">Add client</Link>
       </header>
-      <SavedClients initial={savedClients} />
-      <CustomerDirectory initial={directory} />
-      <section className="panel customer-lookup">
+      <SectionTabs section="clients" active="clients" owner />
+      <section className="panel customer-lookup" id="find-customer" aria-labelledby="find-customer-title">
+        <div className="panel-heading">
+          <div><p className="eyebrow">Find a customer</p><h2 id="find-customer-title">Who do you want to work on?</h2></div>
+        </div>
         <div className="project-card-body">
+          <CustomerSearchForm query={query} />
+          <p className="customer-hint">Search a name or email across enquiries, projects, questions, follow-ups and leads. If several people match, choose the right email. Exact lookup stays available below.</p>
           <details>
             <summary>Exact name or email lookup</summary>
             <p className="customer-hint">Use this to find contact history, including contacts without a project.</p>
@@ -234,6 +330,9 @@ export default async function CustomerPage({ searchParams }: {
           </details>
         </div>
       </section>
+      {query && <CustomerSearchResults query={query} candidates={searchResults} failed={anyError} failedSources={failedSources} />}
+      <SavedClients initial={savedClients} />
+      <CustomerDirectory initial={directory} />
       <TimelinePanel data={timelineData} />
     </Shell>;
   }
@@ -241,7 +340,7 @@ export default async function CustomerPage({ searchParams }: {
   // PERF-06: filter each table by the customer in SQL, keep the columns small,
   // and cap the rows. Only the matched email thread includes message bodies.
   const lookup = customerLookupFilters({ name, email });
-  const projectSelect = 'id,title,project_type,client_name,status,current_stage,completed_on,updated_at';
+  const projectSelect = 'id,title,project_type,workflow_key,client_name,status,current_stage,completed_on,updated_at';
   const questionSelect = 'id,question,public_question,asker_name,asker_email,source,category,status,answer,answered_at,reply_status,reply_sent_at,created_at,updated_at';
   const followupSelect = 'id,customer_name,customer_email,reason,detail,due_on,status,source,source_id,last_contact_on,snoozed_until,closed_on,message_status,message_sent_at,created_at,updated_at';
   const leadSelect = 'id,name,channel,stage,value_pence,contact_name,source_note,next_step,next_on,last_contact_on,lesson,outcome_on,campaign_id,source_enquiry_id,created_at,updated_at';
@@ -279,14 +378,23 @@ export default async function CustomerPage({ searchParams }: {
     .order('created_at', { ascending: false });
   if (lookup.email) inboundQuery = inboundQuery.ilike('source_email', lookup.email).limit(100);
   else inboundQuery = inboundQuery.limit(200);
-  const [projects, questions, followups, leads, feed, outbox, inbound] = await Promise.all([
+  let notesQuery = db.from('studio_notes')
+    .select('id,body,customer_name,customer_email,project_id,created_at')
+    .order('created_at', { ascending: false });
+  if (lookup.email && lookup.name) {
+    notesQuery = notesQuery.or(`customer_email.ilike.${lookup.email},and(customer_email.is.null,customer_name.ilike.${lookup.name})`).limit(100);
+  } else if (lookup.email) notesQuery = notesQuery.ilike('customer_email', lookup.email).limit(100);
+  else if (lookup.name) notesQuery = notesQuery.ilike('customer_name', lookup.name).limit(100);
+  else notesQuery = notesQuery.limit(200);
+  const [projects, questions, followups, leads, feed, outbox, inbound, notes] = await Promise.all([
     projectsQuery,
     questionsQuery,
     followupsQuery,
     leadsQuery,
-    getEnquiries().then((rows) => ({ rows, ok: true })).catch(() => ({ rows: [], ok: false })),
+    getEnquiries().then((rows) => ({ rows, ok: true })).catch(() => ({ rows: [] as Awaited<ReturnType<typeof getEnquiries>>, ok: false })),
     outboxQuery,
-    inboundQuery
+    inboundQuery,
+    notesQuery
   ]);
 
   // PERF-06: read message bodies only for the thread that belongs to this
@@ -331,23 +439,54 @@ export default async function CustomerPage({ searchParams }: {
     }))
   ];
 
+  const enquiryRows = feed.rows;
+  const projectRows = (projects.data ?? []) as CustomerProject[];
+  const questionRows = (questions.data ?? []) as StudioQuestion[];
+  const followupRows = (followups.data ?? []) as Followup[];
+  const leadRows = (leads.data ?? []) as Opportunity[];
+  const sourceErrors: CustomerSourceErrors = {
+    enquiries: !feed.ok,
+    projects: Boolean(projects.error),
+    questions: Boolean(questions.error),
+    followups: Boolean(followups.error),
+    leads: Boolean(leads.error),
+    emails: Boolean(outbox.error || inbound.error || outboxBodies.error || inboundBodies.error),
+    notes: Boolean(notes.error)
+  };
+  const anyError = Object.values(sourceErrors).some(Boolean);
+  const sourceInput: CustomerSourceInput = {
+    enquiries: enquiryRows, projects: projectRows, questions: questionRows, followups: followupRows, leads: leadRows
+  };
+
+  const candidates = customerCandidates(sourceInput, name, email);
+  if (customerIsAmbiguous(candidates, email)) {
+    return <Shell active="customers" owner>
+      <CustomerChooser name={name || candidates[0]?.name || 'Customer'} candidates={candidates} tabs />
+    </Shell>;
+  }
+
   const profile = buildCustomerProfile({
     name,
     email,
-    enquiries: feed.rows,
-    projects: (projects.data ?? []) as CustomerProject[],
-    questions: (questions.data ?? []) as StudioQuestion[],
-    followups: (followups.data ?? []) as Followup[],
-    leads: (leads.data ?? []) as Opportunity[],
-    emails
+    enquiries: enquiryRows,
+    projects: projectRows,
+    questions: questionRows,
+    followups: followupRows,
+    leads: leadRows,
+    emails,
+    notes: (notes.data ?? []) as CustomerNote[]
   }, today);
-
-  const unavailable = Boolean(projects.error || questions.error || followups.error || leads.error
-    || outbox.error || inbound.error || outboxBodies.error || inboundBodies.error) || !feed.ok;
-  const timelineData = await loadTimeline(profile.projects.map((project) => ({ id: project.id, title: project.title })));
+  const profileTimelineProjects = profile.projects.map((project) => ({ id: project.id, title: project.title }));
+  const profileTimelineRead = await readTimelineRows([
+    ...new Set(profileTimelineProjects.map((project) => project.id).filter(Boolean))
+  ]);
+  const timelineData = loadTimeline(profileTimelineProjects, profileTimelineRead.rows, profileTimelineRead.error);
+  const emailReady = outboundConfigured();
+  const emailIssue = emailReady ? null : outboundProblem();
 
   return <Shell active="customers" owner>
-    <CustomerView profile={profile} today={today} unavailable={unavailable} emailNotice={params.notice} />
+    <CustomerView profile={profile} today={today} unavailable={anyError} emailNotice={params.notice}
+      sourceErrors={sourceErrors} replyTaskId={replyTaskId} emailReady={emailReady} emailIssue={emailIssue} tabs />
     <TimelinePanel data={timelineData} name={profile.name} email={profile.email ?? undefined} />
   </Shell>;
 }

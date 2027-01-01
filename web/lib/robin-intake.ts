@@ -213,6 +213,50 @@ export async function readRobinIntake<T extends IntakeMessage>(
   }
 }
 
+/**
+ * Details typed into the chat intake form. The owner is the source here, so
+ * the values become a stored proposal and still pass the normal apply RPC.
+ */
+export function parseRobinIntakeAnswers(values: Record<string, string>): { ok: true; draft: RobinIntakeDraft } | { ok: false; error: string } {
+  const raw = (key: string) => typeof values?.[key] === 'string' ? values[key].replace(/\r\n/g, '\n').trim() : '';
+  const clientName = raw('clientName');
+  const clientEmail = raw('clientEmail').toLowerCase();
+  const clientCompany = raw('clientCompany');
+  const projectTitle = raw('projectTitle');
+  const typeText = raw('projectType');
+  const brief = raw('brief');
+  if (!clientName || clientName.length > 160 || /[\u0000-\u001f\u007f]/.test(clientName)) {
+    return { ok: false, error: 'Add the client’s name.' };
+  }
+  if (clientEmail && (!isEmail(clientEmail) || clientEmail.length > 254)) {
+    return { ok: false, error: 'Check the client email address.' };
+  }
+  if (clientCompany.length > 160 || /[\u0000-\u001f\u007f]/.test(clientCompany)) {
+    return { ok: false, error: 'Check the company name.' };
+  }
+  if (projectTitle.length > 160 || /[\u0000-\u001f\u007f]/.test(projectTitle)) {
+    return { ok: false, error: 'Check the project title.' };
+  }
+  if (brief.length > 8000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(brief)) {
+    return { ok: false, error: 'Check the project brief.' };
+  }
+  const normalType = typeText.toLowerCase().replace(/[\s-]+/g, '');
+  const projectType = projectTypes.find((type) => type.toLowerCase() === normalType) ?? null;
+  if (typeText && !projectType) {
+    return { ok: false, error: 'Choose Residential, Commercial or eDesign for the project type.' };
+  }
+  if ((projectTitle || projectType || brief) && !(projectTitle && projectType)) {
+    return { ok: false, error: 'Add both the project title and type, or leave the project fields blank.' };
+  }
+  return {
+    ok: true,
+    draft: {
+      clientName, clientEmail: clientEmail || null, clientCompany: clientCompany || null,
+      projectTitle: projectTitle || null, projectType, brief: brief || null
+    }
+  };
+}
+
 export function robinIntakeApplyResult(action: RobinIntakeAction, row?: unknown, errorCode?: string): RobinIntakeResult {
   if (errorCode === '23505') return { ok: false, error: 'A related project already exists. Open Projects before trying again.' };
   if (errorCode === '42501') return { ok: false, error: 'Only the signed-in studio owner can save this draft.' };

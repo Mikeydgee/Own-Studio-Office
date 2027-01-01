@@ -11,6 +11,6 @@ export default async function Team() {
   if (!owner) redirect('/');
   const { data, error } = await readTeam(db);
   return <Shell active="team" owner={owner}>
-    <TeamView initial={data} unavailable={error} />
+    <TeamView initial={data} unavailable={error} owner={owner} />
   </Shell>;
 }

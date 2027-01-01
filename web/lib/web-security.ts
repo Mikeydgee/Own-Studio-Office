@@ -1,5 +1,15 @@
-export function sampleEnabled(environment: string | undefined, enabled: string | undefined, authConfigured: boolean) {
-  return environment === 'development' && enabled === 'true' && !authConfigured;
+/**
+ * The sample workspace opens in local development without auth. It can also
+ * open on a Vercel preview deployment when STUDIO_DEMO_ENABLED is true, so the
+ * Daybook prototype can be reviewed without signing in. Production builds
+ * never open it, and real auth always wins in development.
+ */
+export function sampleEnabled(
+  environment: string | undefined, enabled: string | undefined, authConfigured: boolean,
+  vercelEnv: string | undefined = process.env.VERCEL_ENV
+) {
+  if (environment === 'development') return enabled === 'true' && !authConfigured;
+  return environment === 'production' && enabled === 'true' && vercelEnv === 'preview';
 }
 
 export function pagePolicy(nonce: string, development: boolean, storageOrigin?: string, turnstile = false) {

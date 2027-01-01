@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { brandedMail } from './brand-mail.ts';
 import 'server-only';
 import { outboundConfigured, studioFromAddress } from './config.ts';
-import { mailboxById, mailboxConfigFromEnv, senderIdentity } from './mailboxes.ts';
+import { bareAddress, mailboxById, mailboxConfigFromEnv, senderIdentity } from './mailboxes.ts';
+import { briefReplyAddress } from './brief-reply.ts';
 import { fileBucket } from './intake-files.ts';
 import { mailAttachment } from './mail-attachment.ts';
 import { messageId, threadReferences } from './mail-thread.ts';
@@ -107,6 +108,7 @@ export async function sendApprovedMailStep(deps: MailDependencies = {}): Promise
     return 'deferred';
   };
   const changed = 'The approved draft, recipient or sender changed. Check the approved email before any further send.';
+  let replyTo: string | null = null;
   if (approved) {
     if (approved.recipient !== mail.recipient || approved.subject !== mail.subject || approved.body !== mail.body
         || approved.mailbox !== (mail.mailbox_id ?? null)) return holdChangedApproval(changed);
@@ -123,9 +125,16 @@ export async function sendApprovedMailStep(deps: MailDependencies = {}): Promise
       if (error) throw new Error('The follow-up status could not be verified');
       if (!data || data.status === 'closed') return holdChangedApproval('The follow-up is closed. No further email was sent.');
     } else {
-      const { data, error } = await db.from('studio_tasks').select('approval_revision').eq('id', mail.task_id ?? '').maybeSingle();
+      const { data, error } = await db.from('studio_tasks')
+        .select('approval_revision,project_id,draft_sections').eq('id', mail.task_id ?? '').maybeSingle();
       if (error) throw new Error('The approved draft revision could not be verified');
       if (data?.approval_revision !== approved.revision || approved.sender !== sender) return holdChangedApproval(changed);
+      // A project review email carries a Reply-To token so a direct reply reopens
+      // the review for Holly Daze. Other task emails carry no token.
+      const task = data as { project_id?: unknown; draft_sections?: unknown } | null;
+      if (task && typeof task.project_id === 'string' && !task.draft_sections) {
+        replyTo = briefReplyAddress(bareAddress(sender), mail.id);
+      }
     }
   }
 
@@ -161,7 +170,8 @@ export async function sendApprovedMailStep(deps: MailDependencies = {}): Promise
   if (!bearer) throw new Error('Resend bearer unavailable');
   const parent = messageId(mail.in_reply_to);
   const payload = JSON.stringify({
-    from: sender, to: [mail.recipient], ...brandedMail(mail.subject, mail.body, attachments),
+    from: sender, to: [mail.recipient], ...(replyTo ? { reply_to: replyTo } : {}),
+    ...brandedMail(mail.subject, mail.body, attachments),
     ...(parent ? { headers: { 'In-Reply-To': parent, References: threadReferences(mail.thread_references, parent) } } : {})
   });
   const lease = { p_mail: mail.id, p_lease: mail.claim_token };

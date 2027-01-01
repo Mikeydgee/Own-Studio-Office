@@ -102,7 +102,7 @@ export function SearchView({ groups, query, owner, unavailable, action = '/searc
     <header className="page-heading search-head">
       <div>
         <p className="eyebrow">The whole Desk</p>
-        <h1>Search<span className="period">.</span></h1>
+        <h1>Search<span className="period" aria-hidden="true" /></h1>
         <p>Find a customer, project, message, quote, knowledge page or file in one place. Press <kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> to focus search.</p>
       </div>
     </header>

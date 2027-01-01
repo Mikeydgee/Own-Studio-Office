@@ -41,7 +41,7 @@ export function OffersView({ projects, items, offers, requirement, comparison, n
   const projectName = new Map(projects.map((project) => [project.id, project.title]));
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Sourcing · F17</p><h1>Supplier quotations and comparison<span className="period">.</span></h1>
+      <div><p className="eyebrow">Sourcing · F17</p><h1>Supplier quotations and comparison<span className="period" aria-hidden="true" /></h1>
         <p>Compare verified offers like-for-like. Incomplete or expired offers are never marked cheapest, and no order is placed.</p></div>
     </header>
     <SourcingTabs active="offers" />
@@ -62,7 +62,7 @@ export function OffersView({ projects, items, offers, requirement, comparison, n
         <span className="status" data-status={comparison.cheapest ? 'done' : 'review'}>{comparison.eligibleCount} eligible · {comparison.incompleteCount} incomplete · {comparison.expiredCount} expired</span>
       </div>
       {comparison.ok ? <>
-        {comparison.cheapest && <p className="notice" role="status">Cheapest eligible: {comparison.cheapest.supplierName ?? comparison.cheapest.supplierRef} at {formatPence(comparison.cheapest.totalGrossPence)} gross (net {formatPence(comparison.cheapest.totalNetPence)}, VAT {formatPence(comparison.cheapest.totalVatPence)}).</p>}
+        {comparison.cheapest && <p className="notice notice--quiet" role="status">Cheapest eligible: {comparison.cheapest.supplierName ?? comparison.cheapest.supplierRef} at {formatPence(comparison.cheapest.totalGrossPence)} gross (net {formatPence(comparison.cheapest.totalNetPence)}, VAT {formatPence(comparison.cheapest.totalVatPence)}).</p>}
         {comparison.gaps.length > 0 && <div className="notice" role="alert">{comparison.gaps.map((gap) => <p key={`${gap.offerId ?? 'all'}:${gap.code}`}>{gap.offerId ? `${gap.offerId}: ` : ''}{gap.message}</p>)}</div>}
         <div style={{ overflowX: 'auto' }}><table>
           <thead><tr><th>Supplier</th><th>Status</th><th>Net</th><th>VAT</th><th>Delivery</th><th>Gross</th><th>Lead</th><th>Arrival</th><th>Cheapest</th><th /></tr></thead>
@@ -137,7 +137,7 @@ export function RisksView({ items, selected, assessment, notice, owner, unavaila
 }) {
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Sourcing · F19</p><h1>Procurement watch and supplier chasers<span className="period">.</span></h1>
+      <div><p className="eyebrow">Sourcing · F19</p><h1>Procurement watch and supplier chasers<span className="period" aria-hidden="true" /></h1>
         <p>One active risk per item and kind. Chaser drafts need owner approval and nothing is sent automatically.</p></div>
     </header>
     <SourcingTabs active="risks" />
@@ -162,7 +162,7 @@ export function RisksView({ items, selected, assessment, notice, owner, unavaila
         {assessment.risks.length > 0 ? <ul>{assessment.risks.map((risk) => <li key={risk.id}>
           <strong>{risk.riskKind}</strong> · trigger {risk.triggerOn ?? '—'} · {risk.message}
         </li>)}</ul> : <p className="notice" role="status">No open supply risks for this item.</p>}
-        {assessment.gaps.length > 0 && <p className="notice" role="status">Missing terms: {assessment.gaps.join(', ')}.</p>}
+        {assessment.gaps.length > 0 && <p className="notice notice--quiet" role="status">Missing terms: {assessment.gaps.join(', ')}.</p>}
         {assessment.chaser.suppressed ? <p className="muted">Chaser suppressed: {assessment.chaser.reason}.</p> : <details>
           <summary>Supplier chaser draft (owner approval required)</summary>
           <p><strong>{assessment.chaser.subject}</strong></p>

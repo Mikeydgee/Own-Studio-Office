@@ -1,21 +1,69 @@
 import type { sessionClient } from '../../lib/supabase';
 import { loadAcceptedFees } from '../../lib/rollout/accepted-fees.ts';
-import { prepareCampaign, type CampaignProject } from '../../lib/rollout/f27-campaigns.ts';
+import { prepareCampaign, type CampaignFact, type CampaignProject } from '../../lib/rollout/f27-campaigns.ts';
 import { attributeCohort } from '../../lib/rollout/f28-attribution.ts';
 import { anyUnhealthy, readRows } from '../../lib/rollout/reads.ts';
 import { londonToday } from '../../lib/rollout/shared.ts';
 
 type Db = Awaited<ReturnType<typeof sessionClient>>;
 
+function labelFromKey(key: string): string {
+  return key.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()).slice(0, 60);
+}
+
+export function factsFromApprovedBriefs(briefs: Array<{
+  id?: string | null; version?: number | null; facts?: unknown; approved_by?: string | null; approved_at?: string | null;
+}>): CampaignFact[] {
+  const facts: CampaignFact[] = [];
+  const seen = new Set<string>();
+  for (const brief of briefs) {
+    if (!brief || (!brief.approved_at && !brief.approved_by)) continue;
+    if (!brief.facts || typeof brief.facts !== 'object' || Array.isArray(brief.facts)) continue;
+    for (const [key, raw] of Object.entries(brief.facts as Record<string, unknown>)) {
+      const value = Array.isArray(raw)
+        ? raw.filter((item) => typeof item === 'string' && item.trim()).join('; ')
+        : typeof raw === 'string' ? raw.trim() : '';
+      if (!value || !/^[a-z0-9_ -]{1,60}$/i.test(key) || seen.has(key)) continue;
+      seen.add(key);
+      facts.push({
+        key,
+        label: labelFromKey(key),
+        value: value.slice(0, 1000),
+        sourceRef: `brief:${brief.id ?? 'unknown'}:v${brief.version ?? 1}`,
+        approved: true
+      });
+    }
+  }
+  return facts;
+}
+
+/**
+ * Client quotes and awards can only be used when they were recorded as approved
+ * brief facts (`client_quote`, `client_quote_<n>`, `award`, `award_<n>`).
+ * Unapproved drafts never reach this list.
+ */
+export function quotesFromApprovedFacts(facts: CampaignFact[]) {
+  return facts
+    .filter((fact) => /^(client_quote|approved_quote)(_\d+)?$/i.test(fact.key))
+    .map((fact) => ({ text: fact.value, client: null, sourceRef: fact.sourceRef, approved: true }));
+}
+
+export function awardsFromApprovedFacts(facts: CampaignFact[]) {
+  return facts
+    .filter((fact) => /^award(_\d+)?$/i.test(fact.key))
+    .map((fact) => ({ title: fact.value, sourceRef: fact.sourceRef, verified: true }));
+}
+
 export async function loadContentData(db: Db, today = londonToday(), projectId?: string, rightsVersion = 'v1', channels = ['website', 'instagram']) {
-  const [projectsResult, packsResult, variantsResult, rightsResult, derivativesResult, evidenceResult] = await Promise.all([
+  const [projectsResult, packsResult, variantsResult, rightsResult, derivativesResult, evidenceResult, briefsResult] = await Promise.all([
     db.from('studio_projects').select('id,title,status,completed_on,signoff_status,location,project_type,source_enquiry_id')
       .order('updated_at', { ascending: false }).limit(300),
     db.from('studio_content_pack').select('*').order('created_at', { ascending: false }).limit(50),
     db.from('studio_content_variant').select('*').order('created_at', { ascending: false }).limit(300),
     db.from('studio_asset_right').select('*').limit(500),
     db.from('studio_derivative').select('*').limit(500),
-    db.from('studio_project_evidence').select('*').order('created_at', { ascending: false }).limit(500)
+    db.from('studio_project_evidence').select('*').order('created_at', { ascending: false }).limit(500),
+    db.from('studio_brief_revision').select('id,project_id,version,facts,approved_by,approved_at').limit(500)
   ]);
   const projectsRead = readRows<any>(projectsResult, 300);
   const packsRead = readRows<any>(packsResult, 50);
@@ -23,6 +71,7 @@ export async function loadContentData(db: Db, today = londonToday(), projectId?:
   const rightsRead = readRows<any>(rightsResult, 500);
   const derivativesRead = readRows<any>(derivativesResult, 500);
   const evidenceRead = readRows<any>(evidenceResult, 500);
+  const briefsRead = readRows<any>(briefsResult, 500);
   const projects = projectsRead.rows;
   const selectedProject = projects.find((row: any) => row.id === projectId) ?? projects[0] ?? null;
   // GR-05: evidence stored for this project drives the pack. Missing evidence
@@ -30,20 +79,32 @@ export async function loadContentData(db: Db, today = londonToday(), projectId?:
   const evidence = selectedProject ? evidenceRead.rows.filter((row: any) => row.project_id === selectedProject.id) : [];
   const evidenceOf = (kind: string) => evidence.filter((row: any) => row.kind === kind);
   const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null;
-  const facts = evidenceOf('fact').flatMap((row: any) => {
+  const evidenceFacts = evidenceOf('fact').flatMap((row: any) => {
     const value = text(row.value);
     return value ? [{ key: text(row.evidence_key) ?? String(row.id), label: text(row.label), value,
       sourceRef: text(row.source_ref) ?? '', approved: row.approved === true }] : [];
   });
-  const quotes = evidenceOf('quote').flatMap((row: any) => {
+  const evidenceQuotes = evidenceOf('quote').flatMap((row: any) => {
     const value = text(row.value);
     return value ? [{ text: value, client: text(row.client_label), sourceRef: text(row.source_ref) ?? '',
       approved: row.approved === true }] : [];
   });
-  const awards = evidenceOf('award').flatMap((row: any) => {
+  const evidenceAwards = evidenceOf('award').flatMap((row: any) => {
     const value = text(row.value);
     return value ? [{ title: value, sourceRef: text(row.source_ref) ?? '', verified: row.verified === true }] : [];
   });
+  // Approved brief revisions add their facts, quotes and awards to the pack.
+  const briefFacts = factsFromApprovedBriefs(
+    briefsRead.rows.filter((row: any) => selectedProject && row.project_id === selectedProject.id)
+  );
+  const facts = [...evidenceFacts, ...briefFacts.filter((fact) =>
+    !evidenceFacts.some((existing) => existing.key === fact.key && existing.value === fact.value))];
+  const briefQuotes = quotesFromApprovedFacts(briefFacts);
+  const quotes = [...evidenceQuotes, ...briefQuotes.filter((quote) =>
+    !evidenceQuotes.some((existing) => existing.text === quote.text))];
+  const briefAwards = awardsFromApprovedFacts(briefFacts);
+  const awards = [...evidenceAwards, ...briefAwards.filter((award) =>
+    !evidenceAwards.some((existing) => existing.title === award.title))];
   const beforeAfter = evidenceOf('before_after').flatMap((row: any) => {
     const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
     const beforeHash = text(meta.beforeHash) ?? text(row.evidence_key);
@@ -66,14 +127,15 @@ export async function loadContentData(db: Db, today = londonToday(), projectId?:
   const approvedServices = termValues('service_term');
   const approvedLocations = termValues('location_term');
   const outcomeRow = evidenceOf('outcome').find((row: any) => row.approved === true && text(row.value) && text(row.source_ref));
+  const factOutcome = briefFacts.find((fact) => fact.key === 'outcome');
   const project: CampaignProject | null = selectedProject ? {
     id: selectedProject.id, title: selectedProject.title, status: selectedProject.status,
     completedOn: selectedProject.completed_on,
-    closeoutApproved: String(selectedProject.signoff_status ?? '').toLowerCase() === 'approved',
+    closeoutApproved: ['signed', 'approved'].includes(String(selectedProject.signoff_status ?? '').toLowerCase()),
     manualSelection: false, service: selectedProject.project_type,
     location: selectedProject.location, broadLocation: selectedProject.location,
-    outcome: outcomeRow ? text(outcomeRow.value) : null,
-    outcomeSourceRef: outcomeRow ? text(outcomeRow.source_ref) : null,
+    outcome: outcomeRow ? text(outcomeRow.value) : factOutcome?.value ?? null,
+    outcomeSourceRef: outcomeRow ? text(outcomeRow.source_ref) : factOutcome?.sourceRef ?? null,
     approvedServices, approvedLocations, facts, beforeAfter, quotes, awards,
     visualReview
   } : null;
@@ -101,7 +163,11 @@ export async function loadContentData(db: Db, today = londonToday(), projectId?:
       channel: variant.channel, publishKey: variant.publish_key, url: variant.publication_url,
       receipt: variant.publication_ref, publishedAt: variant.updated_at, kind: null
     }));
-  const preview = selectedProject && project
+  const unavailable = projectsRead.unavailable || packsRead.unavailable || variantsRead.unavailable
+    || rightsRead.unavailable || derivativesRead.unavailable || evidenceRead.unavailable || briefsRead.unavailable;
+  const incomplete = unavailable || anyUnhealthy(projectsRead, packsRead, variantsRead, rightsRead, derivativesRead, evidenceRead, briefsRead);
+  // Withhold the preview when a source could not be read, so no unapproved claim can be prepared.
+  const preview = selectedProject && project && !unavailable
     ? prepareCampaign(selectedProject.id, rightsVersion, channels, {
       project, rights, derivatives, asOf: today,
       version: existingPack ? Number(existingPack.version) + 1 : 1,
@@ -119,12 +185,9 @@ export async function loadContentData(db: Db, today = londonToday(), projectId?:
     { key: 'visual_review', label: 'Owner visual review of the before and after images',
       ok: Object.values(visualReview).some((row) => row.approved === true) || beforeAfter.length === 0 }
   ] : [];
-  const unavailable = projectsRead.unavailable || packsRead.unavailable || variantsRead.unavailable
-    || rightsRead.unavailable || derivativesRead.unavailable || evidenceRead.unavailable;
-  const incomplete = unavailable || anyUnhealthy(projectsRead, packsRead, variantsRead, rightsRead, derivativesRead, evidenceRead);
   return {
     projects, selectedProject, packs, variants, rights, derivatives, evidence, preview, rightsVersion, channels,
-    checklist, unavailable, incomplete
+    checklist, unavailable, incomplete, evidenceComplete: !unavailable
   };
 }
 

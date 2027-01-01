@@ -1,0 +1,90 @@
+/* Follow-ups: card next steps, origin lines and URL-driven dialogs. */
+
+.intro{max-width:66ch;color:var(--soft);font-size:13px;line-height:1.5}
+
+.card{scroll-margin-top:16px}
+.card:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+
+.stateTag{display:inline-flex;align-items:center;padding:3px 7px;background:var(--plaster);color:var(--soft);font-size:12px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;line-height:1.3}
+.stateTag[data-state='due']{background:var(--blush);color:#794528}
+.stateTag[data-state='contacted']{background:#e5eadf;color:#3a4e36}
+.stateTag[data-state='closed']{background:var(--linen);color:var(--soft)}
+
+.quote{margin:0;padding:5px 9px;border-left:2px solid var(--clay);background:var(--plaster);color:var(--ink);font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+
+.nextSteps{display:grid;gap:4px;padding:9px 11px;border:1px solid var(--rule);background:var(--paper)}
+.nextStep{margin:0;font-size:12.5px;line-height:1.45;overflow-wrap:anywhere}
+.autoNext{display:flex;align-items:flex-start;gap:6px;margin:0;color:var(--soft);font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.autoNext svg{flex-shrink:0;margin-top:2px;color:var(--clay)}
+
+.actions{gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.fullWidth{grid-column:1/-1;width:100%}
+.actionButton{grid-column:1/-1;width:100%;justify-content:center;min-height:36px;padding:6px 10px;font-size:12px}
+.detailsButton,.closeLink{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:100%;min-height:32px;padding:4px 8px;border:0;background:none;color:var(--soft);font:inherit;font-size:12px;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.detailsButton:hover{color:var(--ink)}
+.closeLink{color:#7f4427}
+.closeLink:hover{color:#5f2118}
+
+.sectionNote{margin:4px 0 0;max-width:72ch;color:var(--soft);font-size:12px;line-height:1.45}
+.moreRow{display:flex;justify-content:center;padding:12px 16px;border-top:1px solid var(--rule)}
+.moreButton{font-size:12px}
+.closedNote{padding-bottom:0}
+
+.unavailable{padding:26px 22px;max-width:72ch}
+.unavailable h2{font-size:1.6rem;margin-bottom:6px}
+.unavailable p{margin:0;color:var(--soft);font-size:13px;line-height:1.5}
+
+.dialog{width:min(560px,calc(100vw - 32px));max-width:560px;max-height:min(90dvh,920px);margin:auto;padding:0;border:0;background:transparent;color:var(--ink);overflow:visible}
+.dialogWide{width:min(720px,calc(100vw - 32px));max-width:720px}
+.dialog::backdrop{background:rgba(28,26,22,.5)}
+.dialogSheet{display:flex;flex-direction:column;max-height:min(90dvh,920px);background:var(--paper);border:1px solid var(--rule);box-shadow:0 30px 80px rgba(28,26,22,.3)}
+.dialogHead{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:18px 20px 14px;border-bottom:1px solid var(--rule);background:var(--card)}
+.dialogHead h2{font-size:1.9rem;overflow-wrap:anywhere}
+.iconButton{display:grid;place-items:center;width:38px;height:38px;flex-shrink:0;border:1px solid var(--rule);background:var(--card);color:var(--ink);cursor:pointer}
+.iconButton:hover{border-color:var(--ink);background:var(--linen)}
+.dialogBody{display:grid;gap:14px;padding:18px 20px 20px;overflow-y:auto}
+
+.form{display:flex;flex-direction:column;gap:12px}
+.form textarea{font-size:13px;line-height:1.55}
+.formError{padding:10px 12px;border-left:3px solid #8a3325;background:var(--blush);color:#7a2c20;font-size:12.5px;line-height:1.45;overflow-wrap:anywhere}
+.warning{display:grid;gap:5px;padding:11px 13px;border:1px solid #e0c3ad;background:var(--blush);color:#7c4526;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.sampleNote{margin:0;padding:8px 11px;border:1px solid var(--rule);background:var(--plaster);color:var(--soft);font-size:12px;line-height:1.45}
+.ruleNote{margin:0;color:var(--soft);font-size:12px;line-height:1.5}
+.smallNote{display:block;color:var(--soft);font-size:12px;line-height:1.4}
+.formActions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.formActions .button{min-height:38px;padding:8px 12px;font-size:12px}
+.dialogLead{margin:0;color:var(--ink);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+
+.choices{border:0;margin:0;padding:0;display:grid;gap:8px}
+.choices legend{padding:0;margin-bottom:4px;font-size:12px;font-weight:600;color:var(--soft)}
+.choice{display:flex;align-items:center;gap:10px;padding:11px 13px;border:1px solid var(--rule);background:var(--card);cursor:pointer}
+.choice:has(input:checked){border-color:var(--clay);background:var(--blush)}
+.choice input{margin:0;flex-shrink:0}
+.choice span{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.choice strong{font-size:13px}
+.choice small{color:var(--soft);font-size:12px}
+
+.dangerButton{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:8px 12px;border:1px solid #7a2c20;background:#7a2c20;color:#fff;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.dangerButton:hover{background:#5f2118;border-color:#5f2118}
+
+.preview{display:flex;flex-direction:column;gap:14px}
+.block{display:grid;gap:5px;padding:12px 14px;border:1px solid var(--rule);background:var(--card)}
+.block h3{font-size:12px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--accent)}
+.block p{margin:0;font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
+.detail{color:var(--ink)}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 18px;margin:0;padding:12px 14px;border:1px solid var(--rule);background:var(--plaster)}
+.facts>div{display:grid;gap:2px;min-width:0}
+.facts dt{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
+.facts dd{margin:0;font-size:12.5px;overflow-wrap:anywhere}
+.facts a,.block a{text-decoration:underline;text-underline-offset:3px}
+.linkList{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.linkList a{display:inline-flex;align-items:center;gap:4px;font-size:12px}
+.inlineContact{margin:0}
+.inlineContact .button{min-height:36px;font-size:12px}
+
+@media (max-width:760px){
+  .facts{grid-template-columns:minmax(0,1fr)}
+  .dialogBody{padding:15px}
+  .dialogHead{padding:16px 15px 12px}
+  .unavailable{padding:20px 16px}
+}

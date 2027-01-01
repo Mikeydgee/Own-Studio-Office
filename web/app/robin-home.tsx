@@ -24,7 +24,7 @@ export function RobinHome({ waiting, conversation, viewer, workChecks, sample = 
 
   return <div className="robin-desk">
     <header className="robin-desk-heading">
-      <h1>Desk<span className="period">.</span></h1>
+      <h1>Desk<span className="period" aria-hidden="true" /></h1>
       <nav aria-label="Studio records" className="robin-desk-shortcuts">
         {shortcuts.map(({ icon: Icon, label, href }) => <Link key={href} href={href}><Icon aria-hidden size={16} />{label}</Link>)}
         {viewer && <ResumeWorkspace viewer={viewer} owner />}

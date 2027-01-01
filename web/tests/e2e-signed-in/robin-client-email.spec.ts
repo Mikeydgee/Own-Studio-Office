@@ -54,7 +54,7 @@ async function unavailable(page: Page, path: string) {
   const response = await page.goto(path);
   expect(response?.status()).toBe(404);
   expect(response?.headers()['cache-control']).toContain('no-store');
-  await expect(page.getByRole('heading', { name: 'This project is unavailable.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'This project is unavailable', exact: true })).toBeVisible();
 }
 
 test.beforeEach(async ({ context }) => { await loopbackOnly(context); });
@@ -63,6 +63,7 @@ test.afterEach(async ({ request }) => { await seed(request, 'off'); });
 test('typed requests get help or a safe General preview, never an automatic change', async ({ page, request }) => {
   await seed(request, 'compose');
   await signIntoStudio(page, desk.ownerEmail);
+  await page.goto('/ask');
   const send = async (text: string) => {
     await page.getByRole('textbox', { name: 'Message Robin Banks' }).fill(text);
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
@@ -195,6 +196,7 @@ test('owner reviews and confirms the exact address and named Viewer transfer wit
   await seed(request, 'active');
   await page.setViewportSize({ width: 320, height: 700 });
   await signIntoStudio(page, desk.ownerEmail);
+  await page.goto('/ask');
   const former = await browser.newContext({ baseURL: desk.appOrigin });
   const updated = await browser.newContext({ baseURL: desk.appOrigin });
   try {
@@ -240,7 +242,7 @@ test('owner reviews and confirms the exact address and named Viewer transfer wit
     await page.reload();
     await expect(cardIn(page).getByRole('status')).toHaveText('Client email changed');
     await cardIn(page).getByRole('link', { name: 'Open client', exact: true }).click();
-    await expect(page.getByRole('heading', { level: 1, name: email.clientName + '.', exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { level: 1, name: email.clientName, exact: true })).toBeVisible({ timeout: 15_000 });
     const record = page.getByRole('region', { name: 'Contact details', exact: true });
     await expect(record).toContainText(email.newEmail);
     await expect(record).not.toContainText(email.oldEmail);
@@ -269,11 +271,14 @@ test('owner reviews and confirms the exact address and named Viewer transfer wit
 test('staff sees no private addresses and a failed owner confirmation never changes Viewer access', async ({ page, browser, request }) => {
   await seed(request, 'retry');
   await signIntoStudio(page, desk.ownerEmail);
+  await page.goto('/ask');
   const staffContext = await browser.newContext({ baseURL: desk.appOrigin });
   try {
     await loopbackOnly(staffContext);
     const staff = await staffContext.newPage();
     await signIntoStudio(staff, desk.staffEmail);
+    await staff.goto('/ask');
+    await expect(staff).toHaveURL(desk.appOrigin + '/');
     await expect(cardIn(staff)).toHaveCount(0);
     await expect(staff.getByText(email.oldEmail, { exact: false })).toHaveCount(0);
     await expect(staff.getByText(email.newEmail, { exact: false })).toHaveCount(0);

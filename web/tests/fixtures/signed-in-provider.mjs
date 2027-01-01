@@ -25,6 +25,20 @@ const intake = {
     brief: 'Review the reception lighting and finishes. Keep existing joinery and check the measurements before ordering.' }
 };
 
+const action = {
+  taskId: '93000000-0000-4000-8000-000000000001',
+  docId: '93000000-0000-4000-8000-000000000002',
+  replies: {
+    draft: '94000000-0000-4000-8000-000000000001',
+    document: '94000000-0000-4000-8000-000000000002',
+    choices: '94000000-0000-4000-8000-000000000003'
+  },
+  draftText: 'Hi Sam,\n\nThank you for sending the room sizes. The oak sample is ready for Friday.',
+  documentText: 'Refunds are paid to the original card within 10 working days of approval.',
+  editedTaskText: 'Hi Sam,\n\nThank you for the room sizes. The oak sample is ready for Friday at 10am.',
+  editedDocText: 'Refunds are paid to the original card within 5 working days of approval.'
+};
+
 const directoryEntries = [
   { project_id: projectId, client_name: 'Jordan Sample', client_company: 'Airlark', project_title: 'Blue room' },
   { project_id: data.otherProjectId, client_name: 'Jordan Sample', client_company: 'Bramble Atelier', project_title: 'Red room' },
@@ -47,6 +61,56 @@ const fixtureQueue = [
   { ...navigationTask, id: navigation.otherTaskId, title: 'Different handoff task', agent: 'meredith', created_at: time },
   navigationTask
 ];
+const reviewBrief = {
+  taskId: '92000000-0000-4000-8000-000000000001',
+  projectId: '92000000-0000-4000-8000-000000000002',
+  clientId: '92000000-0000-4000-8000-000000000003',
+  revision: '92000000-0000-4000-8000-000000000010',
+  projectTitle: '30 Clumber court, the park estate',
+  clientName: 'Jordan Sample',
+  clientEmail: 'jordan@example.test',
+  brief: 'Hi John, we live at 30 Clumber Court, The Park Estate and would like to rework the kitchen and snug. We have set a budget of £45,000 and hope to start as soon as possible.',
+  proposal: {
+    location: { value: '30 Clumber Court, The Park Estate', evidence: 'we live at 30 Clumber Court, The Park Estate' },
+    rooms: { value: ['Kitchen', 'Snug'], evidence: 'we would like to rework the kitchen and snug' },
+    budget: { value: '£45,000', evidence: 'We have set a budget of £45,000' }
+  }
+};
+const reviewReply = {
+  detail: 'Hi John, the budget is £35,000 and the budget covers everything, from planning to furnishing. The project start date is 01/01/27 and the target completion date is 07/01/27. The studio team should comprise John, project supervisor.',
+  proposal: {
+    budget: { value: '£35,000', evidence: 'the budget is £35,000' },
+    budget_label: { value: 'Everything from planning to furnishing', evidence: 'covers everything, from planning to furnishing' },
+    start_date: { value: '2027-01-01', evidence: 'The project start date is 01/01/27' },
+    target_date: { value: '2027-01-07', evidence: 'the target completion date is 07/01/27' },
+    team: { value: ['John'], evidence: 'The studio team should comprise John' }
+  }
+};
+const reviewBriefTaskRow = (done, reply = false) => reply ? {
+  id: reviewBrief.taskId, title: `Review reply: ${reviewBrief.projectTitle}`, lane: 'Home', agent: 'meredith',
+  status: done ? 'done' : 'review', due_at: null, created_at: time, approval_revision: reviewBrief.revision,
+  context_criteria_needs_redraft: false, source_email: reviewBrief.clientEmail, source_ref: 'Client reply',
+  project_id: reviewBrief.projectId, inbound_message_id: '<reply-fixture@example.test>', mailbox_id: 'team',
+  project_proposal: reviewReply.proposal, project_version: 1, draft_sections: null,
+  detail: reviewReply.detail,
+  result: 'Holly Daze updated the review from the reply. Open the project to review the details.'
+} : {
+  id: reviewBrief.taskId, title: `Review brief: ${reviewBrief.projectTitle}`, lane: 'Home', agent: 'meredith',
+  status: done ? 'done' : 'review', due_at: null, created_at: time, approval_revision: reviewBrief.revision,
+  context_criteria_needs_redraft: false, source_email: null, project_id: reviewBrief.projectId,
+  project_proposal: reviewBrief.proposal, project_version: 1, draft_sections: null,
+  detail: 'Review the supplied project brief and propose evidence-backed facts.',
+  result: 'Holly Daze found details in the brief. Open the project to review them.'
+};
+const reviewBriefProjectRow = () => ({
+  id: reviewBrief.projectId, title: reviewBrief.projectTitle, project_type: 'Residential',
+  location: null, budget: null, budget_label: null, start_date: null, target_date: null, description: null,
+  rooms: [], team: [], client_name: reviewBrief.clientName, client_company: 'Fixture Workshop',
+  status: 'active', current_stage: 1, progress: 20, version: 1, signoff_status: null,
+  source_brief: reviewBrief.brief, source_ref: null, source_enquiry_id: null,
+  intake_client_id: reviewBrief.clientId, renders_url: null, cover_image_path: null,
+  updated_at: time, created_at: time
+});
 const decisionMetadata = {
   kind: 'design', detail: 'Existing design change fixture.', needed_by: null, blocks_work: false,
   cost_impact_pence: null, programme_days: null, version: 2, drawing: null,
@@ -86,7 +150,8 @@ const isRotationEmail = (address) => address === change.oldEmail || address === 
 const emails = [ownerEmail, staffEmail, clientEmail, change.oldEmail, change.newEmail];
 const actors = emails.map((email, index) => ({
   email, id: `10000000-0000-4000-8000-00000000000${index + 1}`,
-  studioRole: ['owner', 'staff', null, null, null][index]
+  studioRole: ['owner', 'staff', null, null, null][index],
+  tourSeen: true
 }));
 const publishableKey = 'synthetic-loopback-publishable-key';
 const secretKey = 'synthetic-loopback-service-key';
@@ -111,6 +176,12 @@ export async function startProvider() {
   let pendingBooking;
   let intakeMode = 'off';
   let navigationActive = false;
+  let reviewBriefActive = false;
+  let reviewBriefReply = false;
+  let reviewBriefDone = false;
+  let reviewBriefSends = 0;
+  const projectPhotos = new Map();
+  const storageFiles = new Map();
   const newIntakeCounts = () => ({ clientAttempts: 0, projectAttempts: 0, clientsCreated: 0, projectsCreated: 0,
     outboxWrites: 0, inviteAttempts: 0, publishAttempts: 0 });
   let intakeCounts = newIntakeCounts();
@@ -126,6 +197,74 @@ export async function startProvider() {
   let added = null;
   let composed = [];
   let stagedReply = null;
+  let actionMode = 'off';
+  const newActionCounts = () => ({ stateWrites: 0, taskEdits: 0, docEdits: 0, closes: 0, docApprovals: 0, ownerMessages: 0, memoryWrites: 0 });
+  let actionCounts = newActionCounts();
+  const initialActionStates = () => ({
+    [action.replies.draft]: { reply_id: action.replies.draft, task_id: action.taskId, document_id: null, choices: [], state: 'open', resolution: null },
+    [action.replies.document]: { reply_id: action.replies.document, task_id: null, document_id: action.docId, choices: [], state: 'open', resolution: null },
+    [action.replies.choices]: { reply_id: action.replies.choices, task_id: null, document_id: null, choices: ['Yes', 'No'], state: 'open', resolution: null }
+  });
+  let actionStates = initialActionStates();
+  let actionMessages = [];
+  let taskDraftBody = action.draftText;
+  let docBody = action.documentText;
+  let taskClosed = false;
+  let docApproved = false;
+  const inIds = (value) => value?.startsWith('in.(')
+    ? value.slice(4, -1).split(',').map(id => id.replace(/^"|"$/g, '')) : [];
+  const actionSeed = (mode) => {
+    const seed = mode === 'draft'
+      ? { id: action.replies.draft, body: 'I wrote the reply to Sam. Check the draft and tell me if it is ready.' }
+      : mode === 'document'
+        ? { id: action.replies.document, body: 'The updated refund policy is waiting for your review.' }
+        : { id: action.replies.choices, body: 'Should I send the oak sample email to Sam today?' };
+    return [{ ...seed, author: 'michael', state: 'sent', attachments: [], created_at: time, needs_input: false,
+      owner_user_id: actors[0].id, task_id: null, studio_project_id: null, context_room_id: null }];
+  };
+  // Request card mode: one routed task with two missing fields and one
+  // waiting task question. The chat page and server actions run for real.
+  const request = {
+    taskReplyId: '94000000-0000-4000-8000-000000000004',
+    questionReplyId: '94000000-0000-4000-8000-000000000005',
+    existingTaskId: '93000000-0000-4000-8000-000000000003',
+    questionId: '95000000-0000-4000-8000-000000000001',
+    createdTaskId: '93000000-0000-4000-8000-000000000004',
+    taskTitle: 'Plan March social posts',
+    questionTitle: 'Reply to Sam',
+    questionText: 'What colour is the oak sample?'
+  };
+  let requestMode = 'off';
+  const newRequestCounts = () => ({ stateWrites: 0, tasksCreated: 0, continues: 0, answers: 0, laterWrites: 0 });
+  let requestCounts = newRequestCounts();
+  const initialRequestStates = () => ({
+    [request.taskReplyId]: {
+      reply_id: request.taskReplyId, owner_id: actors[0].id, kind: 'task', agent: 'angela',
+      title: request.taskTitle, detail: 'Plan social posts for March for the studio.', lane: 'Studio',
+      fields: [
+        { key: 'goal', label: 'Campaign goal', required: true, multiline: true, placeholder: 'For example, book three consultations' },
+        { key: 'start', label: 'Start date', required: false, multiline: false, placeholder: 'For example, 2 March' }
+      ],
+      state: 'open', resolution: null, task_id: null, question_id: null, client_id: null, project_id: null, updated_at: time
+    },
+    [request.questionReplyId]: {
+      reply_id: request.questionReplyId, owner_id: actors[0].id, kind: 'question', agent: 'pam',
+      title: request.questionTitle, detail: null, lane: null,
+      fields: [{ key: 'answer', label: 'Your answer', required: true, multiline: true, placeholder: null }],
+      state: 'open', resolution: null, task_id: request.existingTaskId, question_id: request.questionId,
+      client_id: null, project_id: null, updated_at: time
+    }
+  });
+  let requestStates = initialRequestStates();
+  let requestMessages = [];
+  const requestSeed = () => [
+    { id: request.taskReplyId, author: 'michael', body: 'Tell me what the March social posts should do.', state: 'sent',
+      attachments: [], created_at: time, needs_input: false, owner_user_id: actors[0].id, task_id: null,
+      studio_project_id: null, context_room_id: null },
+    { id: request.questionReplyId, author: 'michael', body: 'I need one more detail before I send the reply to Sam.', state: 'sent',
+      attachments: [], created_at: time, needs_input: false, owner_user_id: actors[0].id, task_id: null,
+      studio_project_id: null, context_room_id: null }
+  ];
   let holdPreview = false;
   const isComposing = () => emailMode === 'compose' || emailMode === 'blank';
   const initialEmail = () => emailMode === 'blank' ? null : change.oldEmail;
@@ -216,12 +355,70 @@ export async function startProvider() {
         }
         return put(intakeCounts);
       }
+      if (path === '/__fixture/robin-action' && ['GET', 'POST'].includes(req.method)) {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        if (req.method === 'POST') {
+          const next = url.searchParams.get('state');
+          if (!['draft', 'document', 'choices', 'off'].includes(next)) return fail(400, 'Unknown action fixture state');
+          actionMode = next;
+          actionCounts = newActionCounts();
+          actionStates = initialActionStates();
+          actionMessages = next === 'off' ? [] : actionSeed(next);
+          taskDraftBody = action.draftText;
+          docBody = action.documentText;
+          taskClosed = false;
+          docApproved = false;
+        }
+        return put(actionCounts);
+      }
+      if (path === '/__fixture/robin-request' && ['GET', 'POST'].includes(req.method)) {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        if (req.method === 'POST') {
+          const next = url.searchParams.get('state');
+          if (!['active', 'off'].includes(next)) return fail(400, 'Unknown request fixture state');
+          requestMode = next;
+          requestCounts = newRequestCounts();
+          requestStates = initialRequestStates();
+          requestMessages = next === 'off' ? [] : requestSeed();
+        }
+        return put(requestCounts);
+      }
       if (path === '/__fixture/navigation' && req.method === 'POST') {
         if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
         const state = url.searchParams.get('state');
         if (!['active', 'off'].includes(state)) return fail(400, 'Unknown navigation fixture state');
         navigationActive = state === 'active';
         return put({ active: navigationActive });
+      }
+      if (path === '/__fixture/review-brief' && ['GET', 'POST'].includes(req.method)) {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        if (req.method === 'POST') {
+          const state = url.searchParams.get('state');
+          if (!['on', 'reply', 'off'].includes(state)) return fail(400, 'Unknown review brief fixture state');
+          reviewBriefActive = state !== 'off';
+          reviewBriefReply = state === 'reply';
+          reviewBriefDone = false;
+          reviewBriefSends = 0;
+        }
+        return put({ active: reviewBriefActive, done: reviewBriefDone, sends: reviewBriefSends, reply: reviewBriefReply });
+      }
+      if (path === '/__fixture/project-photo' && ['GET', 'POST'].includes(req.method)) {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        if (req.method === 'POST') {
+          if (url.searchParams.get('state') !== 'clear') return fail(400, 'Unknown project photo fixture state');
+          projectPhotos.clear();
+          storageFiles.clear();
+        }
+        return put({ photos: Object.fromEntries(projectPhotos) });
+      }
+      if (path === '/__fixture/tour' && ['GET', 'POST'].includes(req.method)) {
+        if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
+        if (req.method === 'POST') {
+          const state = url.searchParams.get('state');
+          if (!['pending', 'seen'].includes(state)) return fail(400, 'Unknown tour fixture state');
+          for (const person of actors) person.tourSeen = state === 'seen';
+        }
+        return put({ pending: actors.filter((person) => person.studioRole && !person.tourSeen).map((person) => person.email) });
       }
       if (path === '/__fixture/robin-email-change' && ['GET', 'POST'].includes(req.method)) {
         if (req.headers['x-fixture-key'] !== publishableKey) return fail(403, 'Fixture control not authorised');
@@ -254,6 +451,29 @@ export async function startProvider() {
       const studio = active && actor?.studioRole && claim.aal === 'aal2';
       const client = active && actor?.email === clientEmail && shared;
       const rotatedViews = active ? rotateViewerRows(actor.email) : [];
+      const storageObjectPrefix = '/storage/v1/object/studio-files/';
+      if (req.headers.apikey === secretKey && path === '/storage/v1/object/studio-files' && req.method === 'DELETE') {
+        let raw = '';
+        for await (const chunk of req) raw += chunk;
+        const { prefixes = [] } = raw ? JSON.parse(raw) : {};
+        for (const prefix of prefixes) storageFiles.delete(prefix);
+        return put(prefixes.map((prefix) => ({ name: prefix })));
+      }
+      if (req.headers.apikey === secretKey && path.startsWith(storageObjectPrefix) && req.method === 'POST') {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const filePath = path.slice(storageObjectPrefix.length);
+        storageFiles.set(filePath, {
+          bytes: Buffer.concat(chunks), type: String(req.headers['content-type'] ?? 'application/octet-stream')
+        });
+        return put({ Key: 'studio-files/' + filePath, Id: randomUUID() }, 200);
+      }
+      if (req.headers.apikey === secretKey && path.startsWith(storageObjectPrefix) && req.method === 'GET') {
+        const stored = storageFiles.get(path.slice(storageObjectPrefix.length));
+        if (!stored) return fail(404, 'Fixture file not found');
+        res.writeHead(200, { 'content-type': stored.type, 'content-length': String(stored.bytes.length), 'cache-control': 'no-store' });
+        return res.end(stored.bytes);
+      }
       let input = {};
       if (req.method === 'POST' || req.method === 'PATCH') {
         let raw = '';
@@ -331,6 +551,11 @@ export async function startProvider() {
       }
       if (path.startsWith('/rest/v1/rpc/')) {
         switch (path.split('/').at(-1)) {
+          case 'studio_member_mark_tour_seen': {
+            if (!studio || !actor?.studioRole) return fail(403, 'Member fixture access only');
+            actor.tourSeen = true;
+            return put(null);
+          }
           case 'studio_owner_saved_clients': {
             if (!studio || actor.studioRole !== 'owner') return fail(403, 'Owner fixture access only');
             if (!isComposing() || input.p_after) return put([]);
@@ -378,8 +603,79 @@ export async function startProvider() {
             return put(active);
           case 'studio_auth_session_touch': return put(null);
           case 'studio_nav_counts': return put(studio && actor.studioRole === 'owner' ? { questions: 1, today: 14, handoffs: 12 } : {});
+          case 'studio_waiting_counts': return put(studio ? {
+            review_tasks: fixtureQueue.filter(row => row.status === 'review' || row.status === 'failed').length,
+            documents: 2, templates: 1, questions: 1, followups: 2
+          } : null);
           case 'studio_task_handoffs': return put(studio && navigationActive && input.target === navigation.taskId
             ? [fixtureHandoff] : []);
+          case 'studio_robin_save_task_draft': {
+            if (!studio || actor.studioRole !== 'owner' || actionMode !== 'draft' || input.p_reply !== action.replies.draft
+              || taskClosed || actionStates[input.p_reply]?.state === 'approved' || actionStates[input.p_reply]?.state === 'done'
+              || !input.p_body) return fail(403, 'Owner fixture access only');
+            actionCounts.taskEdits++;
+            taskDraftBody = input.p_body;
+            return put(true);
+          }
+          case 'studio_robin_save_document_draft': {
+            if (!studio || actor.studioRole !== 'owner' || actionMode !== 'document' || input.p_reply !== action.replies.document
+              || docApproved || actionStates[input.p_reply]?.state === 'approved' || actionStates[input.p_reply]?.state === 'done'
+              || !input.p_body) return fail(403, 'Owner fixture access only');
+            actionCounts.docEdits++;
+            docBody = input.p_body;
+            return put(true);
+          }
+          case 'studio_apply_project_review': {
+            if (!studio || actor.studioRole !== 'owner' || !reviewBriefActive || input.review !== reviewBrief.taskId
+              || reviewBriefDone) return fail(403, 'Owner fixture access only');
+            reviewBriefDone = true;
+            return put(true);
+          }
+          case 'studio_approve_review_email': {
+            if (!studio || actor.studioRole !== 'owner' || !reviewBriefActive || input.target !== reviewBrief.taskId
+              || input.revision !== reviewBrief.revision || input.recipient !== reviewBrief.clientEmail
+              || !String(input.subject ?? '').trim() || !String(input.body ?? '').includes('Hi Jordan,'))
+              return fail(403, 'Owner fixture access only');
+            reviewBriefSends++;
+            return put('queued');
+          }
+          case 'studio_review_task': {
+            if (reviewBriefActive && input.task === reviewBrief.taskId) {
+              if (!studio || actor.studioRole !== 'owner' || input.transition !== 'close' || reviewBriefDone)
+                return fail(403, 'Owner fixture access only');
+              reviewBriefDone = true;
+              return put(true);
+            }
+            if (actionMode === 'off') return fail(404, 'RPC not in fixture');
+            if (!studio || actor.studioRole !== 'owner' || actionMode !== 'draft' || input.task !== action.taskId
+              || input.transition !== 'close' || taskClosed) return fail(403, 'Owner fixture access only');
+            actionCounts.closes++;
+            taskClosed = true;
+            return put(true);
+          }
+          case 'studio_review_document': {
+            if (actionMode === 'off') return fail(404, 'RPC not in fixture');
+            if (!studio || actor.studioRole !== 'owner' || actionMode !== 'document' || input.doc !== action.docId
+              || input.decision !== 'approve' || input.rev !== 1 || docApproved) return fail(403, 'Owner fixture access only');
+            actionCounts.docApprovals++;
+            docApproved = true;
+            return put(true);
+          }
+          case 'studio_answer_and_continue_task': {
+            if (requestMode === 'off') return fail(404, 'RPC not in fixture');
+            if (!studio || actor.studioRole !== 'owner' || input.task !== request.existingTaskId
+              || input.question !== request.questionId || typeof input.answer !== 'string' || !input.answer.trim())
+              return fail(403, 'Owner fixture access only');
+            requestCounts.continues++;
+            return put(true);
+          }
+          case 'studio_answer_task_question': {
+            if (requestMode === 'off') return fail(404, 'RPC not in fixture');
+            if (!studio || actor.studioRole !== 'owner' || input.question !== request.questionId
+              || typeof input.answer !== 'string' || !input.answer.trim()) return fail(403, 'Owner fixture access only');
+            requestCounts.answers++;
+            return put(true);
+          }
           case 'studio_apply_robin_client_email_change': {
             if (!studio || actor.studioRole !== 'owner' || emailMode === 'off'
               || Object.keys(input).length !== 1 || !stagedReply || input.p_reply !== stagedReply)
@@ -493,6 +789,109 @@ export async function startProvider() {
         }
         return fail(403, 'Unexpected synthetic chat request');
       }
+      // Request card mode: two seeded replies, their stored cards and the
+      // waiting task question. The browser actions run for real.
+      if (requestMode !== 'off' && path === '/rest/v1/studio_robin_chat_requests') {
+        if (req.method === 'PATCH' && req.headers.apikey === secretKey) {
+          const reply = url.searchParams.get('reply_id')?.replace(/^eq\./, '');
+          const row = requestStates[reply];
+          if (!row) return fail(404, 'Fixture request not found');
+          if (typeof input.state === 'string') {
+            if (input.state === 'later' || input.state === 'open') requestCounts.laterWrites++;
+            row.state = input.state;
+          }
+          if (typeof input.resolution === 'string') row.resolution = input.resolution;
+          if (typeof input.task_id === 'string') row.task_id = input.task_id;
+          row.updated_at = new Date().toISOString();
+          requestCounts.stateWrites++;
+          return put(null);
+        }
+        if (req.method === 'GET' && studio && actor.studioRole === 'owner') {
+          const filter = url.searchParams.get('reply_id') ?? '';
+          const ids = filter.startsWith('eq.') ? [filter.slice(3)]
+            : filter.startsWith('in.(') ? filter.slice(4, -1).split(',').map(value => value.replace(/^"|"$/g, '')) : [];
+          const rows = Object.values(requestStates)
+            .filter(row => ids.includes(row.reply_id)
+              && (!url.searchParams.get('owner_id') || url.searchParams.get('owner_id') === `eq.${row.owner_id}`))
+            .map(({ owner_id, ...row }) => row);
+          return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (rows[0] ?? null) : rows);
+        }
+        return fail(403, 'Unexpected synthetic request card call');
+      }
+      if (requestMode !== 'off' && path === '/rest/v1/studio_task_questions' && req.method === 'GET'
+        && studio && actor.studioRole === 'owner') {
+        return put([{ id: request.questionId, question: request.questionText,
+          status: requestCounts.continues || requestCounts.answers ? 'answered' : 'waiting' }]);
+      }
+      if (requestMode !== 'off' && path === '/rest/v1/studio_tasks' && req.method === 'POST') {
+        if (!studio || actor.studioRole !== 'owner') return fail(403, 'Owner fixture access only');
+        if (typeof input.source_ref !== 'string' || !input.source_ref.startsWith('chat:')) return fail(400, 'Chat source required');
+        requestCounts.tasksCreated++;
+        return put({ id: request.createdTaskId, status: 'queued', due_at: null, created_at: time, project_id: null, ...input }, 201);
+      }
+      if (requestMode !== 'off' && path === '/rest/v1/studio_chat_messages') {
+        if (req.method === 'GET' && studio && actor.studioRole === 'owner') {
+          return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (requestMessages[0] ?? null) : requestMessages);
+        }
+        return fail(403, 'Unexpected synthetic chat request');
+      }
+      // Decision card mode: one seeded Robin reply, its stored card and the
+      // matching draft or document. The browser actions run for real.
+      if (actionMode !== 'off' && path === '/rest/v1/studio_robin_chat_actions') {
+        if (req.method === 'PATCH' && req.headers.apikey === secretKey) {
+          const reply = url.searchParams.get('reply_id')?.replace(/^eq\./, '');
+          const row = actionStates[reply];
+          if (!row) return fail(404, 'Fixture action not found');
+          if (typeof input.state === 'string') row.state = input.state;
+          if (typeof input.resolution === 'string') row.resolution = input.resolution;
+          actionCounts.stateWrites++;
+          return put(null);
+        }
+        if (req.method === 'GET' && studio && actor.studioRole === 'owner') {
+          const filter = url.searchParams.get('reply_id') ?? '';
+          const ids = filter.startsWith('eq.') ? [filter.slice(3)]
+            : filter.startsWith('in.(') ? filter.slice(4, -1).split(',').map(value => value.replace(/^"|"$/g, '')) : [];
+          const rows = Object.values(actionStates).filter(row => ids.includes(row.reply_id))
+            .map(({ reply_id, task_id, document_id, choices, state, resolution }) => ({ reply_id, task_id, document_id, choices, state, resolution }));
+          return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (rows[0] ?? null) : rows);
+        }
+        return fail(403, 'Unexpected synthetic action request');
+      }
+      if (actionMode !== 'off' && path === '/rest/v1/studio_agent_memory' && req.method === 'POST'
+        && req.headers.apikey === secretKey) {
+        actionCounts.memoryWrites++;
+        return put(null, 201);
+      }
+      if (actionMode !== 'off' && path === '/rest/v1/studio_chat_messages') {
+        const service = req.headers.apikey === secretKey;
+        if (service && req.method === 'POST') {
+          const row = { ...input, id: randomUUID(), created_at: new Date().toISOString(), needs_input: false };
+          actionMessages.unshift(row);
+          if (input.author === 'owner') actionCounts.ownerMessages++;
+          return put(row, 201);
+        }
+        const matches = actionMessages.filter(row => [...url.searchParams].every(([key, value]) =>
+          value.startsWith('eq.') ? row[key] === value.slice(3) : value !== 'is.null' || row[key] == null));
+        if (service && req.method === 'PATCH' && matches.length >= 1) {
+          for (const row of matches) Object.assign(row, input);
+          return put(null);
+        }
+        if (req.method === 'GET' && (service || (studio && actor.studioRole === 'owner'))) {
+          return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (matches[0] ?? null) : matches);
+        }
+        return fail(403, 'Unexpected synthetic chat request');
+      }
+      if (path === '/rest/v1/studio_projects' && req.method === 'PATCH' && studio) {
+        const idFilter = url.searchParams.get('id');
+        const target = idFilter?.startsWith('eq.') ? idFilter.slice(3) : null;
+        if (!target || !directoryEntries.some(row => row.project_id === target)) return fail(404, 'Fixture project not found');
+        if (Object.hasOwn(input, 'cover_image_path')) {
+          if (input.cover_image_path) projectPhotos.set(target, input.cover_image_path);
+          else projectPhotos.delete(target);
+        }
+        const row = { id: target };
+        return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? row : [row]);
+      }
       if (!path.startsWith('/rest/v1/') || !['GET', 'HEAD'].includes(req.method)) return fail(404, 'Endpoint not in fixture');
       const filters = url.searchParams;
       const table = path.split('/').at(-1);
@@ -507,7 +906,7 @@ export async function startProvider() {
       };
       if (table === 'studio_members' && actor?.studioRole && filters.get('user_id') === `eq.${actor.id}`
         && filters.get('enabled') === 'eq.true' && !(actor.email === ownerEmail && chatFileMode === 'disabled'))
-        rows = [{ role: actor.studioRole }];
+        rows = [{ role: actor.studioRole, tour_seen_at: actor.tourSeen ? time : null }];
       if (studio && actor.studioRole === 'owner' && table === 'studio_chat_messages' && intakeMode !== 'off'
         && (!filters.get('id') || filters.get('id') === `eq.${intake.replyId}`) && !filters.has('task_id')) rows = [{
         id: intake.replyId, author: 'michael', body: intakeMode === 'prose'
@@ -544,13 +943,26 @@ export async function startProvider() {
         source_email: null, project_id: projectId, reopen_reason: 'Review again after fixture sample renewed',
         draft_sections: { draft: '', summary: 'Fixture oak finish review.', nextAction: 'Check the sample card.', missing: [] }
       }];
+      if (studio && reviewBriefActive && table === 'studio_tasks' && filters.get('id') === `eq.${reviewBrief.taskId}`) {
+        rows = [reviewBriefTaskRow(reviewBriefDone, reviewBriefReply)];
+      }
+      if (studio && navigationActive && table === 'studio_tasks' && !rows.length && filters.get('id')?.startsWith('eq.')) {
+        const queued = fixtureQueue.find(row => row.id === filters.get('id').slice(3));
+        if (queued) rows = [{ ...queued, detail: 'Fixture queue task for Daybook checks.', source_email: 'client@example.test',
+          project_id: null, approval_revision: 1, context_criteria_needs_redraft: false, draft_sections: null }];
+      }
       if (studio && navigationActive && table === 'studio_tasks' && filters.get('id')?.startsWith('in.')) {
         const ids = new Set(filters.get('id').slice(4, -1).split(','));
         rows = fixtureQueue.filter(row => ids.has(row.id));
       }
-      if (studio && navigationActive && table === 'studio_tasks'
-        && !filters.has('id') && !filters.has('project_id') && filters.get('select') === 'id,title,lane,agent,status,due_at') {
-        rows = pageRows(fixtureQueue.filter(row => {
+      if (studio && (navigationActive || reviewBriefActive) && table === 'studio_tasks'
+        && !filters.has('id') && !filters.has('project_id')
+        && (filters.get('select') === 'id,title,lane,agent,status,due_at' || filters.get('select') === 'id')) {
+        const taskPool = [
+          ...(navigationActive ? fixtureQueue : []),
+          ...(reviewBriefActive ? [reviewBriefTaskRow(reviewBriefDone, reviewBriefReply)] : [])
+        ];
+        rows = pageRows(taskPool.filter(row => {
           const status = filters.get('status');
           const agent = filters.get('agent');
           const due = filters.get('due_at');
@@ -593,16 +1005,32 @@ export async function startProvider() {
         && filters.get('id') === `eq.${change.clientId}`) rows = [{ ...contact, email: currentEmail() }];
       if (studio && actor.studioRole === 'owner' && table === 'studio_clients' && added
         && filters.get('id') === `eq.${added.id}`) rows = [added];
+      if (studio && actor.studioRole === 'owner' && table === 'studio_clients' && reviewBriefActive
+        && filters.get('id') === `eq.${reviewBrief.clientId}`) rows = [{
+        id: reviewBrief.clientId, display_name: reviewBrief.clientName, email: reviewBrief.clientEmail,
+        company: 'Fixture Workshop', created_at: time
+      }];
       if (studio && table === 'studio_projects') {
+        const select = filters.get('select') ?? '';
         const entry = directoryEntries.find(row => filters.get('id') === `eq.${row.project_id}`);
-        if (navigationActive && filters.get('select') === 'id,title,project_type,location,current_stage,status'
-          && !filters.has('id')) rows = directoryEntries.slice(0,2).map(({project_id, project_title}) => ({
+        if (reviewBriefActive && filters.get('id') === `eq.${reviewBrief.projectId}`) rows = [reviewBriefProjectRow()];
+        if (reviewBriefActive && !filters.has('id') && select.includes('renders_url') && select.includes('cover_image_path'))
+          rows = [reviewBriefProjectRow()];
+        if (navigationActive && select.startsWith('id,title,project_type,workflow_key,location,current_stage,status')
+          && !select.includes('progress') && !filters.has('id')) rows = directoryEntries.slice(0,2).map(({project_id, project_title}) => ({
           id: project_id, title: project_title, project_type: 'Residential', location: 'Fixture address area',
           current_stage: 1, status: 'active'
         }));
+        if (navigationActive && select.includes('renders_url') && select.includes('cover_image_path') && !filters.has('id'))
+          rows = directoryEntries.slice(0,3).map(({ project_id, project_title, client_name }, index) => ({
+          id: project_id, title: project_title, client_name, project_type: index === 2 ? 'Commercial' : 'Residential',
+          location: 'Nottingham', current_stage: [3, 1, 5][index], progress: [52, 24, 78][index], status: 'active',
+          renders_url: null, cover_image_path: projectPhotos.get(project_id) ?? null, updated_at: time
+        }));
         if (entry) rows = [{ id: entry.project_id, title: entry.project_title, client_name: entry.client_name,
           client_company: entry.client_company, project_type: 'Residential', status: 'active', current_stage: 0,
-          rooms: [], team: [], progress: 0, version: 1, updated_at: time, created_at: time }];
+          rooms: [], team: [], progress: 0, version: 1, updated_at: time, created_at: time,
+          renders_url: null, cover_image_path: projectPhotos.get(entry.project_id) ?? null, signoff_status: null }];
         if (actor.studioRole === 'owner' && intakeMode !== 'off' && intakeCounts.projectsCreated
           && (filters.get('id') === `eq.${intake.projectId}` || filters.get('intake_client_id') === `eq.${intake.clientId}`)) rows = [{
           id: intake.projectId, title: intake.draft.projectTitle, project_type: intake.draft.projectType,
@@ -642,11 +1070,30 @@ export async function startProvider() {
             submitted_at: time, studio_documents: { title: 'Foundry materials specification' } }];
         }
       }
+      if (studio && actionMode !== 'off' && table === 'studio_tasks'
+        && (filters.get('id') === `eq.${action.taskId}` || inIds(filters.get('id')).includes(action.taskId))) rows = [{
+        id: action.taskId, title: 'Reply to Sam', detail: 'Fixture draft task.', lane: 'Studio', agent: 'pam',
+        status: taskClosed ? 'done' : 'review', due_at: null, created_at: time, source_email: null, project_id: null,
+        approval_revision: 2, context_criteria_needs_redraft: false,
+        draft_sections: { draft: taskDraftBody, summary: 'Reply to Sam.', nextAction: 'Check the wording.', missing: [] }
+      }];
+      if (studio && actionMode !== 'off' && table === 'studio_documents'
+        && (filters.get('id') === `eq.${action.docId}` || inIds(filters.get('id')).includes(action.docId))) rows = [{
+        id: action.docId, title: 'Refund policy', kind: 'policy', status: docApproved ? 'approved' : 'needs_review',
+        version: 0, learning_project_id: null
+      }];
+      if (studio && actionMode !== 'off' && table === 'studio_document_revisions'
+        && (filters.get('document_id') === `eq.${action.docId}` || inIds(filters.get('document_id')).includes(action.docId))
+        && filters.get('status') === 'eq.needs_review' && !docApproved) rows = [{
+        document_id: action.docId, revision: 1, change_note: 'Clearer steps', body: docBody, status: 'needs_review', submitted_at: time
+      }];
       if (studio && actor.studioRole === 'owner' && table === 'studio_questions' &&
         (matches('limestone') || filters.get('id') === `eq.${questionId}`)) rows = [
         { id: questionId, question, category: 'timing', status: 'waiting', created_at: time, answer: 'Internal owner note' }
       ];
-      return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (rows[0] ?? null) : rows, 200, range);
+      // Count-only queries (select id, count exact, head true) rely on the total
+      // in content-range. Report the matched rows when nothing was paged.
+      return put((req.headers.accept ?? '').includes('vnd.pgrst.object') ? (rows[0] ?? null) : rows, 200, range ?? `*/${rows.length}`);
     } catch {
       return fail(500, 'Fixture received an unexpected request');
     }

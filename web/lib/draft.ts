@@ -11,6 +11,52 @@ export interface StudioDraft {
   measurementReferences?: UsedMeasurement[];
 }
 
+export interface AnsweredFact {
+  question: string;
+  answer: string;
+}
+
+const nonAnswerLine = /\b(?:unknown|unclear|unsure|unmeasured|tbc|pending|(?:do not|don't) know|not (?:yet )?(?:known|measured|confirmed|checked|sure|available|decided|provided|supplied)|no (?:data|idea|answer|details)|to be confirmed|n\/a)\b/i;
+const ignoredFactWords = new Set([
+  'confirmation', 'confirm', 'confirmed', 'clarification', 'clarify', 'clarifying', 'verification', 'verify',
+  'detail', 'details', 'information', 'provide', 'whether', 'about', 'correct', 'actual', 'please', 'known',
+  'project', 'task'
+]);
+const factStopWords = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'have', 'has', 'are', 'was', 'were', 'not', 'but',
+  'you', 'your', 'our', 'its', 'their', 'they', 'them', 'there', 'here', 'what', 'when', 'where', 'which',
+  'who', 'how', 'why', 'can', 'could', 'should', 'would', 'will', 'shall', 'may', 'might', 'must', 'does',
+  'did', 'done', 'been', 'being', 'into', 'onto', 'over', 'under', 'than', 'then', 'also', 'any', 'all',
+  'some', 'more', 'most', 'other', 'such', 'only', 'just', 'very', 'after', 'before', 'between', 'during',
+  'through', 'above', 'below', 'again', 'further', 'once', 'each', 'both', 'few', 'own', 'same', 'too', 'now'
+]);
+
+function factWords(text: string): string[] {
+  return text.toLowerCase().split(/[^a-z0-9]+/)
+    .filter((word) => word.length >= 4 && !factStopWords.has(word) && !ignoredFactWords.has(word))
+    .map((word) => word.length > 4 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word);
+}
+
+/**
+ * A missing item that only restates a fact John already answered is not a
+ * blocker. Only lines with a real answer count: an answer such as "not
+ * measured yet" or "unknown" keeps that fact open.
+ */
+export function withoutAnsweredFacts(missing: readonly string[], answered: readonly AnsweredFact[]): string[] {
+  const known = new Set<string>();
+  for (const row of answered) {
+    for (const line of row.answer.split(/\r?\n/)) {
+      if (nonAnswerLine.test(line)) continue;
+      for (const word of factWords(line)) known.add(word);
+    }
+  }
+  if (!known.size) return [...missing];
+  return missing.filter((item) => {
+    const words = [...new Set(factWords(item))];
+    return words.length < 2 || !words.every((word) => known.has(word));
+  });
+}
+
 export interface WorkerFinalInput {
   project: boolean;
   internal: boolean;
@@ -18,6 +64,8 @@ export interface WorkerFinalInput {
   handoffRequested: boolean;
   handoffQueued: boolean;
   handoffFailed: boolean;
+  /** The chat outcome note is posted and nothing is left for the owner. */
+  settled?: boolean;
   sections: StudioDraft | null;
 }
 
@@ -27,6 +75,7 @@ export interface WorkerFinalInput {
  * Anything that needs the owner's words or a missing fact stays in review.
  */
 export function workerFinalStatus(input: WorkerFinalInput): 'done' | 'review' {
+  if (input.settled) return 'done';
   if (input.project) return 'review';
   if (input.handoffFailed || input.handoffRequested) return input.handoffQueued && !input.handoffFailed ? 'done' : 'review';
   if (input.sections?.heldForVerification || input.sections?.assumptions?.length || input.sections?.missing.length) return 'review';
@@ -42,10 +91,12 @@ function isUnverifiedDraftClaim(draft: string): boolean {
       /\b(?:pending|subject to|until)\b[^.!?\n]{0,60}\b(?:measured survey|site survey|site measurement|measurements? (?:are )?(?:verified|confirmed))\b/i.test(draft));
 }
 
-export function parseDraft(text: string, { internal = false, measurementEvidence, requireIssueEvidence = false }: {
+export function parseDraft(text: string, { internal = false, measurementEvidence, requireIssueEvidence = false,
+  answered = [] }: {
   internal?: boolean;
   measurementEvidence?: readonly SuppliedMeasurement[];
   requireIssueEvidence?: boolean;
+  answered?: readonly AnsweredFact[];
 } = {}): StudioDraft | null {
   try {
     const data = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
@@ -54,7 +105,8 @@ export function parseDraft(text: string, { internal = false, measurementEvidence
         !Array.isArray(data.missing) || !data.missing.every((item: unknown) => typeof item === 'string')) return null;
     const assumptions = data.assumptions === undefined ? [] : parseProjectAssumptions(data.assumptions);
     if (!assumptions) return null;
-    const missing: string[] = data.missing.map((item: string) => item.trim().slice(0, 400)).filter(Boolean).slice(0, 8);
+    const rawMissing: string[] = data.missing.map((item: string) => item.trim().slice(0, 400)).filter(Boolean);
+    const missing: string[] = withoutAnsweredFacts(rawMissing, answered).slice(0, 8);
     const review = { summary: data.summary.trim().slice(0, 1800), nextAction: data.nextAction.trim().slice(0, 600),
       draft: data.draft.trim().slice(0, 10000) };
     const measurements = measurementEvidence && validateMeasurementClaims(data.measurementReferences, measurementEvidence, review, internal, requireIssueEvidence);

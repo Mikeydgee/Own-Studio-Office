@@ -30,7 +30,7 @@ export const workerErrors: Record<WorkerError, string> = {
   enquiry_leads: 'Enquiry lead sync',
   session_retention: 'Expired session retention',
   access_digest: 'Access summary',
-  rollout: 'Rollout jobs',
+  rollout: 'Rollout background jobs',
   chat: 'Channel replies',
   slack: 'Slack delivery'
 };

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { ensureTestSession } from './test-session.ts';
 import { PGlite } from '@electric-sql/pglite';
 import { parseAgentMemory, readMemory, remember, saveMemory, undoMemory } from '../lib/agent-memory.ts';
 import { startNamedTask } from '../lib/agent-start.ts';
@@ -96,7 +97,7 @@ test('migrations apply in order to a clean Postgres database', async () => {
       'studio_api_tokens', 'studio_api_activity', 'studio_api_idempotency', 'studio_inbound_events',
       'studio_expenses', 'studio_handoffs', 'studio_social_plans', 'studio_task_questions',
       'studio_chat_followup_reads', 'studio_feed_dismissals', 'studio_team_messages', 'studio_team_reads', 'studio_auth_session_meta', 'studio_security_events',
-      'studio_auth_throttle', 'studio_security_notify_log', 'studio_security_failures']) {
+      'studio_auth_throttle', 'studio_security_notify_log', 'studio_security_failures', 'studio_robin_chat_requests']) {
       assert.ok(rows.some((row) => row.tablename === name && row.rowsecurity), `${name} has RLS`);
     }
     assert.deepEqual((await db.query<{ routine_name: string }>(
@@ -222,14 +223,11 @@ const defaultSessionFor = (sub: string) =>
   `4f000000-0000-4000-8000-${createHash('sha256').update(sub).digest('hex').slice(0, 12)}`;
 
 async function assume(db: PGlite, role: 'authenticated' | 'anon' | 'service_role', sub?: string, aal?: string, sessionId?: string) {
-  let sid = sessionId;
-  if (role === 'authenticated' && aal === 'aal2' && sub && sid === undefined) {
-    sid = defaultSessionFor(sub);
-    await db.exec('reset role');
-    await db.query("insert into auth.sessions(id,user_id,aal) select $1, u.id, 'aal2' from auth.users u where u.id = $2 on conflict (id) do nothing", [sid, sub]);
-  }
+  // A live session row is required by the shared RLS gate; explicit session
+  // ids are left as-is so revoked-session tests still fail closed.
+  if (role === 'authenticated' && sub && !sessionId) sessionId = (await ensureTestSession(db, sub)) ?? undefined;
   await db.exec(`set role ${role}`);
-  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal, session_id: sid })]);
+  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub, aal, session_id: sessionId ?? null })]);
 }
 
 test('suppressed addresses stay owner-visible and a customer reply queues one approved email', async () => {
@@ -512,15 +510,12 @@ test('staff accept or decline one requested reschedule with a real calendar and 
       outcome: string; starts_at: string | Date | null; calendar_event_id: string | null;
       mail_queued: boolean; request_id: string | null;
     };
-    // Start tomorrow and move past any bank-holiday window so the fixture has 19 slots.
+    // Start two days ahead over three weeks so weekends and bank holidays
+    // (including Christmas and New Year) can never reduce the fixture below 19.
     const start = new Date();
-    start.setUTCDate(start.getUTCDate() + 1);
     start.setUTCHours(0, 0, 0, 0);
-    let slots = bookingSlots(start);
-    for (let step = 0; step < 21 && slots.length < 19; step += 1) {
-      start.setUTCDate(start.getUTCDate() + 1);
-      slots = bookingSlots(start);
-    }
+    start.setUTCDate(start.getUTCDate() + 2);
+    const slots = bookingSlots(start, 21);
     assert.ok(slots.length >= 19, 'enough future booking slots');
     const token = {
       a: 'a'.repeat(64), b: 'b'.repeat(64), c: 'c'.repeat(64), d: 'd'.repeat(64),

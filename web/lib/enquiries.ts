@@ -11,7 +11,7 @@ let pool: Pool | undefined;
 
 // PERF-03: the external website feed is optional. Cache a good answer briefly
 // and fall back to it when the bridge is slow or down.
-const latestEnquiries = createFeedCache<EnquirySummary[]>({
+const latestEnquiries = createFeedCache<EnquiryFeedRow[]>({
   ttlMs: ENQUIRY_FEED_LIMITS.cacheTtlMs,
   staleMs: ENQUIRY_FEED_LIMITS.staleMs
 });
@@ -61,21 +61,25 @@ const snapshotConfigured = () => {
   return Boolean(url && secretKey);
 };
 
-async function snapshotEnquiries(): Promise<EnquirySummary[]> {
-  const { data, error } = await systemClient().from('studio_enquiry_feed')
-    .select('id,reference,contact_name,email,enquiry_type,status,received_at,source,utm_source,utm_medium,utm_campaign,utm_content,utm_term,referrer')
-    .order('received_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(50);
-  if (error) throw new Error('Enquiry feed unavailable');
-  return (data ?? []) as EnquirySummary[];
+export interface EnquiryFeedRow extends EnquirySummary {
+  brief?: string | null;
 }
 
-export async function getEnquiries(): Promise<EnquirySummary[]> {
+async function snapshotEnquiries(): Promise<EnquiryFeedRow[]> {
+  const { data, error } = await systemClient().from('studio_enquiry_feed')
+    .select('id,reference,contact_name,email,enquiry_type,status,received_at,brief,source,utm_source,utm_medium,utm_campaign,utm_content,utm_term,referrer')
+    .order('received_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(50);
+  if (error) throw new Error('Enquiry feed unavailable');
+  return (data ?? []) as EnquiryFeedRow[];
+}
+
+export async function getEnquiries(): Promise<EnquiryFeedRow[]> {
   return latestEnquiries.read(async () => {
     const db = sourcePool();
     if (!db) return snapshotConfigured() ? snapshotEnquiries() : [];
     // GR-08: source fields are optional on the website bridge view.
-    const { rows } = await db.query<EnquirySummary>(`
-      select id, reference, contact_name, email, enquiry_type, status, received_at::text,
+    const { rows } = await db.query<EnquiryFeedRow>(`
+      select id, reference, contact_name, email, enquiry_type, status, received_at::text, brief,
         nullif(btrim(to_jsonb(enquiry_feed)->>'source'), '') as source,
         nullif(btrim(to_jsonb(enquiry_feed)->>'utm_source'), '') as utm_source,
         nullif(btrim(to_jsonb(enquiry_feed)->>'utm_medium'), '') as utm_medium,

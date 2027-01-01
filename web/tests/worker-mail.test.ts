@@ -43,7 +43,7 @@ const approvedPdf = '%PDF-fixture';
 const approvedDigest = createHash('sha256').update(approvedPdf).digest('hex');
 
 function fakeDb(suppression: { reason: string } | null = null, claimed: Record<string, unknown> = mail,
-  options: { pdf?: string; quoteVersion?: number; followupStatus?: string; start?: boolean; ack?: boolean } = {}) {
+  options: { pdf?: string; quoteVersion?: number; followupStatus?: string; start?: boolean; ack?: boolean; projectTask?: boolean } = {}) {
   const updates: Record<string, unknown>[] = [];
   const rpcCalls: string[] = [];
   return {
@@ -60,7 +60,9 @@ function fakeDb(suppression: { reason: string } | null = null, claimed: Record<s
       throw new Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {
-      if (table === 'studio_tasks') return chain({ data: { approval_revision: 'revision-now' }, error: null });
+      if (table === 'studio_tasks') return chain({ data: {
+        approval_revision: 'revision-now', project_id: options.projectTask ? 'project-fixture' : null, draft_sections: null
+      }, error: null });
       if (table === 'studio_members') return chain({ data: { user_id: mail.approved_by }, error: null });
       if (table === 'studio_email_suppressions') return chain({ data: suppression, error: null });
       if (table === 'studio_quote_documents') return chain({ data: {
@@ -288,6 +290,30 @@ test('an approved message whose task or sender revision changed is held before a
   assert.equal(await sendApprovedMailStep({ db: db as never }), 'deferred');
   assert.equal(db.updates[0].status, 'attention');
   assert.equal(requests, 0);
+});
+
+
+test('a project brief review email carries a Reply-To token for direct replies', async (t) => {
+  useSenderEnv(t);
+  process.env.STUDIO_MAILBOX_CONFIG = mailboxConfig;
+  t.after(() => { delete process.env.STUDIO_MAILBOX_CONFIG; });
+  const taskMail = { ...mail, quote_document_id: null, task_id: 'task-fixture', mailbox_id: 'team',
+    recipient: 'jordan@example.com', subject: 'A few details for 30 Clumber court', body: 'Hi Jordan,\n\nA question.' };
+  const approval = { revision: 'revision-now', recipient: taskMail.recipient, subject: taskMail.subject,
+    body: taskMail.body, mailbox: 'team', sender: 'Own. Team <team@example.com>' };
+  const bodies: Record<string, unknown>[] = [];
+  t.mock.method(globalThis, 'fetch', async (_input: URL | string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return Response.json({ id: 'provider-task-id' });
+  });
+
+  const brief = fakeDb(null, { ...taskMail, approval_snapshot: approval }, { projectTask: true });
+  assert.equal(await sendApprovedMail({ db: brief as never }), true);
+  assert.equal(bodies[0].reply_to, `team+r-${taskMail.id}@example.com`);
+
+  const other = fakeDb(null, { ...taskMail, approval_snapshot: approval }, { projectTask: false });
+  assert.equal(await sendApprovedMail({ db: other as never }), true);
+  assert.equal('reply_to' in bodies[1], false);
 });
 
 

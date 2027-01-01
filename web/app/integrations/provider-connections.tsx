@@ -64,12 +64,12 @@ export function ResendConnection({ settings, notice, uid, ownerEmail, ready, pro
   return <div className="provider-connection">
     <p>Sending mode <strong>{oauth ? 'Resend OAuth' : 'Resend API key'}</strong></p>
     {problem && <p className="notice" role="alert">{problem}</p>}
-    {mailNotice && mailRetryNotices[mailNotice] && <p className="notice" role={mailRetryNoticeOk(mailNotice) ? 'status' : 'alert'}>
+    {mailNotice && !mailNotice.startsWith('suppression-') && mailRetryNotices[mailNotice] && <p className={mailRetryNoticeOk(mailNotice) ? 'security-notice' : 'notice'} role={mailRetryNoticeOk(mailNotice) ? 'status' : 'alert'}>
       {mailRetryNotices[mailNotice]}
     </p>}
     {retryable.length > 0 && <div className="mail-retry">
       <h3>Emails that need attention</h3>
-      <p>Retry a message through the same approved sender. The exact recipient and subject are shown.</p>
+      <p>Retry a message through the same approved sender. The exact recipient and subject are shown. The owner-only review queue on Today lists the task behind each email.</p>
       <ul className="quote-document-list">{retryable.map((row) => <li key={row.id}>
         <div><strong>{row.recipient}</strong><small>{row.subject}</small>
           {row.failure_reason && <small className="muted">{row.failure_reason}</small>}</div>

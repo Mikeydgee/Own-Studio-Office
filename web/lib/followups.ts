@@ -228,3 +228,145 @@ export function followupMessageText(item: Followup) {
     default: return null;
   }
 }
+
+export type FollowupState = 'due' | 'upcoming' | 'snoozed' | 'contacted' | 'closed';
+
+/** The section a follow-up belongs to today. */
+export function followupStateOf(item: Followup, today = londonToday()): FollowupState {
+  if (item.status === 'open') return item.due_on <= today ? 'due' : 'upcoming';
+  return item.status;
+}
+
+export interface FollowupOrigin {
+  automatic: boolean;
+  label: string;
+  detail: string;
+}
+
+/**
+ * The plain-English line that says where an entry came from. Automatic entries
+ * always name their rule so a review ask is not confused with a check-in.
+ */
+export function followupOrigin(item: Followup): FollowupOrigin {
+  if (item.source === 'project') {
+    if (item.reason === 'referral') {
+      return {
+        automatic: true,
+        label: 'From a finished project · Review ask (eight weeks)',
+        detail: 'Created automatically at 56 days (eight weeks) after a finished project. It is a second, separate entry from the six-week check-in.'
+      };
+    }
+    if (item.reason === 'check_in') {
+      return {
+        automatic: true,
+        label: 'From a finished project · Six-week check-in',
+        detail: 'Created automatically when a project finished. The check-in is due six weeks (42 days) after the finish date.'
+      };
+    }
+    return {
+      automatic: true,
+      label: 'From a finished project',
+      detail: 'Created automatically from a finished project.'
+    };
+  }
+  if (item.source === 'enquiry') {
+    if (item.reason === 'reply') {
+      return {
+        automatic: true,
+        label: 'From a new enquiry · Waiting for a reply',
+        detail: 'Created automatically from a new enquiry with no reply yet. Won and Lost enquiries never make one.'
+      };
+    }
+    if (item.reason === 'quiet' && followupQuoteLabel(item.detail)) {
+      return {
+        automatic: true,
+        label: 'From a new enquiry · Quote follow-up',
+        detail: 'Created automatically when a quote had no reply after five days. The named quote is the newest quote sent.'
+      };
+    }
+    if (item.reason === 'quiet') {
+      return {
+        automatic: true,
+        label: 'From a new enquiry · Brief follow-up',
+        detail: 'Created automatically when a brief had no reply after three days.'
+      };
+    }
+    return {
+      automatic: true,
+      label: 'From a new enquiry',
+      detail: 'Created automatically from an enquiry.'
+    };
+  }
+  return {
+    automatic: false,
+    label: 'Added manually',
+    detail: 'Added by you. Automatic syncs never change or remove manual entries.'
+  };
+}
+
+/**
+ * A short label for the quote named in a quiet nudge, or null when the entry
+ * is not about a quote. The detail text is written by the automatic rules.
+ */
+export function followupQuoteLabel(detail: string): string | null {
+  const match = detail.match(/^The (?:£([\d,]+) )?quote(?: \(version (\d{1,3})(?:, valid until ([^)]+))?\))? went out\b/);
+  if (!match) return null;
+  const [, amount, version, validUntil] = match;
+  return [
+    amount ? `£${amount} quote` : 'Quote',
+    version ? `version ${version}` : null,
+    validUntil ? `valid until ${validUntil}` : null
+  ].filter(Boolean).join(' · ');
+}
+
+/** The one next step for a follow-up in its current state. */
+export function followupNextStep(item: Followup, state: FollowupState, today = londonToday()): string {
+  if (state === 'due') {
+    if (item.reason === 'check_in') return 'Send a short check-in, or mark as contacted if you already spoke.';
+    if (item.reason === 'quiet') return 'Send a gentle nudge, or mark as contacted if you spoke.';
+    if (item.reason === 'referral') return 'Ask for a short review, or mark as contacted if you spoke.';
+    return 'Reply personally today, or mark as contacted if you spoke by phone.';
+  }
+  if (state === 'upcoming') {
+    return `No action needed yet — ${followupDueText(item.due_on, today).toLowerCase()}. You can write early if you wish.`;
+  }
+  if (state === 'snoozed') {
+    return `Back in the due list on ${followupDate(item.snoozed_until)}. Resume now if it cannot wait.`;
+  }
+  if (state === 'contacted') return 'No reply is needed automatically. Close the thread when you are done.';
+  return 'Nothing to do. The thread is kept for your records.';
+}
+
+/** What happens to the entry without anyone touching it. */
+export function followupAutomaticNext(item: Followup, state: FollowupState): string {
+  if (state === 'due') return 'Stays in People waiting on you until you act. Nothing sends by itself.';
+  if (state === 'upcoming') return `Moves to People waiting on you on ${followupDate(item.due_on)}.`;
+  if (state === 'snoozed') return `Comes back to People waiting on you on ${followupDate(item.snoozed_until)}.`;
+  if (state === 'contacted') return 'Stays in Recently contacted. No more automatic messages are created.';
+  return 'Stays closed. Automatic entries never duplicate or reopen.';
+}
+
+/** The return date shown beside each snooze choice. */
+export function followupSnoozeReturn(today: string, days: number): string {
+  const date = new Date(`${today}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return followupDate(date.toISOString().slice(0, 10));
+}
+
+/** The project or enquiry that made an automatic entry, when there is one. */
+export function followupRecordLink(item: Pick<Followup, 'source' | 'source_id'>, preview = false) {
+  if (!item.source_id) return null;
+  if (item.source === 'project') {
+    return {
+      href: preview ? '/preview?view=projects' : `/projects/${encodeURIComponent(item.source_id)}`,
+      label: 'Open the project'
+    };
+  }
+  if (item.source === 'enquiry') {
+    return {
+      href: preview ? '/preview?view=enquiries' : `/enquiries?enquiry=${encodeURIComponent(item.source_id)}`,
+      label: 'Open the enquiry'
+    };
+  }
+  return null;
+}

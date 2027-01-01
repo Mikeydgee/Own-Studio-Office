@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
+  ownerAnswers,
   parseTaskAnswer,
   parseTaskQuestion,
   readWaitingTaskQuestions,
@@ -66,14 +67,61 @@ test('the owner waiting list reads every waiting question with its task', async 
   });
 });
 
+test('a continued task receives every earlier answer, oldest first', () => {
+  const rows = [
+    question({ id: 'q2', status: 'answered', question: '  More details are needed.  ',
+      answer: '  Survey: 2.6 m ceiling.  ', answered_at: '2026-12-26T18:51:00Z' }),
+    question({ id: 'q1', status: 'answered', question: 'Confirm the client and address',
+      answer: "Client's full name and contact details: Test Client\nListed status: Not listed",
+      answered_at: '2026-12-26T18:29:00Z' }),
+    question({ id: 'q3', question: 'Waiting question' }),
+    question({ id: 'q4', status: 'answered', answer: '   ', answered_at: '2026-12-26T19:00:00Z' })
+  ];
+  const history = ownerAnswers(rows, 'q2');
+  assert.deepEqual(history.answeredQuestions, [
+    { question: 'Confirm the client and address',
+      answer: "Client's full name and contact details: Test Client\nListed status: Not listed",
+      answered_at: '2026-12-26T18:29:00Z' },
+    { question: 'More details are needed.', answer: 'Survey: 2.6 m ceiling.', answered_at: '2026-12-26T18:51:00Z' }
+  ]);
+  assert.equal(history.resumedAnswer?.id, 'q2');
+  assert.equal(ownerAnswers(rows, 'q3').resumedAnswer, null);
+  assert.equal(ownerAnswers(rows, null).resumedAnswer, null);
+});
+
+test('the worker sends every earlier answer and asks only for facts that block the work', async () => {
+  const [worker, draft, studio] = await Promise.all([
+    readFile(new URL('../lib/worker.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/draft.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/studio.ts', import.meta.url), 'utf8')
+  ]);
+  assert.match(worker, /from\('studio_task_questions'\)[\s\S]{0,220}eq\('task_id', task\.id\)\.eq\('status', 'answered'\)/);
+  assert.match(worker, /ownerAnswers\(data \?\? \[\], task\.resume_question_id\)/);
+  assert.match(worker, /const \{ answeredQuestions, resumedAnswer \} = answers;/);
+  assert.match(worker, /answeredQuestions\.length \? \{ answeredQuestions \} : \{\}/);
+  assert.match(worker, /answeredQuestions lists John's earlier answers to this task's questions, oldest first, and resumedAnswer is the latest/);
+  assert.match(worker, /never put a fact, value or choice that an answer, the task detail, the incoming handoff or a file already gives in missing/);
+  assert.match(worker, /Use missing only for facts or decisions that really block the requested work or the next step you would take/);
+  assert.match(worker, /Do not ask for budget, dates, approvals, optional documents, preferences or extra detail/);
+  assert.match(worker, /For a task that sets up a project record, missing holds only the facts needed to create the record/);
+  assert.match(worker, /answered: answers\.answeredQuestions/);
+  assert.match(draft, /export function withoutAnsweredFacts/);
+  assert.match(draft, /withoutAnsweredFacts\(rawMissing, answered\)\.slice\(0, 8\)/);
+  assert.match(studio, /ask John only for facts that block the next step/);
+});
+
 test('the mail, template and documentation paths refuse while a question waits', async () => {
-  const [actions, knowledge, templates] = await Promise.all([
+  const [actions, knowledge, templates, approval] = await Promise.all([
     readFile(new URL('../app/studio-actions.ts', import.meta.url), 'utf8'),
     readFile(new URL('../app/knowledge/actions.ts', import.meta.url), 'utf8'),
-    readFile(new URL('../app/templates/actions.ts', import.meta.url), 'utf8')
+    readFile(new URL('../app/templates/actions.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/task-email-approval.ts', import.meta.url), 'utf8')
   ]);
-  for (const source of [actions, knowledge, templates]) {
+  for (const source of [approval, knowledge, templates]) {
     assert.match(source, /waitingForFact\(db,/);
     assert.doesNotMatch(source, /eq\('status', 'waiting'\)/);
   }
+  // The task page approval delegates to the same guarded mail helper.
+  assert.match(actions, /approveTaskEmail\(db, \{/);
+  assert.doesNotMatch(actions, /eq\('status', 'waiting'\)/);
 });

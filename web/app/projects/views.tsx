@@ -1,19 +1,38 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { enquiryIntakeFingerprint } from '../../lib/studio-operations';
-import { ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardList, Compass, DraftingCompass, Hammer, Image as ImageIcon, KeyRound, MessageSquare, Pencil, Plus } from 'lucide-react';
 import {
-  fields, isDateField, isListField, projectQuestions, projectStatus, projectTypeFromEnquiry, projectTypes, showProjectDate, stages,
-  type Field, type Project, type ProjectActivity, type ProjectReview
+  ArrowLeft, ArrowRight, ArrowUpRight, CalendarDays, Check, CircleAlert, Clock3, FileText,
+  Info, PackageSearch, Plus, ReceiptText
+} from 'lucide-react';
+import {
+  projectAttention, projectAttentionLine, projectEnquiryHref, projectNewTaskHref, projectProgressText,
+  projectTypeFromEnquiry, projectTypes, showProjectDate, stages,
+  type Project, type ProjectActivity, type ProjectAttentionItem, type ProjectPanelState, type ProjectReview
 } from '../../lib/project';
+import { workflowForProjectType, workflowKeys, workflowLabels, workflowTemplate } from '../../lib/project-workflow';
+import { projectImageSrc } from '../../lib/project-image';
 import type { Enquiry } from '../../lib/studio';
-import { recordedStageMarker } from './project-context-data';
-import { answerProjectQuestion, createProject, projectSignoff, queueProjectReview, reviewProjectDraft, saveProject } from './actions';
+import type { TaskProjectPrefill } from '../../lib/task-project-facts';
+import { team, ukDate } from '../../lib/studio';
+import { londonTime } from '../../lib/studio-time';
+import { EditProjectDialog } from './edit-project-dialog';
+import { SignOffPanel } from './signoff-panel';
+import { SupervisorPanel } from './supervisor-panel';
+import { ProjectCarousel, type ProjectCardItem } from './project-carousel';
+import { ProjectPhotoDialog } from './project-photo-dialog';
+import { ProjectPhotoInput } from './project-photo-input';
+import { createProject } from './actions';
+import styles from './projects.module.css';
 
-const icons = [Compass, Pencil, DraftingCompass, ImageIcon, Check, Hammer, KeyRound];
 const notices: Record<string, string> = {
   created: 'Project created.',
   saved: 'Project updated.',
+  'photo-saved': 'Project photo updated.',
+  'photo-removed': 'Project photo removed.',
+  'photo-invalid': 'Choose a JPG, PNG or WebP image up to 8 MB.',
+  'photo-failed': 'The project photo could not be saved. Try again.',
   answered: 'Your answer was saved to the project.',
   applied: 'Reviewed details were added to the project.',
   dismissed: 'Brief review closed.',
@@ -28,67 +47,147 @@ const notices: Record<string, string> = {
   invalid: 'Check the fields, dates and lengths before continuing.',
   failed: 'The project could not be saved.',
   source: 'The source enquiry could not be opened.',
-  'source-changed': 'Review and confirm the current enquiry details before creating the project. The source may have changed.',
+  'task-missing': 'The task could not be opened, so the form is not filled from its facts.',
   'intake-held': 'The verified intake could not be saved. Check for an existing project before retrying.',
   'intake-existing': 'A project already exists for this enquiry. The existing project was opened without creating a duplicate.',
   model: 'Connect the model to run an automated brief review.',
   owner: 'A studio owner can answer these questions.'
 };
 
+const alertNotices = new Set([
+  'photo-invalid', 'photo-failed', 'queue-failed', 'signoff-blocked', 'changed', 'invalid', 'failed',
+  'source', 'task-missing', 'intake-held', 'model', 'owner'
+]);
+
 export function ProjectNotice({ notice }: { notice?: string }) {
-  return notice && Object.hasOwn(notices, notice) ? <p role="status" className="notice">{notices[notice]}</p> : null;
+  if (!notice || !Object.hasOwn(notices, notice)) return null;
+  return <p role={alertNotices.has(notice) ? 'alert' : 'status'} className="notice">{notices[notice]}</p>;
 }
 
-type Summary = Pick<Project, 'id' | 'title' | 'project_type' | 'location' | 'current_stage' | 'status'>;
+const whoLabels = { owner: 'Owner only', staff: 'Studio team', client: 'Client', nobody: 'No one' } as const;
 
-export function ProjectIndex({ rows, preview, unavailable, notice }: {
-  rows: Summary[]; preview?: boolean; unavailable?: boolean; notice?: string;
+type Summary = Pick<Project, 'id' | 'title' | 'project_type' | 'workflow_key' | 'location' | 'current_stage' | 'status'
+  | 'progress' | 'client_name' | 'renders_url' | 'cover_image_path'>;
+
+function projectStateLabel(project: Pick<Project, 'status' | 'current_stage'> & {
+  progress?: number; signoff_status?: Project['signoff_status'];
 }) {
+  if (project.status === 'completed') return 'Completed';
+  if (project.status === 'paused') return 'Paused';
+  if (project.signoff_status === 'signed') return 'Signed off';
+  if (project.signoff_status === 'pending') return 'Sign-off pending';
+  return (project.progress ?? 0) >= 60 || project.current_stage >= 4 ? 'Ready to sign' : 'Active';
+}
+
+const emptyProjects = <section className="panel project-carousel-panel" aria-labelledby="project-list">
+  <div className="panel-heading"><h2 id="project-list">Studio projects</h2></div>
+  <p className="empty">There are no projects in Studio Desk yet.</p>
+</section>;
+
+export function ProjectIndex({ rows, preview, unavailable, notice, owner = true, signals }: {
+  rows: Summary[]; preview?: boolean; unavailable?: boolean; notice?: string; owner?: boolean;
+  signals?: Record<string, { blocking: number; overdue: number }>;
+}) {
+  const cards: ProjectCardItem[] = rows.map((project) => ({
+    id: project.id,
+    title: project.title,
+    projectType: project.project_type,
+    location: project.location,
+    stage: workflowTemplate(workflowForProjectType(project.project_type, project.workflow_key)).stages[project.current_stage]?.title ?? 'In progress',
+    status: project.status,
+    progress: project.progress ?? 0,
+    clientName: project.client_name,
+    imageUrl: projectImageSrc(project)
+  }));
+  const signalCount = signals
+    ? rows.filter((project) => (signals[project.id]?.blocking ?? 0) + (signals[project.id]?.overdue ?? 0) > 0).length
+    : 0;
   return <>
     <header className="page-heading">
-      <div><p className="eyebrow">Studio work</p><h1>Projects<span className="period">.</span></h1><p>Design stages, project details and decisions.</p></div>
+      <div><p className="eyebrow">Studio work</p><h1>Projects<span className="period" aria-hidden="true" /></h1><p>Design stages, project details and decisions.</p></div>
       {!preview && <div className="project-buttons">
         <Link className="button secondary" href="/projects/decisions">Open decisions</Link>
         <Link className="button" href="/projects/new"><Plus size={16} aria-hidden /> New project</Link>
       </div>}
     </header>
+    {!preview && <SectionTabs section="projects" active="all" owner={owner} />}
     <ProjectNotice notice={notice} />
-    <section className="panel" aria-labelledby="project-list">
-      <div className="panel-heading"><h2 id="project-list">Studio projects</h2></div>
-      {unavailable ? <p className="empty" role="alert">Projects are unavailable. Check the Studio Desk database setup.</p>
-      : rows.length ? <ul className="enquiry-list">{rows.map((project) =>
-        <li key={project.id}>
-          <Link className="enquiry-row" prefetch={false}
-            href={preview ? `/preview?view=projects&project=${project.id}` : `/projects/${project.id}`}>
-            <div><small>{project.project_type}</small><strong>{project.title}</strong></div>
-            <div><small>Location</small><strong>{project.location || 'To confirm'}</strong></div>
-            <div><small>{project.status === 'paused' ? 'Paused' : project.status === 'completed' ? 'Completed' : 'Current stage'}</small><strong>{stages[project.current_stage]?.[0]}</strong></div>
-            <span className="text-link">View project <ArrowRight size={15} aria-hidden /></span>
-          </Link>
-        </li>)}</ul> : <p className="empty">There are no projects in Studio Desk yet.</p>}
-    </section>
+    {!unavailable && signals && signalCount > 0 && <p className="notice" role="status">
+      {signalCount} {signalCount === 1 ? 'project has' : 'projects have'} blocking or overdue decisions. Open a project to see what needs attention.
+    </p>}
+    {unavailable
+      ? <section className="panel project-carousel-panel" aria-labelledby="project-list">
+        <div className="panel-heading"><h2 id="project-list">Studio projects</h2></div>
+        <p className="empty" role="alert">Projects are unavailable. Check the Studio Desk database setup.</p>
+      </section>
+      : cards.length ? <ProjectCarousel items={cards} preview={preview} />
+      : emptyProjects}
   </>;
 }
 
-export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry | null; model: boolean; notice?: string }) {
-  const initialType = projectTypeFromEnquiry(enquiry?.enquiry_type);
-  const typeNeedsSelection = Boolean(enquiry && !initialType);
+function initialTitle(enquiry?: Enquiry | null) {
+  if (!enquiry) return '';
+  const name = (enquiry.contact_name ?? '').trim();
+  const type = (enquiry.enquiry_type ?? 'Project').trim();
+  return `${name ? `${name} — ` : ''}${type}`.slice(0, 160);
+}
+
+export function NewProjectForm({ enquiry, model, notice, task }: {
+  enquiry?: Enquiry | null; model: boolean; notice?: string;
+  task?: { id: string; title: string; prefill: TaskProjectPrefill } | null;
+}) {
+  const fromTask = task ?? null;
+  const initialType = fromTask?.prefill.project_type || projectTypeFromEnquiry(enquiry?.enquiry_type);
+  const typeNeedsSelection = Boolean(enquiry && !fromTask && !initialType);
+  const initialWorkflow = workflowForProjectType(initialType || null, null);
+  const received = enquiry?.received_at
+    ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'Europe/London' }).format(new Date(enquiry.received_at))
+    : null;
   return <>
     <header className="page-heading"><div>
       <Link className="text-link project-return" href="/projects"><ArrowLeft size={15} aria-hidden /> Projects</Link>
-      <h1>New project<span className="period">.</span></h1>
-      <p>{enquiry ? `From enquiry ${enquiry.reference}. Review the brief before creating the project.` : 'Start with a project title, type and the brief you want Holly Daze to review.'}</p>
+      <h1>New project<span className="period" aria-hidden="true" /></h1>
+      <p>{fromTask ? `From the task “${fromTask.title}” and the answers John confirmed. Check the details before you create the project.`
+        : enquiry ? `From enquiry ${enquiry.reference}. Review the brief before creating the project.`
+          : 'Start with a project title, type and the brief you want Holly Daze to review.'}</p>
     </div></header>
     <ProjectNotice notice={notice} />
+    {enquiry && !fromTask && <section className="panel" aria-labelledby="source-enquiry-title">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Source enquiry</p><h2 id="source-enquiry-title">{enquiry.reference}</h2></div>
+        <span className="status">{enquiry.enquiry_type || 'Website enquiry'}</span>
+      </div>
+      <div className="project-card-body" style={{ display: 'grid', gap: 10 }}>
+        <p className="prose"><strong>{enquiry.contact_name || 'Website enquiry'}</strong>{enquiry.company ? ` · ${enquiry.company}` : ''}{received ? ` · Received ${received}` : ''}</p>
+        <p className="muted" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
+          {enquiry.email && <span>{enquiry.email}</span>}
+          {enquiry.phone && <span>{enquiry.phone}</span>}
+        </p>
+        {enquiry.brief && <blockquote className="prose" style={{ margin: 0, paddingLeft: 12, borderLeft: '2px solid var(--stone)' }}>{enquiry.brief}</blockquote>}
+        <p className="muted">The enquiry stays the source of the original brief. <Link className="text-link" href={`/enquiries?enquiry=${encodeURIComponent(enquiry.id)}`}>Open the enquiry <ArrowRight size={12} aria-hidden /></Link></p>
+      </div>
+    </section>}
     <section className="panel work-form">
       <div className="panel-heading"><h2>Project brief</h2></div>
       <form className="stack" action={createProject}>
-        {enquiry && <>
+        {fromTask && <input type="hidden" name="task" value={fromTask.id} />}
+        {fromTask && <section className="stack" aria-label="Confirmed facts from the task">
+          <div className="review-message-head">
+            <p className="eyebrow">Confirmed facts from John</p>
+            <Link className="text-link" href={`/work?task=${fromTask.id}#review`}>Open the task</Link>
+          </div>
+          {fromTask.prefill.facts.length
+            ? <dl className="proposal-list">{fromTask.prefill.facts.map((fact, index) => <div key={index}>
+              <dt>{fact.label}</dt><dd>{fact.value}</dd>
+            </div>)}</dl>
+            : <p className="muted">This task has no confirmed answers yet.</p>}
+        </section>}
+        {enquiry && !fromTask && <>
           <input type="hidden" name="enquiry" value={enquiry.id} />
           <input type="hidden" name="source_fingerprint" value={enquiryIntakeFingerprint(enquiry)} />
           <label className="checkbox"><input name="confirm_source" type="checkbox" required value="yes" /> I checked the source enquiry reference and brief.</label>
         </>}
-        <label>Project title<input name="title" required maxLength={160} /></label>
+        <label>Project title<input name="title" required maxLength={160} defaultValue={fromTask?.prefill.title ?? initialTitle(enquiry)} /></label>
         <div className="form-grid">
           <div>
             <label>Project type<select name="project_type" required defaultValue={initialType}
@@ -98,19 +197,26 @@ export function NewProjectForm({ enquiry, model, notice }: { enquiry?: Enquiry |
             </select></label>
             {typeNeedsSelection && <p className="muted" id="project-type-source-hint">The enquiry does not specify one project type. Choose the correct type before saving.</p>}
           </div>
-          <label>Client<input name="client_name" maxLength={160} defaultValue={enquiry?.contact_name ?? ''} /></label>
-          <label>Client company<input name="client_company" maxLength={160} defaultValue={enquiry?.company ?? ''} /></label>
+          <div>
+            <label>Workflow<select name="workflow_key" defaultValue={initialWorkflow}>
+              {workflowKeys.map((key) => <option key={key} value={key}>{workflowLabels[key]}</option>)}
+            </select></label>
+            <p className="muted">The workflow sets the stages, milestones and billing groups for this project.</p>
+          </div>
+          <label>Client<input name="client_name" maxLength={160} defaultValue={fromTask ? fromTask.prefill.client_name : enquiry?.contact_name ?? ''} /></label>
+          <label>Client company<input name="client_company" maxLength={160} defaultValue={fromTask ? fromTask.prefill.client_company : enquiry?.company ?? ''} /></label>
+          <label>Location<input name="location" maxLength={200} defaultValue={fromTask?.prefill.location ?? ''} placeholder="Town, postcode or full address" /></label>
         </div>
-        <label>Brief<textarea name="source_brief" maxLength={8000} rows={7} defaultValue={enquiry?.brief?.slice(0, 8000) ?? ''} /></label>
+        <label>About the project<textarea name="description" maxLength={2000} rows={3} defaultValue={fromTask?.prefill.description ?? ''} /></label>
+        <label>Brief<textarea name="source_brief" maxLength={8000} rows={7} defaultValue={fromTask ? fromTask.prefill.source_brief : enquiry?.brief?.slice(0, 8000) ?? ''} /></label>
+        <label className="checkbox"><input type="checkbox" name="pm_addon" value="yes" /> Add the project management add-on stage collection</label>
+        <ProjectPhotoInput label="Project photo (optional)" />
+        <p className="muted">JPG, PNG or WebP, up to 8 MB. Crop it to 16:10 to fit Today, project cards and the banner behind the project title. You can also crop or change this photo later.</p>
         {model && <label className="checkbox"><input type="checkbox" name="ask_supervisor" value="yes" defaultChecked /> Ask Holly Daze to review this brief</label>}
-        <button className="button">Create project</button>
+        <button className="button">{fromTask ? 'Create project record' : 'Create project'}</button>
       </form>
     </section>
   </>;
-}
-
-function HiddenProject({ project }: { project: Project }) {
-  return <><input type="hidden" name="project" value={project.id} /><input type="hidden" name="version" value={project.version} /></>;
 }
 
 function Panel({ title, children, id, aside }: {
@@ -120,22 +226,6 @@ function Panel({ title, children, id, aside }: {
     <div className="panel-heading"><h2>{title}</h2>{aside}</div>
     <div className="project-card-body">{children}</div>
   </section>;
-}
-
-function StagePipeline({ project, recordedOnly }: { project: Project; recordedOnly?: boolean }) {
-  return <ol className="stage-pipeline" aria-label={recordedOnly ? 'Design stages with the recorded stage marked' : 'Design stages'}>
-    {stages.map(([label, description], index) => {
-      const state = recordedOnly ? recordedStageMarker(project.current_stage, index)
-        : project.status === 'completed' || index < project.current_stage ? 'done' : index === project.current_stage ? 'current' : 'future';
-      const Icon = icons[index];
-      const stage = <><span className="stage-dot"><Icon aria-hidden size={16} /></span><span>{label}</span></>;
-      return <li key={label} data-stage={state} aria-current={state === 'current' ? 'step' : undefined} title={description}>
-        {index === 3 && project.renders_url
-          ? <a href={project.renders_url} target="_blank" rel="noreferrer" aria-label="Open 3D renders">{stage}</a>
-          : stage}
-      </li>;
-    })}
-  </ol>;
 }
 
 function Person({ name, subtitle }: { name: string; subtitle: string }) {
@@ -148,132 +238,142 @@ function StaffPerson({ value }: { value: string }) {
   return <Person name={split[0]} subtitle={split[1] || 'Studio team'} />;
 }
 
-function SignOff({ project, owner, preview }: { project: Project; owner: boolean; preview?: boolean }) {
-  const label = projectStatus(project);
-  const signed = project.signoff_status === 'signed';
-  const clean = project.open_snags === 0;
-  const message = project.signoff_note || (signed ? 'Final approval has been recorded.'
-    : project.signoff_status === 'pending' ? 'Awaiting final client approval before handover.'
-    : label === 'Ready to sign' ? 'Confirm the client’s approval before recording sign-off.'
-    : 'Record updates to the design stages as the project progresses.');
-  return <Panel title="Final sign-off" id="sign-off" aside={<span className="status" data-status={signed ? 'done' : 'review'}>{label}</span>}>
-    <p>{message}</p>
-    {signed && project.completed_on && <p className="muted">Completed on {showProjectDate(project.completed_on)}.</p>}
-    {!signed && !clean && <p className="project-warning"><CircleAlert aria-hidden size={16} />{project.open_snags === null ? 'Confirm the open snag count before requesting sign-off.' :
-      `${project.open_snags} open ${project.open_snags === 1 ? 'snag' : 'snags'}. Resolve them before sign-off.`}</p>}
-    {!preview && !signed && clean && (project.signoff_status === 'pending' && owner
-      ? <form className="stack project-action" action={projectSignoff}>
-        <HiddenProject project={project} /><input type="hidden" name="action" value="record" />
-        <label>Client approval evidence<textarea name="note" required maxLength={800} rows={2} placeholder="For example, approval email date and reference" /></label>
-        <button className="button">Record sign-off</button>
-      </form>
-      : !project.signoff_status && label === 'Ready to sign' && <form className="project-action" action={projectSignoff}>
-        <HiddenProject project={project} /><input type="hidden" name="action" value="request" />
-        <button className="button secondary">Mark sign-off requested</button>
-      </form>)}
-  </Panel>;
+function StageRail({ project }: { project: Project }) {
+  const template = workflowTemplate(workflowForProjectType(project.project_type, project.workflow_key));
+  const index = Math.min(Math.max(0, project.current_stage), template.stages.length - 1);
+  const current = template.stages[index];
+  const list = template.stages.map((stage, position) => ({
+    key: stage.key, label: stage.title, description: stage.summary,
+    state: project.status === 'completed' || position < project.current_stage ? 'done' : position === project.current_stage ? 'current' : 'future'
+  }));
+  const fixed = stages.length === template.stages.length
+    ? stages.map(([label, description], position) => list[position] ? { ...list[position], label, description } : list[position])
+    : list;
+  return <div className={styles.stageBlock}>
+    <div className={styles.stageHead}>
+      <p className="eyebrow">{template.stages.length} design {template.stages.length === 1 ? 'stage' : 'stages'}</p>
+      <small>{project.status === 'completed' ? 'All stages complete.' : `Current stage: ${current?.title ?? 'Recorded stage'}${current?.summary ? ` — ${current.summary}` : ''}.`}</small>
+    </div>
+    <ol className={styles.stageRail} aria-label="Design stages">
+      {fixed.map((stage, position) => <li key={stage.key} className={styles.stageStep} data-state={stage.state}
+        aria-current={stage.state === 'current' ? 'step' : undefined} title={`${stage.label}: ${stage.description}`}>
+        <span className={styles.stageNum} aria-hidden>{stage.state === 'done' ? <Check size={12} /> : position + 1}</span>
+        <span className={styles.stageLabel}>{stage.label}</span>
+      </li>)}
+    </ol>
+    <div className="project-progress">
+      <progress max={100} value={project.progress} aria-label="Project progress" />
+      <small>{project.progress}% complete</small>
+    </div>
+  </div>;
 }
 
-function FactInput({ field, name, initial, required }: { field: Field; name: string; initial?: string | string[] | null; required?: boolean }) {
-  const text = Array.isArray(initial) ? initial.join('\n') : initial ?? '';
-  if (isListField(field) || field === 'description') return <textarea name={name} rows={isListField(field) ? 3 : 4}
-    defaultValue={text} maxLength={isListField(field) ? 3800 : fields[field].max} required={required}
-    placeholder={field === 'team' ? 'One person per line, e.g. John Neal — Design Director' : field === 'rooms' ? 'One room per line' : undefined} />;
-  return <input name={name} type={isDateField(field) ? 'date' : 'text'} defaultValue={text} maxLength={fields[field].max} required={required} />;
-}
-
-function EditProject({ project, open }: { project: Project; open: boolean }) {
-  return <details className="panel project-edit" id="edit-project" open={open || undefined}>
-    <summary>Edit project details</summary>
-    <form action={saveProject} className="stack">
-      <HiddenProject project={project} />
-      <div className="form-grid">
-        <label>Title<input name="title" defaultValue={project.title} maxLength={160} required /></label>
-        <label>Project type<select defaultValue={project.project_type} name="project_type">{projectTypes.map((type) => <option key={type}>{type}</option>)}</select></label>
-        <label>Status<select name="status" defaultValue={project.status}><option value="active">Active</option><option value="paused">Paused</option></select></label>
-        <label>Current stage<select name="current_stage" defaultValue={String(project.current_stage)}>
-          {stages.map(([title], index) => <option value={index} key={title}>{title}</option>)}
-        </select></label>
-        <label>Progress (%)<input name="progress" type="number" min={0} max={100} defaultValue={project.progress} required /></label>
-        <label>Open snags<input name="open_snags" type="number" min={0} max={10000} defaultValue={project.open_snags ?? ''} /></label>
-        {(Object.keys(fields) as Field[]).filter((field) => field !== 'description').map((field) =>
-          <label key={field}>{fields[field].label}<FactInput field={field} name={field} initial={project[field]} /></label>)}
+function AttentionItem({ item, today, preview }: { item: ProjectAttentionItem; today: string; preview?: boolean }) {
+  const Icon = item.tone === 'urgent' || item.tone === 'attention' ? CircleAlert : Info;
+  const due = item.due ? `${item.due < today ? 'Was due' : 'Needed by'} ${showProjectDate(item.due)}` : null;
+  const primary = item.tone === 'urgent' || item.tone === 'attention';
+  return <li className={styles.attentionItem} data-tone={item.tone}>
+    <span className={styles.attentionIcon} aria-hidden><Icon size={17} /></span>
+    <div className={styles.attentionBody}>
+      <div className={styles.attentionHead}>
+        <h3>{item.title}</h3>
+        <span className={styles.whoTag} data-who={item.who}>Waits on: {whoLabels[item.who]}</span>
+        {item.ownerOnly && <span className={styles.ownerTag}>Owner only</span>}
+        {due && <span className={styles.metaLine}><Clock3 size={12} aria-hidden /> {due}</span>}
       </div>
-      <label>About the project<FactInput field="description" name="description" initial={project.description} /></label>
-      <label>Original brief<textarea name="source_brief" rows={5} maxLength={8000} defaultValue={project.source_brief ?? ''} /></label>
-      <label>3D renders link<input name="renders_url" type="url" maxLength={2048} defaultValue={project.renders_url ?? ''} /></label>
-      <button className="button">Save project</button>
-    </form>
-  </details>;
+      <p className={styles.attentionWhy}>{item.why}</p>
+      <p className={styles.attentionNext}><strong>Next step:</strong> {item.nextStep}</p>
+      {preview
+        ? <span className={styles.attentionHint}>{item.action}</span>
+        : <Link className={`button ${primary ? '' : 'secondary'} ${styles.attentionAction}`} href={item.href}>
+          {item.action} <ArrowRight size={14} aria-hidden />
+        </Link>}
+    </div>
+  </li>;
 }
 
-function Supervisor({ project, review, model, owner, preview }: {
-  project: Project; review: ProjectReview | null; model: boolean; owner: boolean; preview?: boolean;
-}) {
-  const current = review?.project_version === project.version;
-  const proposal = current ? review?.project_proposal : null;
-  const suggestions = Object.entries(proposal ?? {});
-  const prompts = projectQuestions(project, proposal);
-  const isSigned = project.signoff_status === 'signed';
-  const canQueue = Boolean(project.source_brief && model && !isSigned && (!review || review.status === 'failed'));
-  return <Panel title="Project Supervisor" id="supervisor" aside={<span className="status">Holly Daze</span>}>
-    {project.source_ref && <p className="muted">Enquiry {project.source_ref}</p>}
-    {review?.status === 'queued' || review?.status === 'running' ? <p>Holly Daze is reviewing the brief.</p> : null}
-    {review?.status === 'failed' && <p className="project-warning">The brief review failed. You can queue it again.</p>}
-    {review?.status === 'review' && <>
-      <h3>Details found in the brief</h3>
-      {current ? suggestions.length ? <dl className="proposal-list">
-        {suggestions.map(([key, item]) => <div key={key}>
-          <dt>{fields[key as Field].label}</dt>
-          <dd>{Array.isArray(item.value) ? item.value.join(', ') : item.value}<blockquote>{item.evidence}</blockquote></dd>
-        </div>)}
-      </dl> : <p>The brief did not establish additional details.</p>
-      : <p>The project changed after this review. Close the draft and queue a fresh review.</p>}
-      {!preview && <form className="project-action project-buttons" action={reviewProjectDraft}>
-        <HiddenProject project={project} /><input type="hidden" name="review" value={review.id} />
-        {!isSigned && suggestions.length > 0 && <button className="button" name="decision" value="apply">Apply reviewed details</button>}
-        <button className="button secondary" name="decision" value="dismiss">Close draft</button>
-      </form>}
-    </>}
-    {!preview && canQueue && <form className="project-action" action={queueProjectReview}>
-      <HiddenProject project={project} /><button className="button secondary"><ClipboardList size={15} aria-hidden /> Review brief</button>
-    </form>}
-    {!isSigned && <div className="project-prompts">
-      <h3><MessageSquare size={17} aria-hidden /> Questions for John</h3>
-      {prompts.length ? prompts.map((field) => (
-        <details key={field}>
-          <summary>{fields[field].prompt}</summary>
-          {owner && !preview ? <form action={answerProjectQuestion} className="stack">
-            <HiddenProject project={project} /><input type="hidden" name="field" value={field} />
-            <label>{fields[field].label}<FactInput field={field} name="answer" required /></label>
-            <button className="button secondary">Send answer</button>
-          </form> : <p className="muted">Awaiting John’s answer.</p>}
-        </details>
-      )) : <p className="muted">The overview details are accounted for.</p>}
-    </div>}
-    {project.source_brief && <details className="project-source"><summary>Read original brief</summary><p className="prose">{project.source_brief}</p></details>}
-  </Panel>;
-}
+interface LinkedTask { id: string; title: string; status: string; agent: string; due_at: string | null }
 
-export function ProjectOverview({ project, activity, review, notice, owner, model, preview, statusPanel }: {
+const taskStatusLabel: Record<string, string> = {
+  queued: 'Queued', running: 'In progress', review: 'Needs review', failed: 'Needs attention', done: 'Complete'
+};
+
+export function ProjectOverview({ project, activity, review, notice, owner, model, preview, attention, panel, tasks, tasksUnavailable, signalsUnavailable, statusPanel }: {
   project: Project; activity: ProjectActivity[]; review: ProjectReview | null;
-  notice?: string; owner: boolean; model: boolean; preview?: boolean; statusPanel?: ReactNode;
+  notice?: string; owner: boolean; model: boolean; preview?: boolean;
+  attention?: ProjectAttentionItem[]; panel?: ProjectPanelState | null;
+  tasks?: LinkedTask[]; tasksUnavailable?: boolean; signalsUnavailable?: string[];
+  statusPanel?: ReactNode;
 }) {
   const signed = project.signoff_status === 'signed';
+  const today = londonTime().date;
+  const items = attention ?? projectAttention({ project, review, owner, today, preview })
+    .filter((item) => !preview || item.key !== 'drawings-none');
+  const enquiryHref = projectEnquiryHref(project);
+  const stateLabel = projectStateLabel(project);
+  const photo = projectImageSrc(project);
+  const template = workflowTemplate(workflowForProjectType(project.project_type, project.workflow_key));
+  const stageLabel = template.stages[project.current_stage]?.title ?? stages[Math.min(stages.length - 1, Math.max(0, project.current_stage))]?.[0];
   const facts = [
     ['Location', project.location || 'To confirm'],
     ['Budget', project.budget ? [project.budget, project.budget_label].filter(Boolean).join(' — ') : 'To confirm'],
     ['Started', showProjectDate(project.start_date)],
-    ['Target completion', showProjectDate(project.target_date)]
+    ['Target completion', showProjectDate(project.target_date)],
+    ['Open snags', project.open_snags === null ? 'Not confirmed' : String(project.open_snags)]
   ];
+  const missingSignals = signalsUnavailable?.filter(Boolean) ?? [];
+
   return <>
-    <header className="page-heading project-head"><div>
-      <Link className="text-link project-return" href={preview ? '/preview?view=projects' : '/projects'}><ArrowLeft size={15} aria-hidden /> Projects</Link>
-      <p className="eyebrow">{project.project_type} · {project.status}</p>
-      <h1>{project.title}</h1><p>{[project.location, stages[project.current_stage]?.[0]].filter(Boolean).join(' · ')}</p>
-    </div>{!preview && <Link className="button secondary" href={`/projects/${project.id}/operations`}>Survey and operations</Link>}</header>
-    <ProjectNotice notice={notice} />
+    <header className={`page-heading project-head${photo ? ' project-head--photo' : ''}`}>
+      {photo && <figure className="project-photo project-photo--hero">
+        <img src={photo} alt={`${project.title} project photo`} />
+        <figcaption><a href={photo} target="_blank" rel="noreferrer">View full size <ArrowUpRight size={14} aria-hidden="true" /></a></figcaption>
+      </figure>}
+      <div className="project-head-copy">
+        <Link className="text-link project-return" href={preview ? '/preview?view=projects' : '/projects'}><ArrowLeft size={15} aria-hidden /> Projects</Link>
+        <p className="eyebrow">{project.project_type} · {project.status}{project.target_date ? ` · Target ${showProjectDate(project.target_date)}` : ''}</p>
+        <h1>{project.title}<span className="period" aria-hidden="true" /></h1>
+        <p>{[project.location, stageLabel].filter(Boolean).join(' · ')}</p>
+        {!preview && <nav className={styles.linkBar} aria-label="Project links">
+          {enquiryHref && <Link href={enquiryHref} prefetch={false}><FileText size={13} aria-hidden /> {project.source_ref ? `Enquiry ${project.source_ref}` : 'Source enquiry'}</Link>}
+          <Link href="#linked-work"><CalendarDays size={13} aria-hidden /> Tasks on Today</Link>
+          <Link href={`/sourcing?project=${project.id}`} prefetch={false}><PackageSearch size={13} aria-hidden /> Procurement</Link>
+          <Link href={`/finance?project=${project.id}`} prefetch={false}><ReceiptText size={13} aria-hidden /> {owner ? 'Finance' : 'Expenses'}</Link>
+          <Link href="#client-portal"><FileText size={13} aria-hidden /> Client portal</Link>
+          <Link href="/projects#studio-calendar"><CalendarDays size={13} aria-hidden /> Studio calendar</Link>
+        </nav>}
+      </div>
+      {!preview && <div className="project-buttons">
+        <Link className="button secondary" href={`/projects/${project.id}/operations`}>Survey and operations</Link>
+        {!signed && <ProjectPhotoDialog project={project} photo={photo} />}
+        {!signed && <EditProjectDialog project={project} initialPanel={panel ?? null} />}
+      </div>}
+    </header>
+    <div id="project-notice"><ProjectNotice notice={notice} /></div>
     {statusPanel}
+
+    <section className={`panel project-card ${styles.statusPanel}`} id="attention" aria-labelledby="attention-title">
+      <div className="panel-heading">
+        <div><p className="eyebrow">Status</p><h2 id="attention-title">Needs attention</h2></div>
+        <div className={styles.statusTop}>
+          <span className="status" data-status={signed || project.status === 'completed' ? 'done' : project.status === 'paused' ? undefined : 'review'}>{stateLabel}</span>
+          <span className="status">{projectProgressText(project)}</span>
+        </div>
+      </div>
+      <p className={styles.statusSummary}><strong>{projectAttentionLine(items)}</strong><span>{signed ? 'The project is complete and signed off.' : 'Work through this list first. Every action is on the card.'}</span></p>
+      <div className={styles.statusBody}>
+        {missingSignals.length > 0 && <p className="notice" role="alert">Some project signals could not be loaded: {missingSignals.join(', ')}. The list may be incomplete. Refresh to try again.</p>}
+        {items.length
+          ? <ul className={styles.attentionList} aria-label="Items needing attention">
+            {items.map((item) => <AttentionItem key={item.key} item={item} today={today} preview={preview} />)}
+          </ul>
+          : missingSignals.length > 0
+            ? <p className={styles.calm} role="status"><CircleAlert size={17} aria-hidden /> <span><strong>This list may be incomplete.</strong> Some project signals could not be loaded, so nothing is marked clear. Refresh to try again.</span></p>
+            : <p className={styles.calm}><Check size={17} aria-hidden /> <span><strong>Nothing is blocked right now.</strong> Decisions are recorded, facts are confirmed and sign-off has no blocker. Continue the current stage.</span></p>}
+        <StageRail project={project} />
+      </div>
+    </section>
+
     <div className="project-overview">
       <div className="project-column">
         <Panel title="About this project" aside={<span className="status">{project.project_type}</span>}>
@@ -281,12 +381,12 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
           {project.rooms.length > 0 && <ul className="room-list" aria-label="Rooms in scope">
             {project.rooms.map((room, index) => <li className="status" key={`${room}-${index}`}>{room}</li>)}
           </ul>}
-          <StagePipeline project={project} recordedOnly={Boolean(statusPanel)} />
-          {!statusPanel && <div className="project-progress"><progress max={100} value={project.progress} aria-label="Project progress" />
-            <small>{project.progress}% complete</small></div>}
+          {project.renders_url && <p className={styles.rendersLink}>
+            <a className="text-link" href={project.renders_url} target="_blank" rel="noreferrer">Open 3D renders <ArrowUpRight size={13} aria-hidden /></a>
+          </p>}
         </Panel>
         <Panel title="Key facts"><dl className="project-facts">{facts.map(([label, text]) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}</dl></Panel>
-        <Supervisor project={project} review={review} model={model} owner={owner} preview={preview} />
+        <SupervisorPanel project={project} review={review} model={model} owner={owner} preview={preview} initialPanel={panel ?? null} />
       </div>
       <div className="project-column">
         <Panel title="Team"><ul className="project-people">
@@ -294,7 +394,20 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
           {project.team.map((person, index) => <StaffPerson value={person} key={`${person}-${index}`} />)}
           {!project.client_name && !project.team.length && <li className="muted">Team details are awaiting confirmation.</li>}
         </ul></Panel>
-        <SignOff project={project} owner={owner} preview={preview} />
+        <SignOffPanel project={project} owner={owner} preview={preview} initialPanel={panel ?? null} />
+        <Panel title="Linked work" id="linked-work" aside={<Link className="text-link" href={preview ? '/preview' : '/?filter=queue#work-queue'}>Today queue</Link>}>
+          {tasksUnavailable ? <p className="muted" role="status">Linked tasks could not be loaded. Refresh the page and try again.</p>
+            : tasks === undefined ? <p className="muted">Open the project in Studio Desk to see its linked tasks.</p>
+              : tasks.length ? <ul className={styles.linkedList} aria-label="Open tasks linked to this project">
+                {tasks.map((task) => <li key={task.id}>
+                  <Link href={preview ? '/preview' : `/?task=${task.id}#review`}>{task.title}</Link>
+                  <small>{taskStatusLabel[task.status] ?? task.status} · {team[task.agent as keyof typeof team]?.name ?? task.agent}{task.due_at ? ` · Review by ${ukDate.format(new Date(task.due_at))}` : ''}</small>
+                </li>)}
+              </ul> : <p className={styles.emptyText}>No open studio tasks are linked to this project yet.</p>}
+          {!preview && <div className={styles.cardActions}>
+            <Link className="button secondary" href={projectNewTaskHref(project)}><Plus size={14} aria-hidden /> Start a task on Today</Link>
+          </div>}
+        </Panel>
         <Panel title="Recent activity">
           {activity.length ? <ul className="project-activity">{activity.map((event) => <li key={event.id}>
             <strong>{event.actor}</strong><span>{event.text}</span>
@@ -303,6 +416,6 @@ export function ProjectOverview({ project, activity, review, notice, owner, mode
         </Panel>
       </div>
     </div>
-    {!preview && !signed && <EditProject project={project} open={notice === 'invalid'} />}
   </>;
 }
+

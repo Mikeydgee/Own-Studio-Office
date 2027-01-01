@@ -28,11 +28,29 @@ const provisionalPattern = /\b(?:assum(?:e|ed|ing|ption)|provisional(?:ly)?|plac
 export const isProvisionalProjectText = (text: string) => provisionalPattern.test(text);
 
 /** The extraction model can cite a substring, but cannot quote only the figure to drop its qualification. */
+/** Text with each whitespace run collapsed to one space, and where each character came from. */
+function looseText(value: string) {
+  let text = '';
+  const index: number[] = [];
+  for (let at = 0; at < value.length; at += 1) {
+    if (/\s/.test(value[at])) {
+      if (text && text[text.length - 1] !== ' ') { text += ' '; index.push(at); }
+    } else { text += value[at]; index.push(at); }
+  }
+  return { text, index };
+}
+
 export function isEstablishedProjectQuote(brief: string, evidence: string): boolean {
   if (!evidence || isProvisionalProjectText(evidence)) return false;
-  for (let hit = brief.indexOf(evidence); hit >= 0; hit = brief.indexOf(evidence, hit + evidence.length)) {
-    const end = hit + evidence.length;
-    const lineStart = brief.lastIndexOf('\n', hit - 1) + 1;
+  // A quote can cross a soft line break in an email. Match its words and
+  // punctuation exactly, but treat any run of whitespace as one space.
+  const needle = evidence.replace(/\s+/g, ' ').trim();
+  if (!needle) return false;
+  const haystack = looseText(brief);
+  for (let hit = haystack.text.indexOf(needle); hit >= 0; hit = haystack.text.indexOf(needle, hit + needle.length)) {
+    const start = haystack.index[hit];
+    const end = haystack.index[hit + needle.length - 1] + 1;
+    const lineStart = brief.lastIndexOf('\n', start - 1) + 1;
     const lineEnd = brief.indexOf('\n', end);
     const line = brief.slice(lineStart, lineEnd < 0 ? undefined : lineEnd);
     // Context around the entire contiguous source quote, not the clipped evidence alone.

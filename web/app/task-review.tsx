@@ -9,6 +9,7 @@ import { projectForTaskHistory, taskHandoffPresentation } from '../lib/task-deci
 import { HandoffPanel } from './handoffs/panel';
 import { isAgent, type Handoff, type HandoffMapTasks } from '../lib/handoffs';
 import { taskQuestionBlocked, type TaskQuestion } from '../lib/task-questions';
+import { parseTaskFacts, projectRecordPlan } from '../lib/task-project-facts';
 import { TaskQuestionPanel } from './task-question-panel';
 import { TaskPlanningActions } from './task-planning-actions';
 import { TaskStateActions } from './task-state-actions';
@@ -19,9 +20,10 @@ import { sendInternalMessageToChat } from './michael-chat/actions';
 import { taskReviewDecision } from '../lib/task-review-decision';
 import { CopyText } from './copy-text';
 import { TaskWorkContext } from './task-work-context';
+import { loadProjectBriefReview, ProjectBriefNeeds, ProjectBriefRemedies } from './project-brief-review';
 
 
-export function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates, handoffs, handoffTasks, mailboxes, taskQuestion, chatMessageId, audit, taskHref }: {
+export async function TaskReview({ task, mail, model, outbound, preview, owner, history, viewer, files, templates, handoffs, handoffTasks, mailboxes, taskQuestion, chatMessageId, audit, taskHref }: {
   task: Task; mail?: Mail; model: boolean; outbound: boolean; preview?: boolean; owner: boolean;
   history: StudioEvent[]; viewer?: string; files: StudioFile[]; templates: EmailTemplate[]; handoffs: Handoff[];
   handoffTasks: HandoffMapTasks; mailboxes: Mailbox[]; taskQuestion?: TaskQuestion; chatMessageId?: string | null; audit?: TaskAuditPage; taskHref?: string;
@@ -31,8 +33,14 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
   const waiting = taskQuestionBlocked(taskQuestion);
   const internal = isInternalTask(task);
   const draft = task.draft_sections?.draft?.trim() ?? '';
+  const confirmedFacts = parseTaskFacts(task.confirmed_facts);
+  const projectRecordReady = Boolean(projectRecordPlan(task));
+  const answeredRounds = Math.max(0, Number(task.answered_rounds ?? 0) || 0);
   const visibleMail = owner ? mail : undefined;
   const decision = taskReviewDecision(task, visibleMail, waiting, internal);
+  const mailActive = Boolean(visibleMail && (visibleMail.status === 'queued' || visibleMail.status === 'sending'));
+  const brief = await loadProjectBriefReview(task, owner, mailActive);
+  const briefMode = Boolean(brief) && !waiting;
   const liveHandoffs = handoffs.filter((row) => taskHandoffPresentation(row).live);
   const liveHandoffTasks = Object.fromEntries(Object.entries(handoffTasks).filter(([, row]) => isAgent(row.agent)));
   const showActions = !preview || handoffs.length > 0 || !!taskQuestion;
@@ -41,24 +49,25 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
       <div><p className="eyebrow">{task.lane} · {team[task.agent].name}</p><h2 id="review-title">{task.title}</h2></div>
       <span className="status" data-status={task.status}>{taskStatusLabel[task.status]}</span>
     </div>
-    {!preview && linkedProject && <p className="muted">
+    {!preview && linkedProject && !brief && <p className="muted">
       <Link className="text-link" href={`/projects/${linkedProject}#decisions`}>Project decisions</Link>
     </p>}
     {!owner && !preview && !internal && <p className="muted">
       {draft && decision.canApprove && 'Read-only email draft. '}Only the studio owner can prepare, approve or send a client email.
     </p>}
-    {decision.kind !== 'idle' && <section className="review-message" aria-labelledby="task-decision-heading">
+    {(!brief || waiting) && decision.kind !== 'idle' && <section className="review-message" aria-labelledby="task-decision-heading">
       <p className="eyebrow">Next decision</p>
       <h3 id="task-decision-heading">{decision.title}</h3>
       <p className="muted">{decision.detail}</p>
       {decision.href && decision.action && !preview && <a className="text-link" href={decision.href}>{decision.action}</a>}
     </section>}
+    {brief && briefMode && <ProjectBriefNeeds brief={brief} />}
     {internal
       ? (chatMessageId || draft)
         ? <section className="review-message" aria-label="Internal message">
           <div className="review-message-head">
             <p className="eyebrow">Internal message · not an email</p>
-            {chatMessageId && <Link className="text-link" href={`/?chat=${chatMessageId}`}>Open in chat</Link>}
+            {chatMessageId && <Link className="text-link" href={`/ask?chat=${chatMessageId}`}>Open in chat</Link>}
           </div>
           {draft && <p className="review-message-text">{draft}</p>}
           {!chatMessageId && <>
@@ -85,7 +94,7 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
             <a className="button" href="#prepare-email">Use this reply</a>}
         </section>
         : null}
-    <div className="review-columns" id="review-evidence">
+    {!brief && <div className="review-columns" id="review-evidence">
       <div><h3>Original brief</h3>{chatMessage
         ? <p className="muted">From {owner
           ? <a className="text-link" href={chatMessageHref(task.id, chatMessage)}>the chat with Robin Banks</a>
@@ -103,11 +112,19 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
             {assumption.statement}. Check: {assumption.verify}. Revisit: {assumption.affects}.
           </li>)}</ul></dd>
         </div>}
+        {answeredRounds > 0 && <div>
+          <dt>Rounds answered</dt>
+          <dd>{answeredRounds}</dd>
+        </div>}
+        {confirmedFacts.length > 0 && <div>
+          <dt>Confirmed facts from John</dt>
+          <dd><ul>{confirmedFacts.map((fact, index) => <li key={index}>{fact.label}: {fact.value}</li>)}</ul></dd>
+        </div>}
         <div><dt>Summary</dt><dd className="prose">{task.draft_sections.summary}</dd></div>
         <div><dt>Recommended next action</dt><dd className="prose">{task.draft_sections.nextAction}</dd></div>
       </dl> : task.result ? <p className="prose">{task.result}</p> :
         <p className="muted">{task.status === 'failed' ? 'Automatic drafting failed. Open the task for manual review.' : 'The draft will appear here when it is ready.'}</p>}</div>
-    </div>
+    </div>}
     {showActions && <div className="review-actions">
       {owner && liveHandoffs.length < handoffs.length &&
         <p className="muted">Some older handoffs are shown only in <a href="#decision-history">Decision history</a>.</p>}
@@ -120,16 +137,28 @@ export function TaskReview({ task, mail, model, outbound, preview, owner, histor
           <ul>{files.map((file) => <li key={file.id}><a className="text-link" href={`/api/files/${file.id}`}>{file.name}</a>
             {' '}<small className="muted">{Math.ceil(file.bytes / 1024)} KB</small></li>)}</ul>
         </details>}
-        {task.project_id && <Link className="text-link" href={`/projects/${task.project_id}#supervisor`}>Open project review</Link>}
-        {task.reopen_reason && <p className="prose">Reopened · {task.reopen_reason}</p>}
-        <TaskQuestionPanel task={task} question={taskQuestion} owner={owner} />
-        <HandoffPanel task={task} handoffs={liveHandoffs} tasks={liveHandoffTasks} questions={taskQuestion ? [taskQuestion] : []} owner={owner} />
-        <TaskWorkContext taskId={task.id} model={model} hasMail={Boolean(mail)} activeMail={mail?.status === 'queued' || mail?.status === 'sending'} waiting={waiting} />
-        <TaskPlanningActions task={task} owner={owner} mail={mail} waiting={waiting} />
-        <TaskStateActions task={task} owner={owner} model={model} mail={mail} waiting={waiting} />
-        <TaskMail task={task} mail={visibleMail} outbound={outbound} owner={owner} templates={templates} mailboxes={mailboxes}
-          waiting={waiting} internal={internal} />
-
+        {brief ? <>
+          {briefMode
+            ? <ProjectBriefRemedies task={task} brief={brief} owner={owner} outbound={outbound} mailboxes={mailboxes} mail={visibleMail} />
+            : <p><Link className="text-link" href={`/projects/${brief.projectId}#supervisor`}>Open project review</Link></p>}
+          {taskQuestion && <TaskQuestionPanel task={task} question={taskQuestion} owner={owner} />}
+          {visibleMail && <TaskMail task={task} mail={visibleMail} outbound={outbound} owner={owner} templates={templates} mailboxes={mailboxes}
+            waiting={waiting} internal={internal} />}
+          {liveHandoffs.length > 0 && <HandoffPanel task={task} handoffs={liveHandoffs} tasks={liveHandoffTasks} questions={taskQuestion ? [taskQuestion] : []} owner={owner} />}
+        </> : <>
+          {task.project_id && <Link className="text-link" href={`/projects/${task.project_id}#supervisor`}>Open project review</Link>}
+          {task.reopen_reason && <p className="prose">Reopened · {task.reopen_reason}</p>}
+          {projectRecordReady && !task.project_id && <p>
+            <Link className="text-link" href={`/projects/new?task=${task.id}`}>Create project record from these facts</Link>
+          </p>}
+          <TaskQuestionPanel task={task} question={taskQuestion} owner={owner} />
+          <HandoffPanel task={task} handoffs={liveHandoffs} tasks={liveHandoffTasks} questions={taskQuestion ? [taskQuestion] : []} owner={owner} />
+          <TaskWorkContext taskId={task.id} model={model} hasMail={Boolean(mail)} activeMail={mail?.status === 'queued' || mail?.status === 'sending'} waiting={waiting} />
+          <TaskPlanningActions task={task} owner={owner} mail={mail} waiting={waiting} />
+          <TaskStateActions task={task} owner={owner} model={model} mail={mail} waiting={waiting} />
+          <TaskMail task={task} mail={visibleMail} outbound={outbound} owner={owner} templates={templates} mailboxes={mailboxes}
+            waiting={waiting} internal={internal} />
+        </>}
       </>}
       <TaskDecisionHistory taskId={task.id} events={history} viewer={viewer} owner={owner} handoffs={handoffs}
         tasks={handoffTasks} audit={audit} taskHref={taskHref} />

@@ -153,14 +153,15 @@ export function Passkeys({ initial, error, owner }: { initial: PasskeyItem[]; er
               : <strong>{passkey.friendly_name?.trim() || 'Passkey'}</strong>}
             <small>Added {when(passkey.created_at)} · Last used {passkey.last_used_at ? when(passkey.last_used_at) : 'not yet'}</small>
           </div>
-          {editing !== passkey.id && confirming !== passkey.id && <div className="passkey-actions">
-            <button className="button secondary" type="button" onClick={() => setEditing(passkey.id)} disabled={Boolean(busy)}>Rename</button>
+          {editing !== passkey.id && <div className="passkey-actions">
+            {confirming !== passkey.id && <button className="button secondary" type="button" onClick={() => setEditing(passkey.id)} disabled={Boolean(busy)}>Rename</button>}
             <button className="button secondary" type="button" ref={(node) => { triggers.current[passkey.id] = node; }}
-              onClick={() => setConfirming(passkey.id)} disabled={Boolean(busy)} aria-expanded={false}>
+              onClick={() => setConfirming(confirming === passkey.id ? '' : passkey.id)} disabled={Boolean(busy)}
+              aria-expanded={confirming === passkey.id} aria-controls={`passkey-confirm-${passkey.id}`}>
               Remove
             </button>
           </div>}
-          {confirming === passkey.id && <form className="inline-confirm" onSubmit={(event) => { event.preventDefault(); remove(passkey); }} aria-label={`Confirm remove ${passkey.friendly_name || 'Passkey'}`}>
+          {confirming === passkey.id && <form id={`passkey-confirm-${passkey.id}`} className="inline-confirm" onSubmit={(event) => { event.preventDefault(); remove(passkey); }} aria-label={`Confirm remove ${passkey.friendly_name || 'Passkey'}`}>
             <p>Remove “{passkey.friendly_name?.trim() || 'Passkey'}”. You can still sign in with an email code.</p>
             <div className="inline-confirm-actions">
               <button className="button" type="submit" ref={confirmRef} disabled={busy === passkey.id}>

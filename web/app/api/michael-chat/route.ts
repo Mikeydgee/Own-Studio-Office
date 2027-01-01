@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { chatColumns, chatMessage, chatNeedsInput, type ChatMessageRow } from '../../../lib/chat';
 import { authSessionActive } from '../../../lib/access';
+import { outboundConfigured } from '../../../lib/config';
 import { readRobinActionMetadata } from '../../../lib/robin-client-email-change';
 import { countUnreadChatFollowUps, readChatFollowUps } from '../../../lib/chat-followups';
 import { recordSessionTouch } from '../../../lib/session-touch';
@@ -27,7 +28,7 @@ export async function GET() {
   if (error) return NextResponse.json({ error: 'The chat is unavailable.' }, { status: 503 });
 
   const recent = [...((rows ?? []) as ChatMessageRow[])].reverse().map(chatMessage);
-  const messages = await readRobinActionMetadata(db, recent);
+  const messages = await readRobinActionMetadata(db, recent, { outbound: outboundConfigured() });
   const followUpDb = systemClient();
   const followUps = await readChatFollowUps(followUpDb).catch(() => []);
   const unreadFollowUps = await countUnreadChatFollowUps(followUpDb, followUps).catch(() => 0);

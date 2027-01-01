@@ -112,6 +112,183 @@ export interface ExpenseFilter {
   evidence?: boolean;
 }
 
+export const expenseDialogPanels = ['details', 'invoice', 'paid', 'receipt', 'duplicate', 'void'] as const;
+export type ExpenseDialogPanel = (typeof expenseDialogPanels)[number];
+export function isExpenseDialogPanel(value: unknown): value is ExpenseDialogPanel {
+  return typeof value === 'string' && (expenseDialogPanels as readonly string[]).includes(value);
+}
+
+export const expenseTotalKeys = ['committed', 'invoiced', 'paid'] as const;
+export type ExpenseTotalKey = (typeof expenseTotalKeys)[number];
+export function isExpenseTotalKey(value: unknown): value is ExpenseTotalKey {
+  return typeof value === 'string' && (expenseTotalKeys as readonly string[]).includes(value);
+}
+
+/** Only secure https links to the studio document store are valid receipts. */
+export function isReceiptUrl(value: string | null | undefined): value is string {
+  return typeof value === 'string' && value.length <= 2048 && /^https:\/\/\S+$/.test(value);
+}
+
+export type ExpenseFlagKey = 'possible_duplicate' | 'not_invoiced' | 'not_paid' | 'no_receipt';
+export interface ExpenseFlag { key: ExpenseFlagKey; label: string }
+
+export const expenseFlagLabels: Record<ExpenseFlagKey, string> = {
+  possible_duplicate: 'Possible duplicate',
+  not_invoiced: 'Committed, not invoiced',
+  not_paid: 'Invoiced, not paid',
+  no_receipt: 'No receipt link'
+};
+
+/** What is missing on one row. A committed row does not need a receipt yet. */
+export function expenseFlags(
+  expense: Pick<Expense, 'status' | 'receipt_url' | 'voided_at'>,
+  duplicate = false
+): ExpenseFlag[] {
+  if (expense.voided_at) return [];
+  const flags: ExpenseFlag[] = [];
+  if (duplicate) flags.push({ key: 'possible_duplicate', label: expenseFlagLabels.possible_duplicate });
+  if (expense.status === 'committed') flags.push({ key: 'not_invoiced', label: expenseFlagLabels.not_invoiced });
+  if (expense.status === 'invoiced') flags.push({ key: 'not_paid', label: expenseFlagLabels.not_paid });
+  if (expense.status !== 'committed' && !expense.receipt_url) {
+    flags.push({ key: 'no_receipt', label: expenseFlagLabels.no_receipt });
+  }
+  return flags;
+}
+
+export type ExpenseNextStepKey = 'none' | 'review_duplicate' | 'record_invoice' | 'add_receipt' | 'mark_paid';
+export interface ExpenseNextStep {
+  key: ExpenseNextStepKey;
+  text: string;
+  actionLabel: string | null;
+  panel: ExpenseDialogPanel | null;
+  ownerOnly: boolean;
+  waitsOn: 'nobody' | 'owner' | 'you';
+  flags: ExpenseFlag[];
+}
+
+/** One plain next step per row, with the single action that fits the state. */
+export function expenseNextStep(
+  expense: Expense,
+  options: { owner: boolean; duplicate?: boolean }
+): ExpenseNextStep {
+  const flags = expenseFlags(expense, Boolean(options.duplicate));
+  if (expense.voided_at) {
+    return {
+      key: 'none', text: 'Voided. The row and its reason stay in the ledger for the audit trail. No action is needed.',
+      actionLabel: null, panel: null, ownerOnly: false, waitsOn: 'nobody', flags
+    };
+  }
+  if (options.duplicate) {
+    return {
+      key: 'review_duplicate',
+      text: options.owner
+        ? 'Check this possible duplicate. Compare the rows, then void the wrong one with a reason if needed.'
+        : 'Possible duplicate. The studio owner will review this before payment.',
+      actionLabel: options.owner ? 'Review duplicate' : 'View duplicate',
+      panel: 'duplicate', ownerOnly: true, waitsOn: options.owner ? 'you' : 'owner', flags
+    };
+  }
+  if (expense.status === 'committed') {
+    return {
+      key: 'record_invoice',
+      text: options.owner
+        ? 'Record the invoice date when the invoice arrives.'
+        : 'Waiting for the invoice. The studio owner records the invoice date.',
+      actionLabel: options.owner ? 'Record invoice date' : null,
+      panel: options.owner ? 'invoice' : null, ownerOnly: true, waitsOn: options.owner ? 'you' : 'owner', flags
+    };
+  }
+  if (!expense.receipt_url) {
+    return {
+      key: 'add_receipt',
+      text: expense.status === 'paid'
+        ? 'Add the receipt link so this payment has its evidence on file.'
+        : 'Add the receipt link, then mark the invoice paid.',
+      actionLabel: 'Add receipt link', panel: 'receipt', ownerOnly: false, waitsOn: 'you', flags
+    };
+  }
+  if (expense.status === 'invoiced') {
+    return {
+      key: 'mark_paid',
+      text: options.owner
+        ? 'Invoice received. Mark it paid when the payment clears.'
+        : 'Invoice received. The studio owner records the payment.',
+      actionLabel: options.owner ? 'Mark paid' : null,
+      panel: options.owner ? 'paid' : null, ownerOnly: true, waitsOn: options.owner ? 'you' : 'owner', flags
+    };
+  }
+  return {
+    key: 'none', text: 'Paid. Nothing is waiting on this row.',
+    actionLabel: null, panel: null, ownerOnly: false, waitsOn: 'nobody', flags
+  };
+}
+
+export interface ExpenseTotalBucket {
+  key: ExpenseTotalKey;
+  label: string;
+  shortLabel: string;
+  pence: number;
+  count: number;
+  rows: Expense[];
+  detail: string;
+}
+export type ExpenseTotalBuckets = Record<ExpenseTotalKey, ExpenseTotalBucket>;
+
+/** The exact rows behind each total. Committed and invoiced totals count all
+ * open rows for the project, while paid rows use the paid date in the range. */
+export function expenseTotalBuckets(rows: Expense[], paidFrom?: string, paidTo?: string): ExpenseTotalBuckets {
+  const active = rows.filter((row) => !row.voided_at);
+  const committed = active.filter((row) => row.status === 'committed');
+  const invoiced = active.filter((row) => row.status === 'invoiced');
+  const paid = active.filter((row) => row.status === 'paid'
+    && (paidFrom === undefined || (row.paid_on !== null && row.paid_on >= paidFrom
+      && row.paid_on <= (paidTo ?? paidFrom))));
+  const sum = (list: Expense[]) => list.reduce((total, row) => total + row.amount_pence, 0);
+  const paidRange = paidFrom === undefined
+    ? 'any paid date'
+    : `a paid date from ${financeDate(paidFrom)} to ${financeDate(paidTo ?? paidFrom)}`;
+  return {
+    committed: {
+      key: 'committed', label: 'Open commitments', shortLabel: 'Not yet invoiced, all dates',
+      pence: sum(committed), count: committed.length, rows: committed,
+      detail: 'Every committed row that is not voided, across all dates. These rows are not invoiced yet.'
+    },
+    invoiced: {
+      key: 'invoiced', label: 'Invoices to pay', shortLabel: 'Invoice received, not paid, all dates',
+      pence: sum(invoiced), count: invoiced.length, rows: invoiced,
+      detail: 'Every row with an invoice received that is not paid or voided, across all dates.'
+    },
+    paid: {
+      key: 'paid', label: 'Paid in this period',
+      shortLabel: paidFrom === undefined
+        ? 'Paid rows, all dates'
+        : `Payment date ${financeDate(paidFrom)} – ${financeDate(paidTo ?? paidFrom)}`,
+      pence: sum(paid), count: paid.length, rows: paid,
+      detail: `Every paid row that is not voided with ${paidRange}. Amounts include VAT.`
+    }
+  };
+}
+
+export interface FinanceRangePreset { key: 'this_month' | 'last_month' | 'last_30' | 'this_year'; label: string; from: string; to: string }
+
+function shiftFinanceDate(date: string, days: number) {
+  const start = new Date(`${date}T12:00:00Z`);
+  return new Date(start.getTime() + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Quick date ranges for the range dialog, based on the Europe/London today. */
+export function financeRangePresets(today: string): FinanceRangePreset[] {
+  if (!isFinanceDate(today)) return [];
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const lastMonthEnd = shiftFinanceDate(monthStart, -1);
+  return [
+    { key: 'this_month', label: 'This month', from: monthStart, to: today },
+    { key: 'last_month', label: 'Last month', from: `${lastMonthEnd.slice(0, 7)}-01`, to: lastMonthEnd },
+    { key: 'last_30', label: 'Last 30 days', from: shiftFinanceDate(today, -29), to: today },
+    { key: 'this_year', label: 'This year', from: `${today.slice(0, 4)}-01-01`, to: today }
+  ];
+}
+
 export function filterExpenses(rows: Expense[], filter: ExpenseFilter) {
   return rows.filter((row) => {
     if (filter.project && row.project_id !== filter.project) return false;
@@ -120,14 +297,29 @@ export function filterExpenses(rows: Expense[], filter: ExpenseFilter) {
   });
 }
 
-/** Flag rows that may repeat: the same supplier and reference, or the same
+type DuplicateCandidate = Pick<Expense, 'id' | 'supplier' | 'reference' | 'amount_pence' | 'document_date' | 'voided_at'>;
+
+const normalExpenseText = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** Two active rows may repeat: the same supplier and reference, or the same
  * supplier and amount within a week. The owner still decides whether to void. */
-export function possibleDuplicateIds(rows: Pick<Expense, 'id' | 'supplier' | 'reference' | 'amount_pence' | 'document_date' | 'voided_at'>[]) {
-  const normal = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
-  const groups = new Map<string, typeof rows>();
+export function likelyDuplicateExpense(a: DuplicateCandidate, b: DuplicateCandidate) {
+  if (a.id === b.id || a.voided_at || b.voided_at) return false;
+  if (normalExpenseText(a.supplier) !== normalExpenseText(b.supplier)) return false;
+  const sameReference = normalExpenseText(a.reference) !== ''
+    && normalExpenseText(a.reference) === normalExpenseText(b.reference);
+  const sameAmountSoon = a.amount_pence === b.amount_pence
+    && Math.abs(Date.parse(`${a.document_date}T12:00:00Z`) - Date.parse(`${b.document_date}T12:00:00Z`))
+      <= 7 * 86_400_000;
+  return sameReference || sameAmountSoon;
+}
+
+/** Flag rows that may repeat. */
+export function possibleDuplicateIds(rows: DuplicateCandidate[]) {
+  const groups = new Map<string, DuplicateCandidate[]>();
   for (const row of rows) {
     if (row.voided_at) continue;
-    const key = normal(row.supplier);
+    const key = normalExpenseText(row.supplier);
     const group = groups.get(key);
     if (group) group.push(row);
     else groups.set(key, [row]);
@@ -137,20 +329,21 @@ export function possibleDuplicateIds(rows: Pick<Expense, 'id' | 'supplier' | 're
   for (const group of groups.values()) {
     for (let left = 0; left < group.length; left += 1) {
       for (let right = left + 1; right < group.length; right += 1) {
-        const a = group[left];
-        const b = group[right];
-        const sameReference = normal(a.reference) !== '' && normal(a.reference) === normal(b.reference);
-        const sameAmountSoon = a.amount_pence === b.amount_pence
-          && Math.abs(Date.parse(`${a.document_date}T12:00:00Z`) - Date.parse(`${b.document_date}T12:00:00Z`))
-            <= 7 * 86_400_000;
-        if (sameReference || sameAmountSoon) {
-          flagged.add(a.id);
-          flagged.add(b.id);
+        if (likelyDuplicateExpense(group[left], group[right])) {
+          flagged.add(group[left].id);
+          flagged.add(group[right].id);
         }
       }
     }
   }
   return flagged;
+}
+
+/** The other active rows that may repeat one row. */
+export function duplicatePeers(rows: Expense[], id: string) {
+  const target = rows.find((row) => row.id === id);
+  if (!target || target.voided_at) return [];
+  return rows.filter((row) => likelyDuplicateExpense(target, row));
 }
 
 export const financeCsvColumns = ['Date', 'Supplier', 'Reference', 'Project', 'Category', 'Status', 'Net', 'VAT', 'Gross', 'Paid on', 'Receipt link', 'Notes', 'Voided'] as const;

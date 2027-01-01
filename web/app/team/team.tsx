@@ -1,5 +1,7 @@
 'use client';
 
+import { SectionTabs } from '../daybook/SectionTabs';
+
 import Link from 'next/link';
 import { Radio, Search, Send } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -34,7 +36,7 @@ function exact(iso: string) {
 const agents = Object.keys(team) as Agent[];
 const followedKey = 'studio-team-followed';
 
-export function TeamView({ initial, unavailable }: { initial: TeamData; unavailable?: boolean }) {
+export function TeamView({ initial, unavailable, owner = false }: { initial: TeamData; unavailable?: boolean; owner?: boolean }) {
   const [data, setData] = useState(initial);
   const [agent, setAgent] = useState('all');
   const [kind, setKind] = useState('all');
@@ -209,13 +211,14 @@ export function TeamView({ initial, unavailable }: { initial: TeamData; unavaila
     <header className="page-heading">
       <div>
         <p className="eyebrow">Agent room</p>
-        <h1>Team<span className="period">.</span></h1>
+        <h1>Team<span className="period" aria-hidden="true" /></h1>
         <p>Every agent message, order and decision in one place. This updates by itself.</p>
       </div>
       <span className="studio-feed-live team-live" data-fresh={fresh ? 'true' : undefined}>
         <Radio size={14} aria-hidden /> {fresh ? 'New activity' : 'Live'}
       </span>
     </header>
+    <SectionTabs section="studio" active="team" owner={owner} />
     {unavailable && <p className="notice" role="alert">Some team activity could not be loaded. The next update will try again.</p>}
 
     <section className="panel team-composer" aria-labelledby="team-composer-title">

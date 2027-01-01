@@ -1,8 +1,7 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { formatBookingDate } from '../../lib/booking';
-import { ConfirmSubmit } from '../confirm-submit';
 import {
   WEBHOOK_BACKOFF_SECONDS, WEBHOOK_DELIVERY_HEADER, WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES,
   WEBHOOK_EVENTS, WEBHOOK_MAX_ATTEMPTS, WEBHOOK_MAX_TOTAL_ATTEMPTS, WEBHOOK_PAYLOAD_EXAMPLE, WEBHOOK_PAYLOAD_VERSION,
@@ -15,40 +14,60 @@ import {
   rotateWebhookSecret, setWebhookEnabled, testWebhookEndpoint, updateWebhookEndpoint,
   type WebhookFormState, type WebhookReplayState, type WebhookRetryState, type WebhookTestState
 } from './webhook-actions';
+import { IntegrationsDialog } from './modal';
+import { SecretReveal } from './secret-reveal';
+import { usePreservedFormAction } from './form-action';
 
 const emptyState: WebhookFormState = {};
 const emptyReplayState: WebhookReplayState = {};
 const emptyRetryState: WebhookRetryState = {};
 const emptyTestState: WebhookTestState = {};
 
-function Secret({ state }: { state: WebhookFormState }) {
-  if (!state.secret) return null;
-  return <div className="webhook-secret" role="status">
-    <strong>{state.status === 'rotated' ? 'New signing secret' : 'Signing secret'}</strong>
-    <code>{state.secret}</code>
-    <p>{state.message}</p>
-  </div>;
-}
-
-export function WebhookSettings({ endpoints, attempts, deliveries, unavailable, baseUrlConfigured }: {
+export function WebhookSettings({ endpoints, attempts, deliveries, unavailable, historyDeferred = false, baseUrlConfigured, card }: {
   endpoints: WebhookEndpointRow[];
   attempts: WebhookAttemptRow[];
   deliveries: WebhookDeliveryRow[];
   unavailable: boolean;
+  historyDeferred?: boolean;
   baseUrlConfigured: boolean;
+  card?: import('../../lib/integrations-view').IntegrationCard;
 }) {
-  const [createState, createAction, creating] = useActionState(createWebhookEndpoint, emptyState);
-  const [rotateState, rotateAction, rotating] = useActionState(rotateWebhookSecret, emptyState);
-  const [replayState, replayAction, replaying] = useActionState(replayWebhookDelivery, emptyReplayState);
-  const [retryState, retryAction, retrying] = useActionState(retryWebhookDelivery, emptyRetryState);
-  const [updateState, updateAction, updating] = useActionState(updateWebhookEndpoint, emptyState);
-  const [testState, testAction, testing] = useActionState(testWebhookEndpoint, emptyTestState);
+  const createForm = usePreservedFormAction(createWebhookEndpoint, emptyState);
+  const rotateForm = usePreservedFormAction(rotateWebhookSecret, emptyState);
+  const replayForm = usePreservedFormAction(replayWebhookDelivery, emptyReplayState);
+  const retryForm = usePreservedFormAction(retryWebhookDelivery, emptyRetryState);
+  const updateForm = usePreservedFormAction(updateWebhookEndpoint, emptyState);
+  const testForm = usePreservedFormAction(testWebhookEndpoint, emptyTestState);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [created, setCreated] = useState(false);
+  const [modal, setModal] = useState<{ kind: 'test' | 'rotate' | 'delete'; endpoint: WebhookEndpointRow } | null>(null);
+  const [modalTried, setModalTried] = useState(false);
+  const createState = createForm.state;
+  const rotateState = rotateForm.state;
+  const replayState = replayForm.state;
+  const retryState = retryForm.state;
+  const updateState = updateForm.state;
+  const testState = testForm.state;
+  const creating = createForm.pending;
+  const rotating = rotateForm.pending;
+  const replaying = replayForm.pending;
+  const retrying = retryForm.pending;
+  const updating = updateForm.pending;
+  const testing = testForm.pending;
+  const openModal = (kind: 'test' | 'rotate' | 'delete', endpoint: WebhookEndpointRow) => {
+    setModalTried(false);
+    setModal({ kind, endpoint });
+  };
+  const closeModal = () => { if (!testing && !rotating) setModal(null); };
+  const submitCreate = (event: FormEvent<HTMLFormElement>) => { setCreated(true); createForm.submit(event); };
+  const submitRotate = (event: FormEvent<HTMLFormElement>) => { setModalTried(true); rotateForm.submit(event); };
+  const submitTest = (event: FormEvent<HTMLFormElement>) => { setModalTried(true); testForm.submit(event); };
 
-  return <section className="panel integration webhook-panel">
+  return <section className="panel integration webhook-panel ix-doc-card" id="card-webhooks" aria-labelledby="webhooks-title">
     <header className="webhook-heading">
       <div>
         <p className="eyebrow">Outbound webhooks</p>
-        <h2>Send booking events to another tool.</h2>
+        <h2 id="webhooks-title">Send booking events to another tool.</h2>
         <p>Each active endpoint receives one signed JSON request for every event it subscribes to. The scheduled worker retries a failed delivery, and the delivery log shows every attempt. Send a test to prove the wiring now; the real booking delivery still runs in the worker, so a slow receiver never delays the booking action.</p>
       </div>
       <span className="status" data-status={unavailable ? 'failed' : endpoints.length ? 'done' : 'queued'}>
@@ -56,8 +75,10 @@ export function WebhookSettings({ endpoints, attempts, deliveries, unavailable, 
       </span>
     </header>
 
+    <p className="ix-next"><strong>Next step:</strong> {card?.nextStep ?? (unavailable ? 'Apply migration 20261212390000_webhook_retry.sql and refresh.' : endpoints.length ? 'Send a test from an endpoint, or retry a failed delivery below.' : 'Add a webhook endpoint to start sending signed events.')}</p>
     {unavailable && <p className="notice" role="alert">Webhooks are unavailable. Apply migrations through <code>20261212390000_webhook_retry.sql</code> and refresh.</p>}
-    {!baseUrlConfigured && <p className="notice" role="status">No public Desk base URL is set. Webhook delivery does not need one; payloads carry booking data only.</p>}
+    {!unavailable && card && card.links.length > 0 && <p className="ix-links">{card.links.map((link) => <a key={link.href} className="text-link" href={link.href}>{link.label}</a>)}</p>}
+    {!baseUrlConfigured && <p className="notice notice--quiet" role="status">No public Desk base URL is set. Webhook delivery does not need one; payloads carry booking data only.</p>}
     {replayState.message && <p role={replayState.status === 'error' ? 'alert' : 'status'} className={replayState.status === 'error' ? 'notice' : 'muted'}>
       {replayState.message}
     </p>}
@@ -109,7 +130,12 @@ const ok = timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(received, "
       <p><strong>Send test</strong> creates one <code>webhook.test</code> event through the same headers and signature. It shows the receiver result at once and adds the attempt to the delivery history below. A test is never retried automatically, so it stops at one attempt. If it fails, <strong>Retry once</strong> can queue one more attempt.</p>
     </details>
 
-    {!unavailable && <form action={createAction} className="stack webhook-create">
+    {!unavailable && <div className="ix-card-actions">
+      <button type="button" className="button" onClick={() => { setCreated(false); setCreateOpen(true); }} aria-haspopup="dialog">Add webhook</button>
+    </div>}
+    {!unavailable && <IntegrationsDialog open={createOpen} onClose={() => { if (!creating) { setCreateOpen(false); setCreated(false); } }} title="Add a webhook endpoint" wide
+      intro={<p>Each active endpoint receives one signed request for every chosen event. The signing secret is shown once after you add it.</p>}>
+      <form onSubmit={submitCreate} className="stack webhook-create">
       <div className="form-grid">
         <label>Endpoint name<input name="label" maxLength={80} required placeholder="Client operations" autoComplete="off" /></label>
         <label>Endpoint URL<input name="url" type="url" maxLength={2048} required placeholder="https://example.com/hooks/studio" autoComplete="off" spellCheck={false} /></label>
@@ -123,12 +149,16 @@ const ok = timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(received, "
           </label>)}
         </div>
       </fieldset>
-      <button className="button" disabled={creating}>{creating ? 'Adding webhook…' : 'Add webhook'}</button>
       {createState.message && <p role={createState.status === 'error' ? 'alert' : 'status'} className={createState.status === 'error' ? 'notice' : 'muted'}>
         {createState.message}
       </p>}
-      <Secret state={createState} />
-    </form>}
+      {created && createState.secret && <SecretReveal value={createState.secret} kind="webhook" heading="New signing secret" />}
+      <div className="ix-dialog-actions">
+        <button className="button" disabled={creating}>{creating ? 'Adding webhook…' : 'Add webhook'}</button>
+        <button type="button" className="button secondary" onClick={() => { setCreateOpen(false); setCreated(false); }} disabled={creating}>{createState.secret ? 'Done' : 'Cancel'}</button>
+      </div>
+      </form>
+    </IntegrationsDialog>}
 
     {!unavailable && endpoints.length === 0 && <p className="empty">No webhook endpoints yet. Add one above. The Desk sends nothing until you do.</p>}
     {!unavailable && endpoints.length > 0 && <div className="webhook-endpoint-list">
@@ -151,37 +181,18 @@ const ok = timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(received, "
             : 'No delivery attempt yet.'}
         </p>
         <div className="project-buttons">
-          <form action={testAction}>
-            <input type="hidden" name="endpoint" value={endpoint.id} />
-            <button className="button secondary" disabled={testing}>{testing ? 'Sending test…' : 'Send test'}</button>
-          </form>
+          <button type="button" className="button secondary" onClick={() => openModal('test', endpoint)} aria-haspopup="dialog">Send test…</button>
           <form action={setWebhookEnabled}>
             <input type="hidden" name="endpoint" value={endpoint.id} />
             <input type="hidden" name="enabled" value={endpoint.enabled ? 'false' : 'true'} />
-            <button className="button secondary">{endpoint.enabled ? 'Pause' : 'Resume'}</button>
+            <button className="button secondary" aria-label={`${endpoint.enabled ? 'Pause' : 'Resume'} ${endpoint.label}`}>{endpoint.enabled ? 'Pause' : 'Resume'}</button>
           </form>
-          <form action={rotateAction}>
-            <input type="hidden" name="endpoint" value={endpoint.id} />
-            <button className="button secondary" disabled={rotating} title="Changes the signature on the next attempt, including queued retries.">{rotating ? 'Rotating…' : 'Rotate secret'}</button>
-          </form>
-          <form action={deleteWebhookEndpoint}>
-            <ConfirmSubmit
-              label="Delete"
-              question={`Delete the webhook endpoint “${endpoint.label}”? Past attempts stay in the log, but no new events are sent.`}
-              confirmLabel="Delete endpoint"
-              fields={{ endpoint: endpoint.id }}
-            />
-          </form>
+          <button type="button" className="button secondary" onClick={() => openModal('rotate', endpoint)} aria-haspopup="dialog">Rotate secret…</button>
+          <button type="button" className="button secondary" onClick={() => openModal('delete', endpoint)} aria-haspopup="dialog">Delete…</button>
         </div>
-        {rotateState.endpointId === endpoint.id && <Secret state={rotateState} />}
-        {testState.endpointId === endpoint.id && testState.message && <p
-          role={testState.status === 'error' ? 'alert' : 'status'}
-          className={testState.status === 'success' ? 'muted' : 'notice'}>
-          {testState.message}
-        </p>}
         <details className="webhook-edit">
           <summary>Edit endpoint and event subscriptions</summary>
-          <form action={updateAction} className="stack">
+          <form onSubmit={updateForm.submit} className="stack">
             <input type="hidden" name="endpoint" value={endpoint.id} />
             <div className="form-grid">
               <label>Endpoint name<input name="label" defaultValue={endpoint.label} maxLength={80} required autoComplete="off" /></label>
@@ -206,7 +217,9 @@ const ok = timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(received, "
         </details>
         <div className="webhook-delivery-block">
           <div className="panel-heading"><div><p className="eyebrow">Delivery history</p><h4>Recent deliveries</h4></div><span className="muted">Newest first</span></div>
-          {deliveries.filter((delivery) => delivery.endpoint_id === endpoint.id).length
+          {historyDeferred
+            ? <p className="muted">Delivery history is loaded on demand. <a className="text-link" href="/integrations?section=developers#group-developers">Load webhook history</a></p>
+            : deliveries.filter((delivery) => delivery.endpoint_id === endpoint.id).length
             ? <ul className="webhook-deliveries">
               {deliveries.filter((delivery) => delivery.endpoint_id === endpoint.id).slice(0, 8).map((delivery) => <li key={delivery.delivery_id}>
                 <div>
@@ -225,11 +238,11 @@ const ok = timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(received, "
                 </span>
                 {delivery.status === 'failed'
                   ? <div className="webhook-delivery-actions">
-                    <form action={retryAction}>
+                    <form onSubmit={retryForm.submit}>
                       <input type="hidden" name="delivery" value={delivery.delivery_id} />
                       <button className="button secondary" disabled={retrying}>{retrying ? 'Queuing…' : 'Retry once'}</button>
                     </form>
-                    {!delivery.replay_id && <form action={replayAction}>
+                    {!delivery.replay_id && <form onSubmit={replayForm.submit}>
                       <input type="hidden" name="delivery" value={delivery.delivery_id} />
                       <button className="button secondary" disabled={replaying}>{replaying ? 'Replaying…' : 'Replay as new delivery'}</button>
                     </form>}
@@ -249,7 +262,9 @@ const ok = timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(received, "
 
     {!unavailable && <div className="webhook-attempts-block">
       <div className="panel-heading"><div><p className="eyebrow">Audit</p><h3>Recent delivery attempts</h3></div><span className="muted">Newest first</span></div>
-      {attempts.length ? <ul className="webhook-attempts">
+      {historyDeferred
+        ? <p className="muted">Delivery attempts are loaded on demand. <a className="text-link" href="/integrations?section=developers#group-developers">Load webhook history</a></p>
+        : attempts.length ? <ul className="webhook-attempts">
         {attempts.map((attempt) => <li key={attempt.attempt_id}>
           <div>
             <strong>{webhookEventLabel(attempt.event_name)}</strong>
@@ -261,5 +276,46 @@ const ok = timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(received, "
         </li>)}
       </ul> : <p className="muted">No delivery attempts yet.</p>}
     </div>}
+
+    <IntegrationsDialog open={modal?.kind === 'test'} onClose={closeModal} title="Send a test delivery"
+      intro={modal ? <p>This sends one <code>webhook.test</code> event to <strong>{modal.endpoint.label}</strong> (<code>{modal.endpoint.url}</code>) with the same headers and signature as a real delivery. It is never retried automatically. It does not touch bookings or client email.</p> : undefined}>
+      {modal && <form onSubmit={submitTest} className="stack">
+        <input type="hidden" name="endpoint" value={modal.endpoint.id} />
+        {modalTried && testState.endpointId === modal.endpoint.id && testState.message && <p
+          role={testState.status === 'error' ? 'alert' : 'status'}
+          className={testState.status === 'success' ? 'security-notice' : 'notice'}>
+          {testState.message}
+        </p>}
+        <div className="ix-dialog-actions">
+          <button className="button" disabled={testing}>{testing ? 'Sending test…' : 'Send test delivery'}</button>
+          <button type="button" className="button secondary" onClick={closeModal} disabled={testing}>Close</button>
+        </div>
+      </form>}
+    </IntegrationsDialog>
+
+    <IntegrationsDialog open={modal?.kind === 'rotate'} onClose={closeModal} title="Rotate signing secret"
+      intro={modal ? <p>Rotating replaces the signing secret for <strong>{modal.endpoint.label}</strong>. The next attempt, including a retry of a delivery already queued, is signed with the new secret. Update the receiver first; the old secret stops working at once.</p> : undefined}>
+      {modal && <form onSubmit={submitRotate} className="stack">
+        <input type="hidden" name="endpoint" value={modal.endpoint.id} />
+        {modalTried && rotateState.endpointId === modal.endpoint.id && rotateState.status === 'error' && rotateState.message && <p className="notice" role="alert">{rotateState.message}</p>}
+        {modalTried && rotateState.endpointId === modal.endpoint.id && rotateState.secret &&
+          <SecretReveal value={rotateState.secret} kind="webhook" heading="New signing secret" message={rotateState.message} />}
+        <div className="ix-dialog-actions">
+          <button className="button" disabled={rotating}>{rotating ? 'Rotating…' : modalTried && rotateState.secret ? 'Rotate again' : 'Rotate signing secret'}</button>
+          <button type="button" className="button secondary" onClick={closeModal} disabled={rotating}>{modalTried && rotateState.secret ? 'Done' : 'Cancel'}</button>
+        </div>
+      </form>}
+    </IntegrationsDialog>
+
+    <IntegrationsDialog open={modal?.kind === 'delete'} onClose={closeModal} title="Delete this webhook endpoint?"
+      intro={modal ? <p><strong>{modal.endpoint.label}</strong> stops receiving new events. Past deliveries and attempts stay for audit. This cannot be undone.</p> : undefined}>
+      {modal && <form action={deleteWebhookEndpoint} className="stack">
+        <input type="hidden" name="endpoint" value={modal.endpoint.id} />
+        <div className="ix-dialog-actions">
+          <button className="button">Delete endpoint</button>
+          <button type="button" className="button secondary" onClick={closeModal}>Cancel</button>
+        </div>
+      </form>}
+    </IntegrationsDialog>
   </section>;
 }

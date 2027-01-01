@@ -2,6 +2,10 @@ import type { RobinClientEmailChange } from './robin-client-email-change.ts';
 export type { RobinClientEmailChange } from './robin-client-email-change.ts';
 import type { RobinIntakeSnapshot } from './robin-intake.ts';
 export type { RobinIntakeSnapshot } from './robin-intake.ts';
+import type { RobinChatAction } from './robin-chat-actions.ts';
+export type { RobinChatAction } from './robin-chat-actions.ts';
+import type { RobinChatRequest } from './robin-requests.ts';
+export type { RobinChatRequest } from './robin-requests.ts';
 import { isChatFollowUpKind, type ChatFollowUpKind } from './chat-followups.ts';
 import { readChatSuggestions, type ChatSuggestion } from './chat-suggestions.ts';
 import type { Agent } from './studio.ts';
@@ -36,6 +40,10 @@ export interface ChatMessage {
   suggestions?: ChatSuggestion[];
   intake?: RobinIntakeSnapshot;
   clientEmailChange?: RobinClientEmailChange;
+  /** A draft, document or choices waiting for the owner's decision. */
+  action?: RobinChatAction;
+  /** A routed task request, task question or intake form waiting for the owner. */
+  request?: RobinChatRequest;
   projectId?: string;
   roomId?: string;
   /** The task this message came from, when an agent sent it. */
@@ -128,8 +136,9 @@ export function chatMessageFromTask(sourceRef: string | null | undefined) {
 }
 
 /** The task screen opens the chat at the message the task came from. */
-export function chatMessageHref(taskId: string, messageId: string) {
-  return `/?task=${encodeURIComponent(taskId)}&chat=${encodeURIComponent(messageId)}#review`;
+export function chatMessageHref(_taskId: string, messageId: string) {
+  // Robin's conversation is its own page; Today and Work stay for studio work.
+  return `/ask?chat=${encodeURIComponent(messageId)}`;
 }
 
 /** A search term is one line, trimmed, and at most 80 characters. */

@@ -1,4 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { readRobinChatActions } from './robin-chat-actions.ts';
+import { readRobinChatRequests } from './robin-requests.ts';
 import { readRobinIntake, robinIntakeFlag, splitRobinIntakeRequest } from './robin-intake.ts';
 import { isEmail } from './studio.ts';
 
@@ -230,10 +232,18 @@ export async function readRobinClientEmailChanges<T extends IntakeMessage>(
 }
 
 /** Neither optional feature can make the underlying conversation unavailable. */
-export async function readRobinActionMetadata<T extends IntakeMessage>(db: Pick<SupabaseClient, 'from'>, messages: T[]) {
+export async function readRobinActionMetadata<T extends IntakeMessage>(
+  db: Pick<SupabaseClient, 'from'>, messages: T[], options: { outbound?: boolean } = {}
+) {
   const [intakes, changes] = await Promise.all([
     robinIntakeFlag(process.env.STUDIO_ROBIN_INTAKE_ENABLED) ? readRobinIntake(db, messages) : messages,
     robinClientEmailChangeFlag(process.env.STUDIO_ROBIN_CLIENT_EMAIL_CHANGE_ENABLED) ? readRobinClientEmailChanges(db, messages) : messages
   ]);
-  return messages.map((_message, index) => ({ ...intakes[index], ...changes[index] }));
+  const merged = messages.map((_message, index) => ({ ...intakes[index], ...changes[index] }));
+  const [actions, requests] = await Promise.all([
+    readRobinChatActions(db, merged, options),
+    readRobinChatRequests(db, merged)
+  ]);
+  return actions.map((message, index) => requests[index]?.request
+    ? { ...message, request: requests[index].request } : message);
 }

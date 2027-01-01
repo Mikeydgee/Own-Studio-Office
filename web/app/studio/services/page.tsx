@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { requireMember } from '../../../lib/access';
+import { SectionTabs } from '../../daybook/SectionTabs';
 import { featureVisible } from '../../../lib/rollout/flags';
 import { priceScope, type ServicePolicyRevision } from '../../../lib/rollout/f10-pricing';
 import { formatPence, londonToday } from '../../../lib/rollout/shared';
@@ -53,9 +54,10 @@ export default async function StudioServicesPage({ searchParams }: {
   const params = await searchParams;
   const actor = { uid, role: owner ? 'owner' : 'staff', owner, enabled: true, aal };
   if (!featureVisible('F10', actor, process.env)) {
-    return <Shell active="finance" owner={owner}>
-      <header className="page-heading"><div><h1>Service catalogue and pricing<span className="period">.</span></h1>
+    return <Shell active="studio-services" owner={owner}>
+      <header className="page-heading"><div><h1>Service catalogue and pricing<span className="period" aria-hidden="true" /></h1>
         <p>F10 is not enabled for this user.</p></div></header>
+      <SectionTabs section="studio" active="services" owner={owner} />
     </Shell>;
   }
   const [policiesResult, ratesResult] = await Promise.all([
@@ -81,12 +83,13 @@ export default async function StudioServicesPage({ searchParams }: {
   }], selected, londonToday()) : null;
   const message = params.notice ? notices[params.notice] : undefined;
 
-  return <Shell active="finance" owner={owner}>
+  return <Shell active="studio-services" owner={owner}>
     <header className="page-heading"><div>
       <p className="eyebrow">Sales and proposals</p>
-      <h1>Service catalogue and pricing<span className="period">.</span></h1>
+      <h1>Service catalogue and pricing<span className="period" aria-hidden="true" /></h1>
       <p>Approved service rules and rates in pence. Each line rounds half up; minimums apply before VAT. Historic accepted offers keep their original snapshot.</p>
     </div></header>
+    <SectionTabs section="studio" active="services" owner={owner} />
     {message && <p className={message.error ? 'notice' : 'security-notice'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
     {policiesResult.error || ratesResult.error ? <p role="alert" className="notice">Pricing records are unavailable. Apply the rollout migration and refresh.</p> : null}
     <section className="panel">

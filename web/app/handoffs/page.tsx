@@ -3,13 +3,19 @@ import {
   mergeHandoffQuestions, type Handoff, type HandoffMapTask, type HandoffMapTasks, type HandoffTask
 } from '../../lib/handoffs';
 import { readLatestTaskQuestions, readWaitingTaskQuestions, type TaskQuestion } from '../../lib/task-questions';
+import { RefreshWorkspace } from '../refresh-workspace';
 import { Shell } from '../shell';
 import { HandoffsView } from './view';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Handoffs() {
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export default async function Handoffs({ searchParams }: {
+  searchParams: Promise<{ hop?: string; chain?: string }>;
+}) {
   const { db, owner } = await requireMember();
+  const params = await searchParams;
   const { data, error } = await db.from('studio_handoffs')
     .select('id,chain_id,parent_id,source_task_id,task_id,hop,from_agent,to_agent,subject,message,payload,exception_reason,sensitive,status,created_by,created_at,accepted_at,completed_at')
     .order('created_at', { ascending: false }).limit(100);
@@ -17,12 +23,14 @@ export default async function Handoffs() {
   const taskIds = [...new Set(rows.flatMap((row) => [row.source_task_id, row.task_id])
     .filter((value): value is string => Boolean(value)))];
   let tasks: HandoffMapTasks = {};
+  let tasksUnavailable = false;
   let latest: TaskQuestion[] = [];
   let questionsUnavailable = false;
   if (taskIds.length) {
-    const { data: taskRows } = await db.from('studio_tasks')
-      .select('id,title,status,agent,source_ref,source_email,result,draft_sections')
+    const { data: taskRows, error: taskError } = await db.from('studio_tasks')
+      .select('id,title,status,agent,due_at,source_ref,source_email,result,draft_sections')
       .in('id', taskIds);
+    tasksUnavailable = Boolean(taskError);
     tasks = Object.fromEntries(((taskRows ?? []) as HandoffMapTask[])
       .map((task) => [task.id, task]));
     const { questions, error: questionError } = await readLatestTaskQuestions(db, taskIds);
@@ -77,7 +85,10 @@ export default async function Handoffs() {
   const merged = mergeHandoffQuestions(tasks, latest, waiting);
 
   return <Shell active="handoffs" owner={owner}>
+    <RefreshWorkspace />
     <HandoffsView handoffs={rows} tasks={merged.tasks} questions={merged.questions} owner={owner}
-      unavailable={Boolean(error || questionsUnavailable)} />
+      unavailable={Boolean(error || questionsUnavailable)} tasksUnavailable={tasksUnavailable}
+      initialHopId={params.hop && uuidPattern.test(params.hop) ? params.hop : null}
+      initialChainId={params.chain && uuidPattern.test(params.chain) ? params.chain : null} />
   </Shell>;
 }

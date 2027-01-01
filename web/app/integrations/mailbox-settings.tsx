@@ -1,7 +1,9 @@
+import Link from 'next/link';
 import { Inbox, Mail, Send } from 'lucide-react';
 import { team } from '../../lib/studio';
 import { mailboxIds, type Mailbox } from '../../lib/mailboxes';
 import type { SettingsStatus } from '../../lib/vercel-integration-settings';
+import type { IntegrationCard } from '../../lib/integrations-view';
 import { saveMailboxSettings, sendMailboxTest, setupReceiveWebhook } from './mailbox-actions';
 
 const notices: Record<string, { text: string; error: boolean }> = {
@@ -18,20 +20,29 @@ const notices: Record<string, { text: string; error: boolean }> = {
   'webhook-failed': { text: 'Resend did not create or read the receiving webhook. Check the API key permissions.', error: true }
 };
 
-export function MailboxSettings({ mailboxes, settings, notice, sendingReady, webhookReady, deskUrl }: {
+export function MailboxSettings({ mailboxes, settings, notice, sendingReady, webhookReady, deskUrl, card }: {
   mailboxes: Mailbox[]; settings?: SettingsStatus; notice?: string;
-  sendingReady: boolean; webhookReady: boolean; deskUrl?: string;
+  sendingReady: boolean; webhookReady: boolean; deskUrl?: string; card?: IntegrationCard;
 }) {
   const ready = settings?.state === 'ready';
   const copy = notice ? notices[notice] : null;
-  return <section className="panel integration mailbox-panel" id="mailboxes">
+  const status = card?.status === 'connected' && webhookReady ? 'connected' : card?.status === 'waiting-deploy' ? 'waiting-deploy' : card?.status === 'unavailable' ? 'unavailable' : 'needs-owner';
+  const tone = status === 'connected' ? 'done' : status === 'unavailable' ? 'failed' : status === 'needs-owner' ? 'attention' : 'attention';
+  const label = status === 'connected' ? 'Connected' : status === 'waiting-deploy' ? 'Waiting for deploy' : status === 'unavailable' ? 'Unavailable' : 'Setup required';
+  const nextStep = card?.status === 'connected' && webhookReady ? card.nextStep : card?.status === 'connected' ? 'Create the receiving webhook below, then send a test.' : (card?.nextStep ?? 'Save mailbox routes, deploy saved settings, then create the receiving webhook.');
+  return <section className="panel integration mailbox-panel ix-card" id="mailboxes" aria-labelledby="mailboxes-title">
     <div className="integration-head"><Inbox size={21} strokeWidth={1.6} aria-hidden />
-      <span className="status" data-status={webhookReady ? 'done' : 'queued'}>{webhookReady ? 'Receiving ready' : 'Webhook needed'}</span></div>
-    <h2>Mailboxes</h2>
+      <span className="status" data-status={tone}>{label}</span></div>
+    <h2 id="mailboxes-title">Mailboxes</h2>
     <p>Set the address, the one agent who receives new mail, and the agents who may send from it. These routes live in Vercel, not in GitHub. The owner still approves every send.</p>
-    {copy && <p className="notice" role={copy.error ? 'alert' : 'status'}>{copy.text}</p>}
+    <p className="ix-next"><strong>Next step:</strong> {nextStep}</p>
+    {status !== 'connected' && <p className="ix-missing">Needs: <code>STUDIO_MAILBOX_CONFIG</code>, then <code>RESEND_RECEIVE_API_KEY</code> and <code>RESEND_WEBHOOK_SECRET</code> for receiving.</p>}
+    {copy && <p className={copy.error ? 'notice' : 'security-notice'} role={copy.error ? 'alert' : 'status'}>{copy.text}</p>}
 
-    <form action={saveMailboxSettings} className="stack mailbox-form">
+    <details className="integration-settings ix-mailbox-edit" open={copy?.error ? true : undefined}>
+      <summary>Edit mailbox routes</summary>
+      <p className="muted">Saving writes these routes for production and preview in Vercel. Deploy saved settings after saving.</p>
+      <form action={saveMailboxSettings} className="stack mailbox-form">
       <fieldset className="mailbox-grid" disabled={!ready}>
         <legend className="sr-only">Mailbox routes</legend>
         {mailboxIds.map((id) => {
@@ -66,8 +77,9 @@ export function MailboxSettings({ mailboxes, settings, notice, sendingReady, web
           </article>;
         })}
       </fieldset>
-      <button className="button secondary" disabled={!ready}>Save both inboxes to Vercel</button>
-    </form>
+      <button className="button secondary" disabled={!ready}>{ready ? 'Save both inboxes to Vercel' : 'Connect Vercel to save mailbox routes'}</button>
+      </form>
+    </details>
 
     <div className="mailbox-actions">
       {mailboxes.map((mailbox) => <form action={sendMailboxTest} key={mailbox.id}>
@@ -81,5 +93,7 @@ export function MailboxSettings({ mailboxes, settings, notice, sendingReady, web
       </form>}
     </div>
     <p className="muted mailbox-endpoint">Resend must send <code>email.received</code> to <code>{deskUrl ? `${deskUrl.replace(/\/+$/, '')}/api/mail/inbound` : '/api/mail/inbound'}</code>. The receiving domain is already verified for Own. support. {mailboxes.length ? `${mailboxes.length} route${mailboxes.length === 1 ? '' : 's'} loaded from Vercel.` : 'No route is loaded yet.'}</p>
+    <p className="ix-links"><Link className="text-link" href="/integrations#email-delivery">Recent email delivery</Link>
+      <Link className="text-link" href="/?filter=review#work-queue">Review queue on Today</Link></p>
   </section>;
 }

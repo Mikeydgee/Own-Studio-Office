@@ -80,7 +80,7 @@ export default async function ProjectOperations({ params, searchParams }: {
   return <Shell active="projects" owner={owner}>
     <header className="page-heading"><div>
       <Link className="text-link" href={`/projects/${id}`}>Back to project</Link>
-      <h1>Project operations<span className="period">.</span></h1>
+      <h1>Project operations<span className="period" aria-hidden="true" /></h1>
       <p>{project.data.title}</p>
       {intake.error ? <p role="status">Enquiry verification history is unavailable.</p> : intake.data &&
         <p>Verified intake · <Link href={`/enquiries?enquiry=${intake.data.enquiry_id}`}>{intake.data.source_ref}</Link>

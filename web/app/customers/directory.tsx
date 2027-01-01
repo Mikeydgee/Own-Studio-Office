@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useActionState } from 'react';
 import { Search } from 'lucide-react';
+import { customerHref } from '../../lib/customer';
 import { browseClients } from './actions';
 import type { DirectoryPage } from './directory-data';
 
@@ -35,6 +36,9 @@ export function CustomerDirectory({ initial }: { initial: DirectoryPage }) {
                 </Link>
                 <small>{entry.client_name ? entry.client_company ? `Company: ${entry.client_company}` : 'Client name only'
                   : 'Company client'}</small>
+                {entry.client_name && <small>
+                  <Link href={customerHref(entry.client_name)} prefetch={false}>Open customer record</Link>
+                </small>}
               </li>)}
             </ul>
             : <p className="customer-hint">{cursors.length ? 'No more project clients on this page.'

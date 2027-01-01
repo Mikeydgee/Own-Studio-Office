@@ -57,6 +57,8 @@ export interface ApprovalContext {
   currentState?: string | null;
   alreadyQueued?: boolean;
   sourceAvailable?: boolean;
+  /** When true the decision is an audit note only; no source record is changed. */
+  recordOnly?: boolean;
 }
 
 export interface ApprovalDecisionReceipt {
@@ -70,6 +72,8 @@ export interface ApprovalDecisionReceipt {
   queued: boolean;
   externalEffect: boolean;
   replayed: boolean;
+  /** True when the decision is recorded as a non-binding note only. */
+  nonBinding?: boolean;
   status: 'accepted' | 'replayed' | 'conflict' | 'denied';
   code?: string;
   message?: string;
@@ -214,7 +218,7 @@ export function decide(
   if (context.subjectVersion !== version) {
     return reject('conflict', 'stale_version', 'A newer revision is open. Compare the current record before deciding.');
   }
-  if (context.alreadyQueued && decision === 'approve') {
+  if (context.alreadyQueued && decision === 'approve' && !context.recordOnly) {
     return {
       id: `receipt:${cleanSubject}:${version}:approved`,
       subjectRef: cleanSubject,
@@ -260,10 +264,14 @@ export function decide(
     actorId: context.actor!.uid,
     confirmationId: confirmation.id,
     payloadHash,
-    queued: decision === 'approve',
+    queued: decision === 'approve' && !context.recordOnly,
     externalEffect: false,
     replayed: false,
+    nonBinding: Boolean(context.recordOnly),
     status: 'accepted',
+    message: context.recordOnly
+      ? 'Decision recorded as a non-binding note. The source record is unchanged and must be actioned in its own area.'
+      : undefined,
     underlyingDeadline: context.dueAt ?? null,
     delegateTo,
     wakeAt,

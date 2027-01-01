@@ -4,7 +4,7 @@ import navigation from '../fixtures/signed-in-navigation-data.json' with { type:
 
 const service = new URL('/__fixture/navigation', studio.providerOrigin).href;
 const headers = { 'x-fixture-key': 'synthetic-loopback-publishable-key' };
-const workFilter = '/?view=queue&filter=review&agent=pam&page=2';
+const workFilter = '/work?filter=review&agent=pam&page=2';
 const projectPath = '/projects/' + studio.projectId;
 const recordHash = '#decision-' + navigation.historyDecisionId;
 
@@ -32,11 +32,11 @@ test.afterEach(async ({ request }) => { expect((await request.post(service + '?s
 test('legacy filtered queue retains the exact task, contextual history and return state', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, studio.ownerEmail);
-  await page.goto('/?filter=review&agent=pam&page=2#work-queue');
+  await page.goto('/?filter=review&agent=pam&page=2#work-queue'); // an existing bookmarked Work URL
   const main = page.getByRole('main');
   const queue = main.getByRole('navigation', { name: 'Filter tasks' });
   const queueRow = main.getByRole('link', { name: new RegExp(navigation.taskTitle) });
-  const primary = page.getByRole('navigation', { name: 'Primary', exact: true });
+  const primary = page.getByRole('navigation', { name: 'Primary mobile', exact: true });
   const work = primary.getByRole('link', { name: /^Work(?:,|$)/ });
   const sameList = async () => {
     await expect(queue.getByRole('link', { name: 'Decisions', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -83,10 +83,10 @@ test('owner’s global open decisions and project history remain separate, scope
   await page.setViewportSize({ width: 1366, height: 900 });
   await signIn(page, studio.ownerEmail);
   const main = page.getByRole('main');
-  const desktop = page.getByRole('navigation', { name: 'Workspace', exact: true });
-  const projects = desktop.getByRole('link', { name: /^Projects(?:,|$)/ });
+  const desktop = page.getByRole('navigation', { name: 'Primary', exact: true });
+  const projects = desktop.getByRole('link', { name: 'Projects', exact: true });
   await projects.click();
-  await expect(main.getByRole('heading', { level: 1, name: 'Projects.' })).toBeVisible();
+  await expect(main.getByRole('heading', { level: 1, name: 'Projects', exact: true })).toBeVisible();
   const index = main.getByRole('region', { name: 'Studio projects', exact: true });
   await expect(index.getByRole('link', { name: /Blue room/ })).toHaveAttribute('href', projectPath);
   await main.getByRole('link', { name: 'Open decisions', exact: true }).click();
@@ -142,8 +142,8 @@ test('staff can read the scoped historic decision without owner outcome actions'
   await expect(main.locator(recordHash)).toContainText(navigation.historyEvidence);
   await expect(main.getByText('Record outcome', { exact: true })).toHaveCount(0);
   await expect(main.getByText(navigation.otherHistoryTitle, { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: 'Primary', exact: true })
-    .getByRole('link', { name: /^Projects(?:,|$)/ })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', { name: 'Primary mobile', exact: true })
+    .getByRole('link', { name: 'Projects', exact: true })).toHaveAttribute('aria-current', 'page');
 
   await page.goto(`/?task=${navigation.taskId}#review`);
   await expect(main.getByRole('heading', { name: navigation.taskTitle, exact: true })).toBeVisible();

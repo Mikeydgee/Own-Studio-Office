@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
 import { startAgentWorkNow } from '../../lib/agent-wake';
@@ -52,5 +53,7 @@ export async function sendHandoff(_previous: HandoffFormState, form: FormData): 
     return { error: 'The handoff could not be queued. This task may already have an open handoff, or the chain may have reached its safety limit.' };
   }
   if (typeof created === 'string') startAgentWorkNow(created);
+  revalidatePath('/handoffs');
+  revalidatePath('/');
   redirect(`/?task=${created}&notice=handoff-sent#review`);
 }

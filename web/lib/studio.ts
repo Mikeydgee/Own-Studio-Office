@@ -1,8 +1,10 @@
+import type { Proposal } from './project.ts';
+
 export const lanes = ['eDesign', 'Home', 'Commercial', 'Studio'] as const;
 export const team = {
   michael: { name: 'Robin Banks', role: 'Studio Coordinator', instruction: 'Summarise priorities and surface decisions for John.' },
   pam: { name: 'Ella Vator', role: 'Client & Briefs', instruction: 'Check brief, measured plan and photos. Flag missing measurements or unclear scope. For eDesign, flag the two-working-day review target and check scope against the purchased terms.' },
-  meredith: { name: 'Holly Daze', role: 'Project Supervisor', instruction: 'Review the brief, fill the project overview with supported details and ask John to confirm missing facts. Track design milestones, revisions, supplier quotes and handover decisions.' },
+  meredith: { name: 'Holly Daze', role: 'Project Supervisor', instruction: 'Review the brief, fill the project overview with supported details and ask John only for facts that block the next step. Track design milestones, revisions, supplier quotes and handover decisions.' },
   oscar: { name: 'Justin Thyme', role: 'Finance & Bookkeeping', instruction: 'Summarise supplied GBP figures, flag missing receipts or reconciliation differences and distinguish commitments from payments. Ask for evidence where necessary.' },
   nick: { name: 'Kent C Strait', role: 'Digital & IT', instruction: 'Draft maintenance notes and prioritise website or portal issues from the provided evidence. Summarise dependencies, user impact and safe verification checks.' },
   iris: { name: 'Pat Mabaq', role: 'Documentation Writer', instruction: 'Write clear Markdown for company policy, terms and process. State the decision, who made it, the steps and any limits. Mark anything unconfirmed as to confirm. Never invent a policy the owner has not decided.' },
@@ -17,6 +19,14 @@ export const taskStatusLabel: Record<Status, string> = {
   queued: 'In queue', running: 'In progress', review: 'Needs review', done: 'Complete', failed: 'Check needed'
 };
 
+/** One fact John confirmed in a question card answer, kept on the task. */
+export interface TaskFact {
+  label: string;
+  value: string;
+  question_id?: string | null;
+  confirmed_at?: string | null;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -29,10 +39,17 @@ export interface Task {
   draft_sections?: StudioDraft | null;
   source_ref: string | null;
   source_email: string | null;
+  confirmed_facts?: TaskFact[] | null;
+  /** How many task questions John has answered for this task. */
+  answered_rounds?: number | null;
   inbound_message_id?: string | null;
   mailbox_id?: string | null;
   reopen_reason?: string | null;
   project_id?: string | null;
+  /** Verified details a project brief review found, with the evidence for each. */
+  project_proposal?: Proposal | null;
+  /** The project version the brief review read. */
+  project_version?: number | null;
   context_project_id?: string | null;
   context_room_id?: string | null;
   resume_question_id?: string | null;

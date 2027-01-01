@@ -6,7 +6,7 @@ import type { Mail, Task } from '../lib/studio';
 export function TaskStateActions({ task, owner, model, mail, waiting }: {
   task: Task; owner: boolean; model: boolean; mail?: Mail; waiting: boolean;
 }) {
-  return <>
+  return <div className="task-state-actions">
     {!waiting && !task.project_id && (['queued', 'failed', 'review'].includes(task.status) && mail?.status !== 'queued' && mail?.status !== 'sending') && <form action={changeTask}>
       <input type="hidden" name="task" value={task.id} />
       <button className="button secondary" name="transition" value={task.status === 'review' ? 'close' : 'manual'}>
@@ -27,5 +27,5 @@ export function TaskStateActions({ task, owner, model, mail, waiting }: {
         <button className="button secondary">Delete task</button>
       </form>
     </details>}
-  </>;
+  </div>;
 }

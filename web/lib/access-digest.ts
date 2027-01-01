@@ -60,8 +60,8 @@ export function buildAccessDigest(input: AccessDigestInput) {
 /** Send one weekly digest per London week, once. Suppresses duplicates and empty weeks. */
 export async function sendWeeklyAccessDigest(today: string, strict = false): Promise<boolean> {
   try {
-    const [{ systemClient }, { resendSendingToken }, { studioFromAddress }, { brandedMail }, { studioDeskOrigin }, { isLondonMonday }] = await Promise.all([
-      import('./supabase'), import('./resend-sending'), import('./config'), import('./brand-mail'), import('./config'), import('./brief')
+    const [{ systemClient }, { resendSendingToken }, { studioFromAddress, studioDeskOrigin }, { brandedMail }, { isLondonMonday }] = await Promise.all([
+      import('./supabase'), import('./resend-sending'), import('./config'), import('./brand-mail'), import('./brief')
     ]);
     if (!isLondonMonday(today)) return false;
     const db = systemClient();
@@ -103,12 +103,13 @@ export async function sendWeeklyAccessDigest(today: string, strict = false): Pro
     if (claimError) throw new Error('Access digest could not be claimed');
     if (!claimed) return false;
     const origin = studioDeskOrigin();
-    const link = origin ? `\n\nOpen Studio Desk: ${origin}/integrations/access` : '';
+    const link = origin ? `\n\nOpen Access review: ${origin}/integrations/access` : '';
+    const summary = digest.text.replace(/\s*Open Access review: \/integrations\/access\s*$/, '');
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
       signal: AbortSignal.timeout(15_000),
-      body: JSON.stringify({ from: studioFromAddress(), to: [email], ...brandedMail(digest.subject, digest.text.replace(' /integrations/access', '') + link) })
+      body: JSON.stringify({ from: studioFromAddress(), to: [email], ...brandedMail(digest.subject, `Hello John,\n\n${summary}${link}`) })
     });
     if (!response.ok) throw new Error('Access digest delivery failed');
     return true;

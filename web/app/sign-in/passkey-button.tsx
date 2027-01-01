@@ -44,7 +44,7 @@ export function PasskeySignIn({ next = '/' }: { next?: string }) {
   }
 
   return <div className="passkey-signin">
-    <button className="button" type="button" onClick={signIn} disabled={busy}>
+    <button className="button secondary" type="button" onClick={signIn} disabled={busy}>
       {busy ? 'Waiting for your passkey…' : 'Sign in with a passkey'}
     </button>
     <p className="muted">Use a passkey saved on this device or in your password manager. After a passkey, you still enter your authenticator code when two-step verification is on.</p>

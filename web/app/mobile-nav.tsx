@@ -71,7 +71,7 @@ export function MobileNav({ primary, groups, active, email, preview, compact }: 
   return <div className="mobile-header" data-open={open} data-compact-navigation={compact || undefined}>
     <div className="mobile-bar">
       <Link className="mobile-brand" href={preview ? '/preview' : '/'} aria-label="Own. Studio Desk home">
-        <img src="/wordmark.png" alt="" width={64} height={16} />
+        <img src="/own-dark.png" alt="" width={1200} height={406} />
         <span>Studio Desk</span>
       </Link>
       <nav className="mobile-quick" aria-label="Primary">

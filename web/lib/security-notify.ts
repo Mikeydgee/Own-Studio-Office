@@ -55,7 +55,7 @@ export async function sendSecurityNotice(input: {
   try {
     const email = (input.email ?? '').trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return false;
-    const [{ systemClient }, { resendSendingToken }, { studioFromAddress }, { brandedMail }] = await Promise.all([
+    const [{ systemClient }, { resendSendingToken }, { studioFromAddress, studioDeskOrigin }, { brandedMail }] = await Promise.all([
       import('./supabase'), import('./resend-sending'), import('./config'), import('./brand-mail')
     ]);
     const db = systemClient();
@@ -71,11 +71,13 @@ export async function sendSecurityNotice(input: {
       count: input.count,
       device: cleanDevice(input.device)
     });
+    const origin = studioDeskOrigin();
+    const link = origin ? `\n\nOpen Security: ${origin}/security` : '';
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
       signal: AbortSignal.timeout(15_000),
-      body: JSON.stringify({ from: studioFromAddress(), to: [email], ...brandedMail(subject, text) })
+      body: JSON.stringify({ from: studioFromAddress(), to: [email], ...brandedMail(subject, text + link) })
     });
     return response.ok;
   } catch {

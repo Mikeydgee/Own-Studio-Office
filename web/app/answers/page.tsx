@@ -1,28 +1,21 @@
 import type { Metadata } from 'next';
 import { isQuestionCategory } from '../../lib/questions';
 import { loadPublicAnswers } from '../../lib/question-data';
+import { publicPageMetadata } from '../../lib/public-metadata';
 import { PublicAnalytics } from '../public-analytics';
-import { publicSiteOrigin } from '../public-origin';
 import { PublicAnswers } from './view';
+import { WebMeasure } from '../web-measure';
 
 export const dynamic = 'force-dynamic';
 
-// GR-01: /answers is one of the two crawlable public pages.
-export function generateMetadata(): Metadata {
-  const origin = publicSiteOrigin();
-  const title = 'Your questions, answered — Own. Interior Design';
-  const description = 'Straight answers about working with Own. Interior Design: services, fees, timing, visits and aftercare.';
-  return {
-    title,
-    description,
-    robots: { index: true, follow: true },
-    alternates: { canonical: `${origin}/answers` },
-    openGraph: {
-      title, description, url: `${origin}/answers`,
-      siteName: 'Own. Interior Design', locale: 'en_GB', type: 'website'
-    }
-  };
-}
+const answersMetadata = publicPageMetadata('answers');
+
+// GR-01: /answers is one of the crawlable public pages.
+export const metadata: Metadata = {
+  ...answersMetadata,
+  robots: { index: true, follow: true },
+  openGraph: { ...answersMetadata.openGraph }
+};
 
 export default async function Answers({ searchParams }: {
   searchParams: Promise<{ q?: string; category?: string }>;
@@ -37,5 +30,6 @@ export default async function Answers({ searchParams }: {
     <PublicAnalytics />
     <PublicAnswers answers={filtered.answers} all={all.answers} term={term} category={category}
       unavailable={filtered.unavailable || all.unavailable} />
+    <WebMeasure routeClass="answers" />
   </>;
 }

@@ -8,9 +8,13 @@ export function AuthenticatorForm({ existing, next = '/' }: { existing?: string;
   const [secret, setSecret] = useState('');
   const [message, setMessage] = useState('');
   const [copied, setCopied] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
   const [pending, start] = useTransition();
   const codeRef = useRef<HTMLInputElement>(null);
 
+  // An existing authenticator opens on the code field, and the setup button
+  // disappears when the key appears: move focus to the code field and
+  // announce the change for keyboard and screen-reader users.
   useEffect(() => {
     if (factor) codeRef.current?.focus();
   }, [factor]);
@@ -29,13 +33,16 @@ export function AuthenticatorForm({ existing, next = '/' }: { existing?: string;
     <p>Add Own. Studio Desk to your authenticator app with a setup key.</p>
     <button className="button" disabled={pending} onClick={() => start(async () => {
       setMessage('');
+      setAnnouncement('');
       const result = await beginFactor();
       if (result.secret) {
         setSecret(result.secret);
         setCopied(false);
         setFactor(result.factor);
+        setAnnouncement('Setup key ready. Enter the six-digit code from your authenticator app.');
       } else setMessage(result.message ?? 'Could not start setup.');
     })}>{pending ? 'Preparing…' : 'Get setup key'}</button>
+    <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
     {message && <p role="alert" className="notice">{message}</p>}
   </>;
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -44,7 +51,7 @@ export function AuthenticatorForm({ existing, next = '/' }: { existing?: string;
     start(async () => { setMessage((await verifyFactor(fields)).message); });
   };
   return <>
-    <p className="sr-only" role="status">{secret ? 'Setup key ready. Add it to your authenticator, then enter the six-digit code.' : ''}</p>
+    <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
     {secret ? <>
       <p>Choose a time-based account in your authenticator and enter this key. <code className="setup-key">{secret}</code></p>
       <button className="button secondary" type="button" onClick={copyKey}>{copied ? 'Copied' : 'Copy setup key'}</button>

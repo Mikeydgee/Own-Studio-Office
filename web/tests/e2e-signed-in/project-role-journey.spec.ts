@@ -35,8 +35,8 @@ test('one scoped project stays traceable for owner and staff without becoming vi
     await Promise.all([page.context(), staff, client].map(noExternalBrowserTraffic));
     await page.setViewportSize({ width: 390, height: 844 });
     await openDesk(page, fixture.ownerEmail);
-    await page.getByRole('navigation', { name: 'Primary', exact: true }).getByRole('link', { name: /^Projects(?:,|$)/ }).click();
-    await page.getByRole('link', { name: /Blue room/ }).click();
+    await page.getByRole('navigation', { name: 'Primary mobile', exact: true }).getByRole('link', { name: 'Projects', exact: true }).click();
+    await page.getByRole('link', { name: 'Blue room', exact: true }).click();
     await expect(page).toHaveURL(fixture.appOrigin + project);
     const details = page.getByRole('main');
     await expect(details.getByRole('region', { name: 'Project status', exact: true })).toContainText('Recorded stage');
@@ -55,7 +55,9 @@ test('one scoped project stays traceable for owner and staff without becoming vi
     const staffCost = staffPage.getByRole('region', { name: 'Costs & orders', exact: true });
     await expect(staffCost.getByRole('link', { name: 'Open my project expenses' })).toHaveAttribute('href', `/finance?project=${fixture.projectId}`);
     await expect(staffCost.getByRole('link', { name: 'Open project finance' })).toHaveCount(0);
-    await expect(staffPage.getByRole('navigation', { name: 'Workspace', exact: true }).getByRole('link', { name: /^Clients/ })).toHaveCount(0);
+    const staffNav = staffPage.getByRole('navigation', { name: 'Primary', exact: true });
+    await expect(staffNav.getByRole('link', { name: 'Clients', exact: true })).toHaveAttribute('href', '/enquiries');
+    await expect(staffNav.locator('a[href="/customers"]')).toHaveCount(0);
 
     const clientPage = await client.newPage();
     await clientPage.goto(viewer);
@@ -67,7 +69,7 @@ test('one scoped project stays traceable for owner and staff without becoming vi
     await expect(clientPage).toHaveURL(fixture.appOrigin + viewer);
     await expect(clientPage.getByRole('region', { name: 'Milestones' })).toBeVisible();
     await expect(clientPage.getByRole('region', { name: 'Decision receipts' })).toBeVisible();
-    await expect(clientPage.getByRole('navigation', { name: 'Workspace' })).toHaveCount(0);
+    await expect(clientPage.getByRole('navigation', { name: /^Primary/ })).toHaveCount(0);
     await expect(clientPage.getByText(navigation.historyEvidence, { exact: true })).toHaveCount(0);
     await expect(clientPage.getByRole('link', { name: 'Open project finance' })).toHaveCount(0);
     expect((await clientPage.goto(`/client/projects/${fixture.otherProjectId}`))?.status()).toBe(404);

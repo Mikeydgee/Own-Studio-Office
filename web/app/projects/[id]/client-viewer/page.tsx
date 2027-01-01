@@ -26,7 +26,9 @@ interface ClientAdminView {
 
 const messages: Record<string, string> = {
   saved: 'Viewer details saved.',
-  granted: 'Access granted. No email was sent.',
+  granted: 'Access granted. The client can sign in at /client/sign-in with this email. No email was sent.',
+  'granted-new': 'Client account created and access granted. The client can sign in at /client/sign-in with this email and request a code. No email was sent.',
+  'grant-unpublished': 'Access was not granted. Publish the client-facing summary first so the client can sign in.',
   revoked: 'Access revoked.',
   invalid: 'The change could not be saved. Check the fields and try again.',
   'review-issued': 'Client-facing revision published. No email was sent.',
@@ -38,8 +40,12 @@ const messages: Record<string, string> = {
   'trace-linked': 'Existing commercial quote linked. No invoice, order, payment or message was created.',
   'handover-invalid': 'Handover was not published. Confirm the verified contact, close client work and check the current revision.',
   'handover-published': 'Handover published for acknowledgment. No email was sent.',
-  'grant-invalid': 'Access was not granted. Use an existing, email-verified client account and a future expiry within one year.'
+  'grant-invalid': 'Access was not granted. Check the client email and use a future expiry within one year. An existing account must have a verified email and must not be a studio member.'
 };
+
+const alertMessages = new Set([
+  'grant-unpublished', 'invalid', 'estimate-invalid', 'trace-invalid', 'handover-invalid', 'grant-invalid'
+]);
 
 function MilestoneForm({ project, item }: { project: string; item?: ClientMilestone }) {
   return <form className="stack" action={saveClientMilestone}>
@@ -81,9 +87,9 @@ export default async function ClientViewerAdmin({ params, searchParams }: {
 
   return <Shell active="projects" owner>
     <Link className="text-link" href={`/projects/${id}`}>Back to project</Link>
-    <h1>Client Viewer</h1>
+    <h1>Client Viewer<span className="period" aria-hidden="true" /></h1>
     <p>Share only what the client should see. Internal project fields are never copied to this page.</p>
-    {status && messages[status] && <p role="status" className="notice">{messages[status]}</p>}
+    {status && messages[status] && <p role={alertMessages.has(status) ? 'alert' : 'status'} className="notice">{messages[status]}</p>}
     <section className="panel" aria-labelledby="viewer-summary">
       <h2 id="viewer-summary">Client-facing summary</h2>
       <p>{view.published ? 'Published to named project members' : 'Not published'}</p>
@@ -103,11 +109,12 @@ export default async function ClientViewerAdmin({ params, searchParams }: {
     </section>
     {view.title && <>
       <section className="panel" aria-labelledby="viewer-members"><h2 id="viewer-members">Named access</h2>
-        <p>Give this link only to a named, verified client: <code>{stableClientPath(id)}</code>. Granting access won’t email anyone.</p>
+        <p>Add a client’s email and display name. The Desk creates a verified login account if the client does not have one yet. No email is sent. The client signs in at <Link className="text-link" href="/client/sign-in">/client/sign-in</Link> and requests a code with this email.</p>
+        <p>After sign-in, the shared project link is <code>{stableClientPath(id)}</code>.</p>
         <form className="stack" action={grantClientMembership}>
           <input type="hidden" name="project" value={id} />
           <label>Display name <input name="name" required maxLength={120} /></label>
-          <label>Verified account email <input name="email" type="email" required maxLength={254} /></label>
+          <label>Client email <input name="email" type="email" required maxLength={254} /></label>
           <label>Access expiry <input name="expires" type="date" required /></label>
           <button className="button">Grant project access</button>
         </form>

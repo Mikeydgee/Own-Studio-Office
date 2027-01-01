@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { formatBookingDate } from '../../lib/booking';
 import {
   API_SCOPES, API_SCOPE_NAMES, API_VERSION, apiStatusLabel, apiStatusTone,
@@ -12,36 +12,40 @@ import {
   createApiToken, redeliverInboundDelivery, revokeApiToken,
   type ApiDeliveryState, type ApiTokenFormState
 } from './api-token-actions';
+import { IntegrationsDialog } from './modal';
+import { SecretReveal } from './secret-reveal';
+import { usePreservedFormAction } from './form-action';
 
 const emptyState: ApiTokenFormState = {};
 const emptyDeliveryState: ApiDeliveryState = {};
 
-function TokenSecret({ state }: { state: ApiTokenFormState }) {
-  if (!state.token) return null;
-  return <div className="api-token-secret" role="status">
-    <strong>New API token</strong>
-    <code>{state.token}</code>
-    <p>{state.message}</p>
-  </div>;
-}
-
-export function ApiTokenSettings({ tokens, activity, events, unavailable, apiBaseUrl }: {
+export function ApiTokenSettings({ tokens, activity, events, unavailable, historyDeferred = false, apiBaseUrl, card }: {
   tokens: ApiTokenRow[];
   activity: ApiActivityRow[];
   events: InboundEventRow[];
   unavailable: boolean;
+  historyDeferred?: boolean;
   apiBaseUrl: string | null;
+  card?: import('../../lib/integrations-view').IntegrationCard;
 }) {
-  const [state, action, creating] = useActionState(createApiToken, emptyState);
-  const [redeliverState, redeliverAction, redelivering] = useActionState(redeliverInboundDelivery, emptyDeliveryState);
+  const createForm = usePreservedFormAction(createApiToken, emptyState);
+  const redeliverForm = usePreservedFormAction(redeliverInboundDelivery, emptyDeliveryState);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [created, setCreated] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<ApiTokenRow | null>(null);
+  const state = createForm.state;
+  const creating = createForm.pending;
+  const redeliverState = redeliverForm.state;
+  const redelivering = redeliverForm.pending;
+  const submitCreate = (event: FormEvent<HTMLFormElement>) => { setCreated(true); createForm.submit(event); };
   const base = apiBaseUrl ?? 'https://<desk-domain>';
   const now = Date.now();
 
-  return <section className="panel integration api-token-panel">
+  return <section className="panel integration api-token-panel ix-doc-card" id="card-api" aria-labelledby="api-title">
     <header className="webhook-heading">
       <div>
         <p className="eyebrow">Booking API</p>
-        <h2>Let another tool discover, read and change bookings.</h2>
+        <h2 id="api-title">Let another tool discover, read and change bookings.</h2>
         <p>Owner-issued bearer tokens call the versioned booking API. Every token has explicit scopes, updates its last-used time and can be revoked immediately. A key with <code>events:write</code> can push typed events that fan out to subscribed webhooks; a key with <code>events:read</code> can read them back with their deliveries, and a key with <code>deliveries:redeliver</code> can queue another attempt.</p>
       </div>
       <span className="status" data-status={unavailable ? 'failed' : tokens.length ? 'done' : 'queued'}>
@@ -49,8 +53,10 @@ export function ApiTokenSettings({ tokens, activity, events, unavailable, apiBas
       </span>
     </header>
 
+    <p className="ix-next"><strong>Next step:</strong> {card?.nextStep ?? (unavailable ? 'Apply migration 20261212600000_delivery_redeliver.sql and refresh.' : tokens.length ? 'Copy a route from the docs and check recent API activity below.' : 'Create a token with only the scopes the tool needs.')}</p>
     {unavailable && <p className="notice" role="alert">The booking API is unavailable. Apply the booking API migrations through <code>20261212600000_delivery_redeliver.sql</code> and refresh.</p>}
-    {!apiBaseUrl && <p className="notice" role="status">No public Desk base URL is set. The API still works on the current host. Set <code>STUDIO_DESK_URL</code> to show copyable examples.</p>}
+    {!unavailable && card && card.links.length > 0 && <p className="ix-links">{card.links.map((link) => <a key={link.href} className="text-link" href={link.href}>{link.label}</a>)}</p>}
+    {!apiBaseUrl && <p className="notice notice--quiet" role="status">No public Desk base URL is set. The API still works on the current host. Set <code>STUDIO_DESK_URL</code> to show copyable examples.</p>}
 
     <details className="integration-settings api-docs">
       <summary>API version, routes, scopes and errors</summary>
@@ -213,23 +219,32 @@ curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/webhooks
       <p>Limits are 120 requests per minute per token and 30 per minute per address for missing or invalid tokens. The address window is also checked before an authenticated token is resolved. The response headers show both windows when both apply. Every request is recorded below with its token, route, status and time, including replays.</p>
     </details>
 
-    {!unavailable && <form action={action} className="stack api-token-create">
-      <label>Token name<input name="name" maxLength={80} required placeholder="Scheduling tool" autoComplete="off" /></label>
-      <fieldset>
-        <legend>Scopes</legend>
-        <div className="webhook-checks">
-          {API_SCOPE_NAMES.map((scope: ApiScope) => <label className="checkbox" key={scope}>
-            <input type="checkbox" name="scopes" value={scope} defaultChecked />
-            <span><strong>{API_SCOPES[scope].label}</strong><small>{API_SCOPES[scope].detail} <code>{scope}</code></small></span>
-          </label>)}
+    {!unavailable && <div className="ix-card-actions">
+      <button type="button" className="button" onClick={() => { setCreated(false); setCreateOpen(true); }} aria-haspopup="dialog">Create token</button>
+    </div>}
+    {!unavailable && <IntegrationsDialog open={createOpen} onClose={() => { if (!creating) { setCreateOpen(false); setCreated(false); } }} title="Create an API token" wide
+      intro={<p>Choose only the scopes the other tool needs. The token expires after 90 days and is shown once after creation.</p>}>
+      <form onSubmit={submitCreate} className="stack api-token-create">
+        <label>Token name<input name="name" maxLength={80} required placeholder="Scheduling tool" autoComplete="off" /></label>
+        <fieldset>
+          <legend>Scopes</legend>
+          <div className="webhook-checks">
+            {API_SCOPE_NAMES.map((scope: ApiScope) => <label className="checkbox" key={scope}>
+              <input type="checkbox" name="scopes" value={scope} defaultChecked />
+              <span><strong>{API_SCOPES[scope].label}</strong><small>{API_SCOPES[scope].detail} <code>{scope}</code></small></span>
+            </label>)}
+          </div>
+        </fieldset>
+        {state.message && <p role={state.status === 'error' ? 'alert' : 'status'} className={state.status === 'error' ? 'notice' : 'muted'}>
+          {state.message}
+        </p>}
+        {created && state.token && <SecretReveal value={state.token} kind="token" heading="New API token" />}
+        <div className="ix-dialog-actions">
+          <button className="button" disabled={creating}>{creating ? 'Creating token…' : 'Create token'}</button>
+          <button type="button" className="button secondary" onClick={() => { setCreateOpen(false); setCreated(false); }} disabled={creating}>{state.token ? 'Done' : 'Cancel'}</button>
         </div>
-      </fieldset>
-      <button className="button" disabled={creating}>{creating ? 'Creating token…' : 'Create token'}</button>
-      {state.message && <p role={state.status === 'error' ? 'alert' : 'status'} className={state.status === 'error' ? 'notice' : 'muted'}>
-        {state.message}
-      </p>}
-      <TokenSecret state={state} />
-    </form>}
+      </form>
+    </IntegrationsDialog>}
 
     {!unavailable && tokens.length === 0 && <p className="empty">No API tokens yet. Create one above. The API sends nothing until you do.</p>}
     {!unavailable && tokens.length > 0 && <div className="api-token-list">
@@ -248,17 +263,16 @@ curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/webhooks
             Last used {token.last_used_at ? formatBookingDate(token.last_used_at) : 'never'} · Expires {formatBookingDate(token.expires_at)}
             {revoked && token.revoked_at ? ` · Revoked ${formatBookingDate(token.revoked_at)}` : ''}
           </p>
-          {!revoked && <form action={revokeApiToken}>
-            <input type="hidden" name="token" value={token.id} />
-            <button className="button secondary">Revoke token</button>
-          </form>}
+          {!revoked && <button type="button" className="button secondary" onClick={() => setRevokeTarget(token)} aria-haspopup="dialog">Revoke token…</button>}
         </article>;
       })}
     </div>}
 
     {!unavailable && <div className="webhook-attempts-block">
       <div className="panel-heading"><div><p className="eyebrow">Audit</p><h3>Recent API activity</h3></div><span className="muted">Newest first</span></div>
-      {activity.length ? <ul className="api-activity-list">
+      {historyDeferred
+        ? <p className="muted">API activity is loaded on demand. <a className="text-link" href="/integrations?section=developers#group-developers">Load API history</a></p>
+        : activity.length ? <ul className="api-activity-list">
         {activity.map((row) => <li key={row.id}>
           <div>
             <strong>{row.method} {row.route}</strong>
@@ -272,7 +286,9 @@ curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/webhooks
 
     {!unavailable && <div className="webhook-attempts-block">
       <div className="panel-heading"><div><p className="eyebrow">Inbound</p><h3>Received events</h3></div><span className="muted">Newest first</span></div>
-      {events.length ? <ul className="api-event-list">
+      {historyDeferred
+        ? <p className="muted">Inbound events are loaded on demand. <a className="text-link" href="/integrations?section=developers#group-developers">Load API history</a></p>
+        : events.length ? <ul className="api-event-list">
         {events.map((event) => <li key={event.event_id}>
           <div>
             <strong>{event.event_type}</strong>
@@ -297,7 +313,7 @@ curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/webhooks
                       </div>
                     </li>)}</ul>
                   </details> : null}
-                  <form action={redeliverAction} className="api-event-redeliver">
+                  <form onSubmit={redeliverForm.submit} className="api-event-redeliver">
                     <input type="hidden" name="event" value={event.event_id} />
                     <input type="hidden" name="delivery" value={outcome.delivery_id} />
                     <button className="button secondary" disabled={redelivering}>{redelivering ? 'Queuing…' : 'Redeliver'}</button>
@@ -323,5 +339,15 @@ curl -H "Authorization: Bearer $STUDIO_API_TOKEN" \\\n  "${base}/api/v1/webhooks
       </ul> : <p className="muted">No events have been posted yet.</p>}
     </div>}
 
+    <IntegrationsDialog open={Boolean(revokeTarget)} onClose={() => setRevokeTarget(null)} title="Revoke this API token?"
+      intro={revokeTarget ? <p><strong>{revokeTarget.name}</strong> stops working immediately. Past API requests stay in the activity list. This cannot be undone.</p> : undefined}>
+      {revokeTarget && <form action={revokeApiToken} className="stack">
+        <input type="hidden" name="token" value={revokeTarget.id} />
+        <div className="ix-dialog-actions">
+          <button className="button">Revoke token</button>
+          <button type="button" className="button secondary" onClick={() => setRevokeTarget(null)}>Cancel</button>
+        </div>
+      </form>}
+    </IntegrationsDialog>
   </section>;
 }

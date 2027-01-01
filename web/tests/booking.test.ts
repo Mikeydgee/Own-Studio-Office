@@ -4,10 +4,10 @@ import {
   availableBookingSlots, bookingCalendarAction, bookingCalendarEventId, bookingCalendarSync,
   bookingEmailBody, bookingEmailSubject, bookingExportAvailability, bookingExportFilename,
   bookingExportIcs, bookingExportOffer, bookingIcs, bookingProblem, bookingRescheduleEmailBody,
-  bookingRescheduleEmailSubject, bookingSlots, calendarMoveText, calendarRepairAllNotice,
+  bookingRescheduleEmailSubject, bookingSlots, bookingValuesFromForm, calendarMoveText, calendarRepairAllNotice,
   calendarRepairNotice, calendarSyncSummary, clientCancelNotice, formatBookingDate,
   rescheduleDecisionNotice, slotIsAllowed, type BookingCalendarExport, type BookingInput,
-  type CalendarSyncInput
+  type BookingState, type CalendarSyncInput
 } from '../lib/booking.ts';
 import { newBookingToken, signedBookingToken, verifyBookingToken } from '../lib/booking-token.ts';
 
@@ -23,6 +23,36 @@ test('slots are weekday 10:00 and 14:00 London times in winter and summer', () =
   const summer = bookingSlots(new Date('2026-07-13T06:00:00Z'));
   assert.equal(summer[0].start, '2026-07-13T09:00:00.000Z');
   assert.equal(summer[1].start, '2026-07-13T13:00:00.000Z');
+});
+
+test('a failed booking keeps the typed BookingState values trimmed and capped', () => {
+  const form = new Map<string, string>([
+    ['name', '  Alex Sample  '],
+    ['email', ' Alex@Example.com '],
+    ['phone', ' 0115 000 0000 '],
+    ['kind', 'site_visit'],
+    ['slot', '2026-12-15T10:00:00.000Z'],
+    ['notes', 'x'.repeat(2500)],
+    ['consent', 'yes']
+  ]);
+  const values = bookingValuesFromForm((key) => form.get(key) ?? null);
+  assert.equal(values.name, 'Alex Sample');
+  assert.equal(values.email, 'Alex@Example.com');
+  assert.equal(values.phone, '0115 000 0000');
+  assert.equal(values.kind, 'site_visit');
+  assert.equal(values.slot, '2026-12-15T10:00:00.000Z');
+  assert.equal(values.notes?.length, 2000);
+  assert.equal(values.consent, 'yes');
+
+  const state: BookingState = { ok: false, message: 'Choose one of the available times.', values };
+  assert.equal(state.values?.notes?.length, 2000);
+  assert.equal(state.ok, false);
+
+  const empty = bookingValuesFromForm(() => null);
+  assert.deepEqual(empty, { name: '', email: '', phone: '', kind: '', slot: '', notes: '', consent: '' });
+  const longName = bookingValuesFromForm((key) => (key === 'name' ? 'y'.repeat(300) : key === 'consent' ? 'no' : ''));
+  assert.equal(longName.name?.length, 120);
+  assert.equal(longName.consent, '');
 });
 
 test('slots exclude Christmas Day, the Boxing Day substitute and New Year\'s Day', () => {
@@ -373,4 +403,26 @@ test('calendar export links are offered only for a confirmed booking', () => {
   assert.equal(bookingExportOffer({
     id: exportBooking.booking_id, status: 'confirmed', starts_at: 'not-a-time', kind: 'consultation'
   }).links, null);
+});
+
+
+test('booking slots exclude England and Wales bank holidays and owner closures', () => {
+  const londonDay = (iso: string) => new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date(iso));
+  const xmasEve = new Date('2026-12-24T09:00:00Z');
+  const open = bookingSlots(xmasEve, 10);
+  const days = open.map((slot) => londonDay(slot.start));
+  assert.ok(days.length > 0);
+  assert.ok(!days.includes('2026-12-25'), 'Christmas Day is excluded');
+  assert.ok(!days.includes('2026-12-28'), 'Boxing Day substitute is excluded');
+  assert.ok(!days.includes('2026-12-26') && !days.includes('2026-12-27'), 'weekend is excluded');
+  assert.ok(!days.includes('2027-01-01'), 'New Year\'s Day is excluded');
+  const closure = '2026-12-29';
+  const target = open.find((slot) => londonDay(slot.start) === closure);
+  assert.ok(target, 'a normal weekday is open without closures');
+  assert.equal(slotIsAllowed(target!.start, xmasEve), true);
+  assert.equal(slotIsAllowed(target!.start, xmasEve, [closure]), false);
+  const closed = bookingSlots(xmasEve, 10, [closure]);
+  assert.ok(!closed.some((slot) => londonDay(slot.start) === closure), 'owner closure is excluded');
 });

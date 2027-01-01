@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { requireMember } from '../../lib/access';
+import { SectionTabs } from '../daybook/SectionTabs';
 import { featureVisible } from '../../lib/rollout/flags';
 import { approvalCountSummary, approvalGroups, type ApprovalItem } from '../../lib/rollout/f06-approvals';
 import { londonToday } from '../../lib/rollout/shared';
@@ -14,7 +15,11 @@ const notices: Record<string, { text: string; error?: boolean }> = {
   used: { text: 'That confirmation was already used for another decision.', error: true },
   stale: { text: 'The source changed since this review. Nothing was updated. Prepare a fresh review.', error: true },
   source_unavailable: { text: 'The source item is no longer pending. Nothing was updated.', error: true },
+  'source-unavailable': { text: 'The source record could not be read. Nothing was changed.', error: true },
+  'source-missing': { text: 'The source record is no longer open for review. Nothing was changed.', error: true },
+  'source-changed': { text: 'The source record changed since this confirmation was prepared. Review the current revision first.', error: true },
   stale_version: { text: 'A newer revision is open. Nothing was updated. Compare the current record before deciding.', error: true },
+  already_queued: { text: 'This exact action is already queued once.', error: true },
   confirmation_expired: { text: 'The ten-minute review window expired. Prepare a fresh confirmation.', error: true },
   confirmation_mismatch: { text: 'This confirmation belongs to a different record, revision or action.', error: true },
   confirmation_used: { text: 'This confirmation was already used for a different decision.', error: true },
@@ -39,8 +44,9 @@ export default async function ApprovalsPage({ searchParams }: {
   const actor = { uid, role: owner ? 'owner' : 'staff', owner, enabled: true, aal };
   if (!featureVisible('F06', actor, process.env)) {
     return <Shell active="today" owner={owner}>
-      <header className="page-heading"><div><h1>Approvals<span className="period">.</span></h1>
+      <header className="page-heading"><div><h1>Approvals<span className="period" aria-hidden="true" /></h1>
         <p>F06 is not enabled for this user.</p></div></header>
+      <SectionTabs section="today" active="approvals" owner={owner} />
     </Shell>;
   }
   const [indexResult, confirmationsResult, recordsResult, membersResult] = await Promise.all([
@@ -73,6 +79,7 @@ export default async function ApprovalsPage({ searchParams }: {
       <h1>Review and approvals<span className="period">.</span></h1>
       <p>One inbox for decisions. Staff can prepare edit, request-changes and delegate confirmations; John approves every decision. A confirmation is bound to the exact reviewed revision and can be used once. Approval advances the named source item once; other decisions are notes only.</p>
     </div><span className="status">{summary.label}</span></header>
+    <SectionTabs section="today" active="approvals" owner={owner} />
     {message && <p className={message.error ? 'notice' : 'security-notice'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
     {indexResult.error && <p role="alert" className="notice">Approval sources are unavailable. Apply the rollout migration and refresh.</p>}
     {!owner && <section className="panel"><p>Staff can prepare edit, request-changes and delegate confirmations here. Only John can record a decision.</p></section>}
@@ -80,6 +87,7 @@ export default async function ApprovalsPage({ searchParams }: {
       <div className="panel-heading"><h2>Confirm decision</h2><span className="status">Single use</span></div>
       {!selectedConfirmation ? <p role="alert">That confirmation was not found. Prepare a fresh review.</p> : <>
         <p>Confirm <strong>{String(selectedConfirmation.decision)}</strong> for <strong>{String(selectedConfirmation.subject_ref)}</strong> at revision {String(selectedConfirmation.subject_version)}. Expires {new Date(String(selectedConfirmation.expires_at)).toLocaleString('en-GB', { timeZone: 'Europe/London' })}.</p>
+        <p className="muted">Approve advances the named source item once; other decisions are recorded as notes only and must be actioned in their own area.</p>
         <form className="stack" action={decideApproval}>
           <input type="hidden" name="confirmation" value={String(selectedConfirmation.id)} />
           <input type="hidden" name="subject" value={String(selectedConfirmation.subject_ref)} />

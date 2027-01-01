@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { ensureTestSession } from './test-session.ts';
 import { PGlite } from '@electric-sql/pglite';
 
 const owner = '10000000-0000-4000-8000-000000000001';
@@ -47,14 +48,15 @@ const staffSessions: Record<string, string> = {
 };
 
 async function role(db: PGlite, name: 'service_role' | 'authenticated', user?: string, sessionId?: string) {
+  // Staff and owner calls need a live session for the shared RLS gate. The
+  // client identity is left without a session unless one is passed, because
+  // this suite checks that an active grant does not replace a live session.
   let sid = sessionId;
-  if (name === 'authenticated' && user && !sid && staffSessions[user]) {
-    sid = staffSessions[user];
-    await db.exec('reset role');
-    await db.query('insert into auth.sessions(id,user_id) values ($1,$2) on conflict (id) do nothing', [sid, user]);
+  if (name === 'authenticated' && user && user !== client && !sid) {
+    sid = (await ensureTestSession(db, user)) ?? undefined;
   }
   await db.exec(`set role ${name}`);
-  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub: user, aal: 'aal2', session_id: sid })]);
+  await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub: user, aal: 'aal2', session_id: sid ?? null })]);
 }
 
 test('studio operations deterministically cover verified intake, construction, learning and private feedback', async () => {

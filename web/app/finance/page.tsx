@@ -1,5 +1,8 @@
 import { requireMember } from '../../lib/access';
-import { expenseSummary, filterExpenses, isFinanceDate, possibleDuplicateIds, type Expense } from '../../lib/finance';
+import {
+  duplicatePeers, expenseSummary, expenseTotalBuckets, filterExpenses, isExpenseDialogPanel, isExpenseTotalKey,
+  isFinanceDate, possibleDuplicateIds, type Expense, type ExpenseDialogPanel, type ExpenseTotalBuckets, type ExpenseTotalKey
+} from '../../lib/finance';
 import { londonToday } from '../../lib/growth';
 import { incomeMovementDelta, incomeSummary, projectMargin, type Income } from '../../lib/income';
 import { isEnquiryId } from '../../lib/studio';
@@ -12,7 +15,10 @@ import { FinanceRolloutPage, isFinanceRolloutView } from './rollout-page';
 export const dynamic = 'force-dynamic';
 
 export default async function Finance({ searchParams }: {
-  searchParams: Promise<{ notice?: string; from?: string; to?: string; project?: string; evidence?: string; add?: string; view?: string; period?: string; cutoff?: string }>;
+  searchParams: Promise<{
+    notice?: string; from?: string; to?: string; project?: string; evidence?: string; add?: string;
+    expense?: string; panel?: string; total?: string; view?: string; period?: string; cutoff?: string;
+  }>;
 }) {
   const params = await searchParams;
   if (isFinanceRolloutView(params.view)) {
@@ -27,6 +33,11 @@ export default async function Finance({ searchParams }: {
   const end = from <= to ? to : from;
   const project = isEnquiryId(params.project) ? params.project : undefined;
   const evidence = params.evidence === '1';
+  const expenseId = isEnquiryId(params.expense) ? params.expense : null;
+  const missingExpense = Boolean(params.expense && !expenseId);
+  const requestedPanel = isExpenseDialogPanel(params.panel) ? params.panel : null;
+  const rangeOpen = params.panel === 'range';
+  const add = params.add === '1' || params.panel === 'add';
 
   // PERF-06: bound the expense read by the selected dates and cap the pages.
   // An over-cap read is marked unavailable rather than showing a partial total.
@@ -75,7 +86,7 @@ export default async function Finance({ searchParams }: {
     owner ? readPaidSpend() : Promise.resolve({ rows: [] as Expense[], unavailable: false }),
     db.from('studio_projects').select('id,title').order('title').limit(500),
     db.from('studio_sourcing_items').select('id,project_id,title,status')
-      .in('status', ['approved', 'ordered']).order('title').limit(500),
+      .in('status', ['approved', 'ordered']).is('voided_at', null).order('title').limit(500),
     db.from('studio_project_decisions').select('id,project_id,title,status,cost_impact_pence')
       .eq('status', 'approved').order('title').limit(500)
   ]);
@@ -117,6 +128,8 @@ export default async function Finance({ searchParams }: {
     }
   }
 
+  const unavailable = expenses.unavailable;
+  const linksUnavailable = Boolean(projects.error || sourcing.error || decisions.error);
   const allRows = expenses.rows;
   const incomeFigures = owner && !incomeUnavailable ? incomeSummary(incomeRows, start, end, today) : null;
   const margins = owner && !incomeUnavailable && !expenses.unavailable && !paidSpend.unavailable
@@ -130,6 +143,13 @@ export default async function Finance({ searchParams }: {
     ...expenseSummary(summaryRows, start, end),
     evidenceCount: periodRows.filter((row) => !row.voided_at && row.status !== 'committed' && !row.receipt_url).length
   } : null;
+  const totals: ExpenseTotalBuckets | null = owner && !unavailable ? expenseTotalBuckets(summaryRows, start, end) : null;
+  const totalKey: ExpenseTotalKey | null = owner && totals && isExpenseTotalKey(params.total) ? params.total : null;
+  const openExpense = expenseId && !unavailable ? allRows.find((row) => row.id === expenseId) ?? null : null;
+  const notFound = missingExpense || Boolean(expenseId && !openExpense && !unavailable);
+  const panel: ExpenseDialogPanel | 'range' | null = openExpense
+    ? (requestedPanel ?? 'details') : rangeOpen ? 'range' : null;
+  const peers = openExpense ? duplicatePeers(allRows, openExpense.id) : [];
 
   return <Shell active="finance" owner={owner}>
     <FinanceView
@@ -145,14 +165,22 @@ export default async function Finance({ searchParams }: {
       evidence={evidence}
       duplicateIds={duplicateIds}
       summary={summary}
+      totals={totals}
+      totalKey={totalKey}
+      openExpense={openExpense}
+      peers={peers}
+      panel={panel}
+      add={add}
+      notFound={notFound}
       income={incomeUnavailable ? [] : incomeRows}
       incomeFigures={incomeFigures}
       margins={margins}
       quotes={quoteOptions?.data ?? []}
       quotesUnavailable={Boolean(quoteOptions?.error || selectedProject?.error)}
-      add={params.add === '1'}
+      incomeUnavailable={incomeUnavailable}
       notice={params.notice}
-      unavailable={Boolean(expenses.unavailable || incomeUnavailable)}
+      unavailable={unavailable}
+      linksUnavailable={linksUnavailable}
       marginUnavailable={owner && (Boolean(expenses.unavailable) || incomeUnavailable || Boolean(paidSpend.unavailable))}
     />
     {owner && project && !incomeUnavailable && <Milestones project={project} today={today}

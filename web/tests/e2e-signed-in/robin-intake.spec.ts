@@ -57,6 +57,7 @@ test('owner uses the keyboard to review and save a draft, and gets stable intern
   await seed(request, 'active');
   await page.setViewportSize({ width: 320, height: 700 });
   await signIntoStudio(page, fixture.ownerEmail);
+  await page.goto('/ask');
   const card = cardFor(page);
   const createClient = card.getByRole('button', { name: 'Create client', exact: true });
   const createProject = card.getByRole('button', { name: 'Create project', exact: true });
@@ -90,7 +91,7 @@ test('owner uses the keyboard to review and save a draft, and gets stable intern
   // Two real tabs holding the same server-issued proposal may both try to
   // save. Whatever is clicked first, each must resolve to the same record.
   const another = await page.context().newPage();
-  await another.goto(fixture.appOrigin + '/');
+  await another.goto(fixture.appOrigin + '/ask');
   const otherCard = cardFor(another);
   const otherCreate = otherCard.getByRole('button', { name: 'Create project', exact: true });
   await expect(otherCreate).toBeEnabled();
@@ -116,7 +117,7 @@ test('owner uses the keyboard to review and save a draft, and gets stable intern
   const otherClient = otherCard.getByRole('link', { name: 'Open client', exact: true });
   await otherClient.press('Enter');
   await expect(another).toHaveURL(fixture.appOrigin + clientPath);
-  await expect(another.getByRole('heading', { level: 1, name: clientName + '.', exact: true })).toBeVisible();
+  await expect(another.getByRole('heading', { level: 1, name: clientName, exact: true })).toBeVisible();
   await expect(another.getByRole('region', { name: 'Linked projects' })
     .getByRole('link', { name: projectTitle, exact: true })).toHaveAttribute('href', projectPath);
 });
@@ -124,6 +125,7 @@ test('owner uses the keyboard to review and save a draft, and gets stable intern
 test('a failed save is announced, preserves the draft, and can be retried without duplicating', async ({ page, request }) => {
   await seed(request, 'retry');
   await signIntoStudio(page, fixture.ownerEmail);
+  await page.goto('/ask');
   const card = cardFor(page);
   const create = card.getByRole('button', { name: 'Create client', exact: true });
   await create.click();
@@ -140,6 +142,7 @@ test('a failed save is announced, preserves the draft, and can be retried withou
 test('staff sees neither the owner’s draft nor the saved private client by exact URL', async ({ page, browser, request }) => {
   await seed(request, 'active');
   await signIntoStudio(page, fixture.ownerEmail);
+  await page.goto('/ask');
   await cardFor(page).getByRole('button', { name: 'Create client', exact: true }).click();
   await expect(cardFor(page).getByRole('link', { name: 'Open client', exact: true })).toHaveAttribute('href', clientPath);
   const beforeStaff = await counts(request);
@@ -149,6 +152,8 @@ test('staff sees neither the owner’s draft nor the saved private client by exa
       new URL(route.request().url()).origin === fixture.appOrigin ? route.continue() : route.abort());
     const staff = await staffContext.newPage();
     await signIntoStudio(staff, fixture.staffEmail);
+    await staff.goto('/ask');
+    await expect(staff).toHaveURL(fixture.appOrigin + '/');
     await expect(cardFor(staff)).toHaveCount(0);
     await expect(staff.getByRole('button', { name: /^(?:Create client|Create project)$/ })).toHaveCount(0);
     const response = await staff.goto(clientPath);
@@ -163,6 +168,7 @@ test('staff sees neither the owner’s draft nor the saved private client by exa
 test('plain reply text is not an action and a client-only proposal never offers a project save', async ({ page, request }) => {
   await seed(request, 'prose');
   await signIntoStudio(page, fixture.ownerEmail);
+  await page.goto('/ask');
   await expect(page.getByText('Create client and project for Morgan Fixture now.', { exact: true })).toBeVisible();
   await expect(cardFor(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^(?:Create client|Create project)$/ })).toHaveCount(0);

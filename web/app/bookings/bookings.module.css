@@ -1,0 +1,737 @@
+.overview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.overviewCard {
+  display: grid;
+  gap: 5px;
+  padding: 15px 16px 16px;
+  border: 1px solid var(--rule);
+  background: var(--card);
+  min-width: 0;
+}
+
+.overviewCard:hover {
+  border-color: var(--clay);
+}
+
+.overviewCard[data-tone='attention'] {
+  border-left: 3px solid var(--clay);
+  background: var(--blush);
+}
+
+.overviewCard strong {
+  font: 500 2.2rem/.95 var(--serif);
+  letter-spacing: -.05em;
+}
+
+.overviewCard small {
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.overviewLabel {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+
+.overviewLabel svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.syncPanel {
+  margin-bottom: 24px;
+}
+
+.syncPanel .panel-heading {
+  align-items: flex-start;
+}
+
+.syncButton {
+  gap: 7px;
+}
+
+.syncBody {
+  display: grid;
+  gap: 12px;
+  padding: 0 22px 20px;
+}
+
+.syncSummary {
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.syncColumns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  border-top: 1px solid var(--rule);
+  padding-top: 14px;
+}
+
+.subHeading {
+  margin: 0 0 6px;
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.bullets {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.inlineNote {
+  color: var(--soft);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.groups {
+  display: grid;
+  gap: 34px;
+}
+
+.group {
+  scroll-margin-top: 18px;
+}
+
+.groupHead {
+  display: grid;
+  gap: 4px;
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+}
+
+.groupHead h2 {
+  font-size: clamp(1.8rem, 2.4vw, 2.3rem);
+  overflow-wrap: anywhere;
+}
+
+.groupDescription {
+  color: var(--soft);
+  font-size: 13px;
+  max-width: 78ch;
+}
+
+.groupEmpty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 15px 17px;
+  border: 1px dashed var(--rule);
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.groupEmpty svg {
+  color: #3a4e36;
+  flex-shrink: 0;
+}
+
+.cards {
+  display: grid;
+  gap: 12px;
+}
+
+.card {
+  display: grid;
+  gap: 11px;
+  padding: 20px 22px;
+  border: 1px solid var(--rule);
+  background: var(--card);
+  scroll-margin-top: 20px;
+  min-width: 0;
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.cardWhen {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.cardWhen svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.cardWhen time {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.kind {
+  padding: 3px 7px;
+  background: var(--linen);
+  color: var(--walnut);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.cardStatuses {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cardName {
+  font-size: clamp(1.55rem, 2vw, 1.95rem);
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.contact {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.contact svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.rescheduleLine {
+  padding: 9px 12px;
+  border-left: 3px solid var(--clay);
+  background: var(--blush);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.nextStep {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.waitsOn {
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.outcomes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.outcome {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  background: var(--plaster);
+  min-width: 0;
+}
+
+.outcomeHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.outcomeHead .status {
+  white-space: normal;
+}
+
+.outcomeLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.outcomeLabel svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.outcomeDetail {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.outcomeSmall {
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.ownerNote {
+  padding: 8px 11px;
+  border-left: 3px solid var(--clay);
+  background: var(--blush);
+  color: #794528;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.cardActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 8px 13px;
+  border: 1px solid var(--stone);
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.action:hover {
+  background: var(--linen);
+  border-color: var(--ink);
+}
+
+.actionPrimary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+
+.actionPrimary:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+.actionDanger {
+  color: #8a3a2a;
+  border-color: #d7b3a8;
+}
+
+.actionDanger:hover {
+  background: var(--blush);
+  border-color: var(--clay);
+}
+
+.taskLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  color: #7f4427;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.dialog {
+  width: min(740px, calc(100vw - 28px));
+  max-height: min(88vh, 880px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--rule);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 28px 80px rgba(38, 30, 24, .28);
+  overflow: hidden;
+}
+
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog::backdrop {
+  background: rgba(28, 26, 22, .48);
+}
+
+.dialogBody {
+  display: grid;
+  gap: 18px;
+  padding: 24px 26px;
+  overflow-y: auto;
+}
+
+.dialogHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.dialogHead h2 {
+  font-size: clamp(1.8rem, 3vw, 2.3rem);
+  overflow-wrap: anywhere;
+}
+
+.dialogMeta {
+  margin-top: 6px;
+  color: var(--soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.dialogClose {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+}
+
+.dialogClose:hover {
+  background: var(--linen);
+}
+
+.dialogStack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.warn {
+  padding: 10px 13px;
+  border-left: 3px solid var(--clay);
+  background: var(--blush);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.warnBox {
+  display: block;
+  padding: 11px 13px;
+  border-left: 3px solid var(--clay);
+  background: var(--blush);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.infoBox {
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  background: var(--plaster);
+}
+
+.infoBox p {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.repairState {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px 10px;
+}
+
+.repairState span {
+  color: var(--soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.repairState small {
+  width: 100%;
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.emailBlock {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.emailIntro {
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.emailMeta {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.emailMeta > div {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+
+.emailMeta dt {
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.emailMeta dd {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.emailBody {
+  margin: 0;
+  padding: 12px 14px;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--rule);
+  background: var(--plaster);
+  font: 400 13px/1.55 var(--sans);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+:global(.stack) label.approval {
+  align-items: flex-start !important;
+  font-weight: 500 !important;
+  line-height: 1.45;
+}
+
+.approval input {
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+
+.formActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.detailSummary {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--clay);
+  background: var(--plaster);
+}
+
+.detailGrid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+
+.detailGrid > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.detailGrid dt {
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.detailGrid dd {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.notes {
+  margin-top: 0;
+  padding: 10px 12px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--rule);
+  background: var(--plaster);
+  font-size: 13px;
+}
+
+.smallNote {
+  margin-top: 6px;
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.exportLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.exportLinks .button {
+  min-height: 40px;
+  padding: 9px 12px;
+  gap: 6px;
+}
+
+.taskLinks {
+  display: grid;
+  gap: 6px;
+}
+
+.mailHistory {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.mailHistory li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  background: var(--plaster);
+}
+
+.mailHistoryHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.issueList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.issueList li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  background: var(--plaster);
+}
+
+.issueList p {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.issueList small {
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.issueHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.issueLabel {
+  padding: 2px 6px;
+  background: var(--blush);
+  color: #794528;
+  font-size: 12px;
+  letter-spacing: .04em;
+}
+
+@media (max-width: 960px) {
+  .overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .syncColumns,
+  .outcomes {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 620px) {
+  .overview {
+    grid-template-columns: 1fr;
+  }
+
+  .card {
+    padding: 16px;
+  }
+
+  .dialogBody {
+    padding: 18px;
+  }
+
+  .detailGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .emailMeta > div {
+    grid-template-columns: 1fr;
+    gap: 1px;
+  }
+
+  .syncBody {
+    padding: 0 14px 16px;
+  }
+}

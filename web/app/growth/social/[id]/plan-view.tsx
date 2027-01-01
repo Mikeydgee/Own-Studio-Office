@@ -56,7 +56,7 @@ export function SocialPlanView({ record }: { record: StoredSocialPlan }) {
     <header className="page-heading">
       <div>
         <p className="eyebrow">Social studio · {planDate(plan.startsOn)} – {planDate(plan.endsOn)}</p>
-        <h1>{plan.title}<span className="period">.</span></h1>
+        <h1>{plan.title}<span className="period" aria-hidden="true" /></h1>
         <p>{plan.summary}</p>
       </div>
       <div className="project-buttons">

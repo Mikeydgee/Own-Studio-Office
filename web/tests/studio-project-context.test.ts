@@ -55,6 +55,27 @@ test('a model cannot crop a supplied estimate or provisional date to promote it 
   assert.equal(isProvisionalProjectText('Indicative cost'), true);
 });
 
+test('a wrapped reply quote and a two-digit year date still establish project facts', () => {
+  const reply = 'Hi John,\n\nThe budget is £35,000 and it covers everything, from planning to\nfurnishing. The project start date is 01/01/27 and the target completion\ndate is 07/01/27. The studio team should comprise John, project manager.';
+  const raw = {
+    budget: { value: '£35,000', evidence: 'The budget is £35,000 and it covers everything, from planning to furnishing.' },
+    budget_label: { value: 'everything, from planning to furnishing', evidence: 'covers everything, from planning to furnishing' },
+    start_date: { value: '2027-01-01', evidence: 'The project start date is 01/01/27' },
+    target_date: { value: '2027-01-07', evidence: 'the target completion date is 07/01/27' },
+    team: { value: ['John'], evidence: 'The studio team should comprise John, project manager.' }
+  };
+  const proposal = verifiedProposal(raw, { ...emptyProject, source_brief: reply });
+  assert.deepEqual(Object.keys(proposal), ['budget', 'budget_label', 'start_date', 'target_date', 'team']);
+  assert.equal(proposal.start_date?.value, '2027-01-01');
+  assert.equal(proposal.target_date?.value, '2027-01-07');
+  // Words, capital letters and punctuation still have to match the reply.
+  assert.deepEqual(verifiedProposal({
+    budget: { value: '£35,000', evidence: 'the budget is about £35,000' },
+    budget_label: { value: 'Everything, from planning to furnishing', evidence: 'covers everything, from planning to furnishing' },
+    start_date: { value: '2027-01-01', evidence: 'The project start date is 01/02/27' }
+  }, { ...emptyProject, source_brief: reply }), {});
+});
+
 test('plain-language provisional send text is withheld and does not auto-close', () => {
   const sections = parseDraft(JSON.stringify({
     summary: 'Sketch agreed internally', nextAction: 'Check room height', missing: [],

@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
 import { isEnquiryId } from '../../lib/studio';
@@ -14,19 +15,32 @@ function projectId(form: FormData) {
   return id;
 }
 
-export async function addPortalUpdate(form: FormData) {
+function refreshProject(id: string) {
+  revalidatePath('/projects');
+  revalidatePath(`/projects/${id}`);
+  revalidatePath('/projects/decisions');
+}
+
+export interface PortalUpdateState {
+  error?: string;
+  values?: { title: string; note: string; image_url: string };
+}
+
+/** Staff and owners add a client update. Errors keep the typed values. */
+export async function addPortalUpdate(_previous: PortalUpdateState | undefined, form: FormData): Promise<PortalUpdateState> {
   const { db } = await requireMember();
   const project = projectId(form);
-  const title = value(form, 'title');
-  const note = value(form, 'note');
-  const image = value(form, 'image_url');
-  if (!title || title.length > 160 || !note || note.length > 2000 || (image && !isPortalImageUrl(image))) {
-    redirect(projectUrl(project, 'invalid'));
+  const values = { title: value(form, 'title'), note: value(form, 'note'), image_url: value(form, 'image_url') };
+  if (!values.title || values.title.length > 160 || !values.note || values.note.length > 2000
+      || (values.image_url && !isPortalImageUrl(values.image_url))) {
+    return { error: 'Add a title (up to 160 characters), a note (up to 2,000) and a secure https image link, or leave it empty.', values };
   }
   const { error } = await db.from('studio_project_updates').insert({
-    project_id: project, title, note, image_url: image || null
+    project_id: project, title: values.title, note: values.note, image_url: values.image_url || null
   });
-  redirect(projectUrl(project, error ? 'failed' : 'update'));
+  if (error) return { error: 'The update could not be saved. Refresh and try again.', values };
+  refreshProject(project);
+  redirect(projectUrl(project, 'update'));
 }
 
 export async function setUpdateVisibility(form: FormData) {
@@ -37,17 +51,27 @@ export async function setUpdateVisibility(form: FormData) {
   if (!isUuid(update)) redirect(projectUrl(project, 'invalid'));
   const { error } = await db.from('studio_project_updates').update({ visible })
     .eq('id', update).eq('project_id', project);
+  refreshProject(project);
   redirect(projectUrl(project, error ? 'failed' : 'visibility'));
 }
 
-export async function setProjectPayment(form: FormData) {
+export interface PaymentState {
+  error?: string;
+  values?: { payment_status: string };
+}
+
+/** Owner only. Errors keep the selected payment status. */
+export async function setProjectPayment(_previous: PaymentState | undefined, form: FormData): Promise<PaymentState> {
   const { db, owner } = await requireMember();
   const project = projectId(form);
-  if (!owner) redirect(projectUrl(project, 'owner'));
   const payment = value(form, 'payment_status');
-  if (!isPaymentStatus(payment)) redirect(projectUrl(project, 'invalid'));
+  const values = { payment_status: payment };
+  if (!owner) return { error: 'The studio owner sets the client payment status.', values };
+  if (!isPaymentStatus(payment)) return { error: 'Choose a payment status.', values };
   const { data, error } = await db.rpc('studio_set_project_payment', { project, payment });
-  redirect(projectUrl(project, error || !data ? 'failed' : 'payment'));
+  if (error || !data) return { error: 'The payment status could not be saved. Refresh and try again.', values };
+  refreshProject(project);
+  redirect(projectUrl(project, 'payment'));
 }
 
 export async function setProjectEnquiry(form: FormData) {
@@ -56,6 +80,7 @@ export async function setProjectEnquiry(form: FormData) {
   const enquiry = value(form, 'enquiry') || null;
   if (enquiry && !isUuid(enquiry)) redirect(projectUrl(project, 'invalid'));
   const { data, error } = await db.rpc('studio_set_project_enquiry', { project, enquiry });
+  refreshProject(project);
   redirect(projectUrl(project, error || !data ? 'failed' : 'enquiry'));
 }
 
@@ -67,5 +92,6 @@ export async function setDecisionVisibility(form: FormData) {
   if (!isUuid(decision)) redirect(projectUrl(project, 'invalid'));
   const { error } = await db.from('studio_project_decisions').update({ client_visible: visible })
     .eq('id', decision).eq('project_id', project).eq('status', 'open');
+  refreshProject(project);
   redirect(projectUrl(project, error ? 'failed' : 'visibility'));
 }

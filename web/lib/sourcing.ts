@@ -247,3 +247,297 @@ export function priceToPence(raw: string | null | undefined, currency?: string |
   const pence = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
   return Number.isSafeInteger(pence) && pence <= 100_000_000 ? pence : null;
 }
+
+export type SourcingFilter = 'all' | 'open' | 'late' | 'unconfirmed' | 'committed';
+
+export const sourcingFilterLabels: Record<SourcingFilter, string> = {
+  all: 'All items',
+  open: 'Open items',
+  late: 'Late',
+  unconfirmed: 'Delivery not confirmed',
+  committed: 'Committed value'
+};
+
+export function isSourcingFilter(value: string): value is SourcingFilter {
+  return Object.hasOwn(sourcingFilterLabels, value);
+}
+
+export function parseSourcingFilter(value: unknown): SourcingFilter {
+  return typeof value === 'string' && isSourcingFilter(value) ? value : 'all';
+}
+
+export type SourcingPanel = 'details' | 'review' | 'edit' | 'order' | 'advance' | 'void' | 'share' | 'add';
+
+export const sourcingPanels: SourcingPanel[] = ['details', 'review', 'edit', 'order', 'advance', 'void', 'share', 'add'];
+
+export function isSourcingPanel(value: string): value is SourcingPanel {
+  return (sourcingPanels as string[]).includes(value);
+}
+
+export function parseSourcingPanel(value: unknown): SourcingPanel | null {
+  return typeof value === 'string' && isSourcingPanel(value) ? value : null;
+}
+
+export interface ProcurementTotalRule {
+  key: Exclude<SourcingFilter, 'all'>;
+  label: string;
+  short: string;
+  rule: string;
+}
+
+/** What each summary figure counts, in the same order as the tiles. */
+export const procurementTotalsHelp: ProcurementTotalRule[] = [
+  {
+    key: 'open', label: 'Open items', short: 'Not declined or done',
+    rule: 'Proposed, sample ordered, approved or ordered items that are not declined or voided.'
+  },
+  {
+    key: 'late', label: 'Late', short: 'Needed soon or now overdue',
+    rule: 'Open items whose needed-on-site date has passed, or whose expected arrival is after the needed-on-site date.'
+  },
+  {
+    key: 'unconfirmed', label: 'Delivery not confirmed', short: 'Ordered, no date yet',
+    rule: 'Ordered items with no supplier delivery confirmation date recorded.'
+  },
+  {
+    key: 'committed', label: 'Committed value', short: 'Ordered and beyond',
+    rule: 'Line totals (price × quantity) for ordered, delivered and installed items. Unpriced items are counted separately.'
+  }
+];
+
+const openSourcingStatuses = new Set<SourcingStatus>(['proposed', 'sample_ordered', 'approved', 'ordered']);
+const committedSourcingStatuses = new Set<SourcingStatus>(['ordered', 'delivered', 'installed']);
+
+export function sourcingMatchesFilter(item: SourcingItem, filter: SourcingFilter, today: string) {
+  if (item.voided_at) return false;
+  if (filter === 'all') return true;
+  if (filter === 'open') return item.status !== 'declined' && openSourcingStatuses.has(item.status);
+  if (filter === 'late') return sourcingLate(item, today);
+  if (filter === 'unconfirmed') return sourcingDeliveryUnconfirmed(item);
+  return item.status !== 'declined' && committedSourcingStatuses.has(item.status);
+}
+
+export function procurementFilterItems(items: SourcingItem[], filter: SourcingFilter, today: string) {
+  return items.filter((item) => sourcingMatchesFilter(item, filter, today));
+}
+
+export interface SourcingMissingDetail {
+  key: 'supplier' | 'price' | 'needed_on' | 'finish';
+  label: string;
+  core: boolean;
+}
+
+/** Short, plain labels for the details still missing on an active item. */
+export function sourcingMissingDetails(
+  item: Pick<SourcingItem, 'supplier' | 'price_pence' | 'needed_on' | 'finish' | 'voided_at' | 'status'>
+): SourcingMissingDetail[] {
+  if (item.voided_at || item.status === 'declined') return [];
+  const missing: SourcingMissingDetail[] = [];
+  if (!item.supplier?.trim()) missing.push({ key: 'supplier', label: 'Supplier to confirm', core: true });
+  if (item.price_pence === null) missing.push({ key: 'price', label: 'Price to confirm', core: true });
+  if (!item.needed_on) missing.push({ key: 'needed_on', label: 'Needed-on-site date to confirm', core: true });
+  if (!item.finish?.trim()) missing.push({ key: 'finish', label: 'Finish to confirm', core: false });
+  return missing;
+}
+
+export interface SourcingDecisionFlag {
+  state: 'open' | 'declined' | 'withdrawn' | 'unavailable';
+  label: string;
+  blockOrder: boolean;
+}
+
+type DecisionLike = Pick<SourcingDecisionOption, 'title' | 'status'>;
+
+/**
+ * The routing from an item to its linked client decision. An item may be
+ * ordered only after the linked decision is approved; an open, declined or
+ * withdrawn decision blocks ordering and says why in plain words.
+ */
+export function sourcingDecisionFlag(
+  item: Pick<SourcingItem, 'decision_id' | 'voided_at' | 'status'>,
+  decision: DecisionLike | null | undefined
+): SourcingDecisionFlag | null {
+  if (!item.decision_id || item.voided_at) return null;
+  const beforeOrder = item.status === 'proposed' || item.status === 'sample_ordered' || item.status === 'approved';
+  if (!decision) {
+    return {
+      state: 'unavailable', blockOrder: beforeOrder,
+      label: beforeOrder
+        ? 'The linked decision could not be checked. Ordering is paused until it loads.'
+        : 'The linked decision could not be checked.'
+    };
+  }
+  if (decision.status === 'approved') return null;
+  if (decision.status === 'open') {
+    return {
+      state: 'open', blockOrder: beforeOrder,
+      label: beforeOrder
+        ? `Waiting on the client decision “${decision.title}” before this can be ordered.`
+        : `Linked client decision “${decision.title}” is still open.`
+    };
+  }
+  if (decision.status === 'declined') {
+    return {
+      state: 'declined', blockOrder: beforeOrder,
+      label: beforeOrder
+        ? `The linked decision “${decision.title}” was declined. Review this item before ordering.`
+        : `The linked decision “${decision.title}” was declined.`
+    };
+  }
+  return {
+    state: 'withdrawn', blockOrder: beforeOrder,
+    label: beforeOrder
+      ? `The linked decision “${decision.title}” was withdrawn. Review this item before ordering.`
+      : `The linked decision “${decision.title}” was withdrawn.`
+  };
+}
+
+export interface SourcingNextStep {
+  key: 'voided' | 'declined' | 'installed' | 'decision' | 'details' | 'review' | 'sample' | 'order' | 'delivery' | 'deliver' | 'install';
+  label: string;
+  text: string;
+  tone: 'now' | 'wait' | 'clear';
+  panel?: SourcingPanel;
+  href?: string;
+  blocked?: boolean;
+}
+
+function plainList(parts: string[]) {
+  if (parts.length <= 1) return parts[0] ?? '';
+  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/** One plain next step per item, with the primary action that carries it out. */
+export function sourcingNextStep(
+  item: SourcingItem,
+  decision: DecisionLike | null | undefined
+): SourcingNextStep {
+  if (item.voided_at) {
+    return {
+      key: 'voided', label: '', tone: 'clear',
+      text: 'Voided. This row is hidden from the active schedule and the client share link.'
+    };
+  }
+  if (item.status === 'declined') {
+    return { key: 'declined', label: 'Open item', tone: 'clear', panel: 'details', text: 'Declined. No order will be placed for this item.' };
+  }
+  const flag = sourcingDecisionFlag(item, decision);
+  if (flag?.blockOrder) {
+    return {
+      key: 'decision',
+      label: flag.state === 'unavailable' ? 'Check decisions' : 'Open decision',
+      text: flag.label, tone: 'wait', blocked: true,
+      ...(flag.state === 'unavailable' ? { panel: 'details' as const } : { href: `/projects/${item.project_id}#decision-${item.decision_id}` })
+    };
+  }
+  const missing = sourcingMissingDetails(item);
+  const core = missing.filter((detail) => detail.core);
+  const missingWords = (core.length ? core : missing).map((detail) => detail.label.replace(/ to confirm$/, '').toLowerCase());
+  if (item.status === 'installed') {
+    return { key: 'installed', label: 'Open item', tone: 'clear', panel: 'details', text: 'Installed. This item is complete.' };
+  }
+  if (item.status === 'proposed') {
+    if (missing.length) {
+      return {
+        key: 'details', label: 'Add details', tone: 'now', panel: 'edit',
+        text: `Add the ${plainList(missingWords)} so the team can review this item and order it.`
+      };
+    }
+    return {
+      key: 'review', label: 'Review and approve', tone: 'now', panel: 'review',
+      text: 'Check the details, then approve or decline it, or mark a sample as ordered.'
+    };
+  }
+  if (item.status === 'sample_ordered') {
+    if (missing.length) {
+      return {
+        key: 'details', label: 'Add details', tone: 'now', panel: 'edit',
+        text: `Add the ${plainList(missingWords)} so the team can order it when the sample is approved.`
+      };
+    }
+    return {
+      key: 'sample', label: 'Review sample', tone: 'now', panel: 'review',
+      text: 'Sample ordered. When it arrives, approve or decline this item.'
+    };
+  }
+  if (item.status === 'approved') {
+    if (core.length) {
+      return {
+        key: 'details', label: 'Add details', tone: 'now', panel: 'edit',
+        text: `Add the ${plainList(missingWords)} before ordering this item.`
+      };
+    }
+    return {
+      key: 'order', label: 'Record order', tone: 'now', panel: 'order',
+      text: 'Ready to order. Record the supplier order reference, commitment date and expected arrival.'
+    };
+  }
+  if (item.status === 'ordered') {
+    if (!item.delivery_confirmed_on) {
+      return {
+        key: 'delivery', label: 'Record delivery date', tone: 'now', panel: 'edit',
+        text: 'Ask the supplier to confirm delivery, then record the confirmed date. The buying view flags this until then.'
+      };
+    }
+    return {
+      key: 'deliver', label: 'Mark delivered', tone: 'now', panel: 'advance',
+      text: 'Delivery is confirmed. Mark delivered when the item arrives.'
+    };
+  }
+  return {
+    key: 'install', label: 'Mark installed', tone: 'now', panel: 'advance',
+    text: 'Delivered. Mark installed when the work is complete.'
+  };
+}
+
+export interface SourcingSharePreviewItem {
+  id: string;
+  room: string;
+  title: string;
+  supplier: string | null;
+  quantity: number;
+  finish: string | null;
+  status: SourcingStatus;
+}
+
+/** The fields the client share board may reveal. Never schedule dates, decisions or void data. */
+export function sourcingSharePreview(items: SourcingItem[]): SourcingSharePreviewItem[] {
+  return items
+    .filter((item) => !item.voided_at)
+    .map((item) => ({
+      id: item.id, room: item.room, title: item.title, supplier: item.supplier,
+      quantity: item.quantity, finish: item.finish, status: item.status
+    }))
+    .sort((a, b) => a.room.localeCompare(b.room) || a.title.localeCompare(b.title));
+}
+
+const sourcingExpiryFormatter = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/London'
+});
+
+export function formatSourcingExpiry(value: string | null | undefined) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? sourcingExpiryFormatter.format(date) : null;
+}
+
+/** Build a /sourcing URL that keeps the project focus and active filter. */
+export function sourcingHref({ project, filter = 'all', item, panel }: {
+  project?: string | null; filter?: SourcingFilter; item?: string | null; panel?: SourcingPanel | null;
+}) {
+  const query = new URLSearchParams();
+  if (project) query.set('project', project);
+  if (filter !== 'all') query.set('filter', filter);
+  if (panel === 'share' && item) {
+    query.set('item', item);
+    query.set('panel', 'share');
+  } else if (panel === 'share' && project) query.set('panel', 'share');
+  else if (panel === 'add') query.set('panel', 'add');
+  else if (item && panel) {
+    query.set('item', item);
+    query.set('panel', panel);
+  }
+  const search = query.toString();
+  return `/sourcing${search ? `?${search}` : ''}`;
+}

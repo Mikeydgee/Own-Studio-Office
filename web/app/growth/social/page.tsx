@@ -47,7 +47,7 @@ export default async function SocialStudio({ searchParams }: {
     <header className="page-heading">
       <div>
         <p className="eyebrow">Growth · Social</p>
-        <h1>Social studio<span className="period">.</span></h1>
+        <h1>Social studio<span className="period" aria-hidden="true" /></h1>
         <p>Build a campaign from the public studio website. Get the plan, the captions and the prompts for your image and video tools.</p>
       </div>
       <div className="project-buttons">
@@ -135,19 +135,21 @@ export default async function SocialStudio({ searchParams }: {
       <div className="project-card-body">
         {error && <p role="alert" className="notice">The archive could not be loaded. Refresh to try again.</p>}
         {plans.length ? <>
-          <table className="growth-table social-archive">
-            <thead><tr><th>Campaign</th><th>Streams</th><th>Posts</th><th>Built</th><th></th></tr></thead>
-            <tbody>{plans.map((plan) => <tr key={plan.id}>
-              <td>
-                <Link className="text-link" href={`/growth/social/${plan.id}`}>{plan.title}</Link>
-                <small>{plan.goal}</small>
-              </td>
-              <td>{plan.channels.filter(isSocialStream).map((id) => socialStreams[id].label).join(', ')}</td>
-              <td>{plan.post_count}</td>
-              <td>{longDate(plan.created_at)}</td>
-              <td><Link className="text-link" href={`/growth/social/${plan.id}`}>Open <ArrowRight size={13} aria-hidden /></Link></td>
-            </tr>)}</tbody>
-          </table>
+          <div className="social-archive-wrap" role="region" aria-label="Campaign archive table" tabIndex={0}>
+            <table className="growth-table social-archive">
+              <thead><tr><th>Campaign</th><th>Streams</th><th>Posts</th><th>Built</th><th></th></tr></thead>
+              <tbody>{plans.map((plan) => <tr key={plan.id}>
+                <td>
+                  <Link className="text-link" href={`/growth/social/${plan.id}`}>{plan.title}</Link>
+                  <small>{plan.goal}</small>
+                </td>
+                <td>{plan.channels.filter(isSocialStream).map((id) => socialStreams[id].label).join(', ')}</td>
+                <td>{plan.post_count}</td>
+                <td>{longDate(plan.created_at)}</td>
+                <td><Link className="text-link" href={`/growth/social/${plan.id}`}>Open <ArrowRight size={13} aria-hidden /></Link></td>
+              </tr>)}</tbody>
+            </table>
+          </div>
           <p className="growth-note">The archive keeps the plan, the captions and the prompts exactly as they were built.</p>
         </> : !error && <p className="growth-empty-state">No campaigns yet. Build one above. Every campaign stays here for the future.</p>}
       </div>

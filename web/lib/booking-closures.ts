@@ -31,6 +31,15 @@ export function formatClosureDay(value: string) {
   return isClosureDate(value) ? closureDayFormat.format(new Date(`${value}T12:00:00Z`)) : value;
 }
 
+// A project without the optional closure table behaves as if it has no closure
+// dates. Any other read failure stays unavailable so closed days are never offered.
+function closureTableMissing(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  if (error.code === '42P01' || error.code === 'PGRST205') return true;
+  return /studio_booking_closures/.test(error.message ?? '')
+    && /does not exist|could not find the table|schema cache/i.test(error.message ?? '');
+}
+
 /**
  * Read owner closure dates from the booking diary. A read error is reported
  * as unavailable so the booking page never offers a closed day as open.
@@ -41,7 +50,12 @@ export async function loadBookingClosures(
   try {
     const { data, error } = await db.from('studio_booking_closures')
       .select('closed_on,note').order('closed_on', { ascending: true }).limit(400);
-    if (error || !Array.isArray(data)) return { dates: [], closures: [], unavailable: true };
+    if (error) {
+      return closureTableMissing(error)
+        ? { dates: [], closures: [], unavailable: false }
+        : { dates: [], closures: [], unavailable: true };
+    }
+    if (!Array.isArray(data)) return { dates: [], closures: [], unavailable: true };
     const closures = data.flatMap((row: any) => isClosureDate(row?.closed_on)
       ? [{ closed_on: row.closed_on, note: typeof row.note === 'string' ? row.note : null }]
       : []);

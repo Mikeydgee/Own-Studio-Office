@@ -1,6 +1,6 @@
 import { followupDueText, followupReasons, type Followup } from './followups.ts';
 import { formatPounds, growthChannels, isOpenStage, londonToday, type Opportunity } from './growth.ts';
-import { stages } from './project.ts';
+import { workflowForProjectType, workflowTemplate } from './project-workflow.ts';
 import { questionCategories, questionStatuses, type StudioQuestion } from './questions.ts';
 import type { EnquirySummary } from './studio.ts';
 
@@ -8,6 +8,7 @@ export interface CustomerProject {
   id: string;
   title: string;
   project_type: string;
+  workflow_key?: string | null;
   client_name: string | null;
   status: string;
   current_stage: number;
@@ -15,7 +16,16 @@ export interface CustomerProject {
   updated_at?: string | null;
 }
 
-export type CustomerItemKind = 'enquiry' | 'project' | 'question' | 'follow-up' | 'lead' | 'email';
+export type CustomerItemKind = 'enquiry' | 'project' | 'question' | 'follow-up' | 'lead' | 'email' | 'note';
+
+export interface CustomerNote {
+  id: string;
+  body: string;
+  customer_name: string | null;
+  customer_email: string | null;
+  project_id: string | null;
+  created_at: string;
+}
 
 export interface CustomerEmail {
   id: string;
@@ -39,13 +49,24 @@ export interface CustomerTimelineItem {
   title: string;
   detail: string;
   href: string;
+  /** Review task in Today for a queued reply or an inbound email task. */
+  taskHref?: string;
 }
+
+export type CustomerWaitingOn = 'you' | 'client' | 'studio' | 'none';
 
 export interface CustomerNextStep {
   label: string;
   detail: string;
   href: string;
   tone: 'now' | 'grow' | 'web';
+  /** Plain reason this action is first, including who it waits on. */
+  why?: string;
+  waitingOn?: CustomerWaitingOn;
+  waitingDays?: number;
+  since?: string;
+  /** An action the customer page can open without leaving the record. */
+  quick?: 'reply' | 'followup' | 'lead' | null;
 }
 
 export interface CustomerProfile {
@@ -70,6 +91,7 @@ export interface CustomerInput {
   followups: Followup[];
   leads: Opportunity[];
   emails?: CustomerEmail[];
+  notes?: CustomerNote[];
   /** Sample links stay inside the preview workspace. */
   preview?: boolean;
 }
@@ -112,6 +134,9 @@ export function customerHref(name?: string | null, email?: string | null, previe
   return query ? `${base}${preview ? '&' : '?'}${query}` : base;
 }
 
+const stageLabel = (projectType: string, workflowKey: string | null | undefined, stage: number) =>
+  workflowTemplate(workflowForProjectType(projectType, workflowKey)).stages[stage]?.title ?? 'In progress';
+
 /** Characters that change the meaning of a PostgREST filter value. */
 const unsafeFilterValue = /[,\(\)\*"\\%\u0000-\u001f]/;
 
@@ -153,8 +178,6 @@ export function customerSeedEmail(input: {
     || '';
 }
 
-const stageLabel = (stage: number) => stages[stage]?.[0] ?? 'In progress';
-
 const projectLabel = (status: string) =>
   status === 'completed' ? 'Completed' : status === 'paused' ? 'Paused' : 'Active';
 
@@ -167,20 +190,22 @@ const followupAnchor = (item: Followup, today: string) => {
   return item.due_on > today ? 'upcoming' : 'due';
 };
 
+const profileHasEmail = (value: string | null | undefined) => Boolean(value && value.trim());
+
 export function buildCustomerProfile(input: CustomerInput, today = londonToday()): CustomerProfile {
   const preview = Boolean(input.preview);
   const followupHref = (item: Followup) => preview
     ? `/preview?view=follow-ups#${followupAnchor(item, today)}`
-    : `/follow-ups#${followupAnchor(item, today)}`;
+    : `/follow-ups?followup=${encodeURIComponent(item.id)}#${followupAnchor(item, today)}`;
   const enquiryHref = (id: string) => preview
     ? `/preview?view=enquiries&enquiry=${encodeURIComponent(id)}#enquiry-detail`
     : `/enquiries?enquiry=${encodeURIComponent(id)}#enquiry-detail`;
   const projectHref = (id: string) => preview
     ? `/preview?view=projects&project=${encodeURIComponent(id)}`
     : `/projects/${encodeURIComponent(id)}`;
-  const questionHref = (status: StudioQuestion['status']) => preview
+  const questionHref = (status: StudioQuestion['status'], id?: string) => preview
     ? `/preview?view=questions#${status === 'waiting' ? 'waiting' : 'answered'}`
-    : `/questions#${status === 'waiting' ? 'waiting' : 'answered'}`;
+    : `/questions${id ? `?question=${encodeURIComponent(id)}` : ''}#${status === 'waiting' ? 'waiting' : 'answered'}`;
   const leadHref = preview ? '/preview?view=growth#pipeline' : '/growth#pipeline';
   const wantedName = clean(input.name);
   const wantedEmail = clean(input.email).toLowerCase();
@@ -207,9 +232,14 @@ export function buildCustomerProfile(input: CustomerInput, today = londonToday()
   const leads = input.leads.filter((row) => customerMatch(
     { name: row.contact_name || row.name, email: null }, matchName, wantedEmail
   ));
+  // Keep the newest 100 messages in time order (oldest first inside the thread).
   const emails = (input.emails ?? [])
     .filter((row) => Boolean(seedEmail) && normalise(row.email) === seedEmail)
     .sort((a, b) => timelineDate(a.at).localeCompare(timelineDate(b.at)))
+    .slice(-100);
+  const notes = (input.notes ?? [])
+    .filter((row) => customerMatch({ name: row.customer_name, email: row.customer_email }, matchName, wantedEmail))
+    .sort((a, b) => timelineDate(b.created_at).localeCompare(timelineDate(a.created_at)))
     .slice(0, 100);
 
   const foundName = [...enquiries.map((row) => row.contact_name), ...questions.map((row) => row.asker_name),
@@ -234,7 +264,7 @@ export function buildCustomerProfile(input: CustomerInput, today = londonToday()
       kind: 'project' as const,
       at: row.completed_on || row.updated_at || '',
       title: row.title,
-      detail: [row.project_type, stageLabel(row.current_stage), projectLabel(row.status)].filter(Boolean).join(' · '),
+      detail: [row.project_type, stageLabel(row.project_type, row.workflow_key, row.current_stage), projectLabel(row.status)].filter(Boolean).join(' · '),
       href: projectHref(row.id)
     })),
     ...questions.map((row) => ({
@@ -243,7 +273,7 @@ export function buildCustomerProfile(input: CustomerInput, today = londonToday()
       at: row.created_at,
       title: row.question,
       detail: `${questionStatuses[row.status]} · ${questionCategories[row.category]}`,
-      href: questionHref(row.status)
+      href: questionHref(row.status, row.id)
     })),
     ...followups.map((row) => ({
       id: `followup-${row.id}`,
@@ -267,6 +297,14 @@ export function buildCustomerProfile(input: CustomerInput, today = londonToday()
       formatPounds(row.value_pence), growthChannels[row.channel]].join(' · '),
       href: leadHref
     })),
+    ...notes.map((row) => ({
+      id: `note-${row.id}`,
+      kind: 'note' as const,
+      at: row.created_at,
+      title: 'Studio note',
+      detail: short(row.body, 160),
+      href: row.project_id ? projectHref(row.project_id) : '#customer-timeline'
+    })),
     ...emails.map((row) => ({
       id: `email-${row.id}`,
       kind: 'email' as const,
@@ -279,7 +317,9 @@ export function buildCustomerProfile(input: CustomerInput, today = londonToday()
             : row.delivery_status === 'bounced' ? 'Bounced'
               : row.delivery_status === 'complained' ? 'Spam complaint' : null,
         row.failure_reason].filter(Boolean).join(' · ') || 'Email',
-      href: '#email-thread'
+      href: '#email-thread',
+      ...(row.direction === 'out' && row.task_id
+        ? { taskHref: `/?task=${encodeURIComponent(row.task_id)}#review` } : {})
     }))
   ].sort((a, b) => timelineDate(b.at).localeCompare(timelineDate(a.at)));
 
@@ -290,40 +330,234 @@ export function buildCustomerProfile(input: CustomerInput, today = londonToday()
     .sort((a, b) => (a.next_on ?? '9999').localeCompare(b.next_on ?? '9999')
       || (b.value_pence ?? 0) - (a.value_pence ?? 0))[0];
   const activeProject = projects.find((row) => row.status === 'active' || row.status === 'paused');
+  const latestInbound = [...emails].reverse().find((row) => row.direction === 'in');
 
   const nextStep: CustomerNextStep | null = waitingQuestion
     ? {
       label: 'Answer the question',
-      detail: `${name} is waiting for an answer. A suggested reply is ready.`,
-      href: questionHref('waiting'), tone: 'now'
+      detail: `${name} is waiting for an answer. ${waitingText(daysWaiting(waitingQuestion.created_at, today))}. A suggested reply is ready.`,
+      href: questionHref('waiting', waitingQuestion.id), tone: 'now',
+      why: `A customer question is first because ${firstWord(name)} is waiting on you to answer it. Answering first keeps the reply promise.`,
+      waitingOn: 'you', waitingDays: daysWaiting(waitingQuestion.created_at, today) ?? undefined,
+      since: waitingQuestion.created_at, quick: null
     }
     : dueFollowup
       ? {
         label: `Contact ${firstWord(name)}`,
         detail: `${followupReasons[dueFollowup.reason]} · ${followupDueText(dueFollowup.due_on, today)}.`,
-        href: preview ? '/preview?view=follow-ups#due' : '/follow-ups#due', tone: 'now'
+        href: preview ? '/preview?view=follow-ups#due' : `/follow-ups?followup=${encodeURIComponent(dueFollowup.id)}#due`, tone: 'now',
+        why: `A follow-up is first because it is due and waiting on you to contact ${firstWord(name)}.`,
+        waitingOn: 'you', waitingDays: daysWaiting(dueFollowup.due_on, today) ?? undefined,
+        since: dueFollowup.due_on, quick: null
       }
       : newEnquiry
         ? {
-          label: 'Reply to the enquiry',
-          detail: `${firstWord(name)} has not had a reply yet. A quick answer keeps the lead warm.`,
-          href: enquiryHref(newEnquiry.id), tone: 'now'
+          label: latestInbound ? 'Write a reply' : 'Reply to the enquiry',
+          detail: `${firstWord(name)} has not had a reply yet. ${waitingText(daysWaiting(newEnquiry.received_at, today))}. A quick answer keeps the lead warm.`,
+          href: latestInbound && !preview ? '#email-thread' : enquiryHref(newEnquiry.id), tone: 'now',
+          why: `A new enquiry is first because ${firstWord(name)} is waiting on you for a first reply.`,
+          waitingOn: 'you', waitingDays: daysWaiting(newEnquiry.received_at, today) ?? undefined,
+          since: newEnquiry.received_at ?? undefined,
+          quick: latestInbound && profileHasEmail(seedEmail) ? 'reply' : null
         }
         : openLead
           ? {
             label: openLead.next_step ? short(openLead.next_step, 60) : 'Move the lead',
             detail: `${formatPounds(openLead.value_pence)} of possible work. ${openLead.next_on ? `Next date ${openLead.next_on}.` : 'Set the next date.'}`,
-            href: leadHref, tone: 'grow'
+            href: leadHref, tone: 'grow',
+            why: `No question or follow-up is waiting, so the open lead is next. ${openLead.next_on && openLead.next_on < today ? `Its next date was ${openLead.next_on}, so it is overdue.` : openLead.next_on === today ? 'Its next date is today.' : 'It waits on the studio to move it forward.'}`,
+            waitingOn: 'studio', waitingDays: daysWaiting(openLead.last_contact_on ?? openLead.updated_at, today) ?? undefined,
+            since: openLead.last_contact_on ?? openLead.updated_at ?? undefined, quick: null
           }
           : activeProject
             ? {
               label: 'Open the project',
-              detail: `${activeProject.title} is ${projectLabel(activeProject.status).toLowerCase()} at ${stageLabel(activeProject.current_stage)}.`,
-              href: projectHref(activeProject.id), tone: 'web'
+              detail: `${activeProject.title} is ${projectLabel(activeProject.status).toLowerCase()} at ${stageLabel(activeProject.project_type, activeProject.workflow_key, activeProject.current_stage)}.`,
+              href: projectHref(activeProject.id), tone: 'web',
+              why: `Nothing is waiting on you. The ${projectLabel(activeProject.status).toLowerCase()} project is the only open work, last updated ${waitingText(daysWaiting(activeProject.updated_at, today)).toLowerCase()}.`,
+              waitingOn: 'none', waitingDays: daysWaiting(activeProject.updated_at, today) ?? undefined,
+              since: activeProject.updated_at ?? undefined, quick: null
             }
             : null;
 
   return { name, email, enquiries, projects, questions, followups, leads, emails, timeline, nextStep };
+}
+
+const londonDay = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit'
+});
+
+/** The Europe/London calendar day for a date or timestamp, as YYYY-MM-DD. */
+export function customerLondonDay(value: string | null | undefined): string | null {
+  if (!value) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  return londonDay.format(date);
+}
+
+/** Whole days between a record date and the London today value. Never negative. */
+export function daysWaiting(value: string | null | undefined, today: string): number | null {
+  const day = customerLondonDay(value);
+  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(today)) return null;
+  const from = Date.parse(`${day}T00:00:00Z`);
+  const to = Date.parse(`${today}T00:00:00Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  return Math.max(0, Math.round((to - from) / 86_400_000));
+}
+
+/** Short plain-English waiting time for a next-step reason. */
+export function waitingText(days: number | null | undefined): string {
+  if (days === null || days === undefined) return 'Waiting for a date';
+  if (days <= 0) return 'Waiting since today';
+  return days === 1 ? 'Waiting 1 day' : `Waiting ${days} days`;
+}
+
+export interface CustomerCandidate {
+  name: string;
+  email: string | null;
+  enquiries: number;
+  projects: number;
+  questions: number;
+  followups: number;
+  leads: number;
+  total: number;
+  lastAt: string | null;
+  href: string;
+}
+
+export type CustomerSourceInput = Pick<CustomerInput, 'enquiries' | 'projects' | 'questions' | 'followups' | 'leads'>;
+
+/** Every person the studio records know about, grouped by email then name. */
+export function customerRoster(input: CustomerSourceInput): CustomerCandidate[] {
+  const groups = new Map<string, CustomerCandidate>();
+  const ensure = (name: string, email: string | null): CustomerCandidate => {
+    const cleanName = clean(name) || 'Unnamed contact';
+    const cleanEmail = normalise(email) || null;
+    const key = cleanEmail ? `email:${cleanEmail}` : `name:${cleanName.toLowerCase()}`;
+    const existing = groups.get(key);
+    if (existing) return existing;
+    const created: CustomerCandidate = {
+      name: cleanName, email: cleanEmail, enquiries: 0, projects: 0, questions: 0, followups: 0, leads: 0,
+      total: 0, lastAt: null, href: customerHref(cleanName, cleanEmail ?? undefined)
+    };
+    groups.set(key, created);
+    return created;
+  };
+  const bump = (candidate: CustomerCandidate, kind: keyof Pick<CustomerCandidate, 'enquiries' | 'projects' | 'questions' | 'followups' | 'leads'>, at?: string | null) => {
+    candidate[kind] += 1;
+    candidate.total += 1;
+    if (at && (!candidate.lastAt || timelineDate(at) > timelineDate(candidate.lastAt))) candidate.lastAt = at;
+  };
+  const attachNameOnly = (base: { name: string; email: string | null }) => {
+    const matches = [...groups.values()].filter((row) => row.name.toLowerCase() === clean(base.name).toLowerCase());
+    return matches.length ? matches : [ensure(base.name, base.email)];
+  };
+
+  for (const row of input.enquiries) {
+    if (!clean(row.contact_name) && !normalise(row.email)) continue;
+    bump(ensure(row.contact_name ?? '', row.email ?? null), 'enquiries', row.received_at);
+  }
+  for (const row of input.questions) {
+    if (!clean(row.asker_name) && !normalise(row.asker_email)) continue;
+    bump(ensure(row.asker_name ?? '', row.asker_email ?? null), 'questions', row.created_at);
+  }
+  for (const row of input.followups) {
+    if (!clean(row.customer_name) && !normalise(row.customer_email)) continue;
+    bump(ensure(row.customer_name ?? '', row.customer_email ?? null), 'followups', row.updated_at);
+  }
+  for (const row of input.projects) {
+    if (!clean(row.client_name)) continue;
+    for (const candidate of attachNameOnly({ name: row.client_name ?? '', email: null })) {
+      bump(candidate, 'projects', row.updated_at ?? row.completed_on);
+    }
+  }
+  for (const row of input.leads) {
+    const name = row.contact_name || row.name;
+    if (!clean(name)) continue;
+    for (const candidate of attachNameOnly({ name, email: null })) {
+      bump(candidate, 'leads', row.updated_at ?? row.created_at);
+    }
+  }
+  return [...groups.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name) || (a.email ?? '').localeCompare(b.email ?? ''));
+}
+
+/** People matching the selected name or exact email. Several rows means the name is ambiguous. */
+export function customerCandidates(input: CustomerSourceInput, name?: string | null, email?: string | null): CustomerCandidate[] {
+  const roster = customerRoster(input);
+  const wantedEmail = normalise(email);
+  const wantedName = normalise(name);
+  if (wantedEmail) {
+    const byEmail = roster.filter((row) => row.email === wantedEmail);
+    if (byEmail.length) return byEmail;
+  }
+  if (wantedName) return roster.filter((row) => row.name.toLowerCase() === wantedName);
+  return [];
+}
+
+/** Free-text directory search over names and emails, best matches first. */
+export function searchCustomers(input: CustomerSourceInput, query: string): CustomerCandidate[] {
+  const term = normalise(query);
+  if (!term) return [];
+  const rank = (row: CustomerCandidate) => row.email === term || row.name.toLowerCase() === term ? 0
+    : row.email?.startsWith(term) || row.name.toLowerCase().startsWith(term) ? 1 : 2;
+  return customerRoster(input)
+    .filter((row) => row.name.toLowerCase().includes(term) || (row.email ?? '').includes(term))
+    .sort((a, b) => rank(a) - rank(b) || b.total - a.total || a.name.localeCompare(b.name));
+}
+
+/** True when the profile should not merge two people who share a name. */
+export function customerIsAmbiguous(candidates: CustomerCandidate[], email?: string | null): boolean {
+  return !normalise(email) && candidates.length > 1;
+}
+
+export interface CustomerReplyDraft {
+  recipient: string;
+  subject: string;
+  body: string;
+  parent: string;
+  references: string;
+}
+
+/** The parent headers for a reply: the newest client message on record. */
+export function customerReplyParent(emails: CustomerEmail[]): { parent: string; references: string } {
+  const latestInbound = [...emails].reverse().find((message) => message.direction === 'in');
+  return { parent: latestInbound?.message_id ?? '', references: latestInbound?.references ?? '' };
+}
+
+/** Default subject for a reply, without stacking Re: prefixes. */
+export function customerReplySubject(emails: CustomerEmail[]): string {
+  const latestInbound = [...emails].reverse().find((message) => message.direction === 'in');
+  if (!latestInbound) return 'Re: your enquiry';
+  const subject = (latestInbound.subject ?? '').trim() || 'your enquiry';
+  return (subject.toLowerCase().startsWith('re:') ? subject : `Re: ${subject}`).slice(0, 160);
+}
+
+export interface CustomerReplyProblem {
+  field: 'recipient' | 'subject' | 'body' | 'confirm';
+  message: string;
+}
+
+/** Validation shared by the reply composer and the server action. */
+export function customerReplyProblem(input: {
+  recipient?: string | null; subject?: string | null; body?: string | null; confirmed?: boolean;
+}): CustomerReplyProblem | null {
+  const recipient = clean(input.recipient).toLowerCase();
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(recipient) || recipient.length > 254) {
+    return { field: 'recipient', message: 'The customer has no valid email address.' };
+  }
+  const subject = clean(input.subject);
+  if (subject.length < 1 || subject.length > 160 || /[\u0000-\u001f]/.test(subject)) {
+    return { field: 'subject', message: 'Add a subject under 160 characters.' };
+  }
+  const body = (input.body ?? '').trim();
+  if (body.length < 1 || body.length > 8000) {
+    return { field: 'body', message: 'Write a message under 8,000 characters.' };
+  }
+  if (!input.confirmed) {
+    return { field: 'confirm', message: 'Confirm that you checked the exact recipient, subject and message before queueing.' };
+  }
+  return null;
 }
 
 const sampleEnquiries: EnquirySummary[] = [{

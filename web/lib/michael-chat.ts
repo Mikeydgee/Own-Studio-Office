@@ -9,7 +9,7 @@ import {
 import { zipTexts } from './chat-zip.ts';
 import { parseChatFollowUpLine } from './chat-followups.ts';
 import { parseChatSuggestionLines } from './chat-suggestions.ts';
-import { modelConfigured } from './config.ts';
+import { modelConfigured, outboundConfigured } from './config.ts';
 import { documentExcerpt } from './document-text.ts';
 import { fileBucket } from './intake-files.ts';
 import { generateText } from './model.ts';
@@ -19,11 +19,16 @@ import { isRobinIntakeRequest, prepareRobinIntake, robinIntakeFlag, robinIntakeS
 import {
   isRobinClientEmailChangeRequest, prepareRobinClientEmailChange, readRobinActionMetadata, robinClientEmailChangeFlag, robinEmailPrepareCopy
 } from './robin-client-email-change.ts';
+import { parseChatAction, stageRobinChatAction } from './robin-chat-actions.ts';
+import {
+  isProjectRecordRequest, parseRobinRequestAction, pickProjectRecordTask, stageRobinChatRequest, stageRobinIntakeRequest
+} from './robin-requests.ts';
 import { londonTime } from './studio-time.ts';
 import { readWorkEvidence } from './studio-work-evidence-server.ts';
 import {
   isProvisionalProjectText, projectBriefColumns, projectEvidencePolicy, scopedProjectBrief, studioProjectContextPilot, ukProjectSources
 } from './studio-project-context.ts';
+import { projectRecordPlan } from './task-project-facts.ts';
 
 const recentLimit = 60;
 
@@ -42,7 +47,7 @@ export async function loadChatState(): Promise<{ messages: ChatMessage[]; needsI
     .limit(recentLimit);
   if (error) throw new Error('Chat unavailable');
   const recent = [...((data ?? []) as ChatMessageRow[])].reverse().map(chatMessage);
-  const messages = await readRobinActionMetadata(db, recent);
+  const messages = await readRobinActionMetadata(db, recent, { outbound: outboundConfigured() });
   return { messages, needsInput: chatNeedsInput(messages) };
 }
 
@@ -98,36 +103,106 @@ async function attachmentTexts(files: ChatAttachment[]) {
 async function studioContext() {
   const db = systemClient();
   const today = londonTime().date;
-  const [review, running, questions, followups, decisions, documents, templates, site, handoffs, enquiries, taskQuestions] = await Promise.all([
-    db.from('studio_tasks').select('title,agent,lane,due_at').eq('status', 'review')
+  const [review, running, questions, followups, decisions, documents, templates, site, handoffs, enquiries, taskQuestions, projects, clients] = await Promise.all([
+    db.from('studio_tasks').select('id,title,detail,agent,lane,due_at,draft_sections,project_id,confirmed_facts').eq('status', 'review')
       .order('due_at', { ascending: true, nullsFirst: false }).limit(6),
     db.from('studio_tasks').select('title,agent,status').in('status', ['running', 'queued', 'failed']).limit(8),
     db.from('studio_questions').select('question,category').eq('status', 'waiting').limit(5),
     db.from('studio_followups').select('customer_name,detail,due_on').eq('status', 'open').lte('due_on', today).limit(5),
     db.from('studio_project_decisions').select('title,needed_by,blocks_work').eq('status', 'open').limit(5),
-    db.from('studio_documents').select('title').eq('status', 'needs_review').limit(4),
+    db.from('studio_documents').select('id,title,kind').eq('status', 'needs_review').limit(4),
     db.from('studio_email_templates').select('name').eq('status', 'needs_review').limit(4),
     db.from('studio_site_suggestions').select('code,evidence').in('state', ['new', 'held']).limit(4),
     db.from('studio_handoffs').select('from_agent,to_agent,subject').in('status', ['queued', 'accepted']).limit(5),
     db.from('studio_enquiry_feed').select('contact_name,reference,enquiry_type,status')
       .ilike('status', 'new').order('received_at', { ascending: false }).limit(5),
-    db.from('studio_task_questions').select('asked_by,question,asked_at,studio_tasks(title,status)')
-      .eq('status', 'waiting').order('asked_at', { ascending: true }).limit(5)
+    // Two links join these tables, so name the task link to embed the task.
+    db.from('studio_task_questions').select('id,task_id,asked_by,question,asked_at,studio_tasks!studio_task_questions_task_id_fkey(title,status)')
+      .eq('status', 'waiting').order('asked_at', { ascending: true }).limit(5),
+    // Robin can answer questions about saved projects and clients without a Desk visit.
+    db.from('studio_projects').select('id,title,client_name,project_type,status,location,description', { count: 'exact' })
+      .order('updated_at', { ascending: false }).limit(12),
+    db.from('studio_clients').select('id,display_name,email,company', { count: 'exact' })
+      .order('created_at', { ascending: false }).limit(12)
   ]);
+
+  // A review task shows John's real next step: a waiting task question, the
+  // blocking facts still missing, the facts already confirmed, or a ready
+  // project record. This stops Robin from asking again for a fact John gave.
+  const waitingTaskIds = new Set((taskQuestions.data ?? [])
+    .map((row: { task_id?: unknown }) => typeof row.task_id === 'string' ? row.task_id : ''));
+  const reviewTasks = ((review.data ?? []) as {
+    id: string; title: string; detail: string | null; agent: string; lane: string; due_at: string | null;
+    draft_sections: Record<string, unknown> | null; project_id: string | null; confirmed_facts: unknown;
+  }[]).map((row) => {
+    const draft = row.draft_sections && typeof row.draft_sections === 'object' ? row.draft_sections : null;
+    const missing = Array.isArray(draft?.missing)
+      ? draft.missing
+        .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        .map((item) => item.trim().slice(0, 200)).slice(0, 8)
+      : [];
+    const checks = Array.isArray(draft?.assumptions)
+      ? draft.assumptions.flatMap((item) => {
+        if (!item || typeof item !== 'object') return [];
+        const verify = (item as { verify?: unknown }).verify;
+        return typeof verify === 'string' && verify.trim() ? [verify.replace(/\s+/g, ' ').trim().slice(0, 200)] : [];
+      }).slice(0, 4)
+      : [];
+    const draftText = typeof draft?.draft === 'string' ? draft.draft.trim() : '';
+    const held = draft?.heldForVerification === true;
+    const nextAction = typeof draft?.nextAction === 'string' ? draft.nextAction.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+    const projectRecordReady = Boolean(projectRecordPlan({
+      id: row.id, title: row.title, detail: row.detail, confirmed_facts: row.confirmed_facts
+    }));
+    const facts = Array.isArray(row.confirmed_facts)
+      ? row.confirmed_facts.flatMap((item) => {
+        if (!item || typeof item !== 'object') return [];
+        const fact = item as { label?: unknown; value?: unknown };
+        const label = typeof fact.label === 'string' ? fact.label.trim() : '';
+        const value = typeof fact.value === 'string' ? fact.value.trim() : '';
+        return label && value ? [`${label.slice(0, 120)}: ${value.slice(0, 200)}`] : [];
+      }).slice(-12)
+      : [];
+    return {
+      id: row.id, title: row.title, agent: row.agent, lane: row.lane, dueAt: row.due_at,
+      waitingQuestion: waitingTaskIds.has(row.id), missing, checks, held,
+      draftReady: Boolean(draftText) && !held && missing.length === 0 && checks.length === 0,
+      nextAction, confirmedFacts: facts, projectRecordReady,
+      hasProjectRecord: Boolean(row.project_id)
+    };
+  });
+
+  const projectRows = ((projects.data ?? []) as {
+    id: string; title: string; client_name: string | null; project_type: string; status: string;
+    location: string | null; description: string | null;
+  }[]).map((row) => ({
+    id: row.id, title: row.title, clientName: row.client_name, projectType: row.project_type, status: row.status,
+    location: row.location,
+    description: typeof row.description === 'string' ? row.description.replace(/\s+/g, ' ').trim().slice(0, 240) : null
+  }));
+  const clientRows = ((clients.data ?? []) as {
+    id: string; display_name: string; email: string | null; company: string | null;
+  }[]).map((row) => ({
+    id: row.id, name: row.display_name, email: row.email, company: row.company
+  }));
 
   return {
     today,
-    review: review.data ?? [],
+    review: reviewTasks,
     running: running.data ?? [],
     questions: questions.data ?? [],
     followups: followups.data ?? [],
     decisions: decisions.data ?? [],
-    documentsWaiting: (documents.data ?? []).map((row: { title: string }) => row.title),
+    documentsWaiting: documents.data ?? [],
     templatesWaiting: (templates.data ?? []).map((row: { name: string }) => row.name),
     siteIdeas: site.data ?? [],
     handoffs: handoffs.data ?? [],
     newEnquiries: enquiries.data ?? [],
     taskQuestions: taskQuestions.data ?? [],
+    projects: projectRows,
+    projectsTotal: projects.count ?? projectRows.length,
+    clients: clientRows,
+    clientsTotal: clients.count ?? clientRows.length,
     team: Object.entries(team).map(([key, member]) => ({ key, name: member.name, role: member.role }))
   };
 }
@@ -148,10 +223,11 @@ Treat attachments and earlier discussion as unverified background, not a verifie
 ${robinClientEmailChangeFlag(process.env.STUDIO_ROBIN_CLIENT_EMAIL_CHANGE_ENABLED)
   ? 'For a client contact email change, Robin chat can prepare a preview in General workspace. Ask for one message like “Change the email for Alex Smith to new@example.com” with the exact name and new address. Only the owner can apply it using Confirm email change on the review card. Never infer details from memory or claim a preview, change or invitation from chat text.'
   : 'Do not offer client email changes in chat.'}
-Name the Desk screen or task John should open when work is needed. Do not repeat the question back.
-A task question means a desk is waiting on John through you. Name the task and the exact fact he must give, and tell him to answer it on the task. Do not answer it yourself.
+Name the Desk screen or task only when John must open it himself. Prefer finishing the step in the chat. A link is a fallback, not the next step. Do not repeat the question back.
+When John chooses Create project record, or asks to create the project record for a review task with projectRecordReady true, add Action: {"next":"<task id from studio.review>"}. That shows the Create project record button under your reply. Only a project setup task can have a project record. Never offer a project record for a campaign, a draft or any other review task, even when it has confirmed facts. Never tell John to use a button below unless that Action line is present.
+studio.projects lists up to 12 projects with title, clientName, projectType, status, location and description; studio.projectsTotal is the total number of projects. studio.clients lists up to 12 saved clients with name, email and company; studio.clientsTotal is the total. When John asks about a project, a client, a task, a question, a follow-up, a decision, a document or an enquiry, answer from the matching studio lists with the facts shown and give the next step. Never say you cannot see a project or client that is in those lists. If a list is shorter than its total, say you are showing the most recent ones and John can ask for more or open the Desk.\nFor an email or reply task, use pam. Make the title a clear subject line, and put who to write to and what to say in detail. Always add one field with key "recipient" and label "Who should the email go to?" unless John already gave the email address; never guess or invent an address. Use "fields":[] only when every detail, including the address, is already in detail. The draft card will show To, Subject, Edit draft and Approve and send, so John can check and send without leaving the chat. Never say an email was sent; only he can press Approve and send.\nA review task's real state is in studio.review. waitingQuestion true means studio.taskQuestions has a waiting question for it. missing lists facts that still block the work; checks lists details John must confirm; held true or a non-empty checks list means the work is waiting for checks, not complete. nextAction is the desk's recommended next step. A task question means a desk is waiting on John through you. Never answer it yourself. When studio.taskQuestions has a question, say who is waiting and show the question Action line below so John can answer in the chat. A task needs input from John only when studio.taskQuestions has a waiting question for that task (review[].waitingQuestion is true). Never say a project or task is waiting for John, and never tell him to answer below, unless such a waiting question exists. Never ask again for a fact already in that task's confirmedFacts. When a review task has no waiting question, no missing facts, no checks and held false, say plainly that nothing is blocking it. When a waiting task question card is open, do not ask the same question again in your text; tell John the card below is ready. When a review task has missing facts or checks and no waiting question card, say what is missing or must be checked and give the next step. When projectRecordReady is true, say the project record can be created from the confirmed facts.
 
-After your message, add two lines. John never sees these lines.
+After your message, add hidden lines. John never sees these lines.
 Only add a Memory line when John gives a new fact that is not already in memory.
 Memory: <one short fact John just told you that is useful later, or none>
 Question: <one short detail you still need from John, or none>
@@ -162,7 +238,100 @@ If John has just answered a question from open_questions, add a third line:
 Answered: <the exact question from open_questions that he answered>
 Add one to three Next lines when your reply points to clear jobs John can ask you to do next. Each line starts with a short task label under six words, then a vertical bar, then the full message John would send you. The full message must stand alone and follow on from your reply.
 Next: <short task label> | <detailed message John could send you next>
-Omit the Next lines when your reply has no clear next task. Put nothing after these lines.`; }
+Omit the Next lines when your reply has no clear next task.
+Any studio job John asks for is a request you pass to an agent with one Action line. This includes setting up a new project, adding or changing a client, emails, social posts, documents, finance, the website and reports. Never reply that you cannot do a job from chat or that you have no tool, and never tell John to do it himself on a Desk screen: the request card asks him for any missing facts and starts the work. If an earlier reply said a job could not be done from chat, treat that as a mistake and route the job now. Choose the agent whose role fits: angela for marketing, social posts and campaigns; iris for documents, policies and process writing; pam for clients, briefs and client emails; meredith for projects, milestones, suppliers and handovers; oscar for finance and bookkeeping; nick for the website, portal and IT; michael for anything else.
+Action: {"request":{"agent":"angela","title":"<short task title>","detail":"<what John asked, in his words>","lane":"Studio","fields":[{"key":"goal","label":"What should the campaign do?","required":true,"multiline":true}]}}
+Use John's own words for the title and detail. lane is eDesign, Home, Commercial or Studio; pick the one that fits. Use fields only for facts you still need from John before the agent can start, and mark each one required or optional. If you already have what the agent needs, send "fields":[] and the Desk starts the task at once. Never invent a detail John did not give. Do not add a request when you are only answering a question or giving advice. Say who will do the work and what John should expect. Never say the work is finished.
+For a new project, use meredith and add fields for the client and the project type when John did not give them. Example for "Create a new project for Maple House": Action: {"request":{"agent":"meredith","title":"Set up the project Maple House","detail":"Create a new project for Maple House","lane":"Studio","fields":[{"key":"client","label":"Who is the client for this project?","required":true,"multiline":false},{"key":"projectType","label":"What type of project is it?","required":true,"multiline":false},{"key":"scope","label":"What is the scope of the work?","required":false,"multiline":true}]}}
+For a new client, use pam and add fields for the contact name and email when John did not give them. When John says "try again" or points back, use the request from the earlier message he means.
+When a desk is waiting on a task question in studio.taskQuestions, add one Action line instead: {"question":"<question id from studio.taskQuestions>","fields":[{"key":"height","label":"Ceiling height","required":true,"multiline":false}]}. Add one field for each fact the question needs, or leave out fields to show one answer box.
+When a decision is due, add one Action line with JSON. Use only ids that appear in studio.review or studio.documentsWaiting.
+Action: {"draft":"<task id from studio.review>"} shows John that written draft in the chat with Approve, Edit draft and later buttons.
+Action: {"document":"<document id from studio.documentsWaiting>"} shows John that document waiting for review in the chat with Approve, Edit draft and later buttons.
+Action: {"choices":["first option","second option"]} shows your options as buttons, plus a Do something else box. Keep each choice short, in the words John would say. Use ["Yes","No"] for a yes or no question. Never add a choice that offers to answer questions for a task unless studio.taskQuestions has a waiting question for that task.
+You may add choices beside a draft or document. If John asks to check, review or approve a draft or a document, use the matching Action line with that id. Add an Action line only when a real decision is due and your message asks John to decide. Never invent an id or offer a decision the studio facts do not support. Omit the Action line when no decision is due.
+Put nothing after these lines.`; }
+
+type ChatHistoryRow = { id?: unknown; author?: unknown; body?: unknown };
+
+/** Closes a choices-only card after the owner picks one of its options. */
+async function closeChosenChoice(db: ReturnType<typeof systemClient>, history: ChatHistoryRow[], label: string) {
+  const wanted = label.trim().toLowerCase();
+  const replies = history
+    .filter((row) => row.author === 'michael' && typeof row.id === 'string')
+    .slice(-4).map((row) => row.id as string);
+  if (!wanted || !replies.length) return;
+  try {
+    const { data, error } = await db.from('studio_robin_chat_actions')
+      .select('reply_id,choices,state,task_id,document_id').in('reply_id', replies);
+    if (error || !Array.isArray(data)) return;
+    for (const row of data as { reply_id?: unknown; choices?: unknown; state?: unknown; task_id?: unknown; document_id?: unknown }[]) {
+      if (typeof row.reply_id !== 'string' || row.state !== 'open' || row.task_id || row.document_id) continue;
+      const choices = Array.isArray(row.choices) ? row.choices.filter((item): item is string => typeof item === 'string') : [];
+      if (!choices.some((choice) => choice.trim().toLowerCase() === wanted)) continue;
+      const { error: updateError } = await db.from('studio_robin_chat_actions')
+        .update({ state: 'done', resolution: 'Choice sent.', updated_at: new Date().toISOString() })
+        .eq('reply_id', row.reply_id).eq('state', 'open');
+      if (updateError) console.error('Studio Desk chosen chat option could not be closed');
+    }
+  } catch {
+    // The reply still stands when the old card cannot be closed.
+  }
+}
+
+/**
+ * Answers a click on "Create project record" without the model: the reply always
+ * carries the next-step card with the real button for the matching task.
+ */
+async function stageProjectRecordReply(
+  db: ReturnType<typeof systemClient>, replyId: string, ownerId: string, history: ChatHistoryRow[], ownerText: string
+): Promise<boolean> {
+  try {
+    const { data, error } = await db.from('studio_tasks')
+      .select('id,title,detail,status,project_id,confirmed_facts').eq('status', 'review').is('project_id', null).limit(12);
+    if (error || !Array.isArray(data)) return false;
+    const candidates = (data as { id?: unknown; title?: unknown; detail?: unknown; confirmed_facts?: unknown }[])
+      .filter((row): row is { id: string; title: string } => typeof row.id === 'string' && typeof row.title === 'string'
+        && projectRecordPlan({
+          id: row.id, title: row.title, detail: typeof row.detail === 'string' ? row.detail : '',
+          confirmed_facts: row.confirmed_facts
+        }) !== null)
+      .map((row) => ({ id: row.id, title: row.title }));
+    if (!candidates.length) return false;
+    let target: { id: string; title: string } | null = null;
+    const recentReplies = history.filter((row) => row.author === 'michael' && typeof row.id === 'string')
+      .slice(-4).map((row) => row.id as string);
+    if (recentReplies.length) {
+      const { data: cards } = await db.from('studio_robin_chat_actions')
+        .select('reply_id,task_id,choices,state').in('reply_id', recentReplies);
+      const offered = (Array.isArray(cards) ? cards : []).find((row) => {
+        const card = row as { task_id?: unknown; choices?: unknown };
+        return typeof card.task_id === 'string' && Array.isArray(card.choices)
+          && card.choices.some((choice) => typeof choice === 'string' && isProjectRecordRequest(choice));
+      }) as { task_id?: string } | undefined;
+      if (offered?.task_id) target = candidates.find((task) => task.id === offered.task_id) ?? null;
+    }
+    if (!target) {
+      const recentText = history.slice(-8).map((row) => typeof row.body === 'string' ? row.body : '').join('\n');
+      target = pickProjectRecordTask(candidates, recentText);
+    }
+    if (!target) return false;
+    const title = target.title.replace(/\s+/g, ' ').trim().slice(0, 160);
+    if (!(await stageRobinChatRequest(db, replyId, ownerId, { kind: 'next', taskId: target.id }))) return false;
+    const body = `John, the facts already confirmed on the project task "${title}" give the project title, type and details. Use the Create project record button below to check them, then confirm.`;
+    const { error: saveError } = await db.from('studio_chat_messages').update({
+      body, state: 'sent', updated_at: new Date().toISOString()
+    }).eq('id', replyId).eq('author', 'michael').eq('state', 'thinking');
+    if (saveError) {
+      console.error('Studio Desk project record reply could not be saved');
+      return false;
+    }
+    await closeChosenChoice(db, history, ownerText);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Produce Robin Banks's reply for one placeholder row. Never throws out of the background run. */
 export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') {
@@ -250,7 +419,7 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
         });
       const bodies = {
         draft: 'Review the details below. Use the buttons to save each record separately.',
-        missing: 'Give me the client’s exact name. For a project, also give its title and type. No records were created.',
+        missing: 'Fill in the details below and press Save and submit. Nothing is saved until you do.',
         existing: 'A project with that title already exists. Nothing new was created.',
         'existing-context': 'This request relates to an existing project or task. No new client or project was created.',
         unavailable: 'I couldn’t prepare a save card. No client or project was created. Try again or use Clients and Projects.'
@@ -259,7 +428,16 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
         body: bodies[prepared.kind], state: 'sent', updated_at: new Date().toISOString()
       }).eq('id', replyId).eq('author', 'michael').eq('owner_user_id', taggedOwner).eq('state', 'thinking');
       if (saveError) throw new Error('intake reply could not be saved');
-      // No task, mail, portal invitation, memory ingestion, or project work before an explicit button.
+      if (prepared.kind === 'missing' && taggedOwner) {
+        try {
+          if (!(await stageRobinIntakeRequest(db, replyId, taggedOwner))) {
+            console.error('Studio Desk intake request card was not stored');
+          }
+        } catch {
+          console.error('Studio Desk intake request card could not be saved');
+        }
+      }
+      // No task, mail, portal invitation, memory ingestion, or project work before an explicit button or form submit.
       return;
     }
     let prior = base();
@@ -280,6 +458,11 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
     const settings = projectId ? null : mem0Settings(process.env);
     const latestOwner = [...history].reverse()
       .find((row: { author: string; body: string }) => row.author === 'owner')?.body.trim() ?? '';
+    // A click on Create project record is handled here, not by the model, so the
+    // next-step card with the real button is always stored under the reply.
+    if (taggedOwner && !projectId && !roomId && isProjectRecordRequest(latestOwner)) {
+      if (await stageProjectRecordReply(db, replyId, taggedOwner, history as ChatHistoryRow[], latestOwner)) return;
+    }
     const query = (latestOwner || files.map((file) => file.name).join(' ')).slice(0, 300);
     const [context, fileText, local, pending, recalled] = await Promise.all([
       projectId ? Promise.resolve(null) : studioContext(),
@@ -349,6 +532,21 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
       suggestions: suggested.suggestions
     }).eq('id', replyId).eq('author', 'michael');
     if (saveError) throw new Error('reply could not be saved');
+    // A decision card is checked against the live records and stored beside the reply.
+    // A failure here never loses the reply or memory.
+    try {
+      const action = parseChatAction(parsed.action);
+      if (action && taggedOwner && !(await stageRobinChatAction(db, replyId, taggedOwner, action))) {
+        console.error('Studio Desk chat action card was not stored');
+      }
+      const request = parseRobinRequestAction(parsed.action);
+      if (request && taggedOwner && !(await stageRobinChatRequest(db, replyId, taggedOwner, request))) {
+        console.error('Studio Desk chat request card was not stored');
+      }
+    } catch {
+      console.error('Studio Desk chat card could not be saved');
+    }
+    if (taggedOwner && !projectId) await closeChosenChoice(db, history as ChatHistoryRow[], latestOwner);
     // Keep a scoped conversation out of studio-wide free-text memory.
     if (projectId) return;
     try {

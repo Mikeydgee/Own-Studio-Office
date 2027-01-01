@@ -4,10 +4,18 @@ import { test } from 'node:test';
 import { pagePolicy, sampleEnabled } from '../lib/web-security.ts';
 
 test('the sample is development-only and excluded when real auth is configured', () => {
-  assert.equal(sampleEnabled('development', 'true', false), true);
-  assert.equal(sampleEnabled('development', 'true', true), false);
-  assert.equal(sampleEnabled('production', 'true', false), false);
-  assert.equal(sampleEnabled('development', undefined, false), false);
+  assert.equal(sampleEnabled('development', 'true', false, undefined), true);
+  assert.equal(sampleEnabled('development', 'true', true, undefined), false);
+  assert.equal(sampleEnabled('production', 'true', false, undefined), false);
+  assert.equal(sampleEnabled('production', 'true', true, 'production'), false);
+  assert.equal(sampleEnabled('development', undefined, false, undefined), false);
+});
+
+test('the sample can open only on an explicitly enabled Vercel preview', () => {
+  assert.equal(sampleEnabled('production', 'true', true, 'preview'), true);
+  assert.equal(sampleEnabled('production', 'false', true, 'preview'), false);
+  assert.equal(sampleEnabled('production', 'true', true, 'production'), false);
+  assert.equal(sampleEnabled('production', 'true', true, undefined), false);
 });
 
 test('production scripts require the request nonce and allow neither inline scripts nor eval', () => {

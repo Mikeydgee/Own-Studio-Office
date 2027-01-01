@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { requireMember } from '../../../lib/access';
+import { SectionTabs } from '../../daybook/SectionTabs';
 import { featureVisible } from '../../../lib/rollout/flags';
 import { prepareModelRun, type AiPolicyInput } from '../../../lib/rollout/f02-ai-policy';
 import { Shell } from '../../shell';
@@ -42,8 +43,9 @@ export default async function StudioAiPage({ searchParams }: {
   const actor = { uid, role: owner ? 'owner' : 'staff', owner, enabled: true, aal };
   if (!featureVisible('F02', actor, process.env)) {
     return <Shell active="integrations" owner={owner}>
-      <header className="page-heading"><div><h1>Private AI processing<span className="period">.</span></h1>
+      <header className="page-heading"><div><h1>Private AI processing<span className="period" aria-hidden="true" /></h1>
         <p>F02 is not enabled for this user.</p></div></header>
+      <SectionTabs section="studio" active="ai" owner={owner} />
     </Shell>;
   }
   const [policiesResult, runsResult] = await Promise.all([
@@ -79,9 +81,10 @@ export default async function StudioAiPage({ searchParams }: {
   return <Shell active="integrations" owner={owner}>
     <header className="page-heading"><div>
       <p className="eyebrow">Reliability and privacy</p>
-      <h1>Private AI processing<span className="period">.</span></h1>
+      <h1>Private AI processing<span className="period" aria-hidden="true" /></h1>
       <p>Approved purposes, fields and providers. Unknown policy, retention or region blocks the call and keeps manual work available.</p>
     </div></header>
+    <SectionTabs section="studio" active="ai" owner={owner} />
     {message && <p className={message.error ? 'notice' : 'security-notice'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
     {!owner && <section className="panel"><p>AI policy management is owner-only. Staff can use approved workflows, but cannot read or change policy records.</p></section>}
     {owner && <>
@@ -138,7 +141,7 @@ export default async function StudioAiPage({ searchParams }: {
         </form>
         {previewError && <p role="alert" className="notice">{previewError}</p>}
         {preview && <div className="stack">
-          <p className={preview.ok ? 'security-notice' : 'notice'} role="status">
+          <p className={preview.ok ? 'security-notice' : 'notice'} role={preview.ok ? 'status' : 'alert'}>
             {preview.ok ? `Approved context ready for ${preview.purpose}. ${preview.approvedFields.length} field(s), ${Object.keys(preview.tokens).length} token(s).` : `Blocked: ${preview.blockedReasons.join(', ')}`}
           </p>
           {preview.ok && <pre className="code-block">{JSON.stringify(preview.context, null, 2)}</pre>}

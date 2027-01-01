@@ -23,6 +23,7 @@ const notices: Record<string, string> = {
   unshared: 'Removed from the named Client Viewer. The internal record was kept.',
   changed: unavailable
 };
+const alertNotices = new Set(['unverified', 'invalid', 'denied', 'changed']);
 
 function KeyFields({ project, row }: { project: string; row?: ProjectPromise }) {
   return <>
@@ -107,10 +108,10 @@ export default async function ProjectPromises({ params, searchParams }: {
   return <Shell active="projects" owner={owner}>
     <header className="page-heading"><div>
       <Link className="text-link" href={`/projects/${id}`}>Back to project</Link>
-      <h1>Client promises<span className="period">.</span></h1>
+      <h1>Client promises<span className="period" aria-hidden="true" /></h1>
       <p>{project.data?.title ?? 'Project details unavailable'}</p>
     </div>{owner && <Link className="button secondary" href="/follow-ups/promises">Due and blocked promises</Link>}</header>
-    {filters.notice && Object.hasOwn(notices, filters.notice) && <p className="notice" role="status">{notices[filters.notice]}</p>}
+    {filters.notice && Object.hasOwn(notices, filters.notice) && <p className="notice" role={alertNotices.has(filters.notice) ? 'alert' : 'status'}>{notices[filters.notice]}</p>}
     {owner && <section className="panel project-card"><div className="project-card-body">
       {choices ? <Details project={id} choices={choices} /> : <p role="alert">{unavailable}</p>}
     </div></section>}

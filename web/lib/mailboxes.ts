@@ -117,8 +117,21 @@ export function bareAddress(value: string): string {
   return (value.match(/<([^<>]+)>\s*$/)?.[1] ?? value).trim().toLowerCase();
 }
 
+/** An address without a plus tag in its local part, for routing tagged replies. */
+export function baseMailboxAddress(value: string): string {
+  const address = bareAddress(value);
+  const at = address.lastIndexOf('@');
+  if (at < 1) return address;
+  const local = address.slice(0, at);
+  const plus = local.indexOf('+');
+  return plus > 0 ? `${local.slice(0, plus)}${address.slice(at)}` : address;
+}
+
 export function matchMailbox(mailboxes: Mailbox[], recipients: string[]): Mailbox | null {
-  const addresses = new Set(recipients.map(bareAddress).filter(Boolean));
+  const addresses = new Set(recipients.flatMap((recipient) => {
+    const exact = bareAddress(recipient);
+    return exact ? [exact, baseMailboxAddress(exact)] : [];
+  }));
   return mailboxes.find((mailbox) => mailbox.enabled && addresses.has(mailbox.address)) ?? null;
 }
 

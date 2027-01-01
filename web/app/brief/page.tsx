@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { ArrowRight, CircleAlert, FileText, Sparkles } from 'lucide-react';
 import { redirect } from 'next/navigation';
 import { requireMember } from '../../lib/access';
-import { loadWeeklyBrief } from '../../lib/brief';
+import { briefFocusStep, loadWeeklyBrief } from '../../lib/brief';
 import { londonToday } from '../../lib/growth';
 import { ownerNotificationConfigured } from '../../lib/owner-notifications';
 import { featureVisible } from '../../lib/rollout/flags';
@@ -12,6 +12,7 @@ import {
 } from '../../lib/rollout/f23-commercial-report';
 import { addDays, formatPence, weekStartMonday } from '../../lib/rollout/shared';
 import { Shell } from '../shell';
+import { briefEmailPreview } from './email-preview';
 import { BriefView } from './view';
 import { createRecommendationTask, dismissRecommendation, saveBriefSnapshot } from './actions';
 
@@ -291,11 +292,11 @@ function BriefCardItem({ card }: { card: BriefCard }) {
 }
 
 export default async function BriefPage({ searchParams }: {
-  searchParams: Promise<{ notice?: string }>;
+  searchParams: Promise<{ notice?: string; open?: string }>;
 }) {
   const { db, owner, uid, aal } = await requireMember();
   if (!owner) redirect('/?notice=denied');
-  const { notice } = await searchParams;
+  const { notice, open } = await searchParams;
   const brief = await loadWeeklyBrief(db, londonToday());
   const actor = { uid, role: 'owner' as const, owner: true, enabled: true, aal };
   const f07 = featureVisible('F07', actor, process.env);
@@ -313,7 +314,8 @@ export default async function BriefPage({ searchParams }: {
   const rolloutNotice = notice && Object.hasOwn(rolloutNotices, notice) ? rolloutNotices[notice] : null;
 
   return <Shell active="brief" owner>
-    <BriefView brief={brief} notice={notice} emailReady={ownerNotificationConfigured()} />
+    <BriefView brief={brief} focusStep={briefFocusStep(brief)} notice={notice} emailReady={ownerNotificationConfigured()}
+      emailPreview={briefEmailPreview(brief)} openItem={open} />
 
     {rolloutNotice && <p className="notice" role={notice?.endsWith('failed') || notice?.endsWith('off') ? 'alert' : 'status'}>{rolloutNotice}</p>}
 

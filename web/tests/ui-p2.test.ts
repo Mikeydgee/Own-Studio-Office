@@ -40,11 +40,11 @@ test('UI-04: nav, search, tabs, chips and text controls reach the 44px target', 
   assert.match(studio, /\.followup-snooze-options \.quiet\{[^}]*min-height:44px/);
   assert.match(studio, /\.notice-clear\{[^}]*min-height:44px/);
   assert.match(studio, /\.text-link\{[^}]*min-height:24px/);
-  assert.match(studio, /@media \(max-width:680px\),\(pointer:coarse\)\{[\s\S]*?\.text-link\{min-height:44px;padding-block:10px\}/);
+  assert.match(studio, /@media\s*\(max-width:680px\),\s*\(pointer:coarse\)\{[\s\S]*?\.text-link\{min-height:44px;padding-block:10px\}/);
   assert.match(business, /\.sidebar-search\{[^}]*min-height:44px/);
   assert.doesNotMatch(business, /\.nav-link\{min-height:(?:38|40)px/);
   assert.doesNotMatch(business, /\.sidebar-search\{[^}]*min-height:38px/);
-  assert.match(business, /\.nav-link\{min-height:44px;padding:7px 8px;font-size:11\.5px\}/);
+  assert.match(business, /\.nav-link\{min-height:44px;padding:7px 8px;font-size:12px\}/);
   assert.match(studio, /\.nav-group-links \.nav-link\{min-height:44px/);
 });
 
@@ -57,9 +57,10 @@ test('UI-05: metadata, placeholders and input borders meet contrast ratios', () 
   assert.match(business, /\.search-box input::placeholder\{color:var\(--soft\);opacity:1\}/);
   assert.match(studio, /\.answers-search input::placeholder\{color:var\(--soft\);opacity:1\}/);
   assert.match(business, /\.sidebar-search\{[^}]*border:1px solid #a99b8c/);
-  assert.match(finance, /\.filters input,\n\.filters select \{[\s\S]*?border: 1px solid var\(--soft\)/);
-  assert.match(finance, /\.actionForm input \{[\s\S]*?border: 1px solid var\(--soft\)/);
-  assert.match(sourcing, /\.orderForm input \{[\s\S]*?border: 1px solid var\(--soft\)/);
+  assert.match(finance, /\.actionForm input,\n\.actionForm select \{[\s\S]*?border: 1px solid var\(--soft\)/);
+  assert.match(studio, /\.stack input:not\(\[type='checkbox'\]\),\.stack textarea,\.stack select\{[^}]*border:1px solid #978a78/);
+  assert.ok(contrast('#978a78', '#faf8f3') >= 3);
+  assert.match(sourcing, /\.decision input,/);
 });
 
 test('UI-07: quick add tabs use roving tabindex and arrow keys', () => {
@@ -73,7 +74,9 @@ test('UI-07: quick add tabs use roving tabindex and arrow keys', () => {
   assert.equal(nextTabIndex('ArrowRight', 0, 0), null);
 
   const quickAdd = read('../app/quick-add/view.tsx');
-  assert.match(quickAdd, /useDialogFocus\(open/);
+  assert.match(quickAdd, /aria-haspopup="dialog"/);
+  assert.match(quickAdd, /<dialog ref=\{dialogRef\} className="quick-add-panel"/);
+  assert.match(quickAdd, /if \(!node\.open\) node\.showModal\(\)/);
   assert.match(quickAdd, /role="tab" id=\{`quick-add-tab-/);
   assert.match(quickAdd, /aria-controls=\{`quick-add-panel-/);
   assert.match(quickAdd, /tabIndex=\{selected \? 0 : -1\}/);
@@ -81,11 +84,11 @@ test('UI-07: quick add tabs use roving tabindex and arrow keys', () => {
   assert.match(quickAdd, /nextTabIndex\(event\.key, index, kinds\.length\)/);
 
   const feed = read('../app/studio-feed.tsx');
-  assert.match(feed, /useDialogFocus<HTMLDivElement>\(Boolean\(issueFor\)/);
-  assert.match(feed, /ref=\{issueDialogRef\} tabIndex=\{-1\}/);
+  assert.match(feed, /<dialog ref=\{issueDialog\} className="feed-modal"/);
+  assert.match(feed, /if \(!node\.open\) node\.showModal\(\)/);
   const documentWindow = read('../app/handoffs/document-window.tsx');
-  assert.match(documentWindow, /useDialogFocus<HTMLDivElement>\(open/);
-  assert.match(documentWindow, /ref=\{dialogRef\} tabIndex=\{-1\}/);
+  assert.match(documentWindow, /<dialog ref=\{dialogRef\} className="handoff-document-window"/);
+  assert.match(documentWindow, /if \(!node\.open\) node\.showModal\(\)/);
 });
 
 test('UI-08: danger style and a two-step confirm that names the webhook endpoint', () => {
@@ -93,15 +96,16 @@ test('UI-08: danger style and a two-step confirm that names the webhook endpoint
   assert.match(studio, /\.confirm-inline\{/);
   assert.match(studio, /\.confirm-question\{/);
   const webhooks = read('../app/integrations/webhook-settings.tsx');
-  assert.match(webhooks, /import \{ ConfirmSubmit \} from '\.\.\/confirm-submit'/);
-  assert.match(webhooks, /question=\{`Delete the webhook endpoint “\$\{endpoint\.label\}”\?/);
-  assert.match(webhooks, /confirmLabel="Delete endpoint"/);
+  assert.match(webhooks, /<IntegrationsDialog open=\{modal\?\.kind === 'delete'\}[^>]*title="Delete this webhook endpoint\?"/);
+  assert.match(webhooks, /<strong>\{modal\.endpoint\.label\}<\/strong> stops receiving new events/);
+  assert.match(webhooks, /<button className="button">Delete endpoint<\/button>/);
 });
 
 test('UI-12: MFA setup moves focus to the code input and announces the key', () => {
   const form = read('../app/mfa/form.tsx');
   assert.match(form, /useEffect\(\(\) => \{\s*if \(factor\) codeRef\.current\?\.focus\(\);\s*\}, \[factor\]\)/);
-  assert.match(form, /role="status">\{secret \? 'Setup key ready\./);
+  assert.match(form, /<p className="sr-only" role="status" aria-live="polite">\{announcement\}<\/p>/);
+  assert.match(form, /setAnnouncement\('Setup key ready\. Enter the six-digit code from your authenticator app\.'\)/);
   assert.match(form, /<input ref=\{codeRef\} name="code"/);
   assert.match(form, /Copy setup key/);
   assert.match(form, /Enter the current code from your authenticator app\./);

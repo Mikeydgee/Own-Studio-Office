@@ -14,13 +14,13 @@ test('GR-01 robots.txt and sitemap.xml expose only the public pages', () => {
     const rules = Array.isArray(result.rules) ? result.rules : [result.rules];
     assert.equal(rules.length, 1);
     assert.deepEqual(rules[0].userAgent, '*');
-    assert.deepEqual(rules[0].allow, ['/book', '/answers']);
-    assert.equal(rules[0].disallow, '/');
+    assert.deepEqual(rules[0].allow, ['/book', '/answers', '/privacy']);
+    assert.deepEqual(rules[0].disallow, ['/api/', '/accounts', '/client', '/booking', '/sourcing', '/sign-in', '/client/sign-in', '/mfa', '/security', '/']);
     assert.equal(result.sitemap, `${defaultPublicOrigin}/sitemap.xml`);
     assert.equal(result.host, defaultPublicOrigin);
 
     assert.deepEqual(sitemap().map((entry) => entry.url), [
-      `${defaultPublicOrigin}/book`, `${defaultPublicOrigin}/answers`
+      `${defaultPublicOrigin}/book`, `${defaultPublicOrigin}/answers`, `${defaultPublicOrigin}/privacy`
     ]);
   } finally {
     if (previous === undefined) delete process.env.STUDIO_DESK_URL;
@@ -41,21 +41,20 @@ test('GR-01 robots.txt and sitemap.xml expose only the public pages', () => {
   assert.equal(publicSiteOrigin('https://user:pass@desk.example.com'), defaultPublicOrigin);
 });
 
-test('GR-01 only /book, /answers, robots.txt and sitemap.xml skip the noindex header', async () => {
+test('GR-01 only /book, /answers, /privacy, robots.txt and sitemap.xml skip the noindex header', async () => {
   const entries = await config.headers!();
   const noindexRule = entries.find((entry) => entry.headers.some((header) => header.key === 'X-Robots-Tag'));
   assert.ok(noindexRule, 'a noindex header rule exists');
-  const publicRule = entries.find((entry) => entry !== noindexRule
+  const commonRule = entries.find((entry) => entry !== noindexRule
     && entry.headers.some((header) => header.key === 'X-Content-Type-Options'));
-  assert.ok(publicRule, 'public routes keep the common security headers');
-  assert.equal(publicRule.headers.some((header) => header.key === 'X-Robots-Tag'), false);
+  assert.ok(commonRule, 'every route keeps the common security headers');
+  assert.equal(commonRule.source, '/:path*');
+  assert.equal(commonRule.headers.some((header) => header.key === 'X-Robots-Tag'), false);
   assert.equal(noindexRule.headers.find((header) => header.key === 'X-Robots-Tag')?.value, 'noindex, nofollow');
 
   const privatePattern = new RegExp(`^${noindexRule.source}$`);
-  const publicPattern = new RegExp(`^${publicRule.source}$`);
-  for (const path of ['/book', '/answers', '/robots.txt', '/sitemap.xml']) {
+  for (const path of ['/book', '/answers', '/privacy', '/robots.txt', '/sitemap.xml']) {
     assert.equal(privatePattern.test(path), false, `${path} must not receive the noindex header`);
-    assert.equal(publicPattern.test(path), true, `${path} must receive the security headers`);
   }
   for (const path of ['/', '/projects/abc', '/booking/token', '/client/token', '/sourcing/share/token',
     '/sign-in', '/mfa', '/finance', '/growth', '/bookings', '/api/health', '/answers-private']) {

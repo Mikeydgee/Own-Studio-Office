@@ -1,9 +1,12 @@
 import { expect, test } from '@playwright/test';
 import fixture from '../fixtures/signed-in-data.json' with { type: 'json' };
 
-test('shortcut focuses the active phone Tools search instead of navigating behind its dialog', async ({ page, context }) => {
+test.beforeEach(async ({ context }) => {
   await context.route('**/*', (route) =>
     new URL(route.request().url()).origin === fixture.appOrigin ? route.continue() : route.abort());
+});
+
+test('keyboard shortcut opens one Search or ask Robin palette above the phone More sheet and above a page', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/sign-in');
   await page.getByLabel('Studio email').fill(fixture.ownerEmail);
@@ -17,31 +20,48 @@ test('shortcut focuses the active phone Tools search instead of navigating behin
   await page.getByRole('button', { name: 'Open Studio Desk' }).click();
   await expect(page).toHaveURL(fixture.appOrigin + '/', { timeout: 20_000 });
 
-  const tools = page.getByRole('button', { name: 'Studio tools', exact: true });
-  await tools.press('Enter');
-  const drawer = page.getByRole('dialog', { name: 'Studio tools', exact: true });
-  await expect(drawer.getByRole('button', { name: 'Close menu' })).toBeFocused();
-  const toolsSearch = drawer.getByRole('searchbox', { name: 'Search the Desk' });
+  const more = page.getByRole('button', { name: 'More', exact: true });
+  await more.click();
+  const sheet = page.getByRole('dialog', { name: 'More pages', exact: true });
+  await expect(sheet.getByRole('button', { name: 'Close menu' })).toBeFocused();
 
+  // Control-K replaces the open More sheet with the shared palette and keeps
+  // the owner on Today with the search field ready.
   await page.keyboard.press('Control+k');
-  await expect(toolsSearch).toBeFocused();
+  const palette = page.getByRole('dialog', { name: 'Search or ask Robin', exact: true });
+  const search = palette.getByRole('searchbox', { name: 'Search or ask Robin' });
+  await expect(palette).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await expect(search).toBeFocused();
   await expect(page).toHaveURL(fixture.appOrigin + '/');
-  // A second shortcut should let an owner replace the query without touching the screen.
-  await toolsSearch.fill('old search');
-  await drawer.getByRole('button', { name: 'Close menu' }).focus();
-  await page.keyboard.press('Meta+k');
-  await expect(toolsSearch).toBeFocused();
-  await expect(toolsSearch).toHaveJSProperty('selectionStart', 0);
-  await expect(toolsSearch).toHaveJSProperty('selectionEnd', 'old search'.length);
-
+  await page.keyboard.type('old search');
   await page.keyboard.press('Escape');
-  await expect(drawer).toHaveCount(0);
-  await expect(tools).toBeFocused();
+  await expect(palette).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Search or ask Robin' })).toBeFocused();
 
-  // Opening Tools must not change the shortcut on normal, nonmodal pages.
-  await page.keyboard.press('Control+k');
-  await expect(page).toHaveURL(fixture.appOrigin + '/search', { timeout: 20_000 });
-  const pageSearch = page.getByRole('main').getByRole('searchbox', { name: 'Search the Desk' });
+  // Meta-K opens the same palette fresh from the page. A question puts Ask
+  // Robin first, and Enter opens the Ask page with the question in the draft.
   await page.keyboard.press('Meta+k');
-  await expect(pageSearch).toBeFocused();
+  await expect(palette).toBeVisible();
+  const freshSearch = palette.getByRole('searchbox', { name: 'Search or ask Robin' });
+  await expect(freshSearch).toBeFocused();
+  await expect(freshSearch).toHaveValue('');
+  await freshSearch.fill('What needs me today?');
+  await expect(palette.getByRole('option', { name: /^Ask Robin about/ })).toHaveAttribute('aria-selected', 'true');
+  await freshSearch.press('Enter');
+  await expect(page).toHaveURL(/\/ask\?q=/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Ask Robin', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message Robin Banks' })).toHaveValue('What needs me today?');
+
+  // The shortcut belongs to the shell: on the Search page it opens the
+  // palette instead of moving focus to the search field behind the dialog.
+  await page.goto('/search');
+  const pageSearch = page.getByRole('main').getByRole('searchbox', { name: 'Search the Desk' });
+  await expect(pageSearch).toBeVisible();
+  await page.keyboard.press('Meta+k');
+  await expect(palette).toBeVisible();
+  await expect(palette.getByRole('searchbox', { name: 'Search or ask Robin' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(palette).toHaveCount(0);
+  await expect(page).toHaveURL(fixture.appOrigin + '/search');
 });

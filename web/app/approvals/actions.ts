@@ -27,6 +27,67 @@ function parseSnooze(raw: string): string | null | 'invalid' {
   return isIsoDateTime(iso) ? iso : 'invalid';
 }
 
+type Db = Awaited<ReturnType<typeof requireMember>>['db'];
+
+/**
+ * Reload the source record named by `kind:<uuid>` so a decision can never be
+ * recorded against a deleted, already-actioned or newer revision. Decisions are
+ * recorded as non-binding owner notes; this function never changes the source.
+ */
+async function loadApprovalSource(db: Db, subjectRef: string, requestedVersion: number): Promise<{
+  available: boolean;
+  version: number | null;
+  alreadyQueued: boolean;
+  error: boolean;
+}> {
+  const match = /^(task|document|email_template|variation|sourcing):([0-9a-f-]{36})$/i.exec(subjectRef);
+  if (!match) return { available: false, version: null, alreadyQueued: false, error: false };
+  const [, kind, id] = match;
+  if (kind === 'task') {
+    const { data, error } = await db.from('studio_tasks').select('id,status').eq('id', id).maybeSingle();
+    if (error) return { available: false, version: null, alreadyQueued: false, error: true };
+    if (!data) return { available: false, version: null, alreadyQueued: false, error: false };
+    const { data: queued, error: queueError } = await db.from('studio_outbox')
+      .select('id').eq('task_id', id).in('status', ['review', 'queued', 'sending', 'sent']).limit(1);
+    if (queueError) return { available: false, version: null, alreadyQueued: false, error: true };
+    return {
+      available: data.status === 'review', version: 1,
+      alreadyQueued: (queued ?? []).length > 0, error: false
+    };
+  }
+  if (kind === 'document') {
+    const { data, error } = await db.from('studio_documents').select('id,status,version').eq('id', id).maybeSingle();
+    if (error) return { available: false, version: null, alreadyQueued: false, error: true };
+    return {
+      available: data ? ['pending', 'submitted'].includes(String(data.status)) : false,
+      version: data ? Number(data.version ?? 1) : null, alreadyQueued: false, error: false
+    };
+  }
+  if (kind === 'email_template') {
+    const { data, error } = await db.from('studio_email_templates').select('id,status,version').eq('id', id).maybeSingle();
+    if (error) return { available: false, version: null, alreadyQueued: false, error: true };
+    return {
+      available: data ? ['pending', 'submitted'].includes(String(data.status)) : false,
+      version: data ? Number(data.version ?? 1) : null, alreadyQueued: false, error: false
+    };
+  }
+  if (kind === 'variation') {
+    const { data, error } = await db.from('studio_client_variations').select('id,status').eq('id', id).maybeSingle();
+    if (error) return { available: false, version: null, alreadyQueued: false, error: true };
+    return {
+      available: data ? ['requested', 'review', 'quoted'].includes(String(data.status)) : false,
+      version: data ? 1 : null, alreadyQueued: false, error: false
+    };
+  }
+  const { data, error } = await db.from('studio_sourcing_items').select('id,status,terms_revision').eq('id', id).maybeSingle();
+  if (error) return { available: false, version: null, alreadyQueued: false, error: true };
+  void requestedVersion;
+  return {
+    available: data ? ['proposed', 'shortlisted'].includes(String(data.status)) : false,
+    version: data ? Number(data.terms_revision ?? 1) : null, alreadyQueued: false, error: false
+  };
+}
+
 export async function issueApproval(form: FormData) {
   const member = await requireMember();
   const { db, uid, owner } = member;
@@ -43,6 +104,10 @@ export async function issueApproval(form: FormData) {
   if (!subject || !Number.isSafeInteger(version) || version < 1 || !decision || snooze === 'invalid') {
     redirect('/approvals?notice=invalid');
   }
+  const source = await loadApprovalSource(db, subject, version);
+  if (source.error) redirect('/approvals?notice=source-unavailable');
+  if (!source.available) redirect('/approvals?notice=source-missing');
+  if (source.version !== version) redirect('/approvals?notice=source-changed');
   const payload = { subjectRef: subject, version, decision, delegateTo: delegate, snoozeUntil: snooze };
   const issued = issueApprovalConfirmation({
     subjectRef: subject, version, decision, payload, actor: actorOf(member), now: new Date()
@@ -100,11 +165,15 @@ export async function decideApproval(form: FormData) {
   const permittedPeople = ((memberRows ?? []) as { user_id: string; role: string }[]).map((memberRow) => ({
     id: memberRow.user_id, name: memberRow.user_id.slice(0, 8), canSee: true, owner: memberRow.role === 'owner'
   }));
+  const source = await loadApprovalSource(db, subject, version);
+  if (source.error) redirect('/approvals?notice=source-unavailable');
   const payload = { subjectRef: subject, version, decision, delegateTo: delegate, snoozeUntil: snooze };
   const result = decide(subject, version, decision, confirmationId, {
-    confirmations: [confirmation], actor: actorOf(member), subjectVersion: live?.version ?? version, payload,
+    confirmations: [confirmation], actor: actorOf(member),
+    subjectVersion: source.version ?? live?.version ?? version, payload,
     now: new Date(), delegateTo: delegate, permittedPeople, snoozeUntil: snooze,
-    sourceAvailable, currentState: live?.state ?? null, alreadyQueued: false
+    sourceAvailable: sourceAvailable && source.available, currentState: live?.state ?? null,
+    alreadyQueued: source.alreadyQueued
   });
   if (result.status === 'accepted' || result.status === 'replayed') {
     if (decision === 'approve') {
