@@ -289,6 +289,7 @@ export default async function ProjectDetail({ params, searchParams }: {
     <Link className="text-link" href={`/projects/${id}/design-context`}>Design evidence and measurements</Link>
     <Link className="text-link" href={`/projects/${id}/space-review`}>Photos, plans and space review</Link>
     <Link className="text-link" href={`/projects/${id}/drawings`}>Drawings, checks and annotations</Link>
+    <Link className="text-link" href={`/projects/${id}/specification`}>Specification pack</Link>
     <DecisionRegister project={id} entries={decisionRows.error ? null : decisionRows.data ?? []}
       drawings={drawingOptions.data ?? []} preferred={selectedDrawing?.data ?? null}
       owner={owner} notice={decisionNotice} page={decisionPage} today={today}

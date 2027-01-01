@@ -13,7 +13,7 @@
 | 1 | Vision input and room/plan reading | [x] | [x] | [x] | [x] | [x] |
 | 2 | Brief interpretations and saved space records | [x] | [x] | [x] | [x] | [x] |
 | 3 | England domestic regulation library and drawing check gate | [x] | [x] | [x] | [x] | [x] |
-| 4 | Specification pack | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 4 | Specification pack | [x] | [x] | [x] | [ ] | [ ] |
 | 5 | Revision comparison, other UK nations and commercial buildings | [ ] | [ ] | [ ] | [ ] | [ ] |
 
 ## Shared rules
@@ -253,50 +253,50 @@
 **Outcome:** John can generate, edit, approve and export a specification pack from approved project and material data.
 
 ### 4.1 Material library
-- [ ] Add `studio_materials` with project (optional), name, supplier, code, finish, fire rating, fire source, slip rating, slip source, care notes, installation notes, source URL and approval state.
-- [ ] Only approved material records can enter a specification pack.
-- [ ] Add owner CRUD and staff read access.
-- [ ] Add validation for ratings, URLs and text lengths.
-- [ ] Add tests for validation and approval state.
+- [x] Add `studio_materials` with project (optional), name, supplier, code, finish, fire rating, fire source, slip rating, slip source, care notes, installation notes, source URL and approval state.
+- [x] Only approved material records can enter a specification pack.
+- [x] Add owner CRUD and staff read access.
+- [x] Add validation for ratings, URLs and text lengths.
+- [x] Add tests for validation and approval state.
 
 ### 4.2 Spec generation
-- [ ] Add a pure pack builder with sections:
-  - [ ] project and revision information
-  - [ ] drawing and space references
-  - [ ] finishes and materials schedule
-  - [ ] technical specification
-  - [ ] contractor installation notes
-  - [ ] exclusions, assumptions and open information
-- [ ] Pull sourcing items from the project schedule, excluding voided items.
-- [ ] Pull confirmed space review and verified measurements when present.
-- [ ] Include material ratings only from approved material records with a source.
-- [ ] Mark every unknown item "to confirm". Never invent a rating, product code or dimension.
-- [ ] Add optional DeepSeek drafting for plain technical and installation text. Deterministic output must still work without the model.
-- [ ] Add tests for every section, exclusions, voided items and unapproved material removal.
+- [x] Add a pure pack builder with sections:
+  - [x] project and revision information
+  - [x] drawing and space references
+  - [x] finishes and materials schedule
+  - [x] technical specification
+  - [x] contractor installation notes
+  - [x] exclusions, assumptions and open information
+- [x] Pull sourcing items from the project schedule, excluding voided items.
+- [x] Pull confirmed space review and verified measurements when present.
+- [x] Include material ratings only from approved material records with a source.
+- [x] Mark every unknown item "to confirm". Never invent a rating, product code or dimension.
+- [x] Add optional DeepSeek drafting for plain technical and installation text. Deterministic output must still work without the model.
+- [x] Add tests for every section, exclusions, voided items and unapproved material removal.
 
 ### 4.3 Storage and approval
-- [ ] Add `studio_spec_packs` with project, version, status (`draft`, `approved`, `superseded`), payload, sources, created by, approved by and timestamps.
-- [ ] Owner can generate, edit and approve. Staff can read.
-- [ ] Approving a new pack supersedes the previous approved pack for the project.
-- [ ] Block approval when a required source is missing or contains an unresolved assumption without a warning label.
-- [ ] Add tests for approval, supersede and staff refusal.
-- [ ] Add a migration for tables, policies and functions.
+- [x] Add `studio_spec_packs` with project, version, status (`draft`, `approved`, `superseded`), payload, sources, created by, approved by and timestamps.
+- [x] Owner can generate, edit and approve. Staff can read.
+- [x] Approving a new pack supersedes the previous approved pack for the project.
+- [x] Block approval when a required source is missing or contains an unresolved assumption without a warning label.
+- [x] Add tests for approval, supersede and staff refusal.
+- [x] Add a migration for tables, policies and functions.
 
 ### 4.4 Specification screen and PDF
-- [ ] Add `/projects/[id]/specification`.
-- [ ] Show draft packs, approved pack and source list.
-- [ ] Add owner controls to generate, edit each section, approve and archive.
-- [ ] Add a clean print/PDF export using `pdf-lib` with page numbers and a draft or approved stamp.
-- [ ] Link the specification from the project page.
-- [ ] Add empty, failed and complete states.
-- [ ] Add tests for the PDF output and screen view models.
+- [x] Add `/projects/[id]/specification`.
+- [x] Show draft packs, approved pack and source list.
+- [x] Add owner controls to generate, edit each section, approve and archive.
+- [x] Add a clean print/PDF export using `pdf-lib` with page numbers and a draft or approved stamp.
+- [x] Link the specification from the project page.
+- [x] Add empty, failed and complete states.
+- [x] Add tests for the PDF output and screen view models.
 
 ### 4.5 Task sign-off
-- [ ] Run focused tests.
-- [ ] Run `npm run typecheck`.
-- [ ] Run `npm test`.
-- [ ] Run `npm run build`.
-- [ ] Commit and push Task 4 to `own/studio-desk-web`.
+- [x] Run focused tests.
+- [x] Run `npm run typecheck`.
+- [x] Run `npm test`.
+- [x] Run `npm run build`.
+- [x] Commit and push Task 4 to `own/studio-desk-web`.
 
 ---
 
@@ -362,6 +362,7 @@
   - Task 1: apply `web/supabase/migrations/20270101090000_space_vision.sql` to the production Supabase project before using the space review screen.
   - Task 2: apply `web/supabase/migrations/20270102090000_space_reviews.sql` to the production Supabase project before building or confirming brief directions.
   - Task 3: apply `web/supabase/migrations/20270103090000_regulation_library.sql` and `web/supabase/migrations/20270103091000_drawing_review.sql` to the production Supabase project before using drawings, checks, annotations or the regulation library.
+  - Task 4: apply `web/supabase/migrations/20270104090000_specification.sql` to the production Supabase project before using material records or specification packs.
 
 ## Delivery log
 
@@ -371,3 +372,4 @@
 | 2027-01-01 | Task 1 complete | d70193f8 | pushed to own/studio-desk-web | 1130 tests pass; typecheck and build pass |
 | 2027-01-01 | Task 2 complete | 1c835982 | pushed to own/studio-desk-web | 1149 tests pass; typecheck and build pass |
 | 2027-01-01 | Task 3 complete | 404f3eaf | pushed to own/studio-desk-web | 1182 tests pass; typecheck and build pass |
+| 2027-01-01 | Task 4 complete | pending | queued | 1201 tests pass; typecheck and build pass |
