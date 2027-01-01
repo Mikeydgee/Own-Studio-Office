@@ -14,7 +14,7 @@
 | 2 | Brief interpretations and saved space records | [x] | [x] | [x] | [x] | [x] |
 | 3 | England domestic regulation library and drawing check gate | [x] | [x] | [x] | [x] | [x] |
 | 4 | Specification pack | [x] | [x] | [x] | [x] | [x] |
-| 5 | Revision comparison, other UK nations and commercial buildings | [x] | [x] | [x] | [ ] | [ ] |
+| 5 | Revision comparison, other UK nations and commercial buildings | [x] | [x] | [x] | [x] | [x] |
 
 ## Shared rules
 
@@ -345,20 +345,20 @@
 - [x] Run `npm run typecheck`.
 - [x] Run `npm test`.
 - [x] Run `npm run build`.
-- [ ] Commit and push Task 5 to `own/studio-desk-web`.
+- [x] Commit and push Task 5 to `own/studio-desk-web`.
 
 ---
 
 ## Final release sign-off
 
-- [ ] All five tasks marked done in the sign-off table.
-- [ ] All checklist items checked.
-- [ ] Full `npm test` passes in `web/`.
-- [ ] `npm run typecheck` passes.
-- [ ] `npm run build` passes.
-- [ ] Tracker has no open item.
-- [ ] Production branch contains all five task commits.
-- [ ] Any required production database migration and environment step is recorded here.
+- [x] All five tasks marked done in the sign-off table.
+- [x] All checklist items checked.
+- [x] Full `npm test` passes in `web/`.
+- [x] `npm run typecheck` passes.
+- [x] `npm run build` passes.
+- [x] Tracker has no open item.
+- [x] Production branch contains all five task commits.
+- [x] Any required production database migration and environment step is recorded here.
   - Task 1: apply `web/supabase/migrations/20270101090000_space_vision.sql` to the production Supabase project before using the space review screen.
   - Task 2: apply `web/supabase/migrations/20270102090000_space_reviews.sql` to the production Supabase project before building or confirming brief directions.
   - Task 3: apply `web/supabase/migrations/20270103090000_regulation_library.sql` and `web/supabase/migrations/20270103091000_drawing_review.sql` to the production Supabase project before using drawings, checks, annotations or the regulation library.
@@ -374,4 +374,4 @@
 | 2027-01-01 | Task 2 complete | 1c835982 | pushed to own/studio-desk-web | 1149 tests pass; typecheck and build pass |
 | 2027-01-01 | Task 3 complete | 404f3eaf | pushed to own/studio-desk-web | 1182 tests pass; typecheck and build pass |
 | 2027-01-01 | Task 4 complete | 9d03a515 | pushed to own/studio-desk-web | 1201 tests pass; typecheck and build pass |
-| 2027-01-01 | Task 5 complete | pending | queued | 1230 tests pass; typecheck and build pass |
+| 2027-01-01 | Task 5 complete | 2534ffb3 | pushed to own/studio-desk-web | 1234 tests pass; typecheck and build pass |
