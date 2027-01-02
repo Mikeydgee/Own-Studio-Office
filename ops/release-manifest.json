@@ -1,12 +1,12 @@
 {
   "version": 1,
   "productionBranch": "main",
-  "commit": "2c2d1b2dcd2c76fe45d3eaefbfeff68d451037cd",
-  "liveSha": "2c2d1b2dcd2c76fe45d3eaefbfeff68d451037cd",
-  "parentDeployment": "dpl_CKBodktLa4fb8SAkoDi6Apbw1JAG",
-  "candidateDeployment": "dpl_6ZyW3rwvk93pmzAueEwsDJCkCsHs",
+  "commit": "658bea230950c3337d1bce6086286e1056fbdaed",
+  "liveSha": "658bea230950c3337d1bce6086286e1056fbdaed",
+  "parentDeployment": "dpl_Efj2iGRkFHTvmDEQJuje3xdunsgF",
+  "candidateDeployment": "dpl_HgGozSMduuLT7H3uNKRiQ3Su9MbN",
   "promotionHold": false,
-  "promotionDecision": "promoted on 2026-12-25: production deployment dpl_6ZyW3rwvk93pmzAueEwsDJCkCsHs built from main@2c2d1b2d with all 161 migrations applied and F01-F28 live now serves own-studio-desk.vercel.app; includes Robin Banks next-task suggestion pills that expand into a detailed prompt and auto-submit, Copy and Hide controls, Undo that reverses the removed reply memory changes (removes its saved fact from the desk and Mem0, removes its open question and reopens the question it answered), and the suggestions and answered_by_message_id migrations; previous deployments dpl_CKBodktLa4fb8SAkoDi6Apbw1JAG (main@6f2e4e3b), dpl_GJL5dVRS2wx7rJYRZ3Km6TcyvVNY (main@3d3e2826), dpl_BjvgQ7DXMgqksEY27RRrAD9566Tt (main@49b9bd32), dpl_H4TvTEquKUE4DoE5WEMmpufkAVA9 (main@a3a5499c), dpl_Dt8hNp83kArcZdo6B3vxR8GkVjSP (main@161c3c50), dpl_BvfdJCxdJgfoUrbYdg2wSbHuDSfs (main@315111be), dpl_4ejTDo55Ek4oKo3bLeKETfABJ2Qc (main@258b5157), dpl_GUvfkatGm2W8WCwvt3P2v3xjXEdk (main@66c6d282), dpl_Hxb8VQtbN4Rwtv27CZ2pkSsNTgYT (main@31f83386) and dpl_J7Vab4CeGPqPRkFmemBcdMAGiKMV (main@6c89fa8d) kept for rollback",
+  "promotionDecision": "promoted on 2027-01-02: production deployment dpl_HgGozSMduuLT7H3uNKRiQ3Su9MbN built from main@658bea23 serves own-studio-desk.vercel.app. It carries the five AI drawing review tasks and the Slack reply and Mem0 memory work from main. The seven AI drawing review migrations were applied to production Supabase project uxfiadudskvwpvwztozo on 2027-01-02 before promotion. Previous deployment dpl_Efj2iGRkFHTvmDEQJuje3xdunsgF (main@1986c606) kept for rollback.",
   "baselineMigration": "20261218085500_owner_saved_client_search.sql",
   "appliedMigrations": {
     "20261208214334_studio_desk.sql": "f9b29015b2b541042a0d83c661a5b8860c0c47bd9ab5f2fc5cbe07d359d063a8",

@@ -359,11 +359,12 @@
 - [x] Tracker has no open item.
 - [x] Production branch contains all five task commits.
 - [x] Any required production database migration and environment step is recorded here.
-  - Task 1: apply `web/supabase/migrations/20270101125000_space_vision.sql` to the production Supabase project before using the space review screen.
-  - Task 2: apply `web/supabase/migrations/20270102090000_space_reviews.sql` to the production Supabase project before building or confirming brief directions.
-  - Task 3: apply `web/supabase/migrations/20270103090000_regulation_library.sql` and `web/supabase/migrations/20270103091000_drawing_review.sql` to the production Supabase project before using drawings, checks, annotations or the regulation library.
-  - Task 4: apply `web/supabase/migrations/20270104090000_specification.sql` to the production Supabase project before using material records or specification packs.
-  - Task 5: apply `web/supabase/migrations/20270105090000_revision_carry_inputs.sql` and `web/supabase/migrations/20270105091000_devolved_nation_sources.sql` to the production Supabase project before using revision comparison, annotation carry-forward, devolved nation sources or the new design input fields.
+  - Task 1: `web/supabase/migrations/20270101125000_space_vision.sql` applied to production Supabase project `uxfiadudskvwpvwztozo` on 2027-01-02. It was renamed from `20270101090000_space_vision.sql` so every migration version is unique next to `main`'s Slack migration.
+  - Task 2: `web/supabase/migrations/20270102090000_space_reviews.sql` applied to production on 2027-01-02.
+  - Task 3: `web/supabase/migrations/20270103090000_regulation_library.sql` and `web/supabase/migrations/20270103091000_drawing_review.sql` applied to production on 2027-01-02.
+  - Task 4: `web/supabase/migrations/20270104090000_specification.sql` applied to production on 2027-01-02.
+  - Task 5: `web/supabase/migrations/20270105090000_revision_carry_inputs.sql` and `web/supabase/migrations/20270105091000_devolved_nation_sources.sql` applied to production on 2027-01-02.
+  - Production screen: `own-studio-desk.vercel.app` serves production deployment `dpl_HgGozSMduuLT7H3uNKRiQ3Su9MbN` built from `main@658bea23`, promoted on 2027-01-02. Vercel builds production from `main`, so the release was merged with `main` and pushed to both `main` and `own/studio-desk-web`.
 
 ## Delivery log
 
@@ -375,3 +376,4 @@
 | 2027-01-01 | Task 3 complete | 404f3eaf | pushed to own/studio-desk-web | 1182 tests pass; typecheck and build pass |
 | 2027-01-01 | Task 4 complete | 9d03a515 | pushed to own/studio-desk-web | 1201 tests pass; typecheck and build pass |
 | 2027-01-01 | Task 5 complete | 2534ffb3 | pushed to own/studio-desk-web | 1234 tests pass; typecheck and build pass |
+| 2027-01-02 | Production rollout | 658bea23 | promoted dpl_HgGozSMduuLT7H3uNKRiQ3Su9MbN on own-studio-desk.vercel.app | 7 migrations applied in order (35 regulation sources seeded); typecheck, build and 1265 tests pass; deploy promoted to production |
