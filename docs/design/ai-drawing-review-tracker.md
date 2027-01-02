@@ -365,6 +365,7 @@
   - Task 4: `web/supabase/migrations/20270104090000_specification.sql` applied to production on 2027-01-02.
   - Task 5: `web/supabase/migrations/20270105090000_revision_carry_inputs.sql` and `web/supabase/migrations/20270105091000_devolved_nation_sources.sql` applied to production on 2027-01-02.
   - Production screen: `own-studio-desk.vercel.app` serves production deployment `dpl_HgGozSMduuLT7H3uNKRiQ3Su9MbN` built from `main@658bea23`, promoted on 2027-01-02. Vercel builds production from `main`, so the release was merged with `main` and pushed to both `main` and `own/studio-desk-web`.
+  - Production fix: `web/supabase/migrations/20270105092000_scotland_source_fill.sql` applied to production on 2027-01-02. It restored four Scotland sources (domestic and commercial sanitation and access) that the devolved seed dropped on a unique-key clash. The library now has 35 sources: England 13, Wales 5, Scotland 10 and Northern Ireland 7.
 
 ## Delivery log
 

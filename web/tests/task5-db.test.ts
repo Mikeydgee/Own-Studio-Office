@@ -242,6 +242,15 @@ test('design inputs, evidence snapshots and annotation carries keep owner-only w
        where nation = 'england' and (official_url like '%gov.wales%' or official_url like '%gov.scot%' or official_url like '%finance-ni.gov.uk%')`
     )).rows[0].count;
     assert.equal(crossed, 0);
+    // Scotland covers all five handbook topics in both domestic and non-domestic scopes.
+    const scotlandTopics = (await db.query<{ building_scope: string; topics: string[] }>(
+      `select building_scope, array_agg(distinct topic order by topic) as topics
+       from studio_regulation_sources where nation = 'scotland' group by building_scope order by building_scope`
+    )).rows;
+    assert.deepEqual(scotlandTopics, [
+      { building_scope: 'commercial', topics: ['access', 'falls', 'fire', 'sanitation', 'ventilation'] },
+      { building_scope: 'domestic', topics: ['access', 'falls', 'fire', 'sanitation', 'ventilation'] }
+    ]);
   } finally {
     await db.close();
   }
