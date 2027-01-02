@@ -61,7 +61,7 @@ export function relevantPolicyTerms(task: string): string[] {
   return policyTopics.filter(([phrase]) => phrase.test(task)).map(([, term]) => term).slice(0, 2);
 }
 
-/** Do not even initiate global reads when preparing work for a named project. */
+/** Whole-studio reference documents are skipped for a named project; its work evidence and filtered shared facts are loaded separately. */
 export async function loadUnscopedDraftBackground<T>(scoped: boolean, read: () => Promise<T>): Promise<T | null> {
   return scoped ? null : read();
 }

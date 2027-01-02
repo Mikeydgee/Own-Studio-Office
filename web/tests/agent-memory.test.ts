@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
-  emptyMemory, markMem0Fact, memoryFactLimit, memoryQuestionLimit, parseAgentMemory, parseMemoryReply,
+  emptyMemory, flushMemories, markMem0Fact, memoryFactLimit, memoryQuestionLimit, parseAgentMemory, parseMemoryReply,
   readMemory, readPendingFacts, remember, saveMemory, undoMemory, type MemoryState
 } from '../lib/agent-memory.ts';
+import { workerErrors } from '../lib/worker-health.ts';
 
 type MemoryDb = Parameters<typeof readMemory>[0];
 
@@ -323,8 +324,10 @@ test('the chat reads shared memory, asks for plain text and saves the reply', as
   assert.match(source, /if \(projectId\) return;[\s\S]{0,80}remember\(db, replyId, local, \{/);
   assert.match(source, /fact: parsed.fact && !isProvisionalProjectText\(parsed.fact\) \? parsed.fact : null/);
   assert.match(source, /mem0Settings\(process\.env\)/);
-  assert.match(source, /recallFacts\(settings, ownerId, query\)/);
-  assert.match(source, /flushMemories\(db, settings, ownerId\)/);
+  assert.match(source, /const memoryOwner = await deskMemoryOwnerId\(db\);/);
+  assert.doesNotMatch(source, /deskMemoryOwnerId\(db\)\) \?\? ownerId/);
+  assert.match(source, /settings && memoryOwner && query \? recallFacts\(settings, memoryOwner, query\)/);
+  assert.match(source, /if \(settings && memoryOwner\) await flushMemories\(db, settings, memoryOwner\);/);
   assert.match(source, /from: agent/);
   assert.match(source, /not already in memory/);
   assert.match(source, /already in memory/);
@@ -333,9 +336,104 @@ test('the chat reads shared memory, asks for plain text and saves the reply', as
 
 test('the worker reads shared memory and saves one fact for its agent', async () => {
   const source = await readFile(new URL('../lib/worker.ts', import.meta.url), 'utf8');
-  assert.match(source, /readMemory\(systemClient\(\)\)/);
   assert.match(source, /parseAgentMemory\(output\)/);
   assert.match(source, /saveMemory\(db, agentMemory\.body/);
   assert.match(source, /agent: task\.agent/);
-  assert.match(source, /flushMemories\(db, settings, owner\)/);
+  assert.match(source, /owner = await deskMemoryOwnerId\(db\);/);
+  assert.match(source, /const settings = mem0Settings\(process\.env\);/);
+  assert.doesNotMatch(source, /scope \|\| task\.project_id \? null/);
+  assert.doesNotMatch(source, /!workEvidence && !reviewOnly/);
+  assert.match(source, /!reviewOnly && sections && !sections\.heldForVerification/);
+  assert.match(source, /subjectId: task\.project_id \?\? scope\?\.projectId \?\? null/);
+  assert.match(source, /if \(settings && owner\) await flushMemories\(db, settings, owner\);/);
+  assert.match(source, /readProjectMemoryScope\(db, scope\.projectId\)/);
+  assert.match(source, /readMemory\(systemClient\(\), workEvidence \? projectMemoryReadLimit : undefined\)/);
+  assert.match(source, /projectScope \? projectMemoryFacts\(candidates, projectScope\) : \[\]/);
+  assert.match(source, /memory: memories,/);
+  assert.doesNotMatch(source, /!workEvidence \? \{ memory: memories \}/);
+  assert.doesNotMatch(source, /!reviewOnly && settings && owner/);
+});
+
+function flushDb(rows: Record<string, unknown>[]) {
+  const updates: { values: Record<string, unknown>; id: string }[] = [];
+  const db = {
+    from: () => {
+      const builder: Record<string, unknown> = {};
+      builder.select = () => builder;
+      builder.eq = () => builder;
+      builder.is = () => builder;
+      builder.order = () => builder;
+      builder.limit = async (count: number) => ({ data: rows.slice(0, count), error: null });
+      builder.update = (values: Record<string, unknown>) => ({
+        eq: async (_column: string, id: string) => {
+          updates.push({ values, id });
+          return { error: null };
+        }
+      });
+      return builder;
+    }
+  } as unknown as MemoryDb;
+  return { db, updates };
+}
+
+const approvalFact = {
+  id: 'fact-1', body: 'The owner approved the email draft "Welcome" for sending.',
+  agent: 'angela', area: 'document', subject: 'Welcome', subject_id: null,
+  approval: 'approved', source: 'approval', source_id: null
+};
+
+function mem0Responses(bodies: string[]) {
+  return (async (url: string, init: RequestInit) => {
+    bodies.push(String(init.body));
+    if (url.endsWith('/search/')) {
+      return new Response(JSON.stringify({ results: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ status: 'SUCCEEDED', results: [{ id: 'mem-9' }] }), {
+      status: 200, headers: { 'content-type': 'application/json' }
+    });
+  }) as typeof fetch;
+}
+
+const flushSettings = { apiKey: 'm0-test-key-123456', baseUrl: 'https://api.mem0.ai' };
+
+test('pending approval facts are sent to Mem0 once and marked', async () => {
+  const { db, updates } = flushDb([approvalFact]);
+  const bodies: string[] = [];
+  const result = await flushMemories(db, flushSettings, 'owner-shared', 3, mem0Responses(bodies));
+  assert.deepEqual(result, { sent: 1, failed: false });
+  assert.deepEqual(updates, [{ values: { mem0_id: 'mem-9' }, id: 'fact-1' }]);
+  assert.match(bodies[0], /"user_id":"owner-shared"/);
+  assert.match(bodies[1], /"user_id":"owner-shared"/);
+  assert.match(bodies[1], /"metadata":\{[^}]*"approval":"approved"/);
+});
+
+test('a Mem0 refusal stops the flush and leaves the fact pending', async () => {
+  const { db, updates } = flushDb([approvalFact]);
+  const down = (async () => new Response('down', { status: 503 })) as typeof fetch;
+  assert.deepEqual(await flushMemories(db, flushSettings, 'owner-shared', 3, down), { sent: 0, failed: true });
+  assert.deepEqual(updates, []);
+});
+
+test('task, chat and approval paths use one shared Mem0 owner and approval hooks', async () => {
+  const [approval, worker, chatActions, studioActions, inbox, sync, cron] = await Promise.all([
+    readFile(new URL('../lib/approval-memory.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/worker.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../app/michael-chat/actions.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../app/studio-actions.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../app/approvals/actions.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/memory-sync.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../app/api/cron/route.ts', import.meta.url), 'utf8')
+  ]);
+  assert.match(approval, /const memoryOwner = await deskMemoryOwnerId\(db\);/);
+  assert.match(approval, /if \(memoryOwner\) after\(\(\) => flushMemories\(db, settings, memoryOwner\)\);/);
+  assert.doesNotMatch(approval, /deskMemoryOwnerId\(db\)\) \?\? input\.ownerId/);
+  assert.match(worker, /owner = await deskMemoryOwnerId\(db\);/);
+  assert.match(chatActions, /The owner approved the email draft/);
+  assert.match(studioActions, /recordApproval\(\{/);
+  assert.match(studioActions, /The owner approved the email draft/);
+  assert.match(inbox, /recordInboxApproval\(db, uid, subject\)/);
+  assert.match(inbox, /recordApproval\(\{/);
+  assert.match(sync, /export async function syncPendingMemories/);
+  assert.match(cron, /trackWork\(\(\) => syncPendingMemories\(\), 'memory'\)/);
+  assert.equal(workerErrors.memory, 'Agent memory');
 });

@@ -115,10 +115,11 @@ export function mem0AddRequest(
 }
 
 export function mem0SearchRequest(
-  settings: Mem0Settings, ownerId: string, query: string
+  settings: Mem0Settings, ownerId: string, query: string, limit = mem0FactLimit
 ): Mem0Request | null {
   const text = query.replace(/\s+/g, ' ').trim().slice(0, 500);
   if (!text) return null;
+  const topK = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 50) : mem0FactLimit;
   return {
     url: `${settings.baseUrl}/v3/memories/search/`,
     headers: {
@@ -128,7 +129,7 @@ export function mem0SearchRequest(
     },
     body: {
       query: text,
-      top_k: mem0FactLimit,
+      top_k: topK,
       // No agent filter: every agent can read the shared desk memory.
       filters: {
         AND: [
@@ -200,7 +201,7 @@ function readMem0Matches(data: unknown): Mem0Match[] {
 }
 
 /** Strong, fact-shaped hits with their desk context, without repeats. */
-export function readMem0Hits(data: unknown): Mem0Memory[] {
+export function readMem0Hits(data: unknown, limit = mem0FactLimit): Mem0Memory[] {
   const out: Mem0Memory[] = [];
   for (const match of readMem0Matches(data)) {
     if (match.kind && match.kind !== 'fact') continue;
@@ -217,7 +218,7 @@ export function readMem0Hits(data: unknown): Mem0Memory[] {
         match.approval === 'declined' ? match.approval : 'none',
       score: match.score
     });
-    if (out.length >= mem0FactLimit) break;
+    if (out.length >= limit) break;
   }
   return out;
 }
@@ -247,9 +248,10 @@ type Fetcher = (input: string, init: RequestInit) => Promise<Response>;
 
 /** Relevant facts from every agent. A failure tells the caller to use the journal. */
 export async function recallFacts(
-  settings: Mem0Settings, ownerId: string, query: string, fetcher: Fetcher = fetch
+  settings: Mem0Settings, ownerId: string, query: string, fetcher: Fetcher = fetch,
+  options: { limit?: number } = {}
 ): Promise<{ ok: boolean; facts: Mem0Memory[] }> {
-  const request = mem0SearchRequest(settings, ownerId, query);
+  const request = mem0SearchRequest(settings, ownerId, query, options.limit);
   if (!request) return { ok: true, facts: [] };
   try {
     const response = await fetcher(request.url, {
@@ -259,7 +261,7 @@ export async function recallFacts(
       signal: AbortSignal.timeout(4000)
     });
     if (!response.ok) return { ok: false, facts: [] };
-    return { ok: true, facts: readMem0Hits(await response.json()) };
+    return { ok: true, facts: readMem0Hits(await response.json(), options.limit) };
   } catch {
     return { ok: false, facts: [] };
   }

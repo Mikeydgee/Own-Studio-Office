@@ -23,15 +23,13 @@ import { readWorkEvidence, type WorkEvidencePack } from './studio-work-evidence-
 import { loadUnscopedDraftBackground } from './studio-work-evidence.ts';
 import { usedMeasurementDependencies } from './studio-measurement-claims.ts';
 import { mem0Settings, recallFacts, type Mem0Settings } from './mem0.ts';
+import { deskMemoryOwnerId } from './memory-owner.ts';
+import {
+  projectMemoryFacts, projectMemoryReadLimit, projectMemoryRecallLimit, type ProjectMemoryScope
+} from './project-memory.ts';
 import {
   isProvisionalProjectText, projectEvidencePolicy, scopedProjectBrief, studioProjectContextPilot, ukProjectSources
 } from './studio-project-context.ts';
-
-async function ownerUserId(): Promise<string | null> {
-  const { data } = await systemClient().from('studio_members')
-    .select('user_id').eq('role', 'owner').eq('enabled', true).limit(1).maybeSingle();
-  return data && typeof data.user_id === 'string' ? data.user_id : null;
-}
 
 async function alertOutcomeFailure(db: ReturnType<typeof systemClient>, taskId: string) {
   try {
@@ -61,29 +59,60 @@ async function loadOwnerAnswers(task: Task) {
   return answers;
 }
 
+async function readProjectMemoryScope(
+  db: ReturnType<typeof systemClient>, projectId: string
+): Promise<ProjectMemoryScope> {
+  const [projectResult, projectsResult, clientsResult] = await Promise.all([
+    db.from('studio_projects').select('title,client_name,intake_client_id').eq('id', projectId).maybeSingle(),
+    db.from('studio_projects').select('id,client_name').limit(500),
+    db.from('studio_clients').select('id,display_name').limit(500)
+  ]);
+  const project = projectResult.data as { title?: unknown; client_name?: unknown; intake_client_id?: unknown } | null;
+  const projectRows = (projectsResult.data ?? []) as { id?: unknown; client_name?: unknown }[];
+  const clientRows = (clientsResult.data ?? []) as { id?: unknown; display_name?: unknown }[];
+  const linkedClient = clientRows.find((row) => row.id === project?.intake_client_id);
+  const customerName = (typeof project?.client_name === 'string' && project.client_name.trim())
+    || (typeof linkedClient?.display_name === 'string' ? linkedClient.display_name.trim() : '');
+  const otherCustomerNames = [
+    ...projectRows.filter((row) => row.id !== projectId).map((row) => row.client_name),
+    ...clientRows.map((row) => row.display_name)
+  ].filter((name): name is string => typeof name === 'string' && name.trim().length > 0);
+  return {
+    projectId,
+    customerName: customerName || null,
+    projectTitle: typeof project?.title === 'string' ? project.title : null,
+    otherCustomerNames
+  };
+}
+
 async function generateReview(
   task: Task, owner: string | null, settings: Mem0Settings | null, workEvidence: WorkEvidencePack | null,
-  answers: Awaited<ReturnType<typeof loadOwnerAnswers>>
+  answers: Awaited<ReturnType<typeof loadOwnerAnswers>>, projectScope: ProjectMemoryScope | null
 ): Promise<string> {
-  const query = `${task.title} ${task.detail}`.slice(0, 300);
+  const query = [task.title, projectScope?.projectTitle, projectScope?.customerName, task.detail]
+    .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
+    .join(' ').slice(0, 300);
   const { requestedCriteria, reviewOnly } = taskDraftCriteria(task);
-  const [attachments, handoff, legacy] = await Promise.all([
+  const [attachments, handoff, reference, local, recalled] = await Promise.all([
     taskFileExcerpts(task.id),
     incomingHandoff(task.id),
-    loadUnscopedDraftBackground(Boolean(workEvidence), () => Promise.all([
-      approvedKnowledge(),
-      readMemory(systemClient()),
-      settings && owner ? recallFacts(settings, owner, query) : Promise.resolve(null)
-    ]))
+    loadUnscopedDraftBackground(Boolean(workEvidence), () => approvedKnowledge()),
+    readMemory(systemClient(), workEvidence ? projectMemoryReadLimit : undefined),
+    settings && owner ? recallFacts(settings, owner, query, fetch,
+      workEvidence ? { limit: projectMemoryRecallLimit } : undefined) : Promise.resolve(null)
   ]);
-  const [reference, local, recalled] = legacy ?? [null, null, null];
-  const memories = (recalled?.ok
+  const candidates = (recalled?.ok
     ? recalled.facts.map((fact) => ({
-      text: fact.text, from: fact.agent, area: fact.area, subject: fact.subject, approval: fact.approval
+      text: fact.text, from: fact.agent, area: fact.area, subject: fact.subject, subjectId: fact.subjectId, approval: fact.approval
     }))
     : (local?.facts ?? []).map((note) => ({
-      text: note.body, from: note.agent, area: note.area, subject: note.subject, approval: note.approval
-    }))).slice(0, 8);
+      text: note.body, from: note.agent, area: note.area, subject: note.subject, subjectId: note.subjectId, approval: note.approval
+    })));
+  const memories = (workEvidence
+    ? (projectScope ? projectMemoryFacts(candidates, projectScope) : [])
+    : candidates).slice(0, 8).map((fact) => ({
+      text: fact.text, from: fact.from, area: fact.area, subject: fact.subject, approval: fact.approval
+    }));
   const { answeredQuestions, resumedAnswer } = answers;
   const projectPolicy = Boolean(workEvidence) || studioProjectContextPilot(process.env.STUDIO_PROJECT_CONTEXT_ENABLED);
   return generateText(
@@ -107,8 +136,10 @@ async function generateReview(
     When workEvidence.spaceReview is supplied, treat it as confirmed brief directions only. spaceReadings are unconfirmed imagery readings. Never treat an imagery point as a measured fact unless it is explicitly labelled measured, never treat either as compliance approval, and never invent dimensions from them.
     Include measurementReferences only for values you actually use: each must copy id, revision, roomId, metric and valueMm exactly from verifiedMeasurements, plus section ("draft", "summary" or "nextAction") and a short exact quote from that section containing only that one metric value. An external dimension claim or dimension-dependent issue must be tied to a cited value in the client draft. Never cite an assumed value. Keep any unmeasured concept work internal, clearly provisional or unscaled.
     Measurements are valid only for their named room. Approved process or planning guidance is not an onsite measurement or an approval. Treat goal and definition of done as requested work, not proof of approval. If the pack is unavailable, complete safe internal work but do not mark this ready to issue.
-    The memory list holds facts from the whole desk. Each fact has from, area, subject and approval.
-    Use a customer fact only for that customer. Use a document or process fact only for the same subject.
+    The memory list holds shared facts from the whole desk. Each fact has from, area, subject and approval.
+    ${workEvidence
+      ? 'For this project task, the list is filtered to this project and its customer. Facts for other projects and customers are left out. Do not use facts about another customer or project.'
+      : 'Use a customer fact only for that customer. Use a document or process fact only for the same subject.'}
     A fact with approval pending or declined does not permit the action. A fact with no subject is general studio context.
     An approval fact is a past decision. Check its date and the current task before you rely on it.
     You may include one optional memory object with text (one short durable fact, at most 300 characters),
@@ -123,7 +154,7 @@ async function generateReview(
       : reference ? `Approved company reference follows. Use it for policy, terms and process. If it does not answer a question, say what is missing.\n${reference}`
         : 'No approved company reference documents are available. Do not invent policy or terms.'}`,
     JSON.stringify({ lane: task.lane, title: task.title, studioInput: task.detail,
-      unverifiedBackground: { incomingHandoff: handoff, attachments }, ...(!workEvidence ? { memory: memories } : {}),
+      unverifiedBackground: { incomingHandoff: handoff, attachments }, memory: memories,
       requestedCriteria, workEvidence, ...(answeredQuestions.length ? { answeredQuestions } : {}),
       ...(resumedAnswer ? { resumedAnswer } : {}),
       ...(projectPolicy && !workEvidence ? { ukPlanningReferences: ukProjectSources } : {}) }),
@@ -168,17 +199,18 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
   const scope = parseStoredWorkContext(task.context_project_id, task.context_room_id);
 
   let owner: string | null = null;
-  const settings = scope || task.project_id ? null : mem0Settings(process.env);
+  const settings = mem0Settings(process.env);
   let result: string;
   let agentMemory: ReturnType<typeof parseAgentMemory> = null;
   let sections: StudioDraft | null = null;
   let workEvidence: WorkEvidencePack | null = null;
+  let projectFactsScope: ProjectMemoryScope | null = null;
   let structuredDraft = false;
   let internalMessage: { taskId: string; body: string } | null = null;
   let handoff: HandoffRequest | null = null;
   let projectResult: { project_proposal: Proposal; project_version: number } | undefined;
   try {
-    owner = await ownerUserId();
+    owner = await deskMemoryOwnerId(db);
     if (task.project_id) {
       const { data, error: projectError } = await db.from('studio_projects').select('*').eq('id', task.project_id).single();
       if (projectError || !data) throw new Error('Project review source unavailable');
@@ -196,12 +228,18 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
         : (found ? 'Holly Daze found details in the brief. Open the project to review them.'
           : 'The brief did not establish any additional facts. Open the project to review the questions for John.');
     } else {
-      if (scope) workEvidence = await readWorkEvidence(db, scope,
-        [task.title, task.detail, task.work_goal, task.done_when].filter(Boolean).join(' '), {
-        goal: task.work_goal, doneWhen: task.done_when
-      }, { includePolicy: true });
+      if (scope) {
+        const [pack, scopedMemory] = await Promise.all([
+          readWorkEvidence(db, scope, [task.title, task.detail, task.work_goal, task.done_when].filter(Boolean).join(' '), {
+            goal: task.work_goal, doneWhen: task.done_when
+          }, { includePolicy: true }),
+          readProjectMemoryScope(db, scope.projectId)
+        ]);
+        workEvidence = pack;
+        projectFactsScope = scopedMemory;
+      }
       const answers = await loadOwnerAnswers(task);
-      const output = await generateReview(task, owner, settings, workEvidence, answers);
+      const output = await generateReview(task, owner, settings, workEvidence, answers, projectFactsScope);
       sections = parseDraft(output, { internal: isInternalTask(task), measurementEvidence: workEvidence?.verifiedMeasurements,
         requireIssueEvidence: workEvidence?.requiresIssueEvidence, answered: answers.answeredQuestions });
       structuredDraft = Boolean(sections);
@@ -221,7 +259,8 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
         if (body) internalMessage = { taskId: task.id, body };
       }
       const suggestedMemory = parseAgentMemory(output);
-      agentMemory = !workEvidence && !reviewOnly && sections && !sections.assumptions?.length && !sections.missing.length &&
+      agentMemory = !reviewOnly && sections && !sections.heldForVerification &&
+        !sections.assumptions?.length && !sections.missing.length &&
         suggestedMemory && !isProvisionalProjectText(suggestedMemory.body) ? suggestedMemory : null;
       handoff = sections && task.agent !== 'oscar' && !reviewOnly && !scopedHold ? parseHandoff(output, task.agent, task.title) : null;
       result = sections?.summary ?? output;
@@ -411,13 +450,13 @@ export async function runTask(taskId?: string): Promise<TaskStart> {
         agent: task.agent,
         area: agentMemory.area,
         subject: agentMemory.subject,
-        subjectId: task.project_id ?? null,
+        subjectId: task.project_id ?? scope?.projectId ?? null,
         source: 'task',
         sourceId: task.id
       });
       if (saved.error) console.error('Studio Desk agent memory could not be saved');
     }
-    if (!reviewOnly && settings && owner) await flushMemories(db, settings, owner);
+    if (settings && owner) await flushMemories(db, settings, owner);
   } catch {
     console.error('Studio Desk agent memory could not be saved');
   }

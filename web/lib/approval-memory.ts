@@ -2,6 +2,7 @@ import 'server-only';
 import { after } from 'next/server';
 import { flushMemories, saveMemory, type MemoryArea } from './agent-memory.ts';
 import { mem0Settings } from './mem0.ts';
+import { deskMemoryOwnerId } from './memory-owner.ts';
 import { londonTime } from './studio-time.ts';
 import { systemClient } from './supabase.ts';
 import type { Agent } from './studio.ts';
@@ -35,7 +36,10 @@ export async function recordApproval(input: {
       return;
     }
     const settings = mem0Settings(process.env);
-    if (settings) after(() => flushMemories(db, settings, input.ownerId));
+    if (settings) {
+      const memoryOwner = await deskMemoryOwnerId(db);
+      if (memoryOwner) after(() => flushMemories(db, settings, memoryOwner));
+    }
   } catch {
     console.error('Studio Desk approval memory could not be saved');
   }

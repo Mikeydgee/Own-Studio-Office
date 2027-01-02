@@ -3,8 +3,9 @@ import { createHmac } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import {
-  channelDefs, channelUploadPath, chatReplyPrompt, isChannelUploadPath, mediaTypeForUpload, messageFile, messageFileLimit,
-  parseChatReply, replyAgentsFor, slackFileMediaType, slackMessageText, slackSignatureValid, slackToPlain, validateUploadRequests
+  channelDefs, channelUploadPath, chatReplyPrompt, isChannelUploadPath, mediaTypeForUpload, messageBodyLimit, messageFile,
+  messageFileLimit, parseChatReply, replyAgentsFor, slackAttachmentProblem, slackFileMediaType, slackInboundBody,
+  slackMessageText, slackSignatureValid, slackToPlain, validateUploadRequests
 } from '../lib/channels.ts';
 import { integrationSettings, integrationValues } from '../lib/integration-settings.ts';
 import { team } from '../lib/studio.ts';
@@ -60,6 +61,33 @@ test('Slack markup becomes plain channel text', () => {
   assert.equal(slackToPlain('Hi <@U0D0XQ12FDH|John>, see <#C0D0XQ43XB5|own> and <https://own-id.co.uk|the site> &amp; more'),
     'Hi @John, see #own and the site (https://own-id.co.uk) & more');
   assert.equal(slackToPlain('<!here> budget &lt; 5k\u0007'), '@here budget < 5k');
+});
+
+test('long Slack text and files that cannot be saved get a clear note in the Desk', () => {
+  assert.equal(slackInboundBody('Hello'), 'Hello');
+  const long = slackInboundBody('a'.repeat(9000));
+  assert.ok(long.length <= messageBodyLimit);
+  assert.match(long, /Message cut short\. Ask in Slack for the rest\./);
+  assert.equal(slackInboundBody('Hello', ['plan.zip (unsupported file type)']),
+    'Hello\n\nNot saved from Slack: plan.zip (unsupported file type).');
+  const both = slackInboundBody('b'.repeat(9000), ['archive.zip (unsupported file type)']);
+  assert.ok(both.length <= messageBodyLimit);
+  assert.match(both, /Not saved from Slack: archive\.zip/);
+  assert.match(both, /Message cut short/);
+  const many = slackInboundBody('Hello', Array.from({ length: 12 }, (_, index) => `f${index}.zip (unsupported file type)`));
+  assert.match(many, /and 4 more/);
+  assert.ok(many.length <= messageBodyLimit);
+  assert.equal(slackAttachmentProblem({
+    name: 'plan.png', mimetype: 'image/png', size: 10, url_private: 'https://files.slack.com/x'
+  }, 0), null);
+  assert.match(slackAttachmentProblem({ name: 'archive.zip', mimetype: 'application/zip' }, 0) ?? '', /archive\.zip \(unsupported file type\)/);
+  assert.match(slackAttachmentProblem({
+    name: 'big.mov', mimetype: 'video/quicktime', size: messageFileLimit + 1, url_private: 'https://files.slack.com/x'
+  }, 0) ?? '', /larger than 25 MB/);
+  assert.match(slackAttachmentProblem({ name: 'drive.pdf', mimetype: 'application/pdf', is_external: true }, 0) ?? '', /shared from another service/);
+  assert.match(slackAttachmentProblem({
+    name: 'six.png', mimetype: 'image/png', url_private: 'https://files.slack.com/x'
+  }, 5) ?? '', /only 5 files/);
 });
 
 test('channel files accept images, documents and videos with matching content', () => {
@@ -159,7 +187,7 @@ test('Slack settings validate tokens, the signing secret and agent bot tokens', 
   assert.equal(integrationValues('slack', bad).problems.length, 3);
 });
 
-test('Slack posts use the agent identity, an agent bot token and reply threads', async (t) => {
+test('Slack posts use the agent identity, an agent bot token, reply threads and DM targets', async (t) => {
   const keys = ['STUDIO_SLACK_BOT_TOKEN', 'STUDIO_SLACK_SIGNING_SECRET', 'STUDIO_SLACK_BOT_TOKEN_PAM'];
   const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   Object.assign(process.env, {
@@ -192,6 +220,15 @@ test('Slack posts use the agent identity, an agent bot token and reply threads',
   await slackPostMessage({ channel: 'C0D17MU5V36', text: 'From John' });
   assert.equal(calls[2].auth, 'Bearer xoxb-shared-shared-shared-1234');
   assert.equal(calls[2].body.username, undefined);
+
+  // Replies to direct messages and group DMs post to the Slack conversation ID.
+  await slackPostMessage({ channel: 'D0D0XQ12FDH', text: 'DM reply', agent: 'michael', threadTs: '1796766200.000050' });
+  assert.equal(calls[3].body.channel, 'D0D0XQ12FDH');
+  assert.equal(calls[3].body.thread_ts, '1796766200.000050');
+  await slackPostMessage({ channel: 'G0D0X1GRP01', text: 'Group DM reply', agent: 'pam' });
+  assert.equal(calls[4].body.channel, 'G0D0X1GRP01');
+  await slackPostMessage({ channel: 'C0D0X1GRP01', text: 'Modern group DM reply' });
+  assert.equal(calls[5].body.channel, 'C0D0X1GRP01');
   await assert.rejects(slackPostMessage({ channel: 'not-a-channel', text: 'x' }), /invalid_channel/);
 });
 

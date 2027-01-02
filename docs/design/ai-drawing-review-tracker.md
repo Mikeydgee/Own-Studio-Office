@@ -359,7 +359,7 @@
 - [x] Tracker has no open item.
 - [x] Production branch contains all five task commits.
 - [x] Any required production database migration and environment step is recorded here.
-  - Task 1: apply `web/supabase/migrations/20270101090000_space_vision.sql` to the production Supabase project before using the space review screen.
+  - Task 1: apply `web/supabase/migrations/20270101125000_space_vision.sql` to the production Supabase project before using the space review screen.
   - Task 2: apply `web/supabase/migrations/20270102090000_space_reviews.sql` to the production Supabase project before building or confirming brief directions.
   - Task 3: apply `web/supabase/migrations/20270103090000_regulation_library.sql` and `web/supabase/migrations/20270103091000_drawing_review.sql` to the production Supabase project before using drawings, checks, annotations or the regulation library.
   - Task 4: apply `web/supabase/migrations/20270104090000_specification.sql` to the production Supabase project before using material records or specification packs.

@@ -1,6 +1,7 @@
 import 'server-only';
 import { emptyMemory, flushMemories, parseMemoryReply, readMemory, readPendingFacts, remember } from './agent-memory.ts';
 import { mem0Settings, recallFacts } from './mem0.ts';
+import { deskMemoryOwnerId } from './memory-owner.ts';
 import { wordDocument } from './attachment-input.ts';
 import {
   chatBodyLimit, chatColumns, chatMessage, chatNeedsInput,
@@ -379,6 +380,7 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
     const roomId = typeof target.context_room_id === 'string' ? target.context_room_id : null;
     const taggedOwner = typeof target.owner_user_id === 'string' ? target.owner_user_id : null;
     if (taggedOwner && taggedOwner !== ownerId) throw new Error('chat request belongs to another owner');
+    const memoryOwner = await deskMemoryOwnerId(db);
     const base = () => db.from('studio_chat_messages').select('author,body,attachments,created_at,task_id');
     let initiating = ownerMessage ? base().eq('id', ownerMessage).eq('author', 'owner') : null;
     if (initiating && taggedOwner) initiating = initiating.eq('owner_user_id', taggedOwner);
@@ -500,7 +502,7 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
       supportsVision && chatImageFiles.length ? attachmentImages(chatImageFiles) : Promise.resolve([] as ModelImageInput[]),
       projectId ? Promise.resolve(emptyMemory) : readMemory(db),
       settings ? readPendingFacts(db) : Promise.resolve([]),
-      settings && query ? recallFacts(settings, ownerId, query) : Promise.resolve(null)
+      settings && memoryOwner && query ? recallFacts(settings, memoryOwner, query) : Promise.resolve(null)
     ]);
     const imageNote = chatImageFiles.length
       ? (imageMode === 'unsupported'
@@ -637,7 +639,7 @@ export async function replyAsMichael(replyId: string, ownerId = 'studio-owner') 
         ...parsed, fact: parsed.fact && !isProvisionalProjectText(parsed.fact) ? parsed.fact : null
       });
       if (saved.error) console.error('Studio Desk chat memory could not be saved');
-      if (settings) await flushMemories(db, settings, ownerId);
+      if (settings && memoryOwner) await flushMemories(db, settings, memoryOwner);
     } catch {
       console.error('Studio Desk chat memory could not be saved');
     }

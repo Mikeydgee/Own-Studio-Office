@@ -2,8 +2,9 @@ import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   channelUploadPath, cleanFileName, isChannelUploadPath, isMessageMediaType, messageFile, messageFileCount,
-  messageFileLimit, mediaTypeForUpload, slackFileMediaType, validateUploadRequests, type ChannelFileInput,
-  type ChannelFileProblem, type ChannelUploadMeta, type ChannelUploadRequest, type ChannelUploadTicket, type MessageMediaType
+  messageFileLimit, mediaTypeForUpload, slackAttachmentProblem, slackFileMediaType, validateUploadRequests,
+  type ChannelFileInput, type ChannelFileProblem, type ChannelUploadMeta, type ChannelUploadRequest,
+  type ChannelUploadTicket, type MessageMediaType, type SlackAttachmentRef
 } from './channels.ts';
 import { attachmentLimit, wordDocument } from './attachment-input.ts';
 import { fileBucket } from './intake-files.ts';
@@ -132,27 +133,27 @@ export async function discardChannelUploads(channelId: string, input: unknown) {
   await removeChannelUploads(paths);
 }
 
-export interface SlackFileRef {
-  name?: unknown; mimetype?: unknown; filetype?: unknown; size?: unknown;
-  url_private_download?: unknown; url_private?: unknown; mode?: unknown; is_external?: unknown;
-}
+export type SlackFileRef = SlackAttachmentRef;
 
 /** Download files shared in Slack and upload them to the Desk site storage. */
-export async function saveSlackFiles(input: { channelId: string; messageId: string; files: SlackFileRef[] }): Promise<{ saved: ChannelFileMeta[]; skipped: number }> {
+export async function saveSlackFiles(input: { channelId: string; messageId: string; files: SlackFileRef[] }): Promise<{ saved: ChannelFileMeta[]; skipped: number; unsaved: string[] }> {
   const db = systemClient();
   const saved: ChannelFileMeta[] = [];
+  const unsaved: string[] = [];
   let skipped = 0;
-  for (const file of input.files.slice(0, messageFileCount)) {
-    if (file.is_external === true || file.mode === 'tombstone' || file.mode === 'hidden_by_limit') { skipped += 1; continue; }
-    const media = slackFileMediaType(file.mimetype, file.filetype, file.name);
+  for (const [index, file] of input.files.entries()) {
+    const rawName = typeof file.name === 'string' && file.name.trim() ? file.name : 'file';
+    const name = cleanFileName(rawName).slice(0, 80) || 'file';
+    const problem = slackAttachmentProblem(file, index);
+    if (problem) { skipped += 1; unsaved.push(problem); continue; }
+    const media = slackFileMediaType(file.mimetype, file.filetype, file.name)!;
     const rawUrl = typeof file.url_private_download === 'string' ? file.url_private_download
-      : typeof file.url_private === 'string' ? file.url_private : null;
-    if (!media || !rawUrl || (typeof file.size === 'number' && file.size > messageFileLimit)) { skipped += 1; continue; }
+      : typeof file.url_private === 'string' ? file.url_private : '';
+    if (!rawUrl) { skipped += 1; unsaved.push(`${name} (not available)`); continue; }
     try {
       const content = await slackDownloadFile(rawUrl);
-      const name = typeof file.name === 'string' ? file.name : 'slack-file';
-      const valid = messageFile(name, media, content);
-      if (!valid) { skipped += 1; continue; }
+      const valid = messageFile(typeof file.name === 'string' ? file.name : 'slack-file', media, content);
+      if (!valid) { skipped += 1; unsaved.push(`${name} (could not be saved)`); continue; }
       const [meta] = await uploadChannelFiles(input.channelId, [valid]);
       const { error } = await db.from('studio_files').insert({
         message_id: input.messageId, intake_key: 'slack', path: meta.path, name: meta.name,
@@ -161,15 +162,16 @@ export async function saveSlackFiles(input: { channelId: string; messageId: stri
       if (error) {
         await removeChannelUploads([meta.path]);
         skipped += 1;
+        unsaved.push(`${name} (could not be saved)`);
         continue;
       }
       saved.push(meta);
     } catch {
       skipped += 1;
+      unsaved.push(`${name} (could not be saved)`);
     }
   }
-  if (input.files.length > messageFileCount) skipped += input.files.length - messageFileCount;
-  return { saved, skipped };
+  return { saved, skipped, unsaved };
 }
 
 /** Read short PDF or Word excerpts from a message's files for an agent reply. */

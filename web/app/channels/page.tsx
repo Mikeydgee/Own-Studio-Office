@@ -1,10 +1,9 @@
 import { requireMember } from '../../lib/access';
 import { studioSupabaseSettings } from '../../lib/config';
-import { isChannelSlug, type ChannelSlug } from '../../lib/channels';
-import type { Agent } from '../../lib/studio';
+import { isChannelSlug } from '../../lib/channels';
 import { RefreshWorkspace } from '../refresh-workspace';
 import { Shell } from '../shell';
-import { ChannelsView, type ChannelRow, type ChannelMessageRow, type ChannelFileRow } from './view';
+import { ChannelsView, type ChannelRow, type ChannelMessageRow, type ChannelFileRow, type ChannelTurnRow } from './view';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,9 +27,10 @@ export default async function Channels({ searchParams }: { searchParams: Promise
 
   const [{ data: messageData, error: messageError }, { data: turnData }] = await Promise.all([
     db.from('studio_messages')
-      .select('id,channel_id,author_kind,author_agent,author_name,body,source,created_at,reply_to,handoff_id,task_id,slack_sync')
+      .select('id,channel_id,author_kind,author_agent,author_name,body,source,created_at,reply_to,handoff_id,task_id,slack_sync,slack_attempts')
       .eq('channel_id', selected.id).order('created_at', { ascending: false }).limit(80),
-    db.from('studio_chat_turns').select('agent,status').eq('channel_id', selected.id).in('status', ['queued', 'running'])
+    db.from('studio_chat_turns').select('message_id,agent,status,attempts,created_at').eq('channel_id', selected.id)
+      .in('status', ['queued', 'running', 'failed']).order('created_at', { ascending: false }).limit(400)
   ]);
   const messages = ((messageData ?? []) as ChannelMessageRow[]).slice().reverse();
   const messageIds = messages.map((message) => message.id);
@@ -42,14 +42,19 @@ export default async function Channels({ searchParams }: { searchParams: Promise
     if (!file.message_id) continue;
     (files[file.message_id] ??= []).push(file);
   }
-  const pending = [...new Set(((turnData ?? []) as { agent: Agent; status: string }[]).map((turn) => turn.agent))];
+  const turns = (turnData ?? []) as ChannelTurnRow[];
+  const turnsByMessage: Record<string, ChannelTurnRow[]> = {};
+  for (const turn of turns) (turnsByMessage[turn.message_id] ??= []).push(turn);
+  const activeTurns = turns.filter((turn) => turn.status === 'queued' || turn.status === 'running');
+  const pending = [...new Set(activeTurns.map((turn) => turn.agent))];
   // The browser needs only the public storage address and publishable key for direct uploads.
   const { url: supabaseUrl, publishableKey } = studioSupabaseSettings();
 
   return <Shell active="channels" owner={owner}>
     <RefreshWorkspace interval={pending.length ? 5000 : 20_000} />
     <ChannelsView channels={channels} selected={selected} messages={messages} files={files}
-      pending={pending} notice={notice} unavailable={Boolean(channelError || messageError)} owner={owner}
+      turns={turnsByMessage} activeTurns={activeTurns} pending={pending} notice={notice}
+      unavailable={Boolean(channelError || messageError)} owner={owner}
       supabaseUrl={supabaseUrl} publishableKey={publishableKey} />
   </Shell>;
 }
